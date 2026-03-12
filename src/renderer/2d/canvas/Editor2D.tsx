@@ -1,0 +1,367 @@
+import React, { useRef, useEffect } from 'react';
+import { useSceneStore } from '../../../store/sceneStore';
+import { useUIStore } from '../../../store/uiStore';
+import type { DomEventPayload, PatchFloorPayload, PatchUIPayload } from '../worker/types';
+import EditorWorker from '../worker/editor.worker.ts?worker';
+import { v4 as uuid } from 'uuid';
+import type { Floor } from '../../../core/models/Scene';
+// import { ZoomControls2D } from '../components/ZoomControls2D';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// computeDelta: diff two Floor objects → emit only what changed.
+// Runs outside the React lifecycle (inside a Zustand subscription).
+// ─────────────────────────────────────────────────────────────────────────────
+function computeFloorDelta(prev: Floor, next: Floor): PatchFloorPayload | null {
+    const patch: PatchFloorPayload = {};
+
+    // Per-collection short-circuit: if the reference didn't change, skip the O(n) scan.
+    // mutate() always shallow-clones the floor's collections, so same-reference = no mutation.
+
+    if (prev.walls !== next.walls) {
+        const changedWalls = Object.entries(next.walls).filter(([id, w]) => prev.walls[id] !== w);
+        if (changedWalls.length) patch.walls = Object.fromEntries(changedWalls);
+        const removedWalls = Object.keys(prev.walls).filter(id => !next.walls[id]);
+        if (removedWalls.length) patch.removed = { ...patch.removed, walls: removedWalls };
+    }
+
+    if (prev.vertices !== next.vertices) {
+        const changedVerts = Object.entries(next.vertices).filter(([id, v]) => prev.vertices[id] !== v);
+        if (changedVerts.length) patch.vertices = Object.fromEntries(changedVerts);
+        const removedVerts = Object.keys(prev.vertices).filter(id => !next.vertices[id]);
+        if (removedVerts.length) patch.removed = { ...patch.removed, vertices: removedVerts };
+    }
+
+    if (prev.areas !== next.areas) {
+        const changedAreas = Object.entries(next.areas).filter(([id, a]) => prev.areas[id] !== a);
+        if (changedAreas.length) patch.areas = Object.fromEntries(changedAreas);
+        const removedAreas = Object.keys(prev.areas).filter(id => !next.areas[id]);
+        if (removedAreas.length) patch.removed = { ...patch.removed, areas: removedAreas };
+    }
+
+    if (prev.holes !== next.holes) {
+        const changedHoles = Object.entries(next.holes).filter(([id, h]) => prev.holes[id] !== h);
+        if (changedHoles.length) patch.holes = Object.fromEntries(changedHoles);
+        const removedHoles = Object.keys(prev.holes).filter(id => !next.holes[id]);
+        if (removedHoles.length) patch.removed = { ...patch.removed, holes: removedHoles };
+    }
+
+    if (prev.items !== next.items) {
+        const changedItems = Object.entries(next.items).filter(([id, i]) => prev.items[id] !== i);
+        if (changedItems.length) patch.items = Object.fromEntries(changedItems);
+        const removedItems = Object.keys(prev.items).filter(id => !next.items[id]);
+        if (removedItems.length) patch.removed = { ...patch.removed, items: removedItems };
+    }
+
+    const hasChanges = patch.walls || patch.vertices || patch.areas || patch.holes
+        || patch.items || patch.removed;
+    return hasChanges ? patch : null;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Editor2D Component
+// ─────────────────────────────────────────────────────────────────────────────
+export const Editor2D: React.FC = () => {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const workerRef = useRef<Worker | null>(null);
+
+    // Scene store — subscribe directly (no activeJoins subscription)
+    const addWallSmart = useSceneStore(s => s.addWallSmart);
+    const mutate = useSceneStore(s => s.mutate);
+    const moveVertex = useSceneStore(s => s.moveVertex);
+    const addHole = useSceneStore(s => s.addHole);
+    const addItem = useSceneStore(s => s.addItem);
+
+    // UI store
+    const uiState = useUIStore();
+    const ui = React.useMemo<PatchUIPayload>(() => ({
+        tool: uiState.tool,
+        selectedId: uiState.selectedId,
+        selectedType: uiState.selectedType,
+        gridVisible: uiState.gridVisible,
+        snapToGrid: uiState.snapToGrid,
+        snapToVertex: uiState.snapToVertex,
+        showDimensions: uiState.showDimensions,
+        zoom: uiState.zoom,
+        panX: uiState.panX,
+        panY: uiState.panY,
+        theme: uiState.theme,
+        unit: uiState.unit
+    }), [
+        uiState.tool, uiState.selectedId, uiState.selectedType,
+        uiState.gridVisible, uiState.snapToGrid, uiState.snapToVertex,
+        uiState.showDimensions, uiState.zoom, uiState.panX, uiState.panY,
+        uiState.theme, uiState.unit
+    ]);
+
+    const { select, clearSelection, setZoom, setPan } = uiState;
+
+    // Cancel draw mode when switching away from the wall tool
+    useEffect(() => {
+        if (uiState.tool !== 'wall') {
+            workerRef.current?.postMessage({ type: 'CANCEL_DRAW' });
+        }
+    }, [uiState.tool]);
+
+    useEffect(() => {
+        if (!containerRef.current) return;
+
+        const canvas = document.createElement('canvas');
+        canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;';
+        canvasRef.current = canvas;
+        containerRef.current.appendChild(canvas);
+
+        const worker = new EditorWorker();
+        workerRef.current = worker;
+
+        const offscreen = canvas.transferControlToOffscreen();
+
+        worker.postMessage({
+            type: 'INIT',
+            payload: {
+                canvas: offscreen,
+                width: Math.max(100, Math.floor(containerRef.current.clientWidth)),
+                height: Math.max(100, Math.floor(containerRef.current.clientHeight)),
+                resolution: Math.floor(window.devicePixelRatio || 1),
+                theme: uiState.theme,
+                zoom: uiState.zoom,
+                panX: uiState.panX,
+                panY: uiState.panY,
+            }
+        }, [offscreen]);
+
+        // Send initial full floor state as a "patch" (first time, everything is new)
+        const initialFloor = useSceneStore.getState().activeFloor;
+        const initPatch: PatchFloorPayload = {
+            walls: { ...initialFloor.walls },
+            vertices: { ...initialFloor.vertices },
+            areas: { ...initialFloor.areas },
+            holes: { ...initialFloor.holes },
+            items: { ...initialFloor.items },
+        };
+        worker.postMessage({ type: 'PATCH_FLOOR', payload: initPatch });
+        worker.postMessage({ type: 'PATCH_UI', payload: ui });
+
+
+        // ── Worker → Main message handler ───────────────────────────────────
+        worker.onmessage = (e: MessageEvent<any>) => {
+            const data = e.data;
+            switch (data.type) {
+
+                case 'COMMIT_WALL': {
+                    // Worker signals: a wall point was clicked. Create vertex + wall on main.
+                    const st = useUIStore.getState();
+                    const { startId, x, y, existingVertId } = data.payload;
+
+                    // Resolve or create the end vertex
+                    let endId = existingVertId as string | undefined;
+                    if (!endId) {
+                        endId = uuid();
+                        mutate((f) => { f.vertices[endId!] = { id: endId!, x, y }; }, false);
+                    }
+
+                    // If we have a chain start, create the wall segment
+                    if (startId && endId && startId !== endId) {
+                        addWallSmart(startId, endId, {
+                            properties: {
+                                thickness: { length: st.defaultWallThickness },
+                                height: { length: st.defaultWallHeight },
+                                bearingType: false,
+                                color: st.defaultWallColor,
+                                alignment: 'center',
+                            },
+                        });
+                    }
+
+                    // ✅ Critical: tell the worker the new draw-chain start vertex.
+                    // Without this, drawStartId stays undefined on every click
+                    // and addWallSmart is never called on subsequent clicks.
+                    workerRef.current?.postMessage({
+                        type: 'DRAW_START',
+                        payload: { startId: endId, x, y }
+                    });
+                    break;
+                }
+
+
+                case 'COMMIT_HOLE':
+                    addHole(data.payload.wallId, { ...data.payload, id: uuid() });
+                    break;
+
+                case 'COMMIT_ITEM':
+                    addItem({
+                        ...data.payload,
+                        id: uuid(),
+                        assetId: useUIStore.getState().selectedId || 'default-furniture',
+                        properties: {
+                            width: { length: data.payload.width || 1000 },
+                            depth: { length: data.payload.depth || 600 },
+                            height: { length: 800 },
+                            elevation: { length: 0 },
+                        }
+                    });
+                    uiState.clearSelection();
+                    useUIStore.getState().setTool('select');
+                    break;
+
+                case 'COMMIT_ZOOM':
+                    setZoom(data.payload.zoom);
+                    setPan(data.payload.panX, data.payload.panY);
+                    break;
+
+                case 'COMMIT_PAN':
+                    setPan(data.payload.x, data.payload.y);
+                    break;
+
+                case 'SELECT_ENTITY':
+                    select(data.payload.type, data.payload.id);
+                    break;
+
+                case 'CLEAR_SELECTION':
+                    clearSelection();
+                    break;
+
+                case 'COMMIT_VERTEX_MOVE':
+                    moveVertex(data.payload.id, data.payload.x, data.payload.y, !data.payload.done);
+                    break;
+
+                case 'CANCEL_DRAW':
+                    // Worker signals right-click cancel — switch to select tool
+                    useUIStore.getState().setTool('select');
+                    break;
+            }
+        };
+
+        return () => {
+            worker.terminate();
+            canvas.remove();
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // ── 2. Zustand Subscription — Delta Patching (NOT useEffect) ───────────
+    //
+    // We subscribe directly to Zustand OUTSIDE React's render lifecycle.
+    // Zustand gives us prev and next states precisely, so the diff is always
+    // in sync — no risk of missed frames or stale refs that useEffect would risk.
+    useEffect(() => {
+        // Zustand v5: subscribe takes a single callback (state) => void.
+        // We track the previous floor in a ref so we can compute a precise diff
+        // without going through React's render cycle.
+        const prevFloorRef = { current: useSceneStore.getState().activeFloor };
+
+        const unsubFloor = useSceneStore.subscribe((state) => {
+            const newFloor: Floor = state.activeFloor;
+            const prevFloor: Floor = prevFloorRef.current;
+            if (newFloor === prevFloor) return;
+            prevFloorRef.current = newFloor;
+            const worker = workerRef.current;
+            if (!worker) return;
+            const patch = computeFloorDelta(prevFloor, newFloor);
+            if (patch) worker.postMessage({ type: 'PATCH_FLOOR', payload: patch });
+        });
+        return () => unsubFloor();
+    }, []);
+
+    // ── 3. UI Sync — only when UI settings actually change ─────────────────
+    useEffect(() => {
+        workerRef.current?.postMessage({ type: 'PATCH_UI', payload: ui });
+    }, [ui]);
+
+    // ── 4. Resize Listener ──────────────────────────────────────────────────
+    useEffect(() => {
+        const obs = new ResizeObserver(entries => {
+            if (entries[0] && workerRef.current) {
+                workerRef.current.postMessage({
+                    type: 'RESIZE',
+                    payload: {
+                        width: Math.max(100, Math.floor(entries[0].contentRect.width)),
+                        height: Math.max(100, Math.floor(entries[0].contentRect.height)),
+                    }
+                });
+            }
+        });
+        if (containerRef.current) obs.observe(containerRef.current);
+        return () => obs.disconnect();
+    }, []);
+
+    // ── 5. Event Proxy with rAF pointermove gate ────────────────────────────
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        const worker = workerRef.current;
+        if (!canvas || !worker) return;
+
+        // rAF gate: skip pointermove if the previous one hasn't been processed yet.
+        // pointerdown / pointerup / wheel are NEVER dropped.
+        let pendingMove = false;
+
+        const proxy = (e: Event) => {
+            e.preventDefault();
+            // Stop context menu explicitly
+            if (e.type === 'contextmenu') {
+                e.stopPropagation();
+            }
+            const me = e as PointerEvent & WheelEvent;
+
+            if (e.type === 'pointermove') {
+                if (pendingMove) return;
+                pendingMove = true;
+                requestAnimationFrame(() => { pendingMove = false; });
+            }
+
+            const rect = canvas.getBoundingClientRect();
+            const payload: DomEventPayload = {
+                type: me.type === 'contextmenu' ? 'pointerdown' : me.type,
+                clientX: me.clientX - rect.left,
+                clientY: me.clientY - rect.top,
+                deltaY: 'deltaY' in me ? me.deltaY : undefined,
+                button: me.type === 'contextmenu' ? 2 : me.button,
+                pointerId: 'pointerId' in me ? me.pointerId : undefined,
+                shiftKey: me.shiftKey,
+                ctrlKey: me.ctrlKey,
+                altKey: me.altKey,
+            };
+            worker.postMessage({ type: 'DOM_EVENT', payload });
+        };
+
+        const events = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'mouseleave', 'contextmenu'];
+        events.forEach(ev => canvas.addEventListener(ev, proxy as EventListener, { passive: false }));
+
+        return () => {
+            events.forEach(ev => canvas.removeEventListener(ev, proxy as EventListener));
+        };
+    }, []);
+
+    // ── 6. ESC key — cancel drawing ─────────────────────────────────────────
+    useEffect(() => {
+        const drawingTools = ['wall', 'area', 'door', 'window'];
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                const currentTool = useUIStore.getState().tool;
+                if (drawingTools.includes(currentTool)) {
+                    useUIStore.getState().setTool('select');
+                }
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, []);
+
+    // ── Cursor styling ──────────────────────────────────────────────────────
+    let cursorStyle = 'default';
+    if (uiState.tool === 'pan') {
+        cursorStyle = 'grab';
+    } else if (['wall', 'area', 'door', 'window', 'item', 'measure'].includes(uiState.tool)) {
+        cursorStyle = `url("data:image/svg+xml,%3Csvg width='64' height='64' viewBox='0 0 64 64' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cline x1='32' y1='0' x2='32' y2='64' stroke='%2329b0a1' stroke-width='1'/%3E%3Cline x1='0' y1='32' x2='64' y2='32' stroke='%2329b0a1' stroke-width='1'/%3E%3C/svg%3E") 32 32, crosshair`;
+    }
+
+    return (
+        <div
+            ref={containerRef}
+            className="canvas-container"
+            style={{ width: '100%', height: '100%', cursor: cursorStyle, overflow: 'hidden' }}
+        >
+            {/* <ZoomControls2D /> */}
+        </div>
+    );
+};

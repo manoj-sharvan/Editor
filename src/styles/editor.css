@@ -1,0 +1,378 @@
+/* ===== APP SHELL ===== */
+.app-shell {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    background: var(--bg-deep);
+    overflow: hidden;
+}
+
+/* ===== MAIN LAYOUT ===== */
+.main-layout {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    overflow: hidden;
+}
+
+/* ===== TOPBAR ===== */
+.topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--topbar-h);
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border);
+    padding: 0 16px;
+    z-index: 100;
+    box-shadow: var(--shadow);
+}
+
+/* ===== TOOLBAR (Left) ===== */
+.toolbar {
+    display: flex;
+    flex-direction: column;
+    width: var(--toolbar-w);
+    background: var(--bg-panel);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    z-index: 10;
+    padding: 12px 0;
+    align-items: center;
+}
+
+/* ===== RIGHT PANEL ===== */
+.right-panel {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    bottom: 16px;
+    width: var(--panel-w);
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-hover);
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+/* ===== VIEWPORT ===== */
+.viewport {
+    flex: 1;
+    position: relative;
+    background: var(--bg-deep);
+    /* or transparent if canvas does it */
+    overflow: hidden;
+}
+
+/* Ensures the canvases stack correctly inside viewport */
+.canvas-layer {
+    position: absolute;
+    inset: 0;
+}
+
+/* ===== UI COMPONENT OVERRIDES & UTILITIES ===== */
+/* Text inputs & Selects */
+.text-input,
+.select-input {
+    background: var(--bg-deep);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 4px 8px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    width: 100%;
+}
+
+.text-input:focus,
+.select-input:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+/* Buttons */
+.danger-btn {
+    background: rgba(255, 59, 48, 0.1);
+    color: var(--error);
+    border: 1px solid rgba(255, 59, 48, 0.3);
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.danger-btn:hover {
+    background: var(--error);
+    color: white;
+}
+
+.ghost-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    padding: 4px 8px;
+    font-size: 11px;
+}
+
+.ghost-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.toggle-btn {
+    background: var(--bg-deep);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    border-radius: var(--radius-sm);
+    padding: 6px 12px;
+    font-size: 11px;
+    cursor: pointer;
+    flex: 1;
+}
+
+.toggle-btn.on {
+    background: var(--accent3);
+    border-color: var(--accent);
+    color: var(--accent2);
+}
+
+.mini-toggle {
+    background: var(--bg-deep);
+    border: 1px solid var(--border);
+    font-size: 9px;
+    padding: 2px 6px;
+    border-radius: 12px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.mini-toggle.active {
+    background: var(--accent3);
+    border-color: var(--accent);
+    color: var(--accent2);
+}
+
+/* Base Panel Rules */
+.panel-section {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+}
+
+.panel-section-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+}
+
+.panel-sub-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.panel-sub-title {
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.5px;
+}
+
+.prop-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.prop-row label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    min-width: 45px;
+}
+
+.prop-value {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--accent);
+    min-width: 32px;
+    text-align: right;
+}
+
+.range-input {
+    flex: 1;
+    accent-color: var(--accent);
+    height: 4px;
+    border-radius: 2px;
+}
+
+.color-picker {
+    width: 28px;
+    height: 24px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: none;
+    cursor: pointer;
+    padding: 2px;
+}
+
+.id-badge {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    background: var(--bg-deep);
+    padding: 2px 6px;
+    border-radius: 4px;
+}
+
+.toggle-row {
+    display: flex;
+    gap: 8px;
+}
+
+/* ===== RIGHT PANEL — Custom Scrollbar & Form Elements ===== */
+.right-panel-scroll::-webkit-scrollbar {
+    width: 6px;
+}
+
+.right-panel-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.right-panel-scroll::-webkit-scrollbar-thumb {
+    background: rgba(41, 176, 161, 0.3);
+    border-radius: 10px;
+}
+
+.right-panel-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(41, 176, 161, 0.5);
+}
+
+.zlendo-select {
+    width: 100%;
+    padding: 6px;
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    background: #f9fafb;
+    color: #374151;
+    font-size: 11px;
+    outline: none;
+}
+
+.zlendo-btn {
+    background: #f3f4f6;
+    color: #4b5563;
+    border: 1px solid #e5e7eb;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 11px;
+    cursor: pointer;
+    font-weight: 600;
+    transition: background 0.2s;
+}
+
+.zlendo-btn:hover {
+    background: #e5e7eb;
+}
+
+.zlendo-btn.active {
+    background: rgba(41, 176, 161, 0.1);
+    color: #29B0A1;
+    border-color: rgba(41, 176, 161, 0.3);
+}
+
+/* ===== RIGHT PANEL — Slide animation ===== */
+.right-panel-aside {
+    will-change: transform;
+}
+
+/* ===== DARK THEME COMPONENT OVERRIDES ===== */
+[data-theme="dark"] .zlendo-select {
+    border: 1px solid rgba(0, 229, 255, 0.18);
+    background: #0a1120;
+    color: #dde6f0;
+}
+
+[data-theme="dark"] .zlendo-select:focus {
+    border-color: #00e5ff;
+}
+
+[data-theme="dark"] .zlendo-btn {
+    background: #0e1e2e;
+    color: #8da0b2;
+    border: 1px solid rgba(0, 229, 255, 0.14);
+}
+
+[data-theme="dark"] .zlendo-btn:hover {
+    background: rgba(0, 229, 255, 0.1);
+    color: #00e5ff;
+    border-color: rgba(0, 229, 255, 0.3);
+}
+
+[data-theme="dark"] .zlendo-btn.active {
+    background: rgba(0, 229, 255, 0.12);
+    color: #00e5ff;
+    border-color: rgba(0, 229, 255, 0.35);
+}
+
+[data-theme="dark"] .toggle-btn {
+    background: #0a1120;
+    border-color: rgba(0, 229, 255, 0.14);
+    color: #8da0b2;
+}
+
+[data-theme="dark"] .toggle-btn.on {
+    background: rgba(0, 229, 255, 0.12);
+    border-color: rgba(0, 229, 255, 0.35);
+    color: #00e5ff;
+}
+
+[data-theme="dark"] .ghost-btn {
+    border-color: rgba(0, 229, 255, 0.14);
+    color: #8da0b2;
+}
+
+[data-theme="dark"] .ghost-btn:hover {
+    border-color: #00e5ff;
+    color: #00e5ff;
+}
+
+[data-theme="dark"] .text-input,
+[data-theme="dark"] .select-input {
+    background: #0a1120;
+    border-color: rgba(0, 229, 255, 0.14);
+    color: #dde6f0;
+}
+
+[data-theme="dark"] .right-panel-scroll::-webkit-scrollbar-thumb {
+    background: rgba(0, 229, 255, 0.2);
+}
+
+[data-theme="dark"] .right-panel-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 229, 255, 0.4);
+}
+
+[data-theme="dark"] ::-webkit-scrollbar-thumb {
+    background: rgba(0, 229, 255, 0.2);
+}
+
+[data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 229, 255, 0.35);
+}

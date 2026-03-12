@@ -1,0 +1,184 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/* ===== RESET & BASE ===== */
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+:root {
+    /* Clean Light Theme based on ZRealty3DEditor */
+    --bg-deep: #f8fafc;
+    --bg-dark: #f1f5f9;
+    --bg-panel: #ffffff;
+    --bg-card: #ffffff;
+    --bg-hover: #e2e8f0;
+
+    --border: rgba(0, 0, 0, 0.08);
+    --border-glow: rgba(41, 176, 161, 0.2);
+
+    /* Primary Action / Active Color: Teal/Cyan */
+    --accent: #29B0A1;
+    --accent2: #1E8C7F;
+    --accent3: #C8EEEA;
+
+    --success: #34C759;
+    --warn: #FF9500;
+    --error: #FF3B30;
+
+    --text-primary: #1c1c1c;
+    --text-secondary: #3D3D3D;
+    --text-muted: #959494;
+
+    --font-ui: 'Nunito', 'Inter', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+
+    /* Layout constraints */
+    --topbar-h: 56px;
+    --toolbar-w: 64px;
+    --panel-w: 300px;
+    /* Wider right panel as requested */
+    --status-h: 28px;
+
+    --radius: 8px;
+    --radius-sm: 4px;
+    --radius-lg: 12px;
+
+    --transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    --shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+    --shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.08);
+    --panel-bg: rgba(255, 255, 255, 0.98);
+}
+
+/* ===== NIGHT THEME OVERRIDES ===== */
+[data-theme="dark"] {
+    --bg-deep: #080e18;
+    --bg-dark: #0a1120;
+    --bg-panel: #0e1621;
+    --bg-card: #111927;
+    --bg-hover: rgba(0, 229, 255, 0.07);
+
+    --border: rgba(0, 229, 255, 0.1);
+    --border-glow: rgba(0, 229, 255, 0.25);
+
+    /* Cyan accent for night mode */
+    --accent: #00e5ff;
+    --accent2: #00bcd4;
+    --accent3: rgba(0, 229, 255, 0.12);
+
+    --success: #4caf50;
+    --warn: #ff9800;
+    --error: #f44336;
+
+    --text-primary: #dde6f0;
+    --text-secondary: #8da0b2;
+    --text-muted: #4a607a;
+
+    --shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    --shadow-hover: 0 8px 32px rgba(0, 0, 0, 0.55);
+    --panel-bg: rgba(14, 22, 33, 0.98);
+}
+
+html,
+body,
+#root {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-deep);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 14px;
+}
+
+/* ===== SCROLLBAR ===== */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--text-muted);
+    border-radius: 3px;
+    opacity: 0.3;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--text-secondary);
+}
+
+/* ===== STATUS BAR (FOOTER) ===== */
+.statusbar {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 0;
+    background: var(--bg-dark);
+    border-top: 1px solid var(--border);
+    z-index: 2000;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    font-family: var(--font-ui);
+    flex-shrink: 0;
+    letter-spacing: 0.02em;
+}
+
+.status-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 8px;
+    height: 100%;
+    white-space: nowrap;
+    transition: color var(--transition);
+}
+
+.status-item:hover {
+    color: var(--text-secondary);
+}
+
+.status-sep {
+    color: var(--border);
+    padding: 0;
+    user-select: none;
+    font-size: 13px;
+    line-height: 1;
+}
+
+.status-icon {
+    opacity: 0.7;
+    flex-shrink: 0;
+}
+
+.status-icon.success {
+    color: var(--success);
+    opacity: 1;
+}
+
+/* Push canvas and main layout above the footer */
+.app-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.main-layout {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    padding-bottom: 26px;
+    /* match statusbar height */
+}

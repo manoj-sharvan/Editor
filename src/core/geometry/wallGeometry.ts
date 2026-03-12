@@ -1,0 +1,647 @@
+import type { Wall, Vertex, Floor, Hole } from '../models/Scene';
+import { v4 as uuid } from 'uuid';
+import RBush from 'rbush';
+
+export interface Pt { x: number; y: number; }
+
+/** 2D cross product magnitude of vectors (o→a) and (o→b) */
+export function cross(o: Pt, a: Pt, b: Pt): number {
+    return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+}
+
+export function dist2(a: Pt, b: Pt): number {
+    return Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2);
+}
+
+export function wallDir(a: Pt, b: Pt) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len < 0.001) return { ux: 1, uy: 0, nx: 0, ny: 1, len: 0 };
+    return { ux: dx / len, uy: dy / len, nx: -dy / len, ny: dx / len, len };
+}
+
+export function rayIsect(p: Pt, ux: number, uy: number, q: Pt, vx: number, vy: number): Pt | null {
+    const c = ux * vy - uy * vx;
+    if (Math.abs(c) < 1e-9) return null;
+    const dx = q.x - p.x, dy = q.y - p.y;
+    const t = (dx * vy - dy * vx) / c;
+    return { x: p.x + t * ux, y: p.y + t * uy };
+}
+
+export function segmentIntersection(p1: Pt, p2: Pt, p3: Pt, p4: Pt, epsTol = 4): Pt | null {
+    const dx1 = p2.x - p1.x, dy1 = p2.y - p1.y;
+    const dx2 = p4.x - p3.x, dy2 = p4.y - p3.y;
+    const denom = dx1 * dy2 - dy1 * dx2;
+    if (Math.abs(denom) < 1e-9) return null;
+
+    const t = ((p3.x - p1.x) * dy2 - (p3.y - p1.y) * dx2) / denom;
+    const u = ((p3.x - p1.x) * dy1 - (p3.y - p1.y) * dx1) / denom;
+
+    const len1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
+    const len2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+    const et1 = epsTol / len1;
+    const et2 = epsTol / len2;
+
+    if (t > et1 && t < 1 - et1 && u > et2 && u < 1 - et2) {
+        return { x: p1.x + t * dx1, y: p1.y + t * dy1 };
+    }
+    return null;
+}
+
+export function pointOnSegment(p: Pt, a: Pt, b: Pt, tol = 4): number | null {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len < 0.001) return null;
+    const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (len * len);
+    if (t <= tol / len || t >= 1 - tol / len) return null;
+    const px = a.x + t * dx, py = a.y + t * dy;
+    const perp = Math.sqrt((p.x - px) ** 2 + (p.y - py) ** 2);
+    return perp < tol ? t : null;
+}
+
+export function isCollinear(v1: Pt, v2: Pt, v3: Pt, tol = 1.0): boolean {
+    const len = dist2(v1, v2);
+    if (len < 0.001) return false;
+    return Math.abs(cross(v1, v2, v3)) / len < tol;
+}
+
+interface WallBox { minX: number; minY: number; maxX: number; maxY: number; wallId: string; }
+
+function buildWallIndex(floor: Floor): RBush<WallBox> {
+    const tree = new RBush<WallBox>();
+    const items: WallBox[] = [];
+    for (const [wid, wall] of Object.entries(floor.walls)) {
+        const va = floor.vertices[wall.vertices[0]], vb = floor.vertices[wall.vertices[1]];
+        if (!va || !vb) continue;
+        items.push({
+            minX: Math.min(va.x, vb.x),
+            minY: Math.min(va.y, vb.y),
+            maxX: Math.max(va.x, vb.x),
+            maxY: Math.max(va.y, vb.y),
+            wallId: wid,
+        });
+    }
+    tree.load(items);
+    return tree;
+}
+
+/**
+ * Merges collinear adjacent wall pairs.
+ *
+ * @param targetVertIds - When provided, ONLY checks these specific vertex IDs for
+ *   mergeability. This is O(k) where k = number of walls per vertex (usually 2).
+ *   When omitted, falls back to a full O(n) floor scan (used on import/undo).
+ */
+export function runCollinearMerge(floor: Floor, targetVertIds?: string[]): void {
+    let changed = true;
+    while (changed) {
+        changed = false;
+
+        // Build vertex→walls map — scoped to targetVertIds if provided
+        const vWalls = new Map<string, Wall[]>();
+
+        if (targetVertIds && targetVertIds.length > 0) {
+            // Targeted: only look at walls that touch the specified vertices
+            const targetSet = new Set(targetVertIds);
+            for (const wall of Object.values(floor.walls)) {
+                for (const vid of wall.vertices) {
+                    if (targetSet.has(vid)) {
+                        if (!vWalls.has(vid)) vWalls.set(vid, []);
+                        vWalls.get(vid)!.push(wall);
+                    }
+                }
+            }
+        } else {
+            // Full scan fallback (import / undo paths)
+            for (const wall of Object.values(floor.walls)) {
+                for (const vid of wall.vertices) {
+                    if (!vWalls.has(vid)) vWalls.set(vid, []);
+                    vWalls.get(vid)!.push(wall);
+                }
+            }
+        }
+
+        for (const [vid, walls] of vWalls) {
+            if (walls.length !== 2) continue;
+            const [w1, w2] = walls;
+            const a1 = floor.vertices[w1.vertices[0]], a2 = floor.vertices[w1.vertices[1]];
+            const b1 = floor.vertices[w2.vertices[0]], b2 = floor.vertices[w2.vertices[1]];
+            if (!a1 || !a2 || !b1 || !b2) continue;
+
+            if (isCollinear(a1, a2, b1) && isCollinear(a1, a2, b2)) {
+                const pts = [a1, a2, b1, b2];
+                const dx = Math.abs(pts[0].x - pts[3].x), dy = Math.abs(pts[0].y - pts[3].y);
+                pts.sort((a, b) => dx >= dy ? a.x - b.x : a.y - b.y);
+                const unique = Array.from(new Set(pts.map(p => p.id)));
+
+                const mid = uuid();
+                const defaultMat = {
+                    code: 'DEFAULT',
+                    color: w1.properties.color,
+                    roughness: 0.8,
+                    metalness: 0,
+                    map: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
+                };
+                floor.walls[mid] = {
+                    id: mid,
+                    type: 'wall',
+                    visible: true,
+                    selected: false,
+                    prototype: 'wall',
+                    vertices: [unique[0], unique[unique.length - 1]],
+                    holes: [...w1.holes, ...w2.holes],
+                    properties: {
+                        thickness: { length: w1.properties.thickness.length },
+                        height: { length: w1.properties.height.length },
+                        bearingType: w1.properties.bearingType,
+                        color: w1.properties.color,
+                        alignment: w1.properties.alignment
+                    },
+                    outer_properties: w1.outer_properties ?? { material: { ...defaultMat } },
+                    inner_properties: w1.inner_properties ?? { material: { ...defaultMat } }
+                };
+                delete floor.walls[w1.id];
+                delete floor.walls[w2.id];
+                if (!Object.values(floor.walls).some(w => w.vertices.includes(vid))) {
+                    delete floor.vertices[vid];
+                }
+                // After a merge, both the new wall's vertices become candidates
+                if (targetVertIds) {
+                    targetVertIds.push(...unique.filter(id => id !== vid));
+                }
+                changed = true;
+                break;
+            }
+        }
+    }
+}
+
+
+export function addWallWithIntersections(
+    floor: Floor,
+    startId: string,
+    endId: string,
+    opts: { thickness: number; height: number; color: string; alignment?: Wall['properties']['alignment'] }
+): void {
+    const vStart = floor.vertices[startId], vEnd = floor.vertices[endId];
+    if (!vStart || !vEnd || startId === endId || dist2(vStart, vEnd) < 2) return;
+
+    const tree = buildWallIndex(floor);
+    const candidates = tree.search({
+        minX: Math.min(vStart.x, vEnd.x) - 4,
+        minY: Math.min(vStart.y, vEnd.y) - 4,
+        maxX: Math.max(vStart.x, vEnd.x) + 4,
+        maxY: Math.max(vStart.y, vEnd.y) + 4,
+    });
+
+    const newPts = [{ id: startId, t: 0 }, { id: endId, t: 1 }];
+    const splitJobs: { wallId: string; splitVid: string; t: number }[] = [];
+
+    for (const { wallId } of candidates) {
+        const wall = floor.walls[wallId];
+        if (!wall) continue;
+        const wa = floor.vertices[wall.vertices[0]], wb = floor.vertices[wall.vertices[1]];
+        if (!wa || !wb) continue;
+
+        const ip = segmentIntersection(vStart, vEnd, wa, wb);
+        if (ip) {
+            let vid = Object.values(floor.vertices).find(v => dist2(v, ip) < 4)?.id;
+            if (!vid) { vid = uuid(); floor.vertices[vid] = { id: vid, x: ip.x, y: ip.y }; }
+            const wt = dist2(wa, floor.vertices[vid]) / dist2(wa, wb);
+            splitJobs.push({ wallId, splitVid: vid, t: wt });
+            newPts.push({ id: vid, t: dist2(vStart, floor.vertices[vid]) / dist2(vStart, vEnd) });
+        } else {
+            for (const [eid, ev] of [[startId, vStart], [endId, vEnd]] as [string, Vertex][]) {
+                const t = pointOnSegment(ev, wa, wb);
+                if (t !== null) splitJobs.push({ wallId, splitVid: eid, t });
+            }
+        }
+    }
+
+    splitJobs.forEach(({ wallId, splitVid, t }) => {
+        const w = floor.walls[wallId];
+        if (!w) return;
+        const pts = [{ id: w.vertices[0], t: 0 }, { id: splitVid, t }, { id: w.vertices[1], t: 1 }].sort((a, b) => a.t - b.t);
+        delete floor.walls[wallId];
+        for (let i = 0; i < pts.length - 1; i++) {
+            if (pts[i].id === pts[i + 1].id) continue;
+            const sid = uuid();
+            floor.walls[sid] = {
+                ...w,
+                id: sid,
+                vertices: [pts[i].id, pts[i + 1].id],
+                outer_properties: { material: { ...w.outer_properties.material } },
+                inner_properties: { material: { ...w.inner_properties.material } }
+            };
+        }
+    });
+
+    const sortedNew = newPts.sort((a, b) => a.t - b.t).filter((p, i, a) => i === 0 || Math.abs(p.t - a[i - 1].t) > 0.001);
+    for (let i = 0; i < sortedNew.length - 1; i++) {
+        const sid = sortedNew[i].id, eid = sortedNew[i + 1].id;
+        if (sid === eid) continue;
+        const dup = Object.values(floor.walls).some(w => (w.vertices[0] === sid && w.vertices[1] === eid) || (w.vertices[0] === eid && w.vertices[1] === sid));
+        if (!dup) {
+            const wid = uuid();
+            const defaultMat = {
+                code: 'DEFAULT',
+                color: opts.color,
+                roughness: 0.8,
+                metalness: 0,
+                map: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
+            };
+            floor.walls[wid] = {
+                id: wid,
+                type: 'wall',
+                visible: true,
+                selected: false,
+                prototype: 'wall',
+                vertices: [sid, eid],
+                holes: [],
+                properties: {
+                    thickness: { length: opts.thickness },
+                    height: { length: opts.height },
+                    bearingType: false,
+                    color: opts.color,
+                    alignment: opts.alignment ?? 'center'
+                },
+                outer_properties: { material: { ...defaultMat } },
+                inner_properties: { material: { ...defaultMat } },
+            };
+        }
+    }
+    runCollinearMerge(floor);
+}
+
+export function lOff(w: Wall) {
+    if (w.properties.alignment === 'left') return w.properties.thickness.length;
+    if (w.properties.alignment === 'right') return 0;
+    return w.properties.thickness.length / 2;
+}
+
+export function rOff(w: Wall) {
+    if (w.properties.alignment === 'left') return 0;
+    if (w.properties.alignment === 'right') return w.properties.thickness.length;
+    return w.properties.thickness.length / 2;
+}
+
+export function computeJoins(
+    walls: Record<string, Wall>,
+    vertices: Record<string, Vertex>
+): Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt } }> {
+    const res = new Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt } }>();
+    const MAX_MITER_RATIO = 10; // spike guard: max trim distance as multiple of offset
+
+    // ── Build vertex → wall list ─────────────────────────────────────────────
+    const vMap = new Map<string, string[]>();
+    for (const w of Object.values(walls)) {
+        for (const vid of w.vertices) {
+            if (!vMap.has(vid)) vMap.set(vid, []);
+            vMap.get(vid)!.push(w.id);
+        }
+    }
+
+    // ── Get left/right sorted neighbor arms at a vertex for a given wall ─────
+    // "left" = next CCW arm (angular idx+1), "right" = next CW arm (angular idx-1)
+    const getNeighbors = (vid: string, wallId: string) => {
+        const wids = vMap.get(vid);
+        const v = vertices[vid];
+        if (!wids || wids.length < 2 || !v) return { left: null, right: null };
+
+        const arms = wids.map(wid => {
+            const w = walls[wid];
+            const ovid = w.vertices[0] === vid ? w.vertices[1] : w.vertices[0];
+            const ov = vertices[ovid];
+            if (!ov) return null;
+            const dx = ov.x - v.x, dy = ov.y - v.y;
+            const len = Math.hypot(dx, dy);
+            if (len < 1e-6) return null;
+            const angle = Math.atan2(dy, dx);
+            return { wid, angle, ux: dx / len, uy: dy / len, lo: lOff(w), ro: rOff(w) };
+        }).filter(Boolean) as { wid: string; angle: number; ux: number; uy: number; lo: number; ro: number }[];
+
+        arms.sort((a, b) => {
+            const aa = a.angle < 0 ? a.angle + Math.PI * 2 : a.angle;
+            const ba = b.angle < 0 ? b.angle + Math.PI * 2 : b.angle;
+            return aa - ba;
+        });
+
+        const n = arms.length;
+        const idx = arms.findIndex(a => a.wid === wallId);
+        if (idx < 0) return { left: null, right: null };
+
+        const leftArm = arms[(idx + 1) % n];  // CCW next
+        const rightArm = arms[(idx - 1 + n) % n];  // CW prev
+
+        // Only return a neighbor if it's a different wall
+        return {
+            left: leftArm.wid !== wallId ? leftArm : null,
+            right: rightArm.wid !== wallId ? rightArm : null,
+        };
+    };
+
+    // ── Trim a corner point against a neighbor's facing edge ─────────────────
+    // corner    : the vertex position
+    // walkDir   : direction we walk along the wall FROM this corner (fwd or inv)
+    // edgeNx/Ny : offset normal for the edge we're trimming
+    // edgeHalf  : offset distance
+    // neighbor  : adjacent arm data (direction + offsets)
+    // nHalf     : which half-offset of the neighbor to use
+    // nNx/Ny    : normal direction for the neighbor's facing edge
+    const trimPt = (
+        corner: Pt,
+        walkDir: { x: number; y: number },
+        edgeNx: number, edgeNy: number,
+        edgeHalf: number,
+        neighbor: { ux: number; uy: number; lo: number; ro: number } | null,
+        nHalf: (a: { lo: number; ro: number }) => number,
+        nNx: (a: { ux: number; uy: number }) => number,
+        nNy: (a: { ux: number; uy: number }) => number
+    ): Pt => {
+        const base: Pt = { x: corner.x + edgeNx * edgeHalf, y: corner.y + edgeNy * edgeHalf };
+        if (!neighbor) return base;
+
+        const nh = nHalf(neighbor);
+        const nnx = nNx(neighbor), nny = nNy(neighbor);
+        const nBase: Pt = { x: corner.x + nnx * nh, y: corner.y + nny * nh };
+
+        const hit = rayIsect(base, walkDir.x, walkDir.y, nBase, neighbor.ux, neighbor.uy);
+        if (!hit) return base;
+
+        // Spike guard only — outer corner intersections are validly "behind" the walk direction,
+        // so the forward-dot check must NOT be applied here.
+        const fx = hit.x - corner.x, fy = hit.y - corner.y;
+        if (Math.hypot(fx, fy) > edgeHalf * MAX_MITER_RATIO) return base;
+
+        return hit;
+    };
+
+    // ── Per-wall trim pass ────────────────────────────────────────────────────
+    for (const wall of Object.values(walls)) {
+        const va = vertices[wall.vertices[0]], vb = vertices[wall.vertices[1]];
+        if (!va || !vb) continue;
+
+        const dx = vb.x - va.x, dy = vb.y - va.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-6) continue;
+
+        const ux = dx / len, uy = dy / len;
+        // Left normal (CCW of travel): (-uy, ux)
+        // Right normal (CW of travel): ( uy,-ux)
+        const lo = lOff(wall), ro = rOff(wall);
+        const fwd = { x: ux, y: uy };
+        const inv = { x: -ux, y: -uy };
+
+        // Neighbor arms at each endpoint
+        const sN = getNeighbors(wall.vertices[0], wall.id); // neighbors at start vertex
+        const eN = getNeighbors(wall.vertices[1], wall.id); // neighbors at end vertex
+
+        // ── Start vertex ─────────────────────────────────────────────────────
+        // startLeft  : left edge, trimmed by LEFT neighbor's right-facing edge
+        const startLeft = trimPt(
+            va, fwd, -uy, ux, lo, sN.left,
+            a => a.ro,                      // right half of left neighbor
+            a => a.uy, a => -a.ux           // rightNormal(neighbor.dir)
+        );
+        // startRight : right edge, trimmed by RIGHT neighbor's left-facing edge
+        const startRight = trimPt(
+            va, fwd, uy, -ux, ro, sN.right,
+            a => a.lo,                      // left half of right neighbor
+            a => -a.uy, a => a.ux           // leftNormal(neighbor.dir)
+        );
+
+        // ── End vertex ───────────────────────────────────────────────────────
+        // endLeft  : left edge, trimmed by RIGHT neighbor's left-facing edge (perspective flips at end)
+        const endLeft = trimPt(
+            vb, inv, -uy, ux, lo, eN.right,
+            a => a.lo,                      // left half of right neighbor
+            a => -a.uy, a => a.ux           // leftNormal(neighbor.dir)
+        );
+        // endRight : right edge, trimmed by LEFT neighbor's right-facing edge
+        const endRight = trimPt(
+            vb, inv, uy, -ux, ro, eN.left,
+            a => a.ro,                      // right half of left neighbor
+            a => a.uy, a => -a.ux           // rightNormal(neighbor.dir)
+        );
+
+        res.set(wall.id, {
+            start: { left: startLeft, right: startRight },
+            end: { left: endLeft, right: endRight },
+        });
+    }
+
+    return res;
+}
+
+export interface WallChunk { pts: number[]; }
+export interface HoleRender { id: string; type: 'door' | 'window'; angle: number; width: number; hinge: Pt; topL: Pt; topR: Pt; botL: Pt; botR: Pt; }
+export interface WallRender { chunks: WallChunk[]; holes: HoleRender[]; }
+
+export function computeWallRender(
+    wall: Wall,
+    vertices: Record<string, Vertex>,
+    allWalls: Record<string, Wall>,
+    providedJoins?: Map<string, any>,
+    allHoles?: Record<string, Hole>
+): WallRender {
+    const va = vertices[wall.vertices[0]], vb = vertices[wall.vertices[1]];
+    if (!va || !vb) return { chunks: [], holes: [] };
+
+    const { ux, uy, nx, ny, len } = wallDir(va, vb);
+    if (len < 1) return { chunks: [], holes: [] };
+
+    const joins = providedJoins ?? computeJoins(allWalls, vertices);
+    const jd = joins.get(wall.id);
+
+    // Fallback if joins not computed or wall missing
+    const sc = jd?.start ?? { left: { x: va.x + nx * lOff(wall), y: va.y + ny * lOff(wall) }, right: { x: va.x - nx * rOff(wall), y: va.y - ny * rOff(wall) } };
+    const ec = jd?.end ?? { left: { x: vb.x + nx * lOff(wall), y: vb.y + ny * lOff(wall) }, right: { x: vb.x - nx * rOff(wall), y: vb.y - ny * rOff(wall) } };
+
+    const lo = lOff(wall), ro = rOff(wall);
+    const leftAt = (t: number): Pt => ({ x: va.x + ux * t + nx * lo, y: va.y + uy * t + ny * lo });
+    const rightAt = (t: number): Pt => ({ x: va.x + ux * t - nx * ro, y: va.y + uy * t - ny * ro });
+
+    // Handle holes within the wall segments (look up from record)
+    const wallHoles = wall.holes
+        .map(hid => allHoles?.[hid])
+        .filter((h): h is Hole => !!h)
+        .sort((a, b) => a.offset - b.offset)
+        .filter(h => h.offset - h.properties.width.length / 2 >= 0 && h.offset + h.properties.width.length / 2 <= len);
+
+    const segs: { t1: number; t2: number }[] = [];
+    const EPS = 0.1;
+    let cur = 0;
+    for (const h of wallHoles) {
+        if (h.offset - h.properties.width.length / 2 > cur + 0.1) {
+            segs.push({ t1: cur, t2: h.offset - h.properties.width.length / 2 });
+        }
+        cur = h.offset + h.properties.width.length / 2;
+    }
+    if (cur < len - EPS) segs.push({ t1: cur, t2: len });
+
+    const chunks = segs.map(({ t1, t2 }) => {
+        const p1L = t1 === 0 ? sc.left : leftAt(t1);
+        const p1R = t1 === 0 ? sc.right : rightAt(t1);
+        const p2L = t2 === len ? ec.left : leftAt(t2);
+        const p2R = t2 === len ? ec.right : rightAt(t2);
+
+        return {
+            pts: [p1L.x, p1L.y, p2L.x, p2L.y, p2R.x, p2R.y, p1R.x, p1R.y]
+        };
+    });
+
+    const angle = Math.atan2(uy, ux);
+    return {
+        chunks,
+        holes: wallHoles.map(h => ({
+            id: h.id, type: h.type as any, angle, width: h.properties.width.length,
+            hinge: leftAt(h.offset - h.properties.width.length / 2),
+            topL: leftAt(h.offset - h.properties.width.length / 2),
+            topR: leftAt(h.offset + h.properties.width.length / 2),
+            botL: rightAt(h.offset - h.properties.width.length / 2),
+            botR: rightAt(h.offset + h.properties.width.length / 2)
+        }))
+    };
+}
+
+export function computeHolePoints(wall: Wall, vertices: Record<string, Vertex>, offset: number, width: number) {
+    const va = vertices[wall.vertices[0]], vb = vertices[wall.vertices[1]];
+    if (!va || !vb) return null;
+    const { ux, uy, nx, ny } = wallDir(va, vb);
+    const lo = lOff(wall), ro = rOff(wall);
+
+    const leftAt = (t: number): Pt => ({ x: va.x + ux * t + nx * lo, y: va.y + uy * t + ny * lo });
+    const rightAt = (t: number): Pt => ({ x: va.x + ux * t - nx * ro, y: va.y + uy * t - ny * ro });
+
+    return {
+        topL: leftAt(offset - width / 2),
+        topR: leftAt(offset + width / 2),
+        botL: rightAt(offset - width / 2),
+        botR: rightAt(offset + width / 2),
+        hinge: leftAt(offset - width / 2),
+        angle: Math.atan2(uy, ux)
+    };
+}
+
+export function validateHolePlacement(wallLen: number, wallHoles: string[], offset: number, width: number, allHoles: Record<string, Hole>) {
+    const halfWidth = width / 2;
+    const start = offset - halfWidth;
+    const end = offset + halfWidth;
+
+    // 1. Boundary check
+    if (start < 0 || end > wallLen) return false;
+
+    // 2. Overlap check
+    for (const hid of wallHoles) {
+        const h = allHoles[hid];
+        if (!h) continue;
+        const hHalf = h.properties.width.length / 2;
+        const hStart = h.offset - hHalf;
+        const hEnd = h.offset + hHalf;
+
+        // Check intersection of [start, end] and [hStart, hEnd]
+        if (start < hEnd && end > hStart) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+export function checkItemOverlap(
+    x: number, y: number, rotation: number, width: number, depth: number,
+    floor: Floor,
+    candidateWalls?: Wall[]
+): boolean {
+    const halfW = width / 2;
+    const halfD = depth / 2;
+
+    const corners = [
+        { x: -halfW, y: -halfD },
+        { x: halfW, y: -halfD },
+        { x: halfW, y: halfD },
+        { x: -halfW, y: halfD }
+    ].map(p => {
+        const cos = Math.cos(rotation);
+        const sin = Math.sin(rotation);
+        return {
+            x: x + p.x * cos - p.y * sin,
+            y: y + p.x * sin + p.y * cos
+        };
+    });
+
+    const TEST_POINTS = [...corners, { x, y }];
+
+    // Use pre-filtered candidate walls if provided by a spatial index query,
+    // otherwise fall back to full O(n) scan (backward compat).
+    const walls = candidateWalls ?? Object.values(floor.walls);
+
+    for (const wall of walls) {
+        const va = floor.vertices[wall.vertices[0]];
+        const vb = floor.vertices[wall.vertices[1]];
+        if (!va || !vb) continue;
+
+        const thick = wall.properties.thickness.length;
+        const halfThick = thick / 2;
+
+        for (const p of TEST_POINTS) {
+            const dist = distToSegment(p, va, vb);
+            if (dist < halfThick - 0.1) return true; // Overlap detected
+        }
+    }
+
+    return false;
+}
+
+function distToSegment(p: Pt, v: Pt, w: Pt) {
+    const l2 = (v.x - w.x) ** 2 + (v.y - w.y) ** 2;
+    if (l2 === 0) return Math.sqrt((p.x - v.x) ** 2 + (p.y - v.y) ** 2);
+    let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+    t = Math.max(0, Math.min(1, t));
+    return Math.sqrt((p.x - (v.x + t * (w.x - v.x))) ** 2 + (p.y - (v.y + t * (w.y - v.y))) ** 2);
+}
+
+import { snapToWallLine } from './snapping';
+
+export function computeItemSnapping(
+    rawX: number, rawY: number, rotation: number, depth: number,
+    floor: Floor,
+    wallMounted: boolean = false,
+    candidateWalls?: Wall[]
+) {
+    let bestSnap = { x: rawX, y: rawY, rotation, wallId: null as string | null };
+    let minD = wallMounted ? 500 : 200; // Snap range
+
+    // Use pre-filtered candidate walls from a spatial index query when available.
+    const walls = candidateWalls ?? Object.values(floor.walls);
+
+    for (const wall of walls) {
+        const va = floor.vertices[wall.vertices[0]];
+        const vb = floor.vertices[wall.vertices[1]];
+        if (!va || !vb) continue;
+
+        const snap = snapToWallLine({ x: rawX, y: rawY }, wall, floor.vertices);
+        if (snap) {
+            const d = Math.sqrt((snap.x - rawX) ** 2 + (snap.y - rawY) ** 2);
+            if (d < minD) {
+                minD = d;
+                const thick = wall.properties.thickness.length;
+                const wallAngle = Math.atan2(vb.y - va.y, vb.x - va.x);
+
+                const nx = -(vb.y - va.y) / snap.wallLen;
+                const ny = (vb.x - va.x) / snap.wallLen;
+
+                const dot = (rawX - snap.x) * nx + (rawY - snap.y) * ny;
+                const side = dot > 0 ? 1 : -1;
+
+                bestSnap.x = snap.x + nx * side * (thick / 2 + depth / 2);
+                bestSnap.y = snap.y + ny * side * (thick / 2 + depth / 2);
+
+                bestSnap.rotation = wallAngle + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
+                bestSnap.wallId = wall.id;
+            }
+        }
+    }
+
+    return bestSnap;
+}

@@ -1,0 +1,115 @@
+import type { Wall, Vertex, Area, Hole, Item } from '../../../core/models/Scene';
+
+// ─── Inbound (Main → Worker) ──────────────────────────────────────────────────
+export type WorkerMessageType =
+    | 'INIT'
+    | 'DOM_EVENT'
+    | 'PATCH_FLOOR'    // replaces STATE_SYNC — delta only
+    | 'PATCH_UI'       // tool / zoom / pan / theme updates (separate from floor)
+    | 'RESIZE'
+    | 'DRAW_START'
+    | 'CANCEL_DRAW';
+
+// ─── Outbound (Worker → Main) ─────────────────────────────────────────────────
+export type WorkerOutboundType =
+    | 'COMMIT_WALL'         // replaces COMMIT_WALL_SEGMENT — triggered on pointerdown only
+    | 'COMMIT_HOLE'
+    | 'COMMIT_ITEM'
+    | 'COMMIT_PAN'
+    | 'COMMIT_ZOOM'
+    | 'COMMIT_VERTEX_MOVE'
+    | 'SELECT_ENTITY'
+    | 'CLEAR_SELECTION'
+    | 'CANCEL_DRAW';        // right-click cancel signal to main thread
+
+// ─── Shared ───────────────────────────────────────────────────────────────────
+export interface WorkerMessage {
+    type: WorkerMessageType;
+    payload?: any;
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+export interface InitPayload {
+    canvas: OffscreenCanvas;
+    width: number;
+    height: number;
+    resolution: number;
+    theme: 'dark' | 'light';
+    zoom?: number;
+    panX?: number;
+    panY?: number;
+}
+
+// ─── DOM Events ───────────────────────────────────────────────────────────────
+export interface DomEventPayload {
+    type: string;
+    clientX: number;
+    clientY: number;
+    deltaY?: number;
+    button?: number;
+    pointerId?: number;
+    shiftKey?: boolean;
+    ctrlKey?: boolean;
+    altKey?: boolean;
+}
+
+// ─── Delta Patches (Main → Worker) ───────────────────────────────────────────
+/**
+ * PatchFloorPayload: only the entities that actually changed.
+ * The worker merges this into its local floor copy.
+ * Geometry (computeJoins) is only rerun if walls/vertices changed.
+ */
+export interface PatchFloorPayload {
+    walls?: Record<string, Wall>;
+    vertices?: Record<string, Vertex>;
+    areas?: Record<string, Area>;
+    holes?: Record<string, Hole>;
+    items?: Record<string, Item>;
+    /** IDs of entities that were deleted in this mutation */
+    removed?: {
+        walls?: string[];
+        vertices?: string[];
+        areas?: string[];
+        holes?: string[];
+        items?: string[];
+    };
+}
+
+/**
+ * PatchUIPayload: lightweight tool/settings update.
+ * Does NOT trigger a full renderAll — only renderOverlay where needed.
+ */
+export interface PatchUIPayload {
+    tool?: string;
+    selectedId?: string | null;
+    selectedType?: string | null;
+    gridVisible?: boolean;
+    snapToGrid?: boolean;
+    snapToVertex?: boolean;
+    showDimensions?: boolean;
+    theme?: 'dark' | 'light';
+    unit?: string;
+    zoom?: number;
+    panX?: number;
+    panY?: number;
+}
+
+// ─── Legacy (kept for type compat — remove after full migration) ──────────────
+export interface StateSyncPayload {
+    floor: any;
+    joins: any;
+    ui: PatchUIPayload & {
+        tool: string;
+        selectedId: string | null;
+        selectedType: string | null;
+        gridVisible: boolean;
+        snapToGrid: boolean;
+        snapToVertex: boolean;
+        showDimensions: boolean;
+        zoom: number;
+        panX: number;
+        panY: number;
+        theme: 'dark' | 'light';
+        unit: string;
+    };
+}

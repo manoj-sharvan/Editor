@@ -1,0 +1,157 @@
+import { create } from 'zustand';
+import { type Unit } from '../core/utils/units';
+import type { AssetLightMeta } from '../renderer/3d/components/LightingManager';
+
+export type Tool2D = 'select' | 'wall' | 'area' | 'door' | 'window' | 'item' | 'measure' | 'pan' | 'erase';
+export type SelectionType = 'vertex' | 'wall' | 'area' | 'item' | 'face' | null;
+export type ThemeMode = 'dark' | 'light';
+export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
+export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
+
+interface UIStore {
+    viewMode: '2d' | '3d';
+    interactionMode3D: InteractionMode3D;
+    performanceMode: PerformanceMode;
+    theme: ThemeMode;
+    lightingMode: 'day' | 'night';
+    unit: Unit;
+    tool: Tool2D;
+    selectedId: string | null;
+    selectedType: SelectionType;
+    selectedFace: 'left' | 'right' | null;
+    gridVisible: boolean;
+    snapToGrid: boolean;
+    snapToVertex: boolean;
+    showDimensions: boolean;
+    zoom: number;
+    panX: number;
+    panY: number;
+
+    defaultWallThickness: number;
+    defaultWallHeight: number;
+    defaultWallColor: string;
+
+    wallTransparency: boolean;
+    hideCeilingFromAbove: boolean;
+    showFloorList: boolean;
+    showFurnitureCatalog: boolean;
+
+    previewHole: {
+        wallId: string | null;
+        offset: number;
+        valid: boolean;
+        type: 'door' | 'window';
+        width: number;
+        height: number;
+        thickness: number;
+        angle: number;
+        wallLen: number;
+    } | null;
+
+    previewItem: {
+        x: number;
+        y: number;
+        rotation: number;
+        width: number;
+        depth: number;
+        height: number;
+        altitude: number;
+        mounting_type?: string;
+        assetId?: string;
+        valid: boolean;
+        asset_urls?: {
+            SVG_URL?: string | null;
+            GLB_File_URL: string | null;
+        }
+    } | null;
+
+    // Asset Light metadata (serializable, no THREE objects)
+    assetLightMetas: AssetLightMeta[];
+
+    // Actions
+    setViewMode: (m: '2d' | '3d') => void;
+    setInteractionMode3D: (m: InteractionMode3D) => void;
+    setPerformanceMode: (m: PerformanceMode) => void;
+    setTheme: (t: ThemeMode) => void;
+    toggleTheme: () => void;
+    toggleLightingMode: () => void;
+    setUnit: (u: Unit) => void;
+    setTool: (t: Tool2D) => void;
+    select: (type: SelectionType, id: string | null) => void;
+    selectFace: (id: string | null, face: 'left' | 'right' | null) => void;
+    clearSelection: () => void;
+    toggleGrid: () => void;
+    toggleSnapGrid: () => void;
+    toggleSnapVertex: () => void;
+    toggleDimensions: () => void;
+    toggleWallTransparency: () => void;
+    toggleCeilingHideFromAbove: () => void;
+    toggleFloorList: () => void;
+    toggleFurnitureCatalog: () => void;
+    setZoom: (z: number) => void;
+    setPan: (x: number, y: number) => void;
+    setDefaultWallThickness: (v: number) => void;
+    setDefaultWallHeight: (v: number) => void;
+    setDefaultWallColor: (v: string) => void;
+    setPreviewHole: (p: UIStore['previewHole']) => void;
+    setPreviewItem: (p: UIStore['previewItem']) => void;
+    setAssetLightMetas: (metas: AssetLightMeta[]) => void;
+}
+
+export const useUIStore = create<UIStore>((set) => ({
+    viewMode: '2d',
+    interactionMode3D: 'EDIT',
+    performanceMode: 'BALANCED',
+    theme: 'light',
+    lightingMode: 'day',
+    unit: 'mm',
+    tool: 'select',
+    selectedId: null,
+    selectedType: null,
+    selectedFace: null,
+    gridVisible: true,
+    snapToGrid: true,
+    snapToVertex: true,
+    showDimensions: true,
+    zoom: 0.5,
+    panX: 0,
+    panY: 0,
+    defaultWallThickness: 228.6,
+    defaultWallHeight: 3048,
+    defaultWallColor: '#b0bec5',
+    wallTransparency: false,
+    hideCeilingFromAbove: true,
+    showFloorList: true,
+    showFurnitureCatalog: true,
+    previewHole: null,
+    previewItem: null,
+    assetLightMetas: [],
+
+    setViewMode: (m) => set({ viewMode: m }),
+    setInteractionMode3D: (m) => set({ interactionMode3D: m }),
+    setPerformanceMode: (m) => set({ performanceMode: m }),
+    setTheme: (t) => set({ theme: t }),
+    toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
+    toggleLightingMode: () => set((s) => ({ lightingMode: s.lightingMode === 'day' ? 'night' : 'day' })),
+    setUnit: (u) => set({ unit: u }),
+    setTool: (t) => set({ tool: t, previewHole: null, previewItem: null }),
+    select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null }),
+    selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face }),
+    clearSelection: () => set({ selectedId: null, selectedType: null, selectedFace: null }),
+    toggleGrid: () => set((s) => ({ gridVisible: !s.gridVisible })),
+    toggleSnapGrid: () => set((s) => ({ snapToGrid: !s.snapToGrid })),
+    toggleSnapVertex: () => set((s) => ({ snapToVertex: !s.snapToVertex })),
+    toggleDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
+    toggleWallTransparency: () => set((s) => ({ wallTransparency: !s.wallTransparency })),
+    toggleCeilingHideFromAbove: () => set((s) => ({ hideCeilingFromAbove: !s.hideCeilingFromAbove })),
+    toggleFloorList: () => set((s) => ({ showFloorList: !s.showFloorList })),
+    toggleFurnitureCatalog: () => set((s) => ({ showFurnitureCatalog: !s.showFurnitureCatalog })),
+    setZoom: (z) => set({ zoom: Math.min(Math.max(z, 0.05), 8) }),
+    setPan: (x, y) => set({ panX: x, panY: y }),
+    setDefaultWallThickness: (v) => set({ defaultWallThickness: v }),
+    setDefaultWallHeight: (v) => set({ defaultWallHeight: v }),
+    setDefaultWallColor: (v) => set({ defaultWallColor: v }),
+    setPreviewHole: (p) => set({ previewHole: p }),
+    setPreviewItem: (p) => set({ previewItem: p }),
+    setAssetLightMetas: (metas) => set({ assetLightMetas: metas }),
+}));

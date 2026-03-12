@@ -1,0 +1,283 @@
+import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
+import * as THREE from 'three';
+import { Canvas, useThree, useFrame } from '@react-three/fiber';
+import {
+    OrbitControls,
+    GizmoHelper,
+    GizmoViewport,
+    Grid,
+    // Stats,
+} from '@react-three/drei';
+
+import { useSceneStore } from '../../../store/sceneStore';
+import { useUIStore } from '../../../store/uiStore';
+import { useShallow } from 'zustand/react/shallow';
+
+import { Wall3D } from '../components/Wall3D';
+import { Area3D } from '../components/Area3D';
+import { Player3D } from '../components/Player3D';
+import { Items3D } from '../components/Items3D';
+import { HolePreview3D } from '../components/HolePreview3D';
+import { ItemPreview3D } from '../components/ItemPreview3D';
+import LightingManager from '../components/LightingManager';
+import { SceneErrorBoundary } from '../../../components/SceneErrorBoundary';
+
+/**
+ * ⚡ FrameGate: Pauses render during mode transitions (not lighting — that uses smooth lerp)
+ */
+const FrameGate: React.FC<{ mode: string }> = ({ mode }) => {
+    const { gl } = useThree();
+    const renderingRef = useRef(true);
+    const prevModeRef = useRef(mode);
+
+    useEffect(() => {
+        if (mode !== prevModeRef.current) {
+            renderingRef.current = false;
+            prevModeRef.current = mode;
+            const raf = requestAnimationFrame(() => { renderingRef.current = true; });
+            return () => cancelAnimationFrame(raf);
+        }
+    }, [mode]);
+
+    useFrame(() => {
+        if (!renderingRef.current) gl.clear();
+    }, -1);
+
+    return null;
+};
+
+const Prewarm: React.FC = () => {
+    const { gl, scene, camera } = useThree();
+    useEffect(() => {
+        gl.compile(scene, camera);
+    }, [gl, scene, camera]);
+    return null;
+};
+
+/**
+ * ⚡ BgTransition: Smoothly lerps background color between day ↔ night
+ */
+const _dayColor = new THREE.Color();
+const _nightColor = new THREE.Color();
+const _currentBg = new THREE.Color();
+
+const BgTransition: React.FC<{ dayColor: string; nightColor: string; lightingMode: 'day' | 'night' }> = ({ dayColor, nightColor, lightingMode }) => {
+    const { scene } = useThree();
+    const tRef = useRef(lightingMode === 'night' ? 1 : 0);
+
+    useFrame((_, delta) => {
+        const target = lightingMode === 'night' ? 1 : 0;
+        const t = THREE.MathUtils.lerp(tRef.current, target, Math.min(1, 3.0 * delta));
+        tRef.current = t;
+
+        _dayColor.set(dayColor);
+        _nightColor.set(nightColor);
+        _currentBg.lerpColors(_dayColor, _nightColor, t);
+        scene.background = _currentBg;
+    });
+
+    return null;
+};
+
+/**
+ * ⚡ MemoizedWalls: Prevents re-render of all walls when only mode changes.
+ * Walls don't need to know about interactionMode3D for GEOMETRY — only for click handlers.
+ */
+const MemoizedStaticGroup = React.memo<{
+    wallIds: string[];
+    areaIds: string[];
+}>(({ wallIds, areaIds }) => {
+    return (
+        <group name="static">
+            {areaIds.map((id) => (
+                <SceneErrorBoundary key={id} name={`Area-${id}`}>
+                    <Area3D areaId={id} />
+                </SceneErrorBoundary>
+            ))}
+
+            {wallIds.map((id) => (
+                <SceneErrorBoundary key={id} name={`Wall-${id}`}>
+                    <Wall3D wallId={id} />
+                </SceneErrorBoundary>
+            ))}
+        </group>
+    );
+});
+
+export const Scene3D: React.FC = () => {
+    // 🎯 GRANULAR SELECTORS
+    const wallIds = useSceneStore(useShallow((s) => Object.keys(s.activeFloor.walls)));
+    const areaIds = useSceneStore(useShallow((s) => Object.keys(s.activeFloor.areas)));
+
+    // UI Selectors (Individual fields)
+    const clearSelection = useUIStore((s) => s.clearSelection);
+    const theme = useUIStore((s) => s.theme);
+    const interactionMode3D = useUIStore((s) => s.interactionMode3D);
+    const viewMode = useUIStore((s) => s.viewMode);
+    const performanceMode = useUIStore((s) => s.performanceMode);
+    const lightingMode = useUIStore((s) => s.lightingMode);
+    const assetLightMetas = useUIStore((s) => s.assetLightMetas);
+
+    const orbitRef = useRef<any>(null);
+    const cameraRef = useRef<THREE.PerspectiveCamera>(null);
+
+    // Light Theme specific colors
+    const nightBg = '#0b1020';
+    const dayBg = theme === 'dark' ? '#080c18' : '#f8fafc'; // Matches --bg-deep
+    const bgColor = lightingMode === 'night' ? nightBg : dayBg;
+
+    const [isLightTransitioning, setIsLightTransitioning] = useState(false);
+    const handleTransitionChange = useCallback((transitioning: boolean) => {
+        setIsLightTransitioning(transitioning);
+    }, []);
+
+    const gridMajor = theme === 'dark' ? '#003344' : '#cbd5e0';
+    const gridMinor = theme === 'dark' ? '#1a2a3a' : '#f1f5f9';
+
+    const isLow = performanceMode === 'LOW';
+    const isEditMode = interactionMode3D === 'EDIT';
+
+    // ⚡ EDIT mode: lower DPR since overhead view doesn't need pixel-perfect rendering
+    // WALK/RENDER: higher DPR for quality
+    const dpr: [number, number] = isLow
+        ? [0.7, 1]
+        : isEditMode ? [1, 1] : [1, 1.5];
+
+    // ⚡ Stable GL config — DON'T change toneMapping on mode switch (causes WebGL reconfig!)
+    const glConfig = useMemo(() => ({
+        antialias: !isLow,
+        powerPreference: 'high-performance' as const,
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 1.1,
+    }), [isLow]);
+
+    useEffect(() => {
+        if (!cameraRef.current) return;
+        cameraRef.current.fov = interactionMode3D === 'WALK' ? 60 : 50;
+        cameraRef.current.updateProjectionMatrix();
+    }, [interactionMode3D]);
+
+    const handleClearClick = useCallback((e: any) => {
+        e.stopPropagation();
+        clearSelection();
+    }, [clearSelection]);
+
+    return (
+        <div className="canvas-container" style={{ width: '100%', height: '100%' }}>
+            <Canvas
+                frameloop={viewMode === '3d' ? 'always' : 'never'}
+                shadows={isEditMode ? false : 'percentage'}
+                dpr={dpr}
+                gl={glConfig}
+                camera={{
+                    position: [7, 5, 7],
+                    near: 0.1,
+                    far: 500,
+                    fov: 50,
+                }}
+                onCreated={({ camera }) => {
+                    cameraRef.current = camera as THREE.PerspectiveCamera;
+                }}
+            >
+                <Prewarm />
+                {/* {import.meta.env.DEV && <Stats className="fps-stats" />} */}
+                <FrameGate mode={interactionMode3D} />
+                <BgTransition dayColor={dayBg} nightColor={nightBg} lightingMode={lightingMode} />
+
+                <LightingManager
+                    mode={interactionMode3D}
+                    lightingMode={lightingMode}
+                    quality={isLow ? 'LOW' : 'HIGH'}
+                    assetLightMetas={assetLightMetas}
+                    onTransitionChange={handleTransitionChange}
+                />
+
+                <Grid
+                    visible={interactionMode3D === 'EDIT'}
+                    args={[80, 80]}
+                    cellSize={1}
+                    sectionSize={5}
+                    cellColor={gridMinor}
+                    sectionColor={gridMajor}
+                    fadeDistance={50}
+                    fadeStrength={1.5}
+                    infiniteGrid
+                />
+
+                <MemoizedStaticGroup wallIds={wallIds} areaIds={areaIds} />
+
+                <group name="dynamic">
+                    <Items3D />
+                </group>
+
+                <group name="preview">
+                    <HolePreview3D />
+                    <ItemPreview3D />
+                </group>
+
+                <mesh visible={interactionMode3D === 'PANORAMA'} scale={[-1, 1, 1]}>
+                    <sphereGeometry args={[80, 48, 48]} />
+                    <meshBasicMaterial color={bgColor} side={THREE.BackSide} />
+                </mesh>
+
+                <OrbitControls
+                    ref={orbitRef}
+                    makeDefault
+                    enabled={interactionMode3D === 'EDIT' || interactionMode3D === 'RENDER'}
+                    enableDamping
+                    dampingFactor={0.06}
+                />
+
+                <Player3D
+                    enabled={interactionMode3D === 'WALK' || interactionMode3D === 'PANORAMA'}
+                    isStatic={interactionMode3D === 'PANORAMA'}
+                />
+
+                <GizmoHelper alignment="bottom-right" margin={[60, 60]}>
+                    <GizmoViewport
+                        axisColors={['#ff3b30', '#34c759', '#29b0a1']} // Red, Green, Teal (Z axis)
+                        labelColor="white"
+                    />
+                </GizmoHelper>
+
+                <mesh
+                    visible={interactionMode3D === 'EDIT'}
+                    rotation={[-Math.PI / 2, 0, 0]}
+                    position={[0, -0.01, 0]}
+                    onClick={handleClearClick}
+                >
+                    <planeGeometry args={[100, 100]} />
+                    <meshBasicMaterial transparent opacity={0} />
+                </mesh>
+            </Canvas>
+
+            {/* 🌗 Transition overlay */}
+            {isLightTransitioning && (
+                <div style={{
+                    position: 'absolute',
+                    top: 0, left: 0, right: 0, bottom: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: lightingMode === 'night'
+                        ? 'rgba(0,0,0,0.3)'
+                        : 'rgba(255,255,255,0.15)',
+                    pointerEvents: 'none',
+                    transition: 'opacity 0.3s ease',
+                    zIndex: 10,
+                }}>
+                    <div style={{
+                        color: lightingMode === 'night' ? '#6ea8fe' : '#ffc107',
+                        fontSize: '14px',
+                        fontFamily: 'system-ui, sans-serif',
+                        fontWeight: 500,
+                        letterSpacing: '0.5px',
+                        opacity: 0.8,
+                    }}>
+                        {lightingMode === 'night' ? '🌙 Switching to Night...' : '☀️ Switching to Day...'}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
