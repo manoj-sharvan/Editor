@@ -1,7 +1,7 @@
 import type { Vertex, Floor, Wall } from '../models/Scene';
 import { dist } from '../utils/math';
 
-export type SnapType = 'vertex' | 'midpoint' | 'edge-center' | 'edge-left' | 'edge-right' | 'grid' | 'none';
+export type SnapType = 'vertex' | 'midpoint' | 'edge-center' | 'edge-left' | 'edge-right' | 'extension-x' | 'extension-y' | 'grid' | 'none';
 
 export interface SnapGuide {
     type: SnapType;
@@ -63,16 +63,84 @@ export function snapPoint(
 ): SnapResult {
     const threshold = 16 / zoom;
 
-    // 1. Vertex snap (endpoint snap)
+    // 1. Vertex snap (endpoint snap) & Magnetic Extension Snap
     if (snapVertex) {
         let nearest: Vertex | null = null;
         let nearestD = threshold;
+        
+        let nearestExtX: Vertex | null = null;
+        let nearestExtXD = threshold;
+        
+        let nearestExtY: Vertex | null = null;
+        let nearestExtYD = threshold;
+
         for (const v of Object.values(floor.vertices)) {
             if (excludeIds?.includes(v.id)) continue;
+            
+            // Exact vertex distance
             const d = dist(raw, v);
             if (d < nearestD) { nearestD = d; nearest = v; }
+            
+            // X-axis alignment (vertical line from vertex v to raw y)
+            const dx = Math.abs(raw.x - v.x);
+            if (dx < nearestExtXD && d > threshold) { // Don't trigger extension if we're basically AT the vertex
+                nearestExtXD = dx;
+                nearestExtX = v;
+            }
+            
+            // Y-axis alignment (horizontal line from vertex v to raw x)
+            const dy = Math.abs(raw.y - v.y);
+            if (dy < nearestExtYD && d > threshold) {
+                nearestExtYD = dy;
+                nearestExtY = v;
+            }
         }
-        if (nearest) return { x: nearest.x, y: nearest.y, snappedVertexId: nearest.id };
+        
+        // Prioritize exact vertex snap over extension
+        if (nearest && nearestD < threshold) {
+             return { x: nearest.x, y: nearest.y, snappedVertexId: nearest.id };
+        }
+        
+        // If no exact vertex snap, try extending from a nearby axis
+        if (nearestExtX && nearestExtY && nearestExtXD < threshold && nearestExtYD < threshold) {
+            // Snapped to both X and Y extensions of two different (or same) vertices
+            // A precise corner intersection of two magnetic lines
+            return {
+                x: nearestExtX.x,
+                y: nearestExtY.y,
+                guide: {
+                    type: 'extension-x', // Dual-guide representation isn't fully robust in single guide obj, so pick closest 
+                    wallId: '',
+                    start: { x: nearestExtX.x, y: nearestExtX.y },
+                    end: { x: nearestExtX.x, y: nearestExtY.y },
+                    point: { x: nearestExtX.x, y: nearestExtY.y }
+                }
+            };
+        } else if (nearestExtX && nearestExtXD < threshold) { // Vertical magnetic guide
+            return {
+                x: nearestExtX.x,
+                y: raw.y,
+                guide: {
+                    type: 'extension-x',
+                    wallId: '', // extensions don't belong to a wall
+                    start: { x: nearestExtX.x, y: nearestExtX.y },
+                    end: { x: nearestExtX.x, y: raw.y },
+                    point: { x: nearestExtX.x, y: raw.y }
+                }
+            };
+        } else if (nearestExtY && nearestExtYD < threshold) { // Horizontal magnetic guide
+            return {
+                x: raw.x,
+                y: nearestExtY.y,
+                guide: {
+                    type: 'extension-y',
+                    wallId: '',
+                    start: { x: nearestExtY.x, y: nearestExtY.y },
+                    end: { x: raw.x, y: nearestExtY.y },
+                    point: { x: raw.x, y: nearestExtY.y }
+                }
+            };
+        }
     }
 
     // Use pre-filtered walls from the spatial index when provided.

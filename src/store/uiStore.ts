@@ -35,6 +35,7 @@ interface UIStore {
     hideCeilingFromAbove: boolean;
     showFloorList: boolean;
     showFurnitureCatalog: boolean;
+    rightPanelOpen: boolean;
 
     previewHole: {
         wallId: string | null;
@@ -88,6 +89,7 @@ interface UIStore {
     toggleCeilingHideFromAbove: () => void;
     toggleFloorList: () => void;
     toggleFurnitureCatalog: () => void;
+    toggleRightPanel: () => void;
     setZoom: (z: number) => void;
     setPan: (x: number, y: number) => void;
     setDefaultWallThickness: (v: number) => void;
@@ -123,6 +125,7 @@ export const useUIStore = create<UIStore>((set) => ({
     hideCeilingFromAbove: true,
     showFloorList: true,
     showFurnitureCatalog: true,
+    rightPanelOpen: false,
     previewHole: null,
     previewItem: null,
     assetLightMetas: [],
@@ -135,8 +138,8 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleLightingMode: () => set((s) => ({ lightingMode: s.lightingMode === 'day' ? 'night' : 'day' })),
     setUnit: (u) => set({ unit: u }),
     setTool: (t) => set({ tool: t, previewHole: null, previewItem: null }),
-    select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null }),
-    selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face }),
+    select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null, ...(id ? { rightPanelOpen: true } : {}) }),
+    selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face, ...(id ? { rightPanelOpen: true } : {}) }),
     clearSelection: () => set({ selectedId: null, selectedType: null, selectedFace: null }),
     toggleGrid: () => set((s) => ({ gridVisible: !s.gridVisible })),
     toggleSnapGrid: () => set((s) => ({ snapToGrid: !s.snapToGrid })),
@@ -146,6 +149,7 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleCeilingHideFromAbove: () => set((s) => ({ hideCeilingFromAbove: !s.hideCeilingFromAbove })),
     toggleFloorList: () => set((s) => ({ showFloorList: !s.showFloorList })),
     toggleFurnitureCatalog: () => set((s) => ({ showFurnitureCatalog: !s.showFurnitureCatalog })),
+    toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
     setZoom: (z) => set({ zoom: Math.min(Math.max(z, 0.05), 8) }),
     setPan: (x, y) => set({ panX: x, panY: y }),
     setDefaultWallThickness: (v) => set({ defaultWallThickness: v }),

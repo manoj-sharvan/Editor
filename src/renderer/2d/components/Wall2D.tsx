@@ -1,5 +1,5 @@
-import { Graphics, Text, TextStyle } from 'pixi.js';
-import type { Wall, Vertex } from '../../../core/models/Scene';
+import { Graphics, Text, TextStyle, Container } from 'pixi.js';
+import type { Wall, Vertex, Area } from '../../../core/models/Scene';
 import { computeWallRender } from '../../../core/geometry/wallGeometry';
 import type { HoleRender } from '../../../core/geometry/wallGeometry';
 import { drawHole2D } from './Hole2D';
@@ -24,8 +24,14 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
     const { wall, vertices, allWalls, joins, allHoles, isSelected, zoom } = params;
 
     const rd = computeWallRender(wall, vertices, allWalls, joins, allHoles);
-    const fill = isSelected ? 0x1a3a5a : 0x1e2a38;
-    const stroke = isSelected ? 0x00d4ff : 0x546e7a;
+    
+    // Use the wall's material color, default to #1e2a38 if missing
+    const materialColor = wall.outer_properties?.material?.color || '#1e2a38';
+    
+    // In Pixi v8, fill options can accept standard CSS hex strings directly.
+    // If selected, we can keep the same fill but rely on the brightly colored stroke.
+    const fill = materialColor;
+    const stroke = isSelected ? '#00d4ff' : '#546e7a';
     const sw = (isSelected ? 1.5 : 0.8) / zoom;
 
     gfx.clear();
@@ -51,39 +57,211 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
     }
 }
 
-/**
- * Creates or updates the dimension label for a wall.
- */
-export function makeDimensionLabel(): Text {
-    const label = new Text({
-        text: '',
-        style: new TextStyle({
-            fontSize: 10,
-            fill: 0x8899bb,
-            fontFamily: 'JetBrains Mono, monospace',
-        }),
-    });
-    label.alpha = 0.6;
-    return label;
+
+function getMeasurementSide(
+    wall: Wall,
+    areas?: Record<string, Area>
+): null | 'inner' | 'outer' | 'shared' {
+    if (!areas) return null;
+    const sharingAreas = Object.values(areas).filter((a) =>
+        a.vertices.includes(wall.vertices[0]) && a.vertices.includes(wall.vertices[1])
+    );
+
+    if (sharingAreas.length === 0) return null;
+    if (sharingAreas.length > 1) return 'shared';
+    return 'outer';
+}
+
+function createDimSet() {
+    return {
+        lines: new Graphics(),
+        bg: new Graphics(),
+        label: new Text({
+            text: '',
+            style: new TextStyle({ fontSize: 14, fill: 0x333333, fontFamily: 'Nunito, sans-serif', fontWeight: '600' }),
+        })
+    };
+}
+
+export function makeDimensionLabel(): Container {
+    const container = new Container();
+    const set1 = createDimSet();
+    const set2 = createDimSet();
+    set1.label.anchor.set(0.5);
+    set2.label.anchor.set(0.5);
+    
+    container.addChild(set1.lines, set1.bg, set1.label);
+    container.addChild(set2.lines, set2.bg, set2.label);
+    
+    (container as any).set1 = set1;
+    (container as any).set2 = set2;
+    return container;
 }
 
 export function updateDimensionLabel(
-    label: Text,
+    container: Container,
     wall: Wall,
     vertices: Record<string, Vertex>,
+    areas: Record<string, Area>,
     zoom: number,
     unit: Unit
 ): void {
-    const va = vertices[wall.vertices[0]];
-    const vb = vertices[wall.vertices[1]];
-    if (!va || !vb) { label.visible = false; return; }
+    const v0 = vertices[wall.vertices[0]];
+    const v1 = vertices[wall.vertices[1]];
+    if (!v0 || !v1) { container.visible = false; return; }
 
-    const dist = Math.sqrt((vb.x - va.x) ** 2 + (vb.y - va.y) ** 2);
-    label.text = formatDimension(dist, unit);
-    label.style.fontSize = 10 / zoom;
-    label.position.set((va.x + vb.x) / 2, (va.y + vb.y) / 2);
-    label.rotation = Math.atan2(vb.y - va.y, vb.x - va.x);
-    label.anchor.set(0.5, 1);
-    label.pivot.y = 12 / zoom;
-    label.visible = true;
+    const set1 = (container as any).set1;
+    const set2 = (container as any).set2;
+    set1.label.visible = false; set1.lines.clear(); set1.bg.clear();
+    set2.label.visible = false; set2.lines.clear(); set2.bg.clear();
+
+    const dx = v1.x - v0.x;
+    const dy = v1.y - v0.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 5) return;
+
+    let ddx = -dy / len;
+    let ddy = dx / len;
+
+    const measurementSide = getMeasurementSide(wall, areas);
+
+    let innerSign = 1;
+    if (measurementSide) {
+        const wallAreas = Object.values(areas).filter(a =>
+            a.vertices.includes(wall.vertices[0]) && a.vertices.includes(wall.vertices[1])
+        );
+        if (wallAreas.length > 0) {
+            let cx = 0, cy = 0;
+            const areaVerts = wallAreas[0].vertices.map(vid => vertices[vid]);
+            areaVerts.forEach(v => { cx += v.x; cy += v.y; });
+            cx /= areaVerts.length; cy /= areaVerts.length;
+            const mx = (v0.x + v1.x) / 2;
+            const my = (v0.y + v1.y) / 2;
+            const vcx = cx - mx;
+            const vcy = cy - my;
+            const dot = vcx * ddx + vcy * ddy;
+            innerSign = dot > 0 ? 1 : -1;
+        }
+    } else {
+        if (ddy < -0.01 || (Math.abs(ddy) <= 0.01 && ddx < 0)) {
+            ddx = -ddx;
+            ddy = -ddy;
+        }
+    }
+
+    const thickness = wall.properties?.thickness?.length || 20;
+    const halfThick = thickness / 2;
+
+    if (measurementSide) {
+        drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, (halfThick + 40) * innerSign, 0x4A90E2, 0x1565C0, false);
+        drawDimensionLayer(set2, v0, v1, len, ddx, ddy, zoom, unit, (halfThick + 40) * -innerSign, 0x6B8E23, 0x333333, true);
+    } else {
+        drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, halfThick + 60, 0x6B8E23, 0x333333, true);
+    }
+
+    container.visible = true;
 }
+
+function drawDimensionLayer(
+    drawSet: any,
+    v0: Vertex, v1: Vertex,
+    distance: number,
+    ddx: number, ddy: number,
+    zoom: number, unit: Unit,
+    offsetDist: number,
+    lineColor: number, textColor: number, background: boolean
+) {
+    const { lines, bg, label } = drawSet;
+    const distanceStr = formatDimension(distance, unit);
+
+    // Angle along the WALL (parallel to the dimension line), not the perpendicular.
+    // This ensures labels on horizontal walls stay horizontal,
+    // and labels on vertical walls rotate 90° (readable from the right).
+    const wallDx = v1.x - v0.x;
+    const wallDy = v1.y - v0.y;
+    let angle = Math.atan2(wallDy, wallDx);
+    // Keep text right-side up (flip if label would be upside-down)
+    if (angle > Math.PI / 2 || angle < -Math.PI / 2) angle += Math.PI;
+
+    // Perpendicular offset applied to both endpoints
+    const ox = ddx * offsetDist;
+    const oy = ddy * offsetDist;
+
+    // Dimension line endpoints (offset from wall vertices)
+    const p1x = v0.x + ox; const p1y = v0.y + oy;
+    const p2x = v1.x + ox; const p2y = v1.y + oy;
+
+    // Midpoint of the dimension line
+    const midX = (p1x + p2x) / 2;
+    const midY = (p1y + p2y) / 2;
+
+    // Unit vector along the wall  
+    const lnx = (v1.x - v0.x) / distance;
+    const lny = (v1.y - v0.y) / distance;
+
+    // Set label text first so label.width is accurate after layout
+    label.text = distanceStr;
+    label.style.fill = textColor;
+    label.style.fontSize = 13 / zoom;
+    label.style.fontWeight = '600';
+    label.position.set(midX, midY);
+    label.rotation = angle;
+    label.visible = true;
+
+    // Use the label's actual width to compute gap so it's truly centered
+    const halfGap = ((label.width || (distanceStr.length * 5)) + 6) / 2;
+    const gapX = lnx * halfGap;
+    const gapY = lny * halfGap;
+
+
+    // Draw dimension line (with gap for label) — clean open ends, no end ticks
+    lines.beginPath();
+    lines.moveTo(p1x, p1y);
+    lines.lineTo(midX - gapX, midY - gapY);
+    lines.moveTo(midX + gapX, midY + gapY);
+    lines.lineTo(p2x, p2y);
+    lines.stroke({ color: lineColor, width: 1.2 / zoom, alpha: 0.95 });
+
+    // Witness (extension) lines: DASHED from wall vertex corner to the dimension line
+    const extGap = 4 / zoom;   // small gap before the witness line starts
+    const extLen = Math.abs(offsetDist) - extGap;
+    if (extLen > 0) {
+        const dashLen = 4 / zoom;
+        const gapLen  = 3 / zoom;
+
+        const drawDashedLine = (sx: number, sy: number, ex: number, ey: number) => {
+            const segDist = Math.hypot(ex - sx, ey - sy);
+            if (segDist < 0.001) return;
+            const nx = (ex - sx) / segDist;
+            const ny = (ey - sy) / segDist;
+            let p = 0;
+            let drawing = true;
+            lines.moveTo(sx, sy);
+            while (p < segDist) {
+                p += drawing ? dashLen : gapLen;
+                if (p > segDist) p = segDist;
+                const px = sx + nx * p;
+                const py = sy + ny * p;
+                if (drawing) lines.lineTo(px, py); else lines.moveTo(px, py);
+                drawing = !drawing;
+            }
+        };
+
+        lines.beginPath();
+        drawDashedLine(v0.x + ddx * extGap, v0.y + ddy * extGap, p1x, p1y);
+        drawDashedLine(v1.x + ddx * extGap, v1.y + ddy * extGap, p2x, p2y);
+        lines.stroke({ color: lineColor, width: 0.7 / zoom, alpha: 0.6 });
+    }
+
+    // Background pill behind the label
+    if (background) {
+        const tw = (label.width || (distanceStr.length * 7)) / zoom + 8 / zoom;
+        const th = 16 / zoom;
+        bg.position.set(midX, midY);
+        bg.rotation = angle;
+        bg.roundRect(-tw / 2, -th / 2, tw, th, 3 / zoom)
+            .fill({ color: 0xFFFFFF, alpha: 0.95 })
+            .stroke({ color: lineColor, width: 0.5 / zoom });
+    }
+}
+

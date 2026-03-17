@@ -4,7 +4,7 @@ import { v4 as uuid } from 'uuid';
 
 export const areaEngine = {
     recomputeAreas: (floor: Floor) => {
-        const detected = detectRooms(floor.walls, floor.vertices);
+        const detected = detectRooms(floor.walls, floor.vertices, floor.areas);
         const manual = Object.fromEntries(
             Object.entries(floor.areas).filter(([id]) => !id.startsWith('auto_'))
         );

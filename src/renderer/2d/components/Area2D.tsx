@@ -1,4 +1,4 @@
-import { Graphics, Text, TextStyle } from 'pixi.js';
+import { Graphics, Text, TextStyle, Container } from 'pixi.js';
 import type { Area, Vertex } from '../../../core/models/Scene';
 import { centroid } from '../../../core/utils/math';
 
@@ -33,7 +33,6 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
     gfx.closePath();
     gfx.fill({ color: fillColor, alpha: isSelected ? 0.12 : 0.53 });
     gfx.stroke({ color: strokeColor, width: sw });
-
     return true;
 }
 
@@ -41,22 +40,27 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
  * Updates the area label position and text.
  */
 export function updateAreaLabel(
-    label: Text,
+    labelContainer: Container,
     area: Area,
     vertices: Record<string, Vertex>
 ): void {
     const verts = area.vertices.map((vid) => vertices[vid]).filter(Boolean) as Vertex[];
     if (verts.length < 1) return;
+    const nameLabel = labelContainer.children[0] as Text;
+    
     const c = centroid(verts);
-    label.text = area.properties?.label || '';
-    label.position.set(c.x - 20, c.y);
+    nameLabel.text = area.properties?.label || '';
+    nameLabel.position.set(c.x, c.y);
+    nameLabel.anchor.set(0.5);
 }
 
 /**
- * Creates a Text label for an area.
+ * Creates a Container label for an area holding name and dimensions.
  */
-export function makeAreaLabel(zoom: number): Text {
-    const label = new Text({
+export function makeAreaLabel(zoom: number): Container {
+    const container = new Container();
+    
+    const nameLabel = new Text({
         text: '',
         style: new TextStyle({
             fontSize: 14 / zoom,
@@ -64,6 +68,8 @@ export function makeAreaLabel(zoom: number): Text {
             fontFamily: 'Inter, sans-serif',
         }),
     });
-    label.alpha = 0.6;
-    return label;
+    nameLabel.alpha = 0.6;
+    
+    container.addChild(nameLabel);
+    return container;
 }
