@@ -996,7 +996,7 @@ class EditorWorker {
             }
             updateDimensionLabel(
                 entry.label as any, wall, this.activeFloor.vertices, this.activeFloor.areas,
-                this.ui.zoom, this.ui.unit as any
+                this.activeJoins, this.ui.zoom, this.ui.unit as any
             );
         } else if (entry.label) {
             entry.label.destroy();
@@ -1026,6 +1026,7 @@ class EditorWorker {
         entry.gfx.clear();
         drawArea2D(entry.gfx, {
             area, vertices: this.activeFloor.vertices,
+            walls: this.activeFloor.walls,
             isSelected: this.ui.selectedId === id, zoom: this.ui.zoom,
         });
 
