@@ -60,7 +60,8 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
 export function updateAreaLabel(
     labelContainer: Container,
     area: Area,
-    vertices: Record<string, Vertex>
+    vertices: Record<string, Vertex>,
+    areaVis: 'area' | 'length-width'
 ): void {
     const verts = area.vertices.map((vid) => vertices[vid]).filter(Boolean) as Vertex[];
     if (verts.length < 1) return;
@@ -68,7 +69,34 @@ export function updateAreaLabel(
     
     // Uses pole of inaccessibility to guarantee label is inside concave/L-shaped rooms
     const c = findPolygonVisualCenter(verts);
-    nameLabel.text = area.properties?.label || '';
+
+    let textStr = area.properties?.label || '';
+    if (textStr) textStr += '\n';
+
+    if (areaVis === 'area') {
+        // Calculate Shoelace area (in mm², convert to m²)
+        let rawArea = 0;
+        for (let i = 0; i < verts.length; i++) {
+            const j = (i + 1) % verts.length;
+            rawArea += verts[i].x * verts[j].y;
+            rawArea -= verts[j].x * verts[i].y;
+        }
+        const areaSqM = Math.abs(rawArea / 2) / 1_000_000;
+        textStr += `${areaSqM.toFixed(2)} m²`;
+    } else if (areaVis === 'length-width') {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        verts.forEach(v => {
+            if (v.x < minX) minX = v.x;
+            if (v.y < minY) minY = v.y;
+            if (v.x > maxX) maxX = v.x;
+            if (v.y > maxY) maxY = v.y;
+        });
+        const w = (maxX - minX) / 10; // mm -> cm
+        const h = (maxY - minY) / 10;
+        textStr += `${w.toFixed(1)}cm x ${h.toFixed(1)}cm`;
+    }
+
+    nameLabel.text = textStr;
     nameLabel.position.set(c.x, c.y);
     nameLabel.anchor.set(0.5);
 }

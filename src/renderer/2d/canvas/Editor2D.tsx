@@ -86,12 +86,14 @@ export const Editor2D: React.FC = () => {
         panX: uiState.panX,
         panY: uiState.panY,
         theme: uiState.theme,
-        unit: uiState.unit
+        unit: uiState.unit,
+        lineVisibility: uiState.lineVisibility,
+        areaVisibility: uiState.areaVisibility
     }), [
         uiState.tool, uiState.selectedId, uiState.selectedType,
         uiState.gridVisible, uiState.snapToGrid, uiState.snapToVertex,
         uiState.showDimensions, uiState.zoom, uiState.panX, uiState.panY,
-        uiState.theme, uiState.unit
+        uiState.theme, uiState.unit, uiState.lineVisibility, uiState.areaVisibility
     ]);
 
     const { select, clearSelection, setZoom, setPan } = uiState;

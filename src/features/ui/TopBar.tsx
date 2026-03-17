@@ -8,6 +8,7 @@ import {
     Settings, Sun, Moon,
     CloudSun, CloudMoon
 } from 'lucide-react';
+import { SettingsModal } from '../../ui/components/SettingsModal';
 
 // --- Custom Components extracted from ZRealty3DEditor ---
 
@@ -86,6 +87,7 @@ export const TopBar: React.FC = () => {
     const { project, undo, redo, importProject } = useSceneStore();
     const theme = useTheme();
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
 
     const handleModeChange = (val: string) => {
         setViewMode(val.toLowerCase() as '2d' | '3d');
@@ -192,7 +194,7 @@ export const TopBar: React.FC = () => {
                 </Tooltip>
 
                 <Tooltip title="Settings">
-                    <CommonIconButton size="small" sx={{ width: 36, height: 36 }}>
+                    <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={() => setIsSettingsOpen(true)}>
                         <Settings size={18} />
                     </CommonIconButton>
                 </Tooltip>
@@ -241,6 +243,8 @@ export const TopBar: React.FC = () => {
                     </Box>
                 </Tooltip>
             </Box>
+
+            <SettingsModal open={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
         </Box>
     );
 };

@@ -105,7 +105,8 @@ export function updateDimensionLabel(
     areas: Record<string, Area>,
     joins: Map<string, any>,
     zoom: number,
-    unit: Unit
+    unit: Unit,
+    lineVis: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none'
 ): void {
     const v0 = vertices[wall.vertices[0]];
     const v1 = vertices[wall.vertices[1]];
@@ -191,12 +192,27 @@ export function updateDimensionLabel(
         }
     }
 
+    if (lineVis === 'none') {
+        container.visible = false;
+        return;
+    }
+
     if (measurementSide) {
         // Since innerStart and outerStart are ALREADY offset to the wall edges by computeJoins, 
         // we only need to offset by 40, not halfThick + 40.
-        drawDimensionLayer(set1, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 40 * innerSign, 0x4A90E2, 0x1565C0, false);
-        drawDimensionLayer(set2, outerStart, outerEnd, outerDist, ddx, ddy, zoom, unit, 40 * -innerSign, 0x6B8E23, 0x333333, true);
-    } else {
+        if (lineVis === 'both' || lineVis === 'inline-only') {
+            drawDimensionLayer(set1, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 40 * innerSign, 0x4A90E2, 0x1565C0, false);
+        }
+        if (lineVis === 'both' || lineVis === 'outline-only') {
+            drawDimensionLayer(set2, outerStart, outerEnd, outerDist, ddx, ddy, zoom, unit, 40 * -innerSign, 0x6B8E23, 0x333333, true);
+        }
+    } 
+
+    if (lineVis === 'mid') {
+        // Draw standard centerline label directly on top of wall (equivalent to legacy 'mid' setting)
+        drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, 0, 0x6B8E23, 0x333333, true);
+    } else if (!measurementSide && (lineVis === 'both' || lineVis === 'outline-only')) {
+        // Fallback for walls without valid areas (no inner/outer logic), draw single outer label
         drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, halfThick + 60, 0x6B8E23, 0x333333, true);
     }
 

@@ -196,6 +196,8 @@ class EditorWorker {
         panY: 0,
         theme: 'dark',
         unit: 'mm',
+        lineVisibility: 'both',
+        areaVisibility: 'area',
     };
 
     private pixiReady = false;
@@ -376,10 +378,18 @@ class EditorWorker {
         const prevTheme = this.ui.theme;
         const prevGrid = this.ui.gridVisible;
         const prevSelectedId = this.ui.selectedId;
+        const prevLineVis = this.ui.lineVisibility;
+        const prevAreaVis = this.ui.areaVisibility;
 
         Object.assign(this.ui, patch);
 
         if (!this.pixiReady) return;
+
+        // If visibility settings change, we need a full redraw of the elements
+        if (prevLineVis !== this.ui.lineVisibility || prevAreaVis !== this.ui.areaVisibility) {
+            this.renderAll();
+            return;
+        }
 
         // Targeted vertex redraws + immediate light render when selection changed.
         // The vertex highlights are already updated above — no need for a full pool rebuild.
@@ -996,7 +1006,8 @@ class EditorWorker {
             }
             updateDimensionLabel(
                 entry.label as any, wall, this.activeFloor.vertices, this.activeFloor.areas,
-                this.activeJoins, this.ui.zoom, this.ui.unit as any
+                this.activeJoins, this.ui.zoom, this.ui.unit as any,
+                this.ui.lineVisibility
             );
         } else if (entry.label) {
             entry.label.destroy();
@@ -1035,7 +1046,7 @@ class EditorWorker {
             this.areasC.addChild(lbl as any);
             entry.label = lbl as unknown as Container;
         }
-        updateAreaLabel(entry.label as any, area, this.activeFloor.vertices);
+        updateAreaLabel(entry.label as any, area, this.activeFloor.vertices, this.ui.areaVisibility);
     }
 
     private destroyArea(id: string) {
