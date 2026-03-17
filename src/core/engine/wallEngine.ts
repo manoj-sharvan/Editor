@@ -68,18 +68,44 @@ export const wallEngine = {
         const wall = floor.walls[id];
         if (!wall) return;
 
+        // Create a new wall object (so Zustand detects the change via referential equality)
+        const updated = { ...wall };
+
         // Deep merge properties if present
         if (updates.properties) {
-            wall.properties = { ...wall.properties, ...updates.properties };
+            updated.properties = {
+                ...wall.properties,
+                ...updates.properties,
+                // Deep merge nested dimension objects
+                ...(updates.properties.thickness ? { thickness: { ...wall.properties.thickness, ...updates.properties.thickness } } : {}),
+                ...(updates.properties.height ? { height: { ...wall.properties.height, ...updates.properties.height } } : {}),
+            };
         }
         if (updates.inner_properties) {
-            wall.inner_properties = { ...wall.inner_properties, ...updates.inner_properties };
+            updated.inner_properties = {
+                ...wall.inner_properties,
+                ...updates.inner_properties,
+                material: {
+                    ...(wall.inner_properties?.material || {}),
+                    ...(updates.inner_properties?.material || {}),
+                },
+            };
         }
         if (updates.outer_properties) {
-            wall.outer_properties = { ...wall.outer_properties, ...updates.outer_properties };
+            updated.outer_properties = {
+                ...wall.outer_properties,
+                ...updates.outer_properties,
+                material: {
+                    ...(wall.outer_properties?.material || {}),
+                    ...(updates.outer_properties?.material || {}),
+                },
+            };
         }
 
+        // Merge any remaining top-level fields
         const { properties, inner_properties, outer_properties, ...rest } = updates;
-        Object.assign(wall, rest);
+        Object.assign(updated, rest);
+
+        floor.walls[id] = updated;
     },
 };

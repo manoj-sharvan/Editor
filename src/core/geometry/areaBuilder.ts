@@ -72,7 +72,7 @@ function stableId(vertexIds: string[]): string {
 
 const ROOM_COLOURS = ['#112233', '#1a1a3a', '#0d2233', '#192233', '#0a1a2a', '#131a2e', '#1e2a3a', '#0e1f33', '#162030', '#1a2535'];
 
-export function detectRooms(walls: Record<string, Wall>, vertices: Record<string, Vertex>): Record<string, Area> {
+export function detectRooms(walls: Record<string, Wall>, vertices: Record<string, Vertex>, existingAreas: Record<string, Area> = {}): Record<string, Area> {
     const validWalls = Object.values(walls).filter(w => vertices[w.vertices[0]] && vertices[w.vertices[1]]);
     if (validWalls.length < 2) return {};
     const adj = buildAdjacency(Object.fromEntries(validWalls.map(w => [w.id, w])));
@@ -90,32 +90,49 @@ export function detectRooms(walls: Record<string, Wall>, vertices: Record<string
     }
     detected.sort((a, b) => b.area - a.area);
     const result: Record<string, Area> = {};
-    detected.forEach(({ vertexIds }, idx) => {
-        const id = stableId(vertexIds);
-        result[id] = {
-            id,
-            type: 'area',
-            visible: true,
-            selected: false,
-            prototype: 'area',
-            vertices: vertexIds,
-            holes: [],
-            properties: {
-                height: { length: 2800 },
-                type: 'room',
-                label: `Room ${idx + 1}`,
-            },
-            ceiling_properties: {
-                isvisible: true,
-                thickness: 152.4, // 6 inch
-                material: { color: '#ffffff', roughness: 0.8, metalness: 0, mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
-            },
-            floor_properties: {
-                isvisible: true,
-                thickness: 20,
-                material: { color: ROOM_COLOURS[idx % ROOM_COLOURS.length], roughness: 0.8, metalness: 0, mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
+
+    let maxRoomNum = 0;
+    for (const area of Object.values(existingAreas)) {
+        if (area.properties?.label?.startsWith('Room ')) {
+            const num = parseInt(area.properties.label.replace('Room ', ''), 10);
+            if (!isNaN(num) && num > maxRoomNum) {
+                maxRoomNum = num;
             }
-        };
+        }
+    }
+    let nextRoomNum = maxRoomNum + 1;
+    let nextColorIdx = maxRoomNum; // rough approximation for color variation
+
+    detected.forEach(({ vertexIds }) => {
+        const id = stableId(vertexIds);
+        if (existingAreas[id]) {
+            result[id] = existingAreas[id];
+        } else {
+            result[id] = {
+                id,
+                type: 'area',
+                visible: true,
+                selected: false,
+                prototype: 'area',
+                vertices: vertexIds,
+                holes: [],
+                properties: {
+                    height: { length: 2800 },
+                    type: 'room',
+                    label: `Room ${nextRoomNum++}`,
+                },
+                ceiling_properties: {
+                    isvisible: true,
+                    thickness: 152.4, // 6 inch
+                    material: { color: '#ffffff', roughness: 0.8, metalness: 0, mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
+                },
+                floor_properties: {
+                    isvisible: true,
+                    thickness: 20,
+                    material: { color: ROOM_COLOURS[nextColorIdx++ % ROOM_COLOURS.length], roughness: 0.8, metalness: 0, mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
+                }
+            };
+        }
     });
     return result;
 }
