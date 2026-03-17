@@ -92,6 +92,8 @@ export interface PatchUIPayload {
     zoom?: number;
     panX?: number;
     panY?: number;
+    lineVisibility?: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none';
+    areaVisibility?: 'area' | 'length-width';
 }
 
 // ─── Legacy (kept for type compat — remove after full migration) ──────────────

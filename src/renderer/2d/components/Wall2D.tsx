@@ -103,8 +103,10 @@ export function updateDimensionLabel(
     wall: Wall,
     vertices: Record<string, Vertex>,
     areas: Record<string, Area>,
+    joins: Map<string, any>,
     zoom: number,
-    unit: Unit
+    unit: Unit,
+    lineVis: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none'
 ): void {
     const v0 = vertices[wall.vertices[0]];
     const v1 = vertices[wall.vertices[1]];
@@ -152,10 +154,65 @@ export function updateDimensionLabel(
     const thickness = wall.properties?.thickness?.length || 20;
     const halfThick = thickness / 2;
 
+    // Use mitered join corners to calculate true inner/outer lengths
+    const jd = joins.get(wall.id);
+    let innerStart: {x: number, y: number} = v0;
+    let innerEnd: {x: number, y: number} = v1;
+    let outerStart: {x: number, y: number} = v0;
+    let outerEnd: {x: number, y: number} = v1;
+
+    let innerDist = len;
+    let outerDist = len;
+
+    if (jd && measurementSide) {
+        // innerSign positive means inner face is on the RIGHT side of the wallDir vector (v0->v1).
+        // innerSign negative means inner face is on the LEFT side.
+        const leftP0 = jd.start.left;
+        const leftP1 = jd.end.left;
+        const rightP0 = jd.start.right;
+        const rightP1 = jd.end.right;
+
+        const leftLen = Math.hypot(leftP1.x - leftP0.x, leftP1.y - leftP0.y);
+        const rightLen = Math.hypot(rightP1.x - rightP0.x, rightP1.y - rightP0.y);
+
+        if (innerSign > 0) {
+            innerStart = leftP0;
+            innerEnd = leftP1;
+            innerDist = leftLen;
+            outerStart = rightP0;
+            outerEnd = rightP1;
+            outerDist = rightLen;
+        } else {
+            innerStart = rightP0;
+            innerEnd = rightP1;
+            innerDist = rightLen;
+            outerStart = leftP0;
+            outerEnd = leftP1;
+            outerDist = leftLen;
+        }
+    }
+
+    if (lineVis === 'none') {
+        container.visible = false;
+        return;
+    }
+
     if (measurementSide) {
-        drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, (halfThick + 40) * innerSign, 0x4A90E2, 0x1565C0, false);
-        drawDimensionLayer(set2, v0, v1, len, ddx, ddy, zoom, unit, (halfThick + 40) * -innerSign, 0x6B8E23, 0x333333, true);
-    } else {
+        // Since innerStart and outerStart are ALREADY offset to the wall edges by computeJoins, 
+        // we only need to offset by 40, not halfThick + 40.
+        if (lineVis === 'both' || lineVis === 'inline-only') {
+            drawDimensionLayer(set1, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 40 * innerSign, 0x4A90E2, 0x1565C0, false);
+        }
+        if (lineVis === 'both' || lineVis === 'outline-only') {
+            drawDimensionLayer(set2, outerStart, outerEnd, outerDist, ddx, ddy, zoom, unit, 40 * -innerSign, 0x6B8E23, 0x333333, true);
+        }
+    } 
+
+    if (lineVis === 'mid') {
+        // Draw standard centerline label directly on top of wall (equivalent to legacy 'mid' setting)
+        drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, 0, 0x6B8E23, 0x333333, true);
+    } else if (!measurementSide && (lineVis === 'both' || lineVis === 'outline-only')) {
+        // Fallback for walls without valid areas (no inner/outer logic), draw single outer label
         drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, halfThick + 60, 0x6B8E23, 0x333333, true);
     }
 
@@ -164,7 +221,7 @@ export function updateDimensionLabel(
 
 function drawDimensionLayer(
     drawSet: any,
-    v0: Vertex, v1: Vertex,
+    v0: {x: number, y: number}, v1: {x: number, y: number},
     distance: number,
     ddx: number, ddy: number,
     zoom: number, unit: Unit,
@@ -179,6 +236,7 @@ function drawDimensionLayer(
     // and labels on vertical walls rotate 90° (readable from the right).
     const wallDx = v1.x - v0.x;
     const wallDy = v1.y - v0.y;
+    const centerDist = Math.hypot(wallDx, wallDy);
     let angle = Math.atan2(wallDy, wallDx);
     // Keep text right-side up (flip if label would be upside-down)
     if (angle > Math.PI / 2 || angle < -Math.PI / 2) angle += Math.PI;
@@ -196,10 +254,12 @@ function drawDimensionLayer(
     const midY = (p1y + p2y) / 2;
 
     // Unit vector along the wall  
-    const lnx = (v1.x - v0.x) / distance;
-    const lny = (v1.y - v0.y) / distance;
+    const lnx = wallDx / centerDist;
+    const lny = wallDy / centerDist;
 
     // Set label text first so label.width is accurate after layout
+    // The text explicitly writes the mitered true `distance`, while the line
+    // anchors geographically to the centerline `centerDist`.
     label.text = distanceStr;
     label.style.fill = textColor;
     label.style.fontSize = 13 / zoom;

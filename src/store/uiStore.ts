@@ -69,6 +69,9 @@ interface UIStore {
     // Asset Light metadata (serializable, no THREE objects)
     assetLightMetas: AssetLightMeta[];
 
+    lineVisibility: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none';
+    areaVisibility: 'area' | 'length-width';
+
     // Actions
     setViewMode: (m: '2d' | '3d') => void;
     setInteractionMode3D: (m: InteractionMode3D) => void;
@@ -98,6 +101,8 @@ interface UIStore {
     setPreviewHole: (p: UIStore['previewHole']) => void;
     setPreviewItem: (p: UIStore['previewItem']) => void;
     setAssetLightMetas: (metas: AssetLightMeta[]) => void;
+    setLineVisibility: (v: UIStore['lineVisibility']) => void;
+    setAreaVisibility: (v: UIStore['areaVisibility']) => void;
 }
 
 export const useUIStore = create<UIStore>((set) => ({
@@ -115,6 +120,8 @@ export const useUIStore = create<UIStore>((set) => ({
     snapToGrid: true,
     snapToVertex: true,
     showDimensions: true,
+    lineVisibility: 'both',
+    areaVisibility: 'area',
     zoom: 0.5,
     panX: 0,
     panY: 0,
@@ -158,4 +165,6 @@ export const useUIStore = create<UIStore>((set) => ({
     setPreviewHole: (p) => set({ previewHole: p }),
     setPreviewItem: (p) => set({ previewItem: p }),
     setAssetLightMetas: (metas) => set({ assetLightMetas: metas }),
+    setLineVisibility: (v) => set({ lineVisibility: v }),
+    setAreaVisibility: (v) => set({ areaVisibility: v }),
 }));
