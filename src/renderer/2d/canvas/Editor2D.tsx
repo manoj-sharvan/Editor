@@ -72,43 +72,16 @@ export const Editor2D: React.FC = () => {
     const addHole = useSceneStore(s => s.addHole);
     const addItem = useSceneStore(s => s.addItem);
 
-    // UI store
-    const uiState = useUIStore();
-    const ui = React.useMemo<PatchUIPayload>(() => ({
-        tool: uiState.tool,
-        selectedId: uiState.selectedId,
-        selectedType: uiState.selectedType,
-        gridVisible: uiState.gridVisible,
-        snapToGrid: uiState.snapToGrid,
-        snapToVertex: uiState.snapToVertex,
-        showDimensions: uiState.showDimensions,
-        zoom: uiState.zoom,
-        panX: uiState.panX,
-        panY: uiState.panY,
-        theme: uiState.theme,
-        unit: uiState.unit,
-        lineVisibility: uiState.lineVisibility,
-        areaVisibility: uiState.areaVisibility,
-        defaultWallThickness: uiState.defaultWallThickness,
-        defaultWallHeight: uiState.defaultWallHeight,
-        defaultWallColor: uiState.defaultWallColor,
-        defaultWallAlignment: uiState.defaultWallAlignment
-    }), [
-        uiState.tool, uiState.selectedId, uiState.selectedType,
-        uiState.gridVisible, uiState.snapToGrid, uiState.snapToVertex,
-        uiState.showDimensions, uiState.zoom, uiState.panX, uiState.panY,
-        uiState.theme, uiState.unit, uiState.lineVisibility, uiState.areaVisibility,
-        uiState.defaultWallThickness, uiState.defaultWallHeight, uiState.defaultWallColor, uiState.defaultWallAlignment
-    ]);
-
-    const { select, clearSelection, setZoom, setPan } = uiState;
+    // UI store - Granular subscriptions to prevent heavy re-renders
+    const tool = useUIStore(s => s.tool);
+    // (We also need initial state to send to the worker on mount)
 
     // Cancel draw mode when switching away from the wall tool
     useEffect(() => {
-        if (uiState.tool !== 'wall') {
+        if (tool !== 'wall') {
             workerRef.current?.postMessage({ type: 'CANCEL_DRAW' });
         }
-    }, [uiState.tool]);
+    }, [tool]);
 
     useEffect(() => {
         if (!containerRef.current) return;
@@ -123,6 +96,7 @@ export const Editor2D: React.FC = () => {
 
         const offscreen = canvas.transferControlToOffscreen();
 
+        const initUIObj = useUIStore.getState();
         worker.postMessage({
             type: 'INIT',
             payload: {
@@ -130,10 +104,10 @@ export const Editor2D: React.FC = () => {
                 width: Math.max(100, Math.floor(containerRef.current.clientWidth)),
                 height: Math.max(100, Math.floor(containerRef.current.clientHeight)),
                 resolution: Math.floor(window.devicePixelRatio || 1),
-                theme: uiState.theme,
-                zoom: uiState.zoom,
-                panX: uiState.panX,
-                panY: uiState.panY,
+                theme: initUIObj.theme,
+                zoom: initUIObj.zoom,
+                panX: initUIObj.panX,
+                panY: initUIObj.panY,
             }
         }, [offscreen]);
 
@@ -147,7 +121,28 @@ export const Editor2D: React.FC = () => {
             items: { ...initialFloor.items },
         };
         worker.postMessage({ type: 'PATCH_FLOOR', payload: initPatch });
-        worker.postMessage({ type: 'PATCH_UI', payload: ui });
+        
+        // Initial UI payload sync
+        worker.postMessage({ type: 'PATCH_UI', payload: {
+            tool: initUIObj.tool,
+            selectedId: initUIObj.selectedId,
+            selectedType: initUIObj.selectedType,
+            gridVisible: initUIObj.gridVisible,
+            snapToGrid: initUIObj.snapToGrid,
+            snapToVertex: initUIObj.snapToVertex,
+            showDimensions: initUIObj.showDimensions,
+            zoom: initUIObj.zoom,
+            panX: initUIObj.panX,
+            panY: initUIObj.panY,
+            theme: initUIObj.theme,
+            unit: initUIObj.unit,
+            lineVisibility: initUIObj.lineVisibility,
+            areaVisibility: initUIObj.areaVisibility,
+            defaultWallThickness: initUIObj.defaultWallThickness,
+            defaultWallHeight: initUIObj.defaultWallHeight,
+            defaultWallColor: initUIObj.defaultWallColor,
+            defaultWallAlignment: initUIObj.defaultWallAlignment
+        } });
 
 
         // ── Worker → Main message handler ───────────────────────────────────
@@ -207,25 +202,25 @@ export const Editor2D: React.FC = () => {
                             altitude: { length: 0 },
                         }
                     });
-                    uiState.clearSelection();
+                    useUIStore.getState().clearSelection();
                     useUIStore.getState().setTool('select');
                     break;
 
                 case 'COMMIT_ZOOM':
-                    setZoom(data.payload.zoom);
-                    setPan(data.payload.panX, data.payload.panY);
+                    useUIStore.getState().setZoom(data.payload.zoom);
+                    useUIStore.getState().setPan(data.payload.panX, data.payload.panY);
                     break;
 
                 case 'COMMIT_PAN':
-                    setPan(data.payload.x, data.payload.y);
+                    useUIStore.getState().setPan(data.payload.x, data.payload.y);
                     break;
 
                 case 'SELECT_ENTITY':
-                    select(data.payload.type, data.payload.id);
+                    useUIStore.getState().select(data.payload.type, data.payload.id);
                     break;
 
                 case 'CLEAR_SELECTION':
-                    clearSelection();
+                    useUIStore.getState().clearSelection();
                     break;
 
                 case 'COMMIT_VERTEX_MOVE':
@@ -270,10 +265,36 @@ export const Editor2D: React.FC = () => {
         return () => unsubFloor();
     }, []);
 
-    // ── 3. UI Sync — only when UI settings actually change ─────────────────
+    // ── 3. UI Sync — only when UI settings actually change (OUTSIDE React cycle)
     useEffect(() => {
-        workerRef.current?.postMessage({ type: 'PATCH_UI', payload: ui });
-    }, [ui]);
+        const unsubUI = useUIStore.subscribe((state) => {
+            const worker = workerRef.current;
+            if (!worker) return;
+            // Send full patch payload; worker's applyUIpatch will handle dirty checks internally.
+            const patch: PatchUIPayload = {
+                tool: state.tool,
+                selectedId: state.selectedId,
+                selectedType: state.selectedType,
+                gridVisible: state.gridVisible,
+                snapToGrid: state.snapToGrid,
+                snapToVertex: state.snapToVertex,
+                showDimensions: state.showDimensions,
+                zoom: state.zoom,
+                panX: state.panX,
+                panY: state.panY,
+                theme: state.theme,
+                unit: state.unit,
+                lineVisibility: state.lineVisibility,
+                areaVisibility: state.areaVisibility,
+                defaultWallThickness: state.defaultWallThickness,
+                defaultWallHeight: state.defaultWallHeight,
+                defaultWallColor: state.defaultWallColor,
+                defaultWallAlignment: state.defaultWallAlignment
+            };
+            worker.postMessage({ type: 'PATCH_UI', payload: patch });
+        });
+        return () => unsubUI();
+    }, []);
 
     // ── 4. Resize Listener ──────────────────────────────────────────────────
     useEffect(() => {
@@ -331,11 +352,26 @@ export const Editor2D: React.FC = () => {
             worker.postMessage({ type: 'DOM_EVENT', payload });
         };
 
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Shift') {
+                worker.postMessage({ type: 'DOM_EVENT', payload: { type: 'keydown', shiftKey: true, clientX: 0, clientY: 0 } });
+            }
+        };
+        const handleKeyUp = (e: KeyboardEvent) => {
+            if (e.key === 'Shift') {
+                worker.postMessage({ type: 'DOM_EVENT', payload: { type: 'keyup', shiftKey: false, clientX: 0, clientY: 0 } });
+            }
+        };
+
         const events = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'mouseleave', 'contextmenu'];
         events.forEach(ev => canvas.addEventListener(ev, proxy as EventListener, { passive: false }));
+        window.addEventListener('keydown', handleKeyDown);
+        window.addEventListener('keyup', handleKeyUp);
 
         return () => {
             events.forEach(ev => canvas.removeEventListener(ev, proxy as EventListener));
+            window.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('keyup', handleKeyUp);
         };
     }, []);
 
@@ -356,9 +392,9 @@ export const Editor2D: React.FC = () => {
 
     // ── Cursor styling ──────────────────────────────────────────────────────
     let cursorStyle = 'default';
-    if (uiState.tool === 'pan') {
+    if (tool === 'pan') {
         cursorStyle = 'grab';
-    } else if (['wall', 'area', 'door', 'window', 'item', 'measure'].includes(uiState.tool)) {
+    } else if (['wall', 'area', 'door', 'window', 'item', 'measure'].includes(tool)) {
         cursorStyle = `url("data:image/svg+xml,%3Csvg width='64' height='64' viewBox='0 0 64 64' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cline x1='32' y1='0' x2='32' y2='64' stroke='%2329b0a1' stroke-width='1'/%3E%3Cline x1='0' y1='32' x2='64' y2='32' stroke='%2329b0a1' stroke-width='1'/%3E%3C/svg%3E") 32 32, crosshair`;
     }
 

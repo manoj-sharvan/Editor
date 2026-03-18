@@ -19,7 +19,8 @@ import './styles/global.css';
 import './styles/editor.css';
 
 const App: React.FC = () => {
-  const { viewMode, theme: appTheme } = useUIStore();
+  const viewMode = useUIStore(s => s.viewMode);
+  const appTheme = useUIStore(s => s.theme);
   const isDark = appTheme === 'dark';
   const muiTheme = isDark ? plannerDarkTheme : plannerTheme;
 

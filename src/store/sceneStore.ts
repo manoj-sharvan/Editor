@@ -76,7 +76,7 @@ const createInitialFloor = (): Layer => ({
     structures: {},
 });
 
-const USE_STRESS_TEST = false;
+const USE_STRESS_TEST = true;
 const initialFloor = USE_STRESS_TEST ? generateStressTestFloor(5000) : createInitialFloor();
 
 const initialProject: Project = {
@@ -175,10 +175,10 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             areas: {},
             items: {},
             holes: {},
-    order: 0,
-    opacity: 1,
-    externalAreas: {},
-    structures: {},
+            order: 0,
+            opacity: 1,
+            externalAreas: {},
+            structures: {},
         };
         set((state) => {
             const p = { ...state.project, layers: { ...state.project.layers, [id]: newFloor } };

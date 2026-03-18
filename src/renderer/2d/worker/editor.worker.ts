@@ -173,6 +173,7 @@ class EditorWorker {
     private areasC!: Container;
     private itemsC!: Container;
     private wallsC!: Container;
+    private dimLabelsC!: Container;
     private overlayGfx!: Graphics;
     private vertsC!: Container;
 
@@ -274,6 +275,8 @@ class EditorWorker {
     private dirtyGrid = true;
     private renderScheduled = false;
     private renderLightOnly = false; // if true, next scheduled render skips pool rebuilds
+    private lastLabelZoom = 1;        // track last zoom used for label layout
+    private labelRefreshTimer: any = null; // debounce timer for post-zoom label refresh
 
     // ─────────────────────────────────────────────────────────────────────
     // INIT
@@ -306,6 +309,9 @@ class EditorWorker {
 
         this.wallsC = new Container();
         this.rootC.addChild(this.wallsC);
+
+        this.dimLabelsC = new Container();
+        this.rootC.addChild(this.dimLabelsC);
 
         this.overlayGfx = new Graphics();
         this.rootC.addChild(this.overlayGfx);
@@ -358,6 +364,12 @@ class EditorWorker {
         const structureChanged =
             !!(patch.lines || patch.vertices ||
                 patch.removed?.lines || patch.removed?.vertices);
+
+        // If Pixi hasn't finished its async initialization, don't attempt to render yet.
+        // The init() method will call renderAll() naturally when it finishes.
+        if (!this.pixiReady) {
+            return;
+        }
 
         if (structureChanged) {
             this.activeJoins = computeJoins(
@@ -527,15 +539,80 @@ class EditorWorker {
     private renderFrame() {
         if (!this.pixiReady) return;
         if (this.dirtyGrid) { this.drawGrid(); this.dirtyGrid = false; }
+        // Re-render dimension labels when zoom changes, but DEBOUNCED:
+        // During active scrolling, labels are hidden (cheap). They are fully
+        // recomputed 150 ms after the last wheel tick — O(N) runs once, not 60×/sec.
+        if (this.ui.zoom !== this.lastLabelZoom) {
+            this.lastLabelZoom = this.ui.zoom;
+            this.applyLabelVisibilityThresholds();
+            this.scheduleLabelsRefreshAfterZoom();
+        }
         this.renderOverlay();
         this.app.render();
+    }
+
+    private applyLabelVisibilityThresholds() {
+        if (!this.ui.showDimensions) return;
+        const MIN_THRESHOLD_AT_LOW_ZOOM = 550;
+        const threshold = Math.max(0, MIN_THRESHOLD_AT_LOW_ZOOM * (1 - this.ui.zoom));
+        const isZoomTooSmall = this.ui.zoom < 0.15;
+        
+        for (const [, entry] of this.wallPool) {
+            if (entry.label && (entry.label as any).wallLength !== undefined) {
+                entry.label.visible = !isZoomTooSmall && (entry.label as any).wallLength >= threshold;
+            }
+        }
+    }
+
+    // Hide labels instantly during scroll; recompute once scrolling settles.
+    // Safe for large plans — O(N) geometry work fires at most once per zoom gesture.
+    private scheduleLabelsRefreshAfterZoom() {
+        if (!this.ui.showDimensions) return;
+
+        // Debounce: cancel any pending refresh and schedule a new one
+        if (this.labelRefreshTimer) clearTimeout(this.labelRefreshTimer);
+        this.labelRefreshTimer = setTimeout(() => {
+            this.labelRefreshTimer = null;
+            this.refreshAllLabels();
+            if (this.pixiReady) this.app.render();
+        }, 200); // 200ms ensures it only regenerates heavy text geometry after zooming COMPLETELY STOPS
+    }
+
+    // Recompute all wall dimension labels for the current zoom.
+    // Called once after scrolling settles — NOT on every wheel event.
+    private refreshAllLabels() {
+        if (!this.ui.showDimensions) return;
+        for (const [id, entry] of this.wallPool) {
+            const wall = this.activeLayer.lines[id];
+            if (!wall || !entry.label) continue;
+            updateDimensionLabel(
+                entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.areas,
+                this.activeJoins, this.ui.zoom, this.ui.unit as any,
+                this.ui.lineVisibility
+            );
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────
     // DOM events — main dispatcher
     // ─────────────────────────────────────────────────────────────────────
+    private lastPointerEvent: DomEventPayload | null = null;
+
     public handleEvent(e: DomEventPayload) {
         if (!this.pixiReady) return;
+
+        if (e.type === 'keydown' || e.type === 'keyup') {
+            if (this.lastPointerEvent) {
+                // Instantly re-evaluate the last pointer position with the new modifier key state
+                this.lastPointerEvent.shiftKey = e.shiftKey;
+                this.handleEvent(this.lastPointerEvent);
+            }
+            return;
+        }
+
+        if (e.type === 'pointermove' || e.type === 'pointerdown' || e.type === 'pointerup') {
+            this.lastPointerEvent = { ...e };
+        }
 
         this.screenMouse.x = e.clientX;
         this.screenMouse.y = e.clientY;
@@ -543,6 +620,36 @@ class EditorWorker {
         const sceneX = (e.clientX - this.ui.panX) / this.ui.zoom;
         const sceneY = (e.clientY - this.ui.panY) / this.ui.zoom;
         const raw = { x: sceneX, y: sceneY };
+        
+        // --- Orthogonal Snap Logic ---
+        let orthoGuide: import('../../../core/geometry/snapping').SnapGuide | undefined = undefined;
+        const isDrawingWall = this.ui.tool === 'wall' && this.drawStartX !== undefined && this.drawStartY !== undefined;
+        if (isDrawingWall) {
+             const dx = raw.x - this.drawStartX!;
+             const dy = raw.y - this.drawStartY!;
+             const absDx = Math.abs(dx);
+             const absDy = Math.abs(dy);
+             const ORTHO_TOLERANCE = 15 / this.ui.zoom;
+             
+             if (e.shiftKey) {
+                 if (absDx < absDy) {
+                     raw.x = this.drawStartX!;
+                     orthoGuide = { type: 'extension-x', wallId: '', start: { x: this.drawStartX!, y: this.drawStartY! }, end: { x: this.drawStartX!, y: raw.y }, point: { x: this.drawStartX!, y: raw.y } } as any;
+                 } else {
+                     raw.y = this.drawStartY!;
+                     orthoGuide = { type: 'extension-y', wallId: '', start: { x: this.drawStartX!, y: this.drawStartY! }, end: { x: raw.x, y: this.drawStartY! }, point: { x: raw.x, y: this.drawStartY! } } as any;
+                 }
+             } else {
+                 if (absDx < ORTHO_TOLERANCE) {
+                     raw.x = this.drawStartX!;
+                     orthoGuide = { type: 'extension-x', wallId: '', start: { x: this.drawStartX!, y: this.drawStartY! }, end: { x: this.drawStartX!, y: raw.y }, point: { x: this.drawStartX!, y: raw.y } } as any;
+                 } else if (absDy < ORTHO_TOLERANCE) {
+                     raw.y = this.drawStartY!;
+                     orthoGuide = { type: 'extension-y', wallId: '', start: { x: this.drawStartX!, y: this.drawStartY! }, end: { x: raw.x, y: this.drawStartY! }, point: { x: raw.x, y: this.drawStartY! } } as any;
+                 }
+             }
+        }
+        // -----------------------------
 
         // Pre-filter nearby lines (e.g. within 100 screen pixels ~ scaled by zoom)
         const snapRadius = 100 / this.ui.zoom;
@@ -556,6 +663,12 @@ class EditorWorker {
         const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
         const snapped = snapPoint(raw, this.activeLayer, 4,
             this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
+            
+        // If we ortho-snapped but snapPoint didn't find any guides, add our ortho guide
+        if (orthoGuide && !snapped.guide && (!snapped.guides || snapped.guides.length === 0)) {
+            snapped.guide = orthoGuide;
+        }
+
         this.mouse = { x: snapped.x, y: snapped.y, guide: snapped.guide, guides: snapped.guides, snappedVertexId: snapped.snappedVertexId };
 
         switch (e.type) {
@@ -1071,7 +1184,7 @@ class EditorWorker {
         if (this.ui.showDimensions) {
             if (!entry.label) {
                 entry.label = makeDimensionLabel() as unknown as Container;
-                this.wallsC.addChild(entry.label);
+                this.dimLabelsC.addChild(entry.label);
             }
             updateDimensionLabel(
                 entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.areas,
@@ -1298,7 +1411,84 @@ class EditorWorker {
                     
                     this.overlayGfx.fill({ color: wallColor, alpha: 0.6 });
                     this.overlayGfx.stroke({ color: 0x00d4ff, width: 2 / this.ui.zoom, alpha: 0.8 });
+
+                    // Live dimension label above the wall midpoint
+                    const midX = (sx + this.mouse.x) / 2;
+                    const midY = (sy + this.mouse.y) / 2;
+                    const wallAngle = Math.atan2(dy, dx);
+                    let labelAngle = wallAngle;
+                    if (labelAngle > Math.PI / 2 || labelAngle < -Math.PI / 2) labelAngle += Math.PI;
+
+                    // Perpendicular offset above the wall (to the left of direction)
+                    const perpOffsetDist = thick / 2 + 30 / this.ui.zoom;
+                    const perpNx = -dy / len;
+                    const perpNy = dx / len;
+                    // Choose side that goes "up" on screen (negative screen-y)
+                    const perpSign = perpNy < 0 ? 1 : -1;
+                    const lx = midX + perpNx * perpOffsetDist * perpSign;
+                    const ly = midY + perpNy * perpOffsetDist * perpSign;
+
+                    const dimStr = formatDimension(len, this.ui.unit as any);
+                    const dimText = new Text({
+                        text: dimStr,
+                        style: {
+                            fontSize: 13 / this.ui.zoom,
+                            fill: 0x00d4ff,
+                            fontFamily: 'Nunito, sans-serif',
+                            fontWeight: '600'
+                        }
+                    });
+                    dimText.anchor.set(0.5);
+                    dimText.position.set(lx, ly);
+                    dimText.rotation = labelAngle;
+
+                    // Background pill
+                    const pillW = dimText.width + 8 / this.ui.zoom;
+                    const pillH = 16 / this.ui.zoom;
+                    const cosA = Math.cos(labelAngle);
+                    const sinA = Math.sin(labelAngle);
+                    const rw = pillW / 2;
+                    const rh = pillH / 2;
+                    const pillPts = [
+                        { x: -rw, y: -rh }, { x: rw, y: -rh },
+                        { x: rw, y: rh }, { x: -rw, y: rh }
+                    ].map((p: { x: number; y: number }) => ({
+                        x: lx + (p.x * cosA - p.y * sinA),
+                        y: ly + (p.x * sinA + p.y * cosA)
+                    }));
+                    this.overlayGfx.beginPath();
+                    this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
+                        .lineTo(pillPts[1].x, pillPts[1].y)
+                        .lineTo(pillPts[2].x, pillPts[2].y)
+                        .lineTo(pillPts[3].x, pillPts[3].y)
+                        .closePath()
+                        .fill({ color: 0x1a2a3a, alpha: 0.92 });
+
+                    const tempDimContainer = new Container();
+                    tempDimContainer.addChild(dimText);
+                    this.overlayGfx.addChild(tempDimContainer);
                 }
+
+                // Ortho Drawing Tooltip
+                const tooltipText = "Press shift key to enable Orthodrawing";
+                const tooltipDims = new Text({
+                    text: tooltipText,
+                    style: {
+                        fontSize: 11 / this.ui.zoom,
+                        fill: 0xffffff,
+                        fontFamily: 'Nunito, sans-serif',
+                        fontWeight: 'bold'
+                    }
+                });
+                
+                tooltipDims.position.set(this.mouse.x + 20 / this.ui.zoom, this.mouse.y + 45 / this.ui.zoom);
+                
+                const tooltipBg = new Graphics();
+                tooltipBg.roundRect(this.mouse.x + 15 / this.ui.zoom, this.mouse.y + 40 / this.ui.zoom, tooltipDims.width + 10 / this.ui.zoom, tooltipDims.height + 10 / this.ui.zoom, 3 / this.ui.zoom)
+                    .fill({ color: 0x4A90E2, alpha: 0.95 });
+                    
+                this.overlayGfx.addChild(tooltipBg);
+                this.overlayGfx.addChild(tooltipDims);
 
                 // Render angle if extending from an existing wall
                 if (sv) {
