@@ -17,6 +17,7 @@ export interface SnapResult {
     y: number;
     snappedVertexId?: string;
     guide?: SnapGuide;
+    guides?: SnapGuide[];
 }
 
 function getMidPoint(a: { x: number; y: number }, b: { x: number; y: number }) {
@@ -63,6 +64,7 @@ export function snapPoint(
     snapMagnetic: boolean = true
 ): SnapResult {
     const threshold = 16 / zoom;
+    let magneticResult: SnapResult | null = null;
 
     // 1. Vertex snap (endpoint snap) & Magnetic Extension Snap
     if (snapVertex) {
@@ -71,29 +73,39 @@ export function snapPoint(
         
         let nearestExtX: Vertex | null = null;
         let nearestExtXD = threshold;
+        let nearestExtXDy = Infinity;
         
         let nearestExtY: Vertex | null = null;
         let nearestExtYD = threshold;
+        let nearestExtYDx = Infinity;
 
-        for (const v of Object.values(layer.vertices)) {
-            if (excludeIds?.includes(v.id)) continue;
+        for (const vid in layer.vertices) {
+            if (excludeIds?.includes(vid)) continue;
+            const v = layer.vertices[vid];
             
             // Exact vertex distance
             const d = dist(raw, v);
             if (d < nearestD) { nearestD = d; nearest = v; }
             
-            // X-axis alignment (vertical line from vertex v to raw y)
             const dx = Math.abs(raw.x - v.x);
-            if (dx < nearestExtXD && d > threshold) { // Don't trigger extension if we're basically AT the vertex
-                nearestExtXD = dx;
-                nearestExtX = v;
+            const dy = Math.abs(raw.y - v.y);
+            
+            // X-axis alignment (vertical line from vertex v to raw y)
+            if (dx < threshold && d > threshold) { // Don't trigger extension if we're basically AT the vertex
+                if (dx < nearestExtXD - 1e-6 || (Math.abs(dx - nearestExtXD) <= 1e-6 && dy < nearestExtXDy)) {
+                    nearestExtXD = dx;
+                    nearestExtXDy = dy;
+                    nearestExtX = v;
+                }
             }
             
             // Y-axis alignment (horizontal line from vertex v to raw x)
-            const dy = Math.abs(raw.y - v.y);
-            if (dy < nearestExtYD && d > threshold) {
-                nearestExtYD = dy;
-                nearestExtY = v;
+            if (dy < threshold && d > threshold) {
+                if (dy < nearestExtYD - 1e-6 || (Math.abs(dy - nearestExtYD) <= 1e-6 && dx < nearestExtYDx)) {
+                    nearestExtYD = dy;
+                    nearestExtYDx = dx;
+                    nearestExtY = v;
+                }
             }
         }
         
@@ -102,36 +114,43 @@ export function snapPoint(
              return { x: nearest.x, y: nearest.y, snappedVertexId: nearest.id };
         }
         
-        // If no exact vertex snap, try extending from a nearby axis
+        // Calculate magnetic extensions, but defer returning them until AFTER we check midpoints and edges
         if (snapMagnetic) {
             if (nearestExtX && nearestExtY && nearestExtXD < threshold && nearestExtYD < threshold) {
-                // Snapped to both X and Y extensions of two different (or same) vertices
-                // A precise corner intersection of two magnetic lines
-                return {
+                magneticResult = {
                     x: nearestExtX.x,
                     y: nearestExtY.y,
-                    guide: {
-                        type: 'extension-x', // Dual-guide representation isn't fully robust in single guide obj, so pick closest 
-                        wallId: '',
-                        start: { x: nearestExtX.x, y: nearestExtX.y },
-                        end: { x: nearestExtX.x, y: nearestExtY.y },
-                        point: { x: nearestExtX.x, y: nearestExtY.y }
-                    }
+                    guides: [
+                        {
+                            type: 'extension-x',
+                            wallId: '',
+                            start: { x: nearestExtX.x, y: nearestExtX.y },
+                            end: { x: nearestExtX.x, y: nearestExtY.y },
+                            point: { x: nearestExtX.x, y: nearestExtY.y }
+                        },
+                        {
+                            type: 'extension-y',
+                            wallId: '',
+                            start: { x: nearestExtY.x, y: nearestExtY.y },
+                            end: { x: nearestExtX.x, y: nearestExtY.y },
+                            point: { x: nearestExtX.x, y: nearestExtY.y }
+                        }
+                    ]
                 };
-            } else if (nearestExtX && nearestExtXD < threshold) { // Vertical magnetic guide
-                return {
+            } else if (nearestExtX && nearestExtXD < threshold) { 
+                magneticResult = {
                     x: nearestExtX.x,
                     y: raw.y,
                     guide: {
                         type: 'extension-x',
-                        wallId: '', // extensions don't belong to a wall
+                        wallId: '', 
                         start: { x: nearestExtX.x, y: nearestExtX.y },
                         end: { x: nearestExtX.x, y: raw.y },
                         point: { x: nearestExtX.x, y: raw.y }
                     }
                 };
-            } else if (nearestExtY && nearestExtYD < threshold) { // Horizontal magnetic guide
-                return {
+            } else if (nearestExtY && nearestExtYD < threshold) { 
+                magneticResult = {
                     x: raw.x,
                     y: nearestExtY.y,
                     guide: {
@@ -248,7 +267,10 @@ export function snapPoint(
         }
     }
 
-    // 4. Grid snap
+    // 4. Return magnetic extensions if they existed and we got here
+    if (magneticResult) return magneticResult;
+
+    // 5. Grid snap
     if (snapGrid) {
         return {
             x: Math.round(raw.x / gridSize) * gridSize,

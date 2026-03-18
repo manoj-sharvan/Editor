@@ -32,7 +32,7 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
     // If selected, we can keep the same fill but rely on the brightly colored stroke.
     const fill = materialColor;
     const stroke = isSelected ? '#00d4ff' : '#546e7a';
-    const sw = (isSelected ? 1.5 : 0.8) / zoom;
+    const sw = Math.min(20, (isSelected ? 1.5 : 0.8) / zoom);
 
     gfx.clear();
 
@@ -110,7 +110,7 @@ export function updateDimensionLabel(
 ): void {
     const v0 = vertices[wall.vertices[0]];
     const v1 = vertices[wall.vertices[1]];
-    if (!v0 || !v1) { container.visible = false; return; }
+    if (!v0 || !v1 || zoom < 0.15) { container.visible = false; return; }
 
     const set1 = (container as any).set1;
     const set2 = (container as any).set2;
@@ -216,7 +216,12 @@ export function updateDimensionLabel(
         drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, halfThick + 60, 0x6B8E23, 0x333333, true);
     }
 
-    container.visible = true;
+    (container as any).wallLength = len;
+    const MIN_THRESHOLD_AT_LOW_ZOOM = 550;
+    
+    // Hide all labels if zoom is too small to prevent extreme clutter and WebGL crashes
+    const isZoomTooSmall = zoom < 0.15;
+    container.visible = !isZoomTooSmall && len >= Math.max(0, MIN_THRESHOLD_AT_LOW_ZOOM * (1 - zoom));
 }
 
 function drawDimensionLayer(
@@ -262,14 +267,24 @@ function drawDimensionLayer(
     // anchors geographically to the centerline `centerDist`.
     label.text = distanceStr;
     label.style.fill = textColor;
-    label.style.fontSize = 13 / zoom;
+    // Clamp fontSize to prevent WebGL context loss at extreme zoom-outs
+    label.style.fontSize = Math.min(150, 13 / zoom);
     label.style.fontWeight = '600';
     label.position.set(midX, midY);
     label.rotation = angle;
-    label.visible = true;
+
+    // Use ZRealty3DEditor scalable threshold to hide small measurements when zoomed out
+    const MIN_THRESHOLD_AT_LOW_ZOOM = 550; // pixels
+    const hideLabel = zoom < 0.15 || distance < Math.max(0, MIN_THRESHOLD_AT_LOW_ZOOM * (1 - zoom));
+
+    label.visible = !hideLabel;
 
     // Use the label's actual width to compute gap so it's truly centered
-    const halfGap = ((label.width || (distanceStr.length * 5)) + 6) / 2;
+    // label.width is already in scene-space (fontSize is set in scene units)
+    let halfGap = 0;
+    if (!hideLabel) {
+        halfGap = ((label.width || (distanceStr.length * 5 / zoom)) + 6 / zoom) / 2;
+    }
     const gapX = lnx * halfGap;
     const gapY = lny * halfGap;
 
@@ -277,8 +292,10 @@ function drawDimensionLayer(
     // Draw dimension line (with gap for label) — clean open ends, no end ticks
     lines.beginPath();
     lines.moveTo(p1x, p1y);
-    lines.lineTo(midX - gapX, midY - gapY);
-    lines.moveTo(midX + gapX, midY + gapY);
+    if (!hideLabel) {
+        lines.lineTo(midX - gapX, midY - gapY);
+        lines.moveTo(midX + gapX, midY + gapY);
+    }
     lines.lineTo(p2x, p2y);
     lines.stroke({ color: lineColor, width: 1.2 / zoom, alpha: 0.95 });
 
@@ -314,8 +331,10 @@ function drawDimensionLayer(
     }
 
     // Background pill behind the label
-    if (background) {
-        const tw = (label.width || (distanceStr.length * 7)) / zoom + 8 / zoom;
+    if (background && !hideLabel) {
+        // label.width is in scene-space (fontSize is already scene-scaled)
+        // Add padding in scene-space units (8/zoom)
+        const tw = (label.width || (distanceStr.length * 7 / zoom)) + 8 / zoom;
         const th = 16 / zoom;
         bg.position.set(midX, midY);
         bg.rotation = angle;
