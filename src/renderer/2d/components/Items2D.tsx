@@ -10,13 +10,13 @@ interface Items2DProps {
 }
 
 /**
- * A headless React component that owns the PixiJS Renderer2D for floor items.
+ * A headless React component that owns the PixiJS Renderer2D for layer items.
  * No DOM output — it manages a PixiJS sub-container inside `parentContainer`.
  */
 export const Items2D: React.FC<Items2DProps> = ({ parentContainer }) => {
-    const activeFloor = useSceneStore((state) => state.activeFloor);
+    const activeLayer = useSceneStore((state) => state.activeLayer);
     const updateItem = useSceneStore((state) => state.updateItem);
-    const items = useMemo(() => Object.values(activeFloor.items), [activeFloor.items]);
+    const items = useMemo(() => Object.values(activeLayer.items), [activeLayer.items]);
 
     const selectedId = useUIStore((state) => state.selectedId);
     const selectedType = useUIStore((state) => state.selectedType);

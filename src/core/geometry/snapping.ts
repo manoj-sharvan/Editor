@@ -1,4 +1,4 @@
-import type { Vertex, Floor, Wall } from '../models/Scene';
+import type { Vertex, Layer, Line } from '../models/Scene';
 import { dist } from '../utils/math';
 
 export type SnapType = 'vertex' | 'midpoint' | 'edge-center' | 'edge-left' | 'edge-right' | 'extension-x' | 'extension-y' | 'grid' | 'none';
@@ -50,16 +50,17 @@ function getNormal(a: { x: number; y: number }, b: { x: number; y: number }) {
 
 export function snapPoint(
     raw: { x: number; y: number },
-    floor: Floor,
+    layer: Layer,
     gridSize: number,
     snapGrid: boolean,
     snapVertex: boolean,
     zoom: number,
     excludeIds?: string[],
-    /** Pre-filtered walls from a spatial index query. When provided, the internal
+    /** Pre-filtered lines from a spatial index query. When provided, the internal
      *  O(n) bounding-box scan is skipped entirely.  Pass undefined to keep the
      *  existing fallback behaviour (backward compatible). */
-    preFilteredWalls?: Wall[]
+    preFilteredWalls?: Line[],
+    snapMagnetic: boolean = true
 ): SnapResult {
     const threshold = 16 / zoom;
 
@@ -74,7 +75,7 @@ export function snapPoint(
         let nearestExtY: Vertex | null = null;
         let nearestExtYD = threshold;
 
-        for (const v of Object.values(floor.vertices)) {
+        for (const v of Object.values(layer.vertices)) {
             if (excludeIds?.includes(v.id)) continue;
             
             // Exact vertex distance
@@ -102,57 +103,59 @@ export function snapPoint(
         }
         
         // If no exact vertex snap, try extending from a nearby axis
-        if (nearestExtX && nearestExtY && nearestExtXD < threshold && nearestExtYD < threshold) {
-            // Snapped to both X and Y extensions of two different (or same) vertices
-            // A precise corner intersection of two magnetic lines
-            return {
-                x: nearestExtX.x,
-                y: nearestExtY.y,
-                guide: {
-                    type: 'extension-x', // Dual-guide representation isn't fully robust in single guide obj, so pick closest 
-                    wallId: '',
-                    start: { x: nearestExtX.x, y: nearestExtX.y },
-                    end: { x: nearestExtX.x, y: nearestExtY.y },
-                    point: { x: nearestExtX.x, y: nearestExtY.y }
-                }
-            };
-        } else if (nearestExtX && nearestExtXD < threshold) { // Vertical magnetic guide
-            return {
-                x: nearestExtX.x,
-                y: raw.y,
-                guide: {
-                    type: 'extension-x',
-                    wallId: '', // extensions don't belong to a wall
-                    start: { x: nearestExtX.x, y: nearestExtX.y },
-                    end: { x: nearestExtX.x, y: raw.y },
-                    point: { x: nearestExtX.x, y: raw.y }
-                }
-            };
-        } else if (nearestExtY && nearestExtYD < threshold) { // Horizontal magnetic guide
-            return {
-                x: raw.x,
-                y: nearestExtY.y,
-                guide: {
-                    type: 'extension-y',
-                    wallId: '',
-                    start: { x: nearestExtY.x, y: nearestExtY.y },
-                    end: { x: raw.x, y: nearestExtY.y },
-                    point: { x: raw.x, y: nearestExtY.y }
-                }
-            };
+        if (snapMagnetic) {
+            if (nearestExtX && nearestExtY && nearestExtXD < threshold && nearestExtYD < threshold) {
+                // Snapped to both X and Y extensions of two different (or same) vertices
+                // A precise corner intersection of two magnetic lines
+                return {
+                    x: nearestExtX.x,
+                    y: nearestExtY.y,
+                    guide: {
+                        type: 'extension-x', // Dual-guide representation isn't fully robust in single guide obj, so pick closest 
+                        wallId: '',
+                        start: { x: nearestExtX.x, y: nearestExtX.y },
+                        end: { x: nearestExtX.x, y: nearestExtY.y },
+                        point: { x: nearestExtX.x, y: nearestExtY.y }
+                    }
+                };
+            } else if (nearestExtX && nearestExtXD < threshold) { // Vertical magnetic guide
+                return {
+                    x: nearestExtX.x,
+                    y: raw.y,
+                    guide: {
+                        type: 'extension-x',
+                        wallId: '', // extensions don't belong to a wall
+                        start: { x: nearestExtX.x, y: nearestExtX.y },
+                        end: { x: nearestExtX.x, y: raw.y },
+                        point: { x: nearestExtX.x, y: raw.y }
+                    }
+                };
+            } else if (nearestExtY && nearestExtYD < threshold) { // Horizontal magnetic guide
+                return {
+                    x: raw.x,
+                    y: nearestExtY.y,
+                    guide: {
+                        type: 'extension-y',
+                        wallId: '',
+                        start: { x: nearestExtY.x, y: nearestExtY.y },
+                        end: { x: raw.x, y: nearestExtY.y },
+                        point: { x: raw.x, y: nearestExtY.y }
+                    }
+                };
+            }
         }
     }
 
-    // Use pre-filtered walls from the spatial index when provided.
+    // Use pre-filtered lines from the spatial index when provided.
     // Otherwise fall back to the manual O(n) AABB filter for backward compat.
-    let nearbyWalls: Wall[];
+    let nearbyWalls: Line[];
     if (preFilteredWalls) {
         nearbyWalls = preFilteredWalls;
     } else {
-        const walls = Object.values(floor.walls);
-        nearbyWalls = walls.filter(w => {
-            const va = floor.vertices[w.vertices[0]];
-            const vb = floor.vertices[w.vertices[1]];
+        const lines = Object.values(layer.lines);
+        nearbyWalls = lines.filter(w => {
+            const va = layer.vertices[w.vertices[0]];
+            const vb = layer.vertices[w.vertices[1]];
             if (!va || !vb) return false;
 
             const half = w.properties.thickness.length / 2 + threshold;
@@ -168,8 +171,8 @@ export function snapPoint(
 
     // 2. Midpoint snap
     for (const wall of nearbyWalls) {
-        const v1 = floor.vertices[wall.vertices[0]];
-        const v2 = floor.vertices[wall.vertices[1]];
+        const v1 = layer.vertices[wall.vertices[0]];
+        const v2 = layer.vertices[wall.vertices[1]];
         if (!v1 || !v2) continue;
 
         const mid = getMidPoint(v1, v2);
@@ -192,8 +195,8 @@ export function snapPoint(
 
     // 3. Line edge snap (center/left/right)
     for (const wall of nearbyWalls) {
-        const v1 = floor.vertices[wall.vertices[0]];
-        const v2 = floor.vertices[wall.vertices[1]];
+        const v1 = layer.vertices[wall.vertices[0]];
+        const v2 = layer.vertices[wall.vertices[1]];
         if (!v1 || !v2) continue;
 
         const centerPoint = closestPointOnSegment(raw, v1, v2);
@@ -256,7 +259,7 @@ export function snapPoint(
     return { ...raw };
 }
 
-export function snapToWallLine(point: { x: number; y: number }, wall: Wall, vertices: Record<string, Vertex>) {
+export function snapToWallLine(point: { x: number; y: number }, wall: Line, vertices: Record<string, Vertex>) {
     const v1 = vertices[wall.vertices[0]];
     const v2 = vertices[wall.vertices[1]];
     if (!v1 || !v2) return null;

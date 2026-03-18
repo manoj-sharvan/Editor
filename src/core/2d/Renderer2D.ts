@@ -3,7 +3,7 @@ import { Asset2D } from './Asset2D';
 import type { Item } from '../models/Item';
 
 /**
- * PixiJS-based 2D renderer for floor items.
+ * PixiJS-based 2D renderer for layer items.
  * Manages a PixiJS Container layer and syncs items from the Zustand store.
  */
 export class Renderer2D {

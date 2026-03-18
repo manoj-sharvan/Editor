@@ -1,17 +1,17 @@
 {
     "id": "a71a4635-2c40-4637-b661-f991af331edd",
   "name": "New Project",
-  "units": "mm",
-  "activeFloorId": "layer-1",
+  "unit": "mm",
+  "selectedLayer": "layer-1",
 
     "direction": "n",
-    "floors": {
+    "layers": {
         "layer-1": {
             "id": "layer-1",
             "altitude": 0,
             "order": 0,
             "opacity": 1,
-            "name": "Ground Floor",
+            "name": "Ground Layer",
             "visible": true,
             "vertices": {
                 "v-1771317705814-askfowbd": {
@@ -1183,12 +1183,12 @@
                     ]
                 }
             },
-            "walls": {
+            "lines": {
                 "l-1771322067708-kaoan01w": {
                     "id": "l-1771322067708-kaoan01w",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1254,7 +1254,7 @@
                     "id": "l-1771322099178-zzw1n3eh",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1318,7 +1318,7 @@
                     "id": "l-1771322185410-1771322185410",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1384,7 +1384,7 @@
                     "id": "l-1771322185410-1771322185411",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1448,7 +1448,7 @@
                     "id": "l-1771322232953-ij9abu6g",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1506,7 +1506,7 @@
                     "id": "l-1771322234339-r1zljzh6",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1564,7 +1564,7 @@
                     "id": "l-1771322250784-54cigxwu",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1622,7 +1622,7 @@
                     "id": "l-1771322252776-3xpweh6m",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1680,7 +1680,7 @@
                     "id": "l-1771322338446-nmoiy20x",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1738,7 +1738,7 @@
                     "id": "l-1771322343155-2n6lwzq6",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1796,7 +1796,7 @@
                     "id": "l-1771322361579-6eld9qfm",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1854,7 +1854,7 @@
                     "id": "l-1771322371722-1771322371723",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1912,7 +1912,7 @@
                     "id": "l-1771322371721-qykovcsl",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -1970,7 +1970,7 @@
                     "id": "l-1771322383238-kb7jzugk",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2014,7 +2014,7 @@
                     "id": "l-1771322384365-lipn7a43",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2058,7 +2058,7 @@
                     "id": "l-1771322480374-ej0p8uns",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2118,7 +2118,7 @@
                     "id": "l-1771322484826-dlmctnvr",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2176,7 +2176,7 @@
                     "id": "l-1771322507800-4j6l26mh",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2234,7 +2234,7 @@
                     "id": "l-1771322548751-yh9a69pz",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2294,7 +2294,7 @@
                     "id": "l-1771322584694-yn1sxo63",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2352,7 +2352,7 @@
                     "id": "l-1771322589245-llglemab",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2403,7 +2403,7 @@
                     "id": "l-1771322634509-c9xam0zb",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2461,7 +2461,7 @@
                     "id": "l-1771322707798-5r4egfm5",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2521,7 +2521,7 @@
                     "id": "l-1771322716847-1771322716847",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2579,7 +2579,7 @@
                     "id": "l-1771322716847-1771322716848",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2637,7 +2637,7 @@
                     "id": "l-1771322738976-wxendoie",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2695,7 +2695,7 @@
                     "id": "l-1771322788573-qoo52aha",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2753,7 +2753,7 @@
                     "id": "l-1771322790290-l9h7hj32",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2813,7 +2813,7 @@
                     "id": "l-1771322908017-viktknjo",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2873,7 +2873,7 @@
                     "id": "l-1771323195178-1771323195179",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2939,7 +2939,7 @@
                     "id": "l-1771323615192-ubf7nr35",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -2997,7 +2997,7 @@
                     "id": "l-1771323677346-t0q85yp8",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3055,7 +3055,7 @@
                     "id": "l-1771323680015-1771323680015",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3119,7 +3119,7 @@
                     "id": "l-1771323680015-1771323680016",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3183,7 +3183,7 @@
                     "id": "l-1771323680005-upoqpyru",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3243,7 +3243,7 @@
                     "id": "l-1771323737202-89bj4hos",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3303,7 +3303,7 @@
                     "id": "l-1771323754703-szb6qus6",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3361,7 +3361,7 @@
                     "id": "l-1771323784190-pdldj1vz",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3419,7 +3419,7 @@
                     "id": "l-1771323792384-1771323792384",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3477,7 +3477,7 @@
                     "id": "l-1771323821073-sflpwd4i",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3535,7 +3535,7 @@
                     "id": "l-1771323859659-u775t3o0",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3595,7 +3595,7 @@
                     "id": "l-1771323873970-1771323873970",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3653,7 +3653,7 @@
                     "id": "l-1771323873957-i7q6l3yt",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3711,7 +3711,7 @@
                     "id": "l-1771324367920-kqvorla9",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3762,7 +3762,7 @@
                     "id": "l-1771324394502-t25txtod",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3813,7 +3813,7 @@
                     "id": "l-1771351690037-1771351690037",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3867,7 +3867,7 @@
                     "id": "l-1771351690037-1771351690038",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3921,7 +3921,7 @@
                     "id": "l-1771351690013-p8llmkrz",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -3981,7 +3981,7 @@
                     "id": "l-1771381352099-1771381352100",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4041,7 +4041,7 @@
                     "id": "l-1771398355258-5dkor2pt",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4099,7 +4099,7 @@
                     "id": "l-1771398437992-udgz050s",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4157,7 +4157,7 @@
                     "id": "l-1771465535594-1771465535594",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4215,7 +4215,7 @@
                     "id": "l-1771465535594-1771465535595",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4275,7 +4275,7 @@
                     "id": "l-1771471981021-1771471981021",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4319,7 +4319,7 @@
                     "id": "l-1771477426576-1771477426576",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4363,7 +4363,7 @@
                     "id": "l-1771478278031-1771478278031",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4421,7 +4421,7 @@
                     "id": "l-1771478278032-1771478278033",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4474,7 +4474,7 @@
                     "id": "l-1771480199409-1771480199409",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4532,7 +4532,7 @@
                     "id": "l-1771480199410-1771480199411",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4590,7 +4590,7 @@
                     "id": "l-1771496353708-1771496353708",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4634,7 +4634,7 @@
                     "id": "l-1771496353708-1771496353709",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4692,7 +4692,7 @@
                     "id": "l-1771657402047-1771657402047",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4753,7 +4753,7 @@
                     "id": "l-1771657402047-1771657402048",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4814,7 +4814,7 @@
                     "id": "l-1771676173451-1771676173451",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4872,7 +4872,7 @@
                     "id": "l-1771676173496-1771676173496",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4930,7 +4930,7 @@
                     "id": "l-1771676173496-1771676173497",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -4988,7 +4988,7 @@
                     "id": "l-1771676173420-9jwkmi44",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -5041,7 +5041,7 @@
                     "id": "l-1771915464891-crfh552s",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -13084,7 +13084,7 @@
                     "id": "i-1771582345379-n4fu6h3r",
                     "type": "Decoration",
                     "prototype": "items",
-                    "name": "Wall Mounted Vertical Garden",
+                    "name": "Line Mounted Vertical Garden",
                     "misc": {},
                     "selected": false,
                     "properties": {
@@ -13119,7 +13119,7 @@
                     "id": "i-1771582446062-l0487vdj",
                     "type": "Decoration",
                     "prototype": "items",
-                    "name": "Wall Mounted Vertical Garden",
+                    "name": "Line Mounted Vertical Garden",
                     "misc": {},
                     "selected": false,
                     "properties": {
@@ -13154,7 +13154,7 @@
                     "id": "i-1771582476879-o0ohau2g",
                     "type": "Decoration",
                     "prototype": "items",
-                    "name": "Wall Mounted Vertical Garden",
+                    "name": "Line Mounted Vertical Garden",
                     "misc": {},
                     "selected": false,
                     "properties": {
@@ -16091,7 +16091,7 @@
         },
         "layer-2": {
             "id": "layer-2",
-            "name": "First Floor",
+            "name": "First Layer",
             "altitude": 300,
             "order": 1,
             "opacity": 1,
@@ -17037,12 +17037,12 @@
                     ]
                 }
             },
-            "walls": {
+            "lines": {
                 "l-1771324554350-6hcwwdxz": {
                     "id": "l-1771324554350-6hcwwdxz",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17102,7 +17102,7 @@
                     "id": "l-1771324566395-yflytj76",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17160,7 +17160,7 @@
                     "id": "l-1771324607910-hclqnf1t",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17211,7 +17211,7 @@
                     "id": "l-1771324618371-0ccxc6zz",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17262,7 +17262,7 @@
                     "id": "l-1771324624763-1771324624764",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17315,7 +17315,7 @@
                     "id": "l-1771324653644-9dgpn84h",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17366,7 +17366,7 @@
                     "id": "l-1771324661978-1771324661979",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17417,7 +17417,7 @@
                     "id": "l-1771324661969-g1s54m54",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17463,7 +17463,7 @@
                     "id": "l-1771324674974-975pjlpo",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17514,7 +17514,7 @@
                     "id": "l-1771324717171-1771324717171",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17572,7 +17572,7 @@
                     "id": "l-1771324717171-1771324717172",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17630,7 +17630,7 @@
                     "id": "l-1771324739600-1771324739600",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17688,7 +17688,7 @@
                     "id": "l-1771324739600-1771324739601",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17746,7 +17746,7 @@
                     "id": "l-1771324775614-ks744ad0",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17797,7 +17797,7 @@
                     "id": "l-1771324780919-e7fxjulf",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17841,7 +17841,7 @@
                     "id": "l-1771324807839-1771324807839",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17899,7 +17899,7 @@
                     "id": "l-1771324807839-1771324807840",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -17950,7 +17950,7 @@
                     "id": "l-1771324807828-xnme68ix",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18001,7 +18001,7 @@
                     "id": "l-1771324811969-5bjria4c",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18052,7 +18052,7 @@
                     "id": "l-1771324812958-qhq0va9d",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18096,7 +18096,7 @@
                     "id": "l-1771324822540-ligsaegc",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18154,7 +18154,7 @@
                     "id": "l-1771324882069-zek58zc2",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18212,7 +18212,7 @@
                     "id": "l-1771324892614-mxkjo05e",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18276,7 +18276,7 @@
                     "id": "l-1771324917949-7z3q80t4",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18342,7 +18342,7 @@
                     "id": "l-1771324920036-gdz87b93",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18406,7 +18406,7 @@
                     "id": "l-1771324971302-7ybs62u5",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18457,7 +18457,7 @@
                     "id": "l-1771324982107-1m44jh6p",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18508,7 +18508,7 @@
                     "id": "l-1771324993025-1771324993026",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18572,7 +18572,7 @@
                     "id": "l-1771325004151-in7jttok",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18625,7 +18625,7 @@
                     "id": "l-1771325011902-1771325011902",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18691,7 +18691,7 @@
                     "id": "l-1771325011902-1771325011903",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18755,7 +18755,7 @@
                     "id": "l-1771325120940-1771325120940",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18806,7 +18806,7 @@
                     "id": "l-1771325120940-1771325120941",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18857,7 +18857,7 @@
                     "id": "l-1771325241593-vnxlfxq6",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18915,7 +18915,7 @@
                     "id": "l-1771325245872-bld007l4",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -18973,7 +18973,7 @@
                     "id": "l-1771325362988-do4dlrzp",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19033,7 +19033,7 @@
                     "id": "l-1771325394262-jgdnl021",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19093,7 +19093,7 @@
                     "id": "l-1771325416330-1771325416330",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19153,7 +19153,7 @@
                     "id": "l-1771326012538-687lyjlm",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19206,7 +19206,7 @@
                     "id": "l-1771326035482-mnk0ztf8",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19257,7 +19257,7 @@
                     "id": "l-1771326060535-1771326060536",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19301,7 +19301,7 @@
                     "id": "l-1771326161479-jbopb1l1",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19361,7 +19361,7 @@
                     "id": "l-1771326163257-naftj7cz",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19419,7 +19419,7 @@
                     "id": "l-1771326165224-qo0xhefn",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19463,7 +19463,7 @@
                     "id": "l-1771326220604-r49qw5zv",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19521,7 +19521,7 @@
                     "id": "l-1771326231865-x75c6wiy",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19579,7 +19579,7 @@
                     "id": "l-1771326242127-x5p14g5q",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19639,7 +19639,7 @@
                     "id": "l-1771326244219-fgz08psa",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19697,7 +19697,7 @@
                     "id": "l-1771326250358-krq86cxi",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19750,7 +19750,7 @@
                     "id": "l-1771326261323-vv9xwnwz",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19808,7 +19808,7 @@
                     "id": "l-1771336659136-1771336659136",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19859,7 +19859,7 @@
                     "id": "l-1771336659136-1771336659137",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19910,7 +19910,7 @@
                     "id": "l-1771336659058-0klllwuz",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -19970,7 +19970,7 @@
                     "id": "l-1771378419864-1771378419864",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -20021,7 +20021,7 @@
                     "id": "l-1771400194235-1771400194235",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -20079,7 +20079,7 @@
                     "id": "l-1771400194235-1771400194236",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -20137,7 +20137,7 @@
                     "id": "l-1771400194302-1771400194302",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -20195,7 +20195,7 @@
                     "id": "l-1771400194302-1771400194303",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },
@@ -20246,7 +20246,7 @@
                     "id": "l-1771400194178-utspzef1",
                     "type": "wall",
                     "prototype": "lines",
-                    "name": "Wall",
+                    "name": "Line",
                     "misc": {
                         "_unitLength": "m"
                     },

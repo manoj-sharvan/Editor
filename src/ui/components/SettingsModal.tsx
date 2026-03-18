@@ -190,7 +190,7 @@ export const SettingsModal: React.FC<Props> = ({ open, onClose }) => {
           {activeTab === 0 && (
             <Box>
               <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>General Preferences</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>Configure your workspace units and editor appearance.</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>Configure your workspace unit and editor appearance.</Typography>
 
               <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 2, textTransform: 'uppercase', color: 'text.secondary', fontSize: '0.75rem' }}>
                 Unit System
@@ -253,7 +253,7 @@ export const SettingsModal: React.FC<Props> = ({ open, onClose }) => {
           {activeTab === 1 && (
             <Box>
               <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>Editor Visualization</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Control how measurements and walls are rendered on the canvas.</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Control how measurements and lines are rendered on the canvas.</Typography>
 
               <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 2, textTransform: 'uppercase', color: 'text.secondary', fontSize: '0.75rem' }}>
                 Dimension Visibility
@@ -261,9 +261,9 @@ export const SettingsModal: React.FC<Props> = ({ open, onClose }) => {
               <Box sx={{ display: 'grid', gridTemplateColumns: '1fr', gap: 1.5 }}>
                 {[
                   { id: 'both', label: 'Inner & Outer Dimensions', icon: <VisibilityIcon /> },
-                  { id: 'inline-only', label: 'Inline Only (Inside walls)', icon: <LayersIcon /> },
-                  { id: 'outline-only', label: 'Outline Only (Outside walls)', icon: <LayersIcon /> },
-                  { id: 'mid', label: 'Centerline (Wall-to-wall)', icon: <ArchitectureIcon /> },
+                  { id: 'inline-only', label: 'Inline Only (Inside lines)', icon: <LayersIcon /> },
+                  { id: 'outline-only', label: 'Outline Only (Outside lines)', icon: <LayersIcon /> },
+                  { id: 'mid', label: 'Centerline (Line-to-wall)', icon: <ArchitectureIcon /> },
                   { id: 'none', label: 'Minimal Mode (Hide all)', icon: <VisibilityIcon opacity={0.5} /> },
                 ].map((item) => (
                   <SettingCard
@@ -320,8 +320,8 @@ export const SettingsModal: React.FC<Props> = ({ open, onClose }) => {
 
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Box>
-                  <Typography variant="subtitle1" fontWeight={700}>Wall Transparency Mode</Typography>
-                  <Typography variant="body2" color="text.secondary">Automatically fade walls when camera is in close proximity.</Typography>
+                  <Typography variant="subtitle1" fontWeight={700}>Line Transparency Mode</Typography>
+                  <Typography variant="body2" color="text.secondary">Automatically fade lines when camera is in close proximity.</Typography>
                 </Box>
                 <Switch
                   checked={wallTransparency}

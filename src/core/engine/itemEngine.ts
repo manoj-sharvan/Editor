@@ -1,20 +1,20 @@
 import { v4 as uuid } from 'uuid';
-import type { Floor, Item } from '../models/Scene';
+import type { Layer, Item } from '../models/Scene';
 import type { MaterialConfig } from '../models/Item';
 
 export const itemEngine = {
-    addItem: (floor: Floor, item: Omit<Item, 'id'>) => {
+    addItem: (layer: Layer, item: Omit<Item, 'id'>) => {
         const id = uuid();
-        floor.items[id] = { ...item, id } as Item;
+        layer.items[id] = { ...item, id } as Item;
         return id;
     },
 
-    deleteItem: (floor: Floor, id: string) => {
-        delete floor.items[id];
+    deleteItem: (layer: Layer, id: string) => {
+        delete layer.items[id];
     },
 
-    updateItem: (floor: Floor, id: string, updates: Partial<Item>) => {
-        const item = floor.items[id];
+    updateItem: (layer: Layer, id: string, updates: Partial<Item>) => {
+        const item = layer.items[id];
         if (!item) return;
 
         // Deep-merge properties (prevents losing depth/height/altitude when only width is updated)
@@ -33,8 +33,8 @@ export const itemEngine = {
     },
 
     /** Update a specific material override on an item (replaces editorStore.updateMaterialOverride) */
-    updateMaterialOverride: (floor: Floor, itemId: string, meshName: string, config: Partial<MaterialConfig>) => {
-        const item = floor.items[itemId];
+    updateMaterialOverride: (layer: Layer, itemId: string, meshName: string, config: Partial<MaterialConfig>) => {
+        const item = layer.items[itemId];
         if (!item) return;
 
         if (!item.materials) {

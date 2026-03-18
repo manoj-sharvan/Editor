@@ -6,12 +6,12 @@ import { formatDimension } from '../../core/utils/units';
 
 export const StatusBar: React.FC = () => {
     const { viewMode, unit, selectedId } = useUIStore();
-    const activeFloor = useSceneStore((s) => s.activeFloor);
+    const activeLayer = useSceneStore((s) => s.activeLayer);
 
-    const selection = selectedId ? activeFloor.walls[selectedId] : null;
+    const selection = selectedId ? activeLayer.lines[selectedId] : null;
     const wallLen = selection ? Math.sqrt(
-        (activeFloor.vertices[selection.vertices[1]].x - activeFloor.vertices[selection.vertices[0]].x) ** 2 +
-        (activeFloor.vertices[selection.vertices[1]].y - activeFloor.vertices[selection.vertices[0]].y) ** 2
+        (activeLayer.vertices[selection.vertices[1]].x - activeLayer.vertices[selection.vertices[0]].x) ** 2 +
+        (activeLayer.vertices[selection.vertices[1]].y - activeLayer.vertices[selection.vertices[0]].y) ** 2
     ) : 0;
 
     return (
@@ -48,7 +48,7 @@ export const StatusBar: React.FC = () => {
 
             <div className="status-item">
                 <Database size={12} className="status-icon" />
-                <span>Floor: {activeFloor.name}</span>
+                <span>Layer: {activeLayer.name}</span>
             </div>
 
             <div style={{ marginLeft: 'auto' }} className="status-item">

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Project, Floor, Wall, Area, Item, Hole } from '../core/models/Scene';
+import type { Project, Layer, Line, Area, Item, Hole } from '../core/models/Scene';
 import type { MaterialConfig } from '../core/models/Item';
 import { wallEngine } from '../core/engine/wallEngine';
 import { areaEngine } from '../core/engine/areaEngine';
@@ -20,18 +20,18 @@ interface SceneStore {
     project: Project;
     past: Project[];
     future: Project[];
-    activeFloor: Floor;
+    activeLayer: Layer;
 
-    mutate: (fn: (floor: Floor) => void, saveHistory?: boolean) => void;
+    mutate: (fn: (layer: Layer) => void, saveHistory?: boolean) => void;
     undo: () => void;
     redo: () => void;
 
-    setActiveFloor: (id: string) => void;
-    addFloor: (name?: string) => void;
+    setActiveLayer: (id: string) => void;
+    addLayer: (name?: string) => void;
 
-    addWall: (startId: string, endId: string, opts?: Partial<Wall>) => void;
-    addWallSmart: (startId: string, endId: string, opts?: Partial<Wall>) => void;
-    updateWall: (id: string, updates: Partial<Wall>) => void;
+    addWall: (startId: string, endId: string, opts?: Partial<Line>) => void;
+    addWallSmart: (startId: string, endId: string, opts?: Partial<Line>) => void;
+    updateWall: (id: string, updates: Partial<Line>) => void;
     deleteWall: (id: string) => void;
 
     addArea: (vertexIds: string[], type: Area['properties']['type'], label?: string) => void;
@@ -51,25 +51,29 @@ interface SceneStore {
     moveVertex: (id: string, x: number, y: number, silent?: boolean) => void;
     importProject: (project: Project) => void;
 
-    // Transient cached adjacency map for 3D walls (avoids O(N^2) hook loops)
-    getConnectedWalls: (vIds: string[]) => Record<string, Wall>;
+    // Transient cached adjacency map for 3D lines (avoids O(N^2) hook loops)
+    getConnectedWalls: (vIds: string[]) => Record<string, Line>;
 }
 
 // Global cache for O(1) lookups during React renders
-let adjacencyCache: { wallsRef: Record<string, Wall>, map: Map<string, Record<string, Wall>> } | null = null;
+let adjacencyCache: { wallsRef: Record<string, Line>, map: Map<string, Record<string, Line>> } | null = null;
 
-const createInitialFloor = (): Floor => ({
+const createInitialFloor = (): Layer => ({
     id: uuid(),
-    name: 'Ground Floor',
-    elevation: 0,
+    name: 'Ground Layer',
+    altitude: 0,
     visible: true,
     locked: false,
     color: '#00d4ff',
     vertices: {},
-    walls: {},
+    lines: {},
     areas: {},
     items: {},
     holes: {},
+    order: 0,
+    opacity: 1,
+    externalAreas: {},
+    structures: {},
 });
 
 const USE_STRESS_TEST = false;
@@ -78,40 +82,42 @@ const initialFloor = USE_STRESS_TEST ? generateStressTestFloor(5000) : createIni
 const initialProject: Project = {
     id: uuid(),
     name: 'New Project',
-    units: 'mm',
-    activeFloorId: initialFloor.id,
-    floors: { [initialFloor.id]: initialFloor },
+    unit: 'mm',
+    selectedLayer: initialFloor.id,
+    layers: { [initialFloor.id]: initialFloor },
+    directionangle: 0,
+    version: '1.0.0',
 };
 
 export const useSceneStore = create<SceneStore>((set, get) => ({
     project: initialProject,
     past: [],
     future: [],
-    activeFloor: initialFloor,
+    activeLayer: initialFloor,
 
     mutate: (fn, saveHistory = true) => {
         set((state) => {
-            const nextProject = { ...state.project, floors: { ...state.project.floors } };
-            const floorId = nextProject.activeFloorId;
+            const nextProject = { ...state.project, layers: { ...state.project.layers } };
+            const floorId = nextProject.selectedLayer;
 
             // Snapshot the pre-mutation references for change tracking
-            const prevFloor = nextProject.floors[floorId];
-            const floor = {
+            const prevFloor = nextProject.layers[floorId];
+            const layer = {
                 ...prevFloor,
                 vertices: { ...prevFloor.vertices },
-                walls: { ...prevFloor.walls },
+                lines: { ...prevFloor.lines },
                 areas: { ...prevFloor.areas },
                 items: { ...prevFloor.items },
                 holes: { ...prevFloor.holes },
             };
 
-            fn(floor);
-            nextProject.floors[floorId] = floor;
+            fn(layer);
+            nextProject.layers[floorId] = layer;
 
             // NOTE: No computeJoins here — the worker handles geometry.
             const newState: Partial<SceneStore> = {
                 project: nextProject,
-                activeFloor: floor,
+                activeLayer: layer,
             };
 
             if (saveHistory) {
@@ -130,7 +136,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 project: res.project,
                 past: res.past,
                 future: res.future,
-                activeFloor: res.project.floors[res.project.activeFloorId],
+                activeLayer: res.project.layers[res.project.selectedLayer],
             });
         }
     },
@@ -143,39 +149,43 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 project: res.project,
                 past: res.past,
                 future: res.future,
-                activeFloor: res.project.floors[res.project.activeFloorId],
+                activeLayer: res.project.layers[res.project.selectedLayer],
             });
         }
     },
 
-    setActiveFloor: (id) => {
+    setActiveLayer: (id) => {
         set((state) => ({
-            project: { ...state.project, activeFloorId: id },
-            activeFloor: state.project.floors[id],
+            project: { ...state.project, selectedLayer: id },
+            activeLayer: state.project.layers[id],
         }));
     },
 
-    addFloor: (name) => {
+    addLayer: (name) => {
         const id = uuid();
-        const newFloor: Floor = {
+        const newFloor: Layer = {
             id,
-            name: name ?? `Floor ${Object.keys(get().project.floors).length + 1}`,
-            elevation: Object.keys(get().project.floors).length * 300,
+            name: name ?? `Layer ${Object.keys(get().project.layers).length + 1}`,
+            altitude: Object.keys(get().project.layers).length * 300,
             visible: true,
             locked: false,
             color: '#ffd93d',
             vertices: {},
-            walls: {},
+            lines: {},
             areas: {},
             items: {},
             holes: {},
+    order: 0,
+    opacity: 1,
+    externalAreas: {},
+    structures: {},
         };
         set((state) => {
-            const p = { ...state.project, floors: { ...state.project.floors, [id]: newFloor } };
-            p.activeFloorId = id;
+            const p = { ...state.project, layers: { ...state.project.layers, [id]: newFloor } };
+            p.selectedLayer = id;
             return {
                 project: p,
-                activeFloor: newFloor,
+                activeLayer: newFloor,
                 past: historyStore.push(state.past, state.project),
                 future: [],
             };
@@ -205,11 +215,11 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     moveVertex: (id, x, y, silent = false) => {
         if (silent) {
             const state = get();
-            const prevV = state.activeFloor.vertices[id];
+            const prevV = state.activeLayer.vertices[id];
             if (!prevV) return;
-            const nextVertices = { ...state.activeFloor.vertices, [id]: { ...prevV, x, y } };
+            const nextVertices = { ...state.activeLayer.vertices, [id]: { ...prevV, x, y } };
             // Silent move: no joins recompute on main thread. Worker handles it via PATCH_FLOOR.
-            set({ activeFloor: { ...state.activeFloor, vertices: nextVertices } });
+            set({ activeLayer: { ...state.activeLayer, vertices: nextVertices } });
         } else {
             get().mutate((f) => {
                 if (f.vertices[id]) {
@@ -222,16 +232,16 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
 
     importProject: (p: Project) => {
         // Convert CM → MM if needed
-        if (p.units === 'cm') {
+        if (p.unit === 'cm') {
             const scale = 10;
-            Object.values(p.floors).forEach(floor => {
-                floor.elevation *= scale;
-                Object.values(floor.vertices).forEach(v => { v.x *= scale; v.y *= scale; });
-                Object.values(floor.walls).forEach(w => {
+            Object.values(p.layers).forEach(layer => {
+                layer.altitude *= scale;
+                Object.values(layer.vertices).forEach(v => { v.x *= scale; v.y *= scale; });
+                Object.values(layer.lines).forEach(w => {
                     if (w.properties?.height) w.properties.height.length *= scale;
                     if (w.properties?.thickness) w.properties.thickness.length *= scale;
                 });
-                Object.values(floor.areas).forEach(a => {
+                Object.values(layer.areas).forEach(a => {
                     if (a.properties?.height) a.properties.height.length *= scale;
                     if (a.floor_properties) {
                         if (a.floor_properties.thickness) a.floor_properties.thickness *= scale;
@@ -242,7 +252,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                         if (a.ceiling_properties.height) a.ceiling_properties.height *= scale;
                     }
                 });
-                Object.values(floor.items).forEach(i => {
+                Object.values(layer.items).forEach(i => {
                     i.x *= scale; i.y *= scale;
                     if (i.properties) {
                         if (i.properties.width) i.properties.width.length *= scale;
@@ -251,7 +261,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                         if (i.properties.altitude) i.properties.altitude.length *= scale;
                     }
                 });
-                Object.values(floor.holes).forEach(h => {
+                Object.values(layer.holes).forEach(h => {
                     h.offset *= scale;
                     if (h.properties) {
                         if (h.properties.width) h.properties.width.length *= scale;
@@ -261,33 +271,33 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                     }
                 });
             });
-            p.units = 'mm';
+            p.unit = 'mm';
             console.log('[SceneStore] Project converted from CM to MM');
         }
 
-        const floorId = p.activeFloorId || Object.keys(p.floors)[0];
+        const floorId = p.selectedLayer || Object.keys(p.layers)[0];
         set({
             project: p,
-            activeFloor: p.floors[floorId],
+            activeLayer: p.layers[floorId],
             past: [],
             future: []
         });
     },
 
     getConnectedWalls: (vIds: string[]) => {
-        const walls = get().activeFloor.walls;
-        if (!adjacencyCache || adjacencyCache.wallsRef !== walls) {
-            const map = new Map<string, Record<string, Wall>>();
-            for (const [id, w] of Object.entries(walls)) {
+        const lines = get().activeLayer.lines;
+        if (!adjacencyCache || adjacencyCache.wallsRef !== lines) {
+            const map = new Map<string, Record<string, Line>>();
+            for (const [id, w] of Object.entries(lines)) {
                 for (const v of w.vertices) {
                     if (!map.has(v)) map.set(v, {});
                     map.get(v)![id] = w;
                 }
             }
-            adjacencyCache = { wallsRef: walls, map };
+            adjacencyCache = { wallsRef: lines, map };
         }
 
-        const relevant: Record<string, Wall> = {};
+        const relevant: Record<string, Line> = {};
         for (const v of vIds) {
             const connected = adjacencyCache.map.get(v);
             if (connected) {

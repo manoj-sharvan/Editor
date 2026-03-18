@@ -26,14 +26,14 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
     const unit = useUIStore(s => s.unit);
     const select = useUIStore(s => s.select);
     
-    // We only need the specific selected object, not the whole activeFloor which changes frequently.
+    // We only need the specific selected object, not the whole activeLayer which changes frequently.
     // However, since we need to dynamically look up an item, we useShallow to pluck out *just* the current mapped collections
     // and rely on zustand's equality checks. For absolute best performance, we can construct the selection here:
     const selection = useSceneStore(useShallow(s => {
         if (!selectedType || !selectedId) return null;
-        if (['wall', 'face'].includes(selectedType)) return s.activeFloor.walls[selectedId];
-        if (selectedType === 'area') return s.activeFloor.areas[selectedId];
-        if (selectedType === 'item') return s.activeFloor.items[selectedId];
+        if (['wall', 'face'].includes(selectedType)) return s.activeLayer.lines[selectedId];
+        if (selectedType === 'area') return s.activeLayer.areas[selectedId];
+        if (selectedType === 'item') return s.activeLayer.items[selectedId];
         return null;
     }));
 
@@ -89,7 +89,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                         </button>
                     </div>
 
-                    {/* ── Wall Properties ── */}
+                    {/* ── Line Properties ── */}
                     {(selectedType === 'wall' || selectedType === 'face') && (
                         <>
                             <div style={rowStyle}>

@@ -42,7 +42,7 @@ export function drawItemPreview2D(params: ItemPreview2DParams): void {
  */
 export function makeItemPreviewLabel(mounting_type: string | undefined, zoom: number): Text {
     const label = new Text({
-        text: mounting_type === 'wall_mounted' ? 'Wall Mounted' : 'Floor Item',
+        text: mounting_type === 'wall_mounted' ? 'Line Mounted' : 'Layer Item',
         style: new TextStyle({
             fontSize: 12 / zoom,
             fill: 0xffffff,

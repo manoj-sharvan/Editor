@@ -1,4 +1,4 @@
-import type { Wall, Vertex, Floor, Hole } from '../models/Scene';
+import type { Line, Vertex, Layer, Hole } from '../models/Scene';
 import { v4 as uuid } from 'uuid';
 import RBush from 'rbush';
 
@@ -67,11 +67,11 @@ export function isCollinear(v1: Pt, v2: Pt, v3: Pt, tol = 1.0): boolean {
 
 interface WallBox { minX: number; minY: number; maxX: number; maxY: number; wallId: string; }
 
-function buildWallIndex(floor: Floor): RBush<WallBox> {
+function buildWallIndex(layer: Layer): RBush<WallBox> {
     const tree = new RBush<WallBox>();
     const items: WallBox[] = [];
-    for (const [wid, wall] of Object.entries(floor.walls)) {
-        const va = floor.vertices[wall.vertices[0]], vb = floor.vertices[wall.vertices[1]];
+    for (const [wid, wall] of Object.entries(layer.lines)) {
+        const va = layer.vertices[wall.vertices[0]], vb = layer.vertices[wall.vertices[1]];
         if (!va || !vb) continue;
         items.push({
             minX: Math.min(va.x, vb.x),
@@ -89,21 +89,21 @@ function buildWallIndex(floor: Floor): RBush<WallBox> {
  * Merges collinear adjacent wall pairs.
  *
  * @param targetVertIds - When provided, ONLY checks these specific vertex IDs for
- *   mergeability. This is O(k) where k = number of walls per vertex (usually 2).
- *   When omitted, falls back to a full O(n) floor scan (used on import/undo).
+ *   mergeability. This is O(k) where k = number of lines per vertex (usually 2).
+ *   When omitted, falls back to a full O(n) layer scan (used on import/undo).
  */
-export function runCollinearMerge(floor: Floor, targetVertIds?: string[]): void {
+export function runCollinearMerge(layer: Layer, targetVertIds?: string[]): void {
     let changed = true;
     while (changed) {
         changed = false;
 
-        // Build vertex→walls map — scoped to targetVertIds if provided
-        const vWalls = new Map<string, Wall[]>();
+        // Build vertex→lines map — scoped to targetVertIds if provided
+        const vWalls = new Map<string, Line[]>();
 
         if (targetVertIds && targetVertIds.length > 0) {
-            // Targeted: only look at walls that touch the specified vertices
+            // Targeted: only look at lines that touch the specified vertices
             const targetSet = new Set(targetVertIds);
-            for (const wall of Object.values(floor.walls)) {
+            for (const wall of Object.values(layer.lines)) {
                 for (const vid of wall.vertices) {
                     if (targetSet.has(vid)) {
                         if (!vWalls.has(vid)) vWalls.set(vid, []);
@@ -113,7 +113,7 @@ export function runCollinearMerge(floor: Floor, targetVertIds?: string[]): void 
             }
         } else {
             // Full scan fallback (import / undo paths)
-            for (const wall of Object.values(floor.walls)) {
+            for (const wall of Object.values(layer.lines)) {
                 for (const vid of wall.vertices) {
                     if (!vWalls.has(vid)) vWalls.set(vid, []);
                     vWalls.get(vid)!.push(wall);
@@ -121,11 +121,11 @@ export function runCollinearMerge(floor: Floor, targetVertIds?: string[]): void 
             }
         }
 
-        for (const [vid, walls] of vWalls) {
-            if (walls.length !== 2) continue;
-            const [w1, w2] = walls;
-            const a1 = floor.vertices[w1.vertices[0]], a2 = floor.vertices[w1.vertices[1]];
-            const b1 = floor.vertices[w2.vertices[0]], b2 = floor.vertices[w2.vertices[1]];
+        for (const [vid, lines] of vWalls) {
+            if (lines.length !== 2) continue;
+            const [w1, w2] = lines;
+            const a1 = layer.vertices[w1.vertices[0]], a2 = layer.vertices[w1.vertices[1]];
+            const b1 = layer.vertices[w2.vertices[0]], b2 = layer.vertices[w2.vertices[1]];
             if (!a1 || !a2 || !b1 || !b2) continue;
 
             if (isCollinear(a1, a2, b1) && isCollinear(a1, a2, b2)) {
@@ -142,7 +142,7 @@ export function runCollinearMerge(floor: Floor, targetVertIds?: string[]): void 
                     metalness: 0,
                     map: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
                 };
-                floor.walls[mid] = {
+                layer.lines[mid] = {
                     id: mid,
                     type: 'wall',
                     visible: true,
@@ -160,10 +160,10 @@ export function runCollinearMerge(floor: Floor, targetVertIds?: string[]): void 
                     outer_properties: w1.outer_properties ?? { material: { ...defaultMat } },
                     inner_properties: w1.inner_properties ?? { material: { ...defaultMat } }
                 };
-                delete floor.walls[w1.id];
-                delete floor.walls[w2.id];
-                if (!Object.values(floor.walls).some(w => w.vertices.includes(vid))) {
-                    delete floor.vertices[vid];
+                delete layer.lines[w1.id];
+                delete layer.lines[w2.id];
+                if (!Object.values(layer.lines).some(w => w.vertices.includes(vid))) {
+                    delete layer.vertices[vid];
                 }
                 // After a merge, both the new wall's vertices become candidates
                 if (targetVertIds) {
@@ -178,15 +178,15 @@ export function runCollinearMerge(floor: Floor, targetVertIds?: string[]): void 
 
 
 export function addWallWithIntersections(
-    floor: Floor,
+    layer: Layer,
     startId: string,
     endId: string,
-    opts: { thickness: number; height: number; color: string; alignment?: Wall['properties']['alignment'] }
+    opts: { thickness: number; height: number; color: string; alignment?: Line['properties']['alignment'] }
 ): void {
-    const vStart = floor.vertices[startId], vEnd = floor.vertices[endId];
+    const vStart = layer.vertices[startId], vEnd = layer.vertices[endId];
     if (!vStart || !vEnd || startId === endId || dist2(vStart, vEnd) < 2) return;
 
-    const tree = buildWallIndex(floor);
+    const tree = buildWallIndex(layer);
     const candidates = tree.search({
         minX: Math.min(vStart.x, vEnd.x) - 4,
         minY: Math.min(vStart.y, vEnd.y) - 4,
@@ -198,18 +198,18 @@ export function addWallWithIntersections(
     const splitJobs: { wallId: string; splitVid: string; t: number }[] = [];
 
     for (const { wallId } of candidates) {
-        const wall = floor.walls[wallId];
+        const wall = layer.lines[wallId];
         if (!wall) continue;
-        const wa = floor.vertices[wall.vertices[0]], wb = floor.vertices[wall.vertices[1]];
+        const wa = layer.vertices[wall.vertices[0]], wb = layer.vertices[wall.vertices[1]];
         if (!wa || !wb) continue;
 
         const ip = segmentIntersection(vStart, vEnd, wa, wb);
         if (ip) {
-            let vid = Object.values(floor.vertices).find(v => dist2(v, ip) < 4)?.id;
-            if (!vid) { vid = uuid(); floor.vertices[vid] = { id: vid, x: ip.x, y: ip.y }; }
-            const wt = dist2(wa, floor.vertices[vid]) / dist2(wa, wb);
+            let vid = Object.values(layer.vertices).find(v => dist2(v, ip) < 4)?.id;
+            if (!vid) { vid = uuid(); layer.vertices[vid] = { id: vid, x: ip.x, y: ip.y }; }
+            const wt = dist2(wa, layer.vertices[vid]) / dist2(wa, wb);
             splitJobs.push({ wallId, splitVid: vid, t: wt });
-            newPts.push({ id: vid, t: dist2(vStart, floor.vertices[vid]) / dist2(vStart, vEnd) });
+            newPts.push({ id: vid, t: dist2(vStart, layer.vertices[vid]) / dist2(vStart, vEnd) });
         } else {
             for (const [eid, ev] of [[startId, vStart], [endId, vEnd]] as [string, Vertex][]) {
                 const t = pointOnSegment(ev, wa, wb);
@@ -219,14 +219,14 @@ export function addWallWithIntersections(
     }
 
     splitJobs.forEach(({ wallId, splitVid, t }) => {
-        const w = floor.walls[wallId];
+        const w = layer.lines[wallId];
         if (!w) return;
         const pts = [{ id: w.vertices[0], t: 0 }, { id: splitVid, t }, { id: w.vertices[1], t: 1 }].sort((a, b) => a.t - b.t);
-        delete floor.walls[wallId];
+        delete layer.lines[wallId];
         for (let i = 0; i < pts.length - 1; i++) {
             if (pts[i].id === pts[i + 1].id) continue;
             const sid = uuid();
-            floor.walls[sid] = {
+            layer.lines[sid] = {
                 ...w,
                 id: sid,
                 vertices: [pts[i].id, pts[i + 1].id],
@@ -240,7 +240,7 @@ export function addWallWithIntersections(
     for (let i = 0; i < sortedNew.length - 1; i++) {
         const sid = sortedNew[i].id, eid = sortedNew[i + 1].id;
         if (sid === eid) continue;
-        const dup = Object.values(floor.walls).some(w => (w.vertices[0] === sid && w.vertices[1] === eid) || (w.vertices[0] === eid && w.vertices[1] === sid));
+        const dup = Object.values(layer.lines).some(w => (w.vertices[0] === sid && w.vertices[1] === eid) || (w.vertices[0] === eid && w.vertices[1] === sid));
         if (!dup) {
             const wid = uuid();
             const defaultMat = {
@@ -250,7 +250,7 @@ export function addWallWithIntersections(
                 metalness: 0,
                 map: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
             };
-            floor.walls[wid] = {
+            layer.lines[wid] = {
                 id: wid,
                 type: 'wall',
                 visible: true,
@@ -270,23 +270,23 @@ export function addWallWithIntersections(
             };
         }
     }
-    runCollinearMerge(floor);
+    runCollinearMerge(layer);
 }
 
-export function lOff(w: Wall) {
+export function lOff(w: Line) {
     if (w.properties.alignment === 'left') return w.properties.thickness.length;
     if (w.properties.alignment === 'right') return 0;
     return w.properties.thickness.length / 2;
 }
 
-export function rOff(w: Wall) {
+export function rOff(w: Line) {
     if (w.properties.alignment === 'left') return 0;
     if (w.properties.alignment === 'right') return w.properties.thickness.length;
     return w.properties.thickness.length / 2;
 }
 
 export function computeJoins(
-    walls: Record<string, Wall>,
+    lines: Record<string, Line>,
     vertices: Record<string, Vertex>
 ): Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt } }> {
     const res = new Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt } }>();
@@ -294,7 +294,7 @@ export function computeJoins(
 
     // ── Build vertex → wall list ─────────────────────────────────────────────
     const vMap = new Map<string, string[]>();
-    for (const w of Object.values(walls)) {
+    for (const w of Object.values(lines)) {
         for (const vid of w.vertices) {
             if (!vMap.has(vid)) vMap.set(vid, []);
             vMap.get(vid)!.push(w.id);
@@ -309,7 +309,7 @@ export function computeJoins(
         if (!wids || wids.length < 2 || !v) return { left: null, right: null };
 
         const arms = wids.map(wid => {
-            const w = walls[wid];
+            const w = lines[wid];
             const ovid = w.vertices[0] === vid ? w.vertices[1] : w.vertices[0];
             const ov = vertices[ovid];
             if (!ov) return null;
@@ -377,7 +377,7 @@ export function computeJoins(
     };
 
     // ── Per-wall trim pass ────────────────────────────────────────────────────
-    for (const wall of Object.values(walls)) {
+    for (const wall of Object.values(lines)) {
         const va = vertices[wall.vertices[0]], vb = vertices[wall.vertices[1]];
         if (!va || !vb) continue;
 
@@ -438,9 +438,9 @@ export interface HoleRender { id: string; type: 'door' | 'window'; angle: number
 export interface WallRender { chunks: WallChunk[]; holes: HoleRender[]; }
 
 export function computeWallRender(
-    wall: Wall,
+    wall: Line,
     vertices: Record<string, Vertex>,
-    allWalls: Record<string, Wall>,
+    allWalls: Record<string, Line>,
     providedJoins?: Map<string, any>,
     allHoles?: Record<string, Hole>
 ): WallRender {
@@ -504,7 +504,7 @@ export function computeWallRender(
     };
 }
 
-export function computeHolePoints(wall: Wall, vertices: Record<string, Vertex>, offset: number, width: number) {
+export function computeHolePoints(wall: Line, vertices: Record<string, Vertex>, offset: number, width: number) {
     const va = vertices[wall.vertices[0]], vb = vertices[wall.vertices[1]];
     if (!va || !vb) return null;
     const { ux, uy, nx, ny } = wallDir(va, vb);
@@ -550,8 +550,8 @@ export function validateHolePlacement(wallLen: number, wallHoles: string[], offs
 
 export function checkItemOverlap(
     x: number, y: number, rotation: number, width: number, depth: number,
-    floor: Floor,
-    candidateWalls?: Wall[]
+    layer: Layer,
+    candidateWalls?: Line[]
 ): boolean {
     const halfW = width / 2;
     const halfD = depth / 2;
@@ -572,13 +572,13 @@ export function checkItemOverlap(
 
     const TEST_POINTS = [...corners, { x, y }];
 
-    // Use pre-filtered candidate walls if provided by a spatial index query,
+    // Use pre-filtered candidate lines if provided by a spatial index query,
     // otherwise fall back to full O(n) scan (backward compat).
-    const walls = candidateWalls ?? Object.values(floor.walls);
+    const lines = candidateWalls ?? Object.values(layer.lines);
 
-    for (const wall of walls) {
-        const va = floor.vertices[wall.vertices[0]];
-        const vb = floor.vertices[wall.vertices[1]];
+    for (const wall of lines) {
+        const va = layer.vertices[wall.vertices[0]];
+        const vb = layer.vertices[wall.vertices[1]];
         if (!va || !vb) continue;
 
         const thick = wall.properties.thickness.length;
@@ -605,22 +605,22 @@ import { snapToWallLine } from './snapping';
 
 export function computeItemSnapping(
     rawX: number, rawY: number, rotation: number, depth: number,
-    floor: Floor,
+    layer: Layer,
     wallMounted: boolean = false,
-    candidateWalls?: Wall[]
+    candidateWalls?: Line[]
 ) {
     let bestSnap = { x: rawX, y: rawY, rotation, wallId: null as string | null };
     let minD = wallMounted ? 500 : 200; // Snap range
 
-    // Use pre-filtered candidate walls from a spatial index query when available.
-    const walls = candidateWalls ?? Object.values(floor.walls);
+    // Use pre-filtered candidate lines from a spatial index query when available.
+    const lines = candidateWalls ?? Object.values(layer.lines);
 
-    for (const wall of walls) {
-        const va = floor.vertices[wall.vertices[0]];
-        const vb = floor.vertices[wall.vertices[1]];
+    for (const wall of lines) {
+        const va = layer.vertices[wall.vertices[0]];
+        const vb = layer.vertices[wall.vertices[1]];
         if (!va || !vb) continue;
 
-        const snap = snapToWallLine({ x: rawX, y: rawY }, wall, floor.vertices);
+        const snap = snapToWallLine({ x: rawX, y: rawY }, wall, layer.vertices);
         if (snap) {
             const d = Math.sqrt((snap.x - rawX) ** 2 + (snap.y - rawY) ** 2);
             if (d < minD) {

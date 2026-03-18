@@ -4,24 +4,24 @@ import { useUIStore } from '../../../store/uiStore';
 import type { DomEventPayload, PatchFloorPayload, PatchUIPayload } from '../worker/types';
 import EditorWorker from '../worker/editor.worker.ts?worker';
 import { v4 as uuid } from 'uuid';
-import type { Floor } from '../../../core/models/Scene';
+import type { Layer } from '../../../core/models/Scene';
 // import { ZoomControls2D } from '../components/ZoomControls2D';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// computeDelta: diff two Floor objects → emit only what changed.
+// computeDelta: diff two Layer objects → emit only what changed.
 // Runs outside the React lifecycle (inside a Zustand subscription).
 // ─────────────────────────────────────────────────────────────────────────────
-function computeFloorDelta(prev: Floor, next: Floor): PatchFloorPayload | null {
+function computeFloorDelta(prev: Layer, next: Layer): PatchFloorPayload | null {
     const patch: PatchFloorPayload = {};
 
     // Per-collection short-circuit: if the reference didn't change, skip the O(n) scan.
-    // mutate() always shallow-clones the floor's collections, so same-reference = no mutation.
+    // mutate() always shallow-clones the layer's collections, so same-reference = no mutation.
 
-    if (prev.walls !== next.walls) {
-        const changedWalls = Object.entries(next.walls).filter(([id, w]) => prev.walls[id] !== w);
-        if (changedWalls.length) patch.walls = Object.fromEntries(changedWalls);
-        const removedWalls = Object.keys(prev.walls).filter(id => !next.walls[id]);
-        if (removedWalls.length) patch.removed = { ...patch.removed, walls: removedWalls };
+    if (prev.lines !== next.lines) {
+        const changedWalls = Object.entries(next.lines).filter(([id, w]) => prev.lines[id] !== w);
+        if (changedWalls.length) patch.lines = Object.fromEntries(changedWalls);
+        const removedWalls = Object.keys(prev.lines).filter(id => !next.lines[id]);
+        if (removedWalls.length) patch.removed = { ...patch.removed, lines: removedWalls };
     }
 
     if (prev.vertices !== next.vertices) {
@@ -52,7 +52,7 @@ function computeFloorDelta(prev: Floor, next: Floor): PatchFloorPayload | null {
         if (removedItems.length) patch.removed = { ...patch.removed, items: removedItems };
     }
 
-    const hasChanges = patch.walls || patch.vertices || patch.areas || patch.holes
+    const hasChanges = patch.lines || patch.vertices || patch.areas || patch.holes
         || patch.items || patch.removed;
     return hasChanges ? patch : null;
 }
@@ -132,10 +132,10 @@ export const Editor2D: React.FC = () => {
             }
         }, [offscreen]);
 
-        // Send initial full floor state as a "patch" (first time, everything is new)
-        const initialFloor = useSceneStore.getState().activeFloor;
+        // Send initial full layer state as a "patch" (first time, everything is new)
+        const initialFloor = useSceneStore.getState().activeLayer;
         const initPatch: PatchFloorPayload = {
-            walls: { ...initialFloor.walls },
+            lines: { ...initialFloor.lines },
             vertices: { ...initialFloor.vertices },
             areas: { ...initialFloor.areas },
             holes: { ...initialFloor.holes },
@@ -199,7 +199,7 @@ export const Editor2D: React.FC = () => {
                             width: { length: data.payload.width || 1000 },
                             depth: { length: data.payload.depth || 600 },
                             height: { length: 800 },
-                            elevation: { length: 0 },
+                            altitude: { length: 0 },
                         }
                     });
                     uiState.clearSelection();
@@ -248,13 +248,13 @@ export const Editor2D: React.FC = () => {
     // in sync — no risk of missed frames or stale refs that useEffect would risk.
     useEffect(() => {
         // Zustand v5: subscribe takes a single callback (state) => void.
-        // We track the previous floor in a ref so we can compute a precise diff
+        // We track the previous layer in a ref so we can compute a precise diff
         // without going through React's render cycle.
-        const prevFloorRef = { current: useSceneStore.getState().activeFloor };
+        const prevFloorRef = { current: useSceneStore.getState().activeLayer };
 
         const unsubFloor = useSceneStore.subscribe((state) => {
-            const newFloor: Floor = state.activeFloor;
-            const prevFloor: Floor = prevFloorRef.current;
+            const newFloor: Layer = state.activeLayer;
+            const prevFloor: Layer = prevFloorRef.current;
             if (newFloor === prevFloor) return;
             prevFloorRef.current = newFloor;
             const worker = workerRef.current;

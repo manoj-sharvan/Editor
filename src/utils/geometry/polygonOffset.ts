@@ -15,7 +15,7 @@ export const calculatePolygonArea = (vertices: Point[]): number => {
  * This gives the usable interior area (excluding wall thickness)
  * 
  * @param outerVertices - Outer polygon vertices (vertex positions in cm)
- * @param wallThickness - Wall thickness in cm (default: 10cm = 0.1m)
+ * @param wallThickness - Line thickness in cm (default: 10cm = 0.1m)
  * @returns Inner polygon points (usable interior area)
  */
 export const calculateInnerPolygonPoints = (

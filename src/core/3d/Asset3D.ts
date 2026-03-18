@@ -87,7 +87,7 @@ export class Asset3D {
             '/lighting/',     // folder path in GLB
             'ceiling_lamps/', // folder path in SVG
             'light',          // generic: light, lighting, ceilinglight, wallmounting_light
-            'lamp',           // table lamp, floor lamp, bedside lamp
+            'lamp',           // table lamp, layer lamp, bedside lamp
             'bulb',
             'chandelier',
             'stalier',

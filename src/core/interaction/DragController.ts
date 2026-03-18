@@ -8,7 +8,7 @@ export class DragController {
 
     constructor() { }
 
-    public getFloorIntersection(event: MouseEvent | TouchEvent, camera: THREE.Camera, floor: THREE.Object3D): THREE.Vector3 | null {
+    public getFloorIntersection(event: MouseEvent | TouchEvent, camera: THREE.Camera, layer: THREE.Object3D): THREE.Vector3 | null {
         let clientX: number, clientY: number;
         if (event instanceof MouseEvent) {
             clientX = event.clientX;
@@ -23,7 +23,7 @@ export class DragController {
         this.mouse.y = -(clientY / window.innerHeight) * 2 + 1;
 
         this.raycaster.setFromCamera(this.mouse, camera);
-        const intersects = this.raycaster.intersectObject(floor);
+        const intersects = this.raycaster.intersectObject(layer);
 
         if (intersects.length > 0) {
             return intersects[0].point;
