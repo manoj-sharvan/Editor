@@ -1,19 +1,19 @@
-import type { Floor, Area } from '../models/Scene';
+import type { Layer, Area } from '../models/Scene';
 import { detectRooms } from '../geometry/areaBuilder';
 import { v4 as uuid } from 'uuid';
 
 export const areaEngine = {
-    recomputeAreas: (floor: Floor) => {
-        const detected = detectRooms(floor.walls, floor.vertices, floor.areas);
+    recomputeAreas: (layer: Layer) => {
+        const detected = detectRooms(layer.lines, layer.vertices, layer.areas);
         const manual = Object.fromEntries(
-            Object.entries(floor.areas).filter(([id]) => !id.startsWith('auto_'))
+            Object.entries(layer.areas).filter(([id]) => !id.startsWith('auto_'))
         );
-        floor.areas = { ...detected, ...manual };
+        layer.areas = { ...detected, ...manual };
     },
 
-    addArea: (floor: Floor, vertexIds: string[], type: Area['properties']['type'], label = 'Room') => {
+    addArea: (layer: Layer, vertexIds: string[], type: Area['properties']['type'], label = 'Room') => {
         const id = uuid();
-        floor.areas[id] = {
+        layer.areas[id] = {
             id,
             type: 'area',
             visible: true,
@@ -50,12 +50,12 @@ export const areaEngine = {
         return id;
     },
 
-    deleteArea: (floor: Floor, id: string) => {
-        delete floor.areas[id];
+    deleteArea: (layer: Layer, id: string) => {
+        delete layer.areas[id];
     },
 
-    updateArea: (floor: Floor, id: string, updates: Partial<Area>) => {
-        const area = floor.areas[id];
+    updateArea: (layer: Layer, id: string, updates: Partial<Area>) => {
+        const area = layer.areas[id];
         if (!area) return;
 
         if (updates.properties) {

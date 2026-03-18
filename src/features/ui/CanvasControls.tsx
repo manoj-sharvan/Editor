@@ -47,7 +47,7 @@ export const CanvasControls: React.FC = () => {
         transition: 'color 0.2s',
     });
 
-    // --- Styles for Floor Selector (Bottom Left Pill) ---
+    // --- Styles for Layer Selector (Bottom Left Pill) ---
     const getFloorContainerStyle = (marginRight?: string): React.CSSProperties => ({
         display: 'flex',
         alignItems: 'center',
@@ -95,7 +95,7 @@ export const CanvasControls: React.FC = () => {
 
     return (
         <>
-            {/* --- Floor Selection & Area Info (Bottom Left) --- */}
+            {/* --- Layer Selection & Area Info (Bottom Left) --- */}
             <div style={{ position: 'absolute', bottom: '24px', left: '84px', display: 'flex', zIndex: 1000, pointerEvents: 'none' }}>
                 <div style={getFloorContainerStyle('8px')}>
                     <span style={{ fontSize: '12px', fontWeight: 600, color: '#29B0A1' }}>GF</span>
@@ -117,7 +117,7 @@ export const CanvasControls: React.FC = () => {
                         <line x1="3" y1="9" x2="21" y2="9"></line>
                         <line x1="9" y1="21" x2="9" y2="9"></line>
                     </svg>
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: '#29B0A1' }}>Floor</span>
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: '#29B0A1' }}>Layer</span>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6B7280" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginLeft: '4px' }}>
                         <polyline points="6 9 12 15 18 9"></polyline>
                     </svg>

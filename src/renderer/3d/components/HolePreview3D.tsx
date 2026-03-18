@@ -7,15 +7,15 @@ const sc = (v: number) => v / SCALE_3D;
 
 export const HolePreview3D: React.FC = () => {
     const previewHole = useUIStore((s) => s.previewHole);
-    const activeFloor = useSceneStore((s) => s.activeFloor);
+    const activeLayer = useSceneStore((s) => s.activeLayer);
 
     const transform = useMemo(() => {
         if (!previewHole || !previewHole.wallId) return null;
-        const wall = activeFloor.walls[previewHole.wallId];
+        const wall = activeLayer.lines[previewHole.wallId];
         if (!wall) return null;
 
-        const va = activeFloor.vertices[wall.vertices[0]];
-        const vb = activeFloor.vertices[wall.vertices[1]];
+        const va = activeLayer.vertices[wall.vertices[0]];
+        const vb = activeLayer.vertices[wall.vertices[1]];
         if (!va || !vb) return null;
 
         const dx = vb.x - va.x;
@@ -39,7 +39,7 @@ export const HolePreview3D: React.FC = () => {
             rot: [0, angle, 0],
             scale: [sc(previewHole.width), sc(height), sc(thickness)]
         };
-    }, [previewHole, activeFloor]);
+    }, [previewHole, activeLayer]);
 
     if (!transform || !previewHole) return null;
 

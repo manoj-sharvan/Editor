@@ -1,11 +1,11 @@
 import { Graphics, Text, TextStyle, Container } from 'pixi.js';
-import type { Area, Vertex, Wall } from '../../../core/models/Scene';
+import type { Area, Vertex, Line } from '../../../core/models/Scene';
 import { findPolygonVisualCenter, calculateInnerPolygonPointsWithIndividualThicknesses } from '../../../utils/geometry';
 
 interface Area2DParams {
     area: Area;
     vertices: Record<string, Vertex>;
-    walls: Record<string, Wall>;
+    lines: Record<string, Line>;
     isSelected: boolean;
     zoom: number;
 }
@@ -15,7 +15,7 @@ interface Area2DParams {
  * Returns null if the area has fewer than 2 vertex pairs.
  */
 export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
-    const { area, vertices, walls, isSelected, zoom } = params;
+    const { area, vertices, lines, isSelected, zoom } = params;
 
     const pts = area.vertices
         .map((vid) => vertices[vid])
@@ -27,7 +27,7 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
     // Edge i connects area.vertices[i] to area.vertices[(i+1)%n]
     const edgeThicknesses = area.vertices.map((vid1, i) => {
         const vid2 = area.vertices[(i + 1) % area.vertices.length];
-        const sharedWall = Object.values(walls).find(w => 
+        const sharedWall = Object.values(lines).find(w => 
             (w.vertices[0] === vid1 && w.vertices[1] === vid2) || 
             (w.vertices[0] === vid2 && w.vertices[1] === vid1)
         );

@@ -43,7 +43,7 @@ export interface StairFlight {
     winder_steps?: number;
 }
 export interface StairProperties {
-    total_height: number; // floor-to-floor
+    total_height: number; // layer-to-layer
 
     stair_type: StairType;
 
@@ -99,7 +99,7 @@ export interface Structure extends BaseElement {
     offset: number;
     rotation: number;
     structure_type: structureType;
-    parentId?: string; // Reference to Wall (Line) or Floor (Area)
+    parentId?: string; // Reference to Line (Line) or Layer (Area)
     mounting_type?: string;
     isLock?: boolean;
     flipX: boolean;  // ✅ No horizontal flip

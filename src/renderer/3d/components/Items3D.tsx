@@ -9,11 +9,11 @@ import { GizmoController } from '../../../core/3d/GizmoController';
 export const Items3D: React.FC = () => {
     const { scene, camera, gl, controls } = useThree();
 
-    // Now pulling items from activeFloor (layer-aware)
-    const activeFloor = useSceneStore((state) => state.activeFloor);
+    // Now pulling items from activeLayer (layer-aware)
+    const activeLayer = useSceneStore((state) => state.activeLayer);
     const updateItem = useSceneStore((state) => state.updateItem);
 
-    const items = useMemo(() => Object.values(activeFloor.items), [activeFloor.items]);
+    const items = useMemo(() => Object.values(activeLayer.items), [activeLayer.items]);
 
     // Selection from UI store
     const selectedId = useUIStore((state) => state.selectedId);

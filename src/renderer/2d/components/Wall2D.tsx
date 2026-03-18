@@ -1,14 +1,14 @@
 import { Graphics, Text, TextStyle, Container } from 'pixi.js';
-import type { Wall, Vertex, Area } from '../../../core/models/Scene';
+import type { Line, Vertex, Area } from '../../../core/models/Scene';
 import { computeWallRender } from '../../../core/geometry/wallGeometry';
 import type { HoleRender } from '../../../core/geometry/wallGeometry';
 import { drawHole2D } from './Hole2D';
 import { formatDimension, type Unit } from '../../../core/utils/units';
 
 interface Wall2DParams {
-    wall: Wall;
+    wall: Line;
     vertices: Record<string, Vertex>;
-    allWalls: Record<string, Wall>;
+    allWalls: Record<string, Line>;
     joins: Map<string, any>;
     allHoles: Record<string, any>;
     isSelected: boolean;
@@ -59,7 +59,7 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
 
 
 function getMeasurementSide(
-    wall: Wall,
+    wall: Line,
     areas?: Record<string, Area>
 ): null | 'inner' | 'outer' | 'shared' {
     if (!areas) return null;
@@ -100,7 +100,7 @@ export function makeDimensionLabel(): Container {
 
 export function updateDimensionLabel(
     container: Container,
-    wall: Wall,
+    wall: Line,
     vertices: Record<string, Vertex>,
     areas: Record<string, Area>,
     joins: Map<string, any>,
@@ -212,7 +212,7 @@ export function updateDimensionLabel(
         // Draw standard centerline label directly on top of wall (equivalent to legacy 'mid' setting)
         drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, 0, 0x6B8E23, 0x333333, true);
     } else if (!measurementSide && (lineVis === 'both' || lineVis === 'outline-only')) {
-        // Fallback for walls without valid areas (no inner/outer logic), draw single outer label
+        // Fallback for lines without valid areas (no inner/outer logic), draw single outer label
         drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, halfThick + 60, 0x6B8E23, 0x333333, true);
     }
 
@@ -232,8 +232,8 @@ function drawDimensionLayer(
     const distanceStr = formatDimension(distance, unit);
 
     // Angle along the WALL (parallel to the dimension line), not the perpendicular.
-    // This ensures labels on horizontal walls stay horizontal,
-    // and labels on vertical walls rotate 90° (readable from the right).
+    // This ensures labels on horizontal lines stay horizontal,
+    // and labels on vertical lines rotate 90° (readable from the right).
     const wallDx = v1.x - v0.x;
     const wallDy = v1.y - v0.y;
     const centerDist = Math.hypot(wallDx, wallDy);

@@ -1,14 +1,14 @@
-import type { Floor, Wall, Vertex } from '../models/Scene';
+import type { Layer, Line, Vertex } from '../models/Scene';
 import { distToSegment } from '../utils/math';
 
 export function findWallAtPoint(
     pos: { x: number; y: number },
-    floor: Floor,
+    layer: Layer,
     threshold: number
 ): string | null {
-    for (const [id, wall] of Object.entries(floor.walls)) {
-        const a = floor.vertices[wall.vertices[0]];
-        const b = floor.vertices[wall.vertices[1]];
+    for (const [id, wall] of Object.entries(layer.lines)) {
+        const a = layer.vertices[wall.vertices[0]];
+        const b = layer.vertices[wall.vertices[1]];
         if (!a || !b) continue;
         if (distToSegment(pos, a, b) <= threshold) return id;
     }
@@ -17,7 +17,7 @@ export function findWallAtPoint(
 
 export function projectOntoWall(
     pos: { x: number; y: number },
-    wall: Wall,
+    wall: Line,
     vertices: Record<string, Vertex>
 ): number {
     const a = vertices[wall.vertices[0]], b = vertices[wall.vertices[1]];

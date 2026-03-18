@@ -1,11 +1,11 @@
-import type { Wall, Vertex, Area, Hole, Item } from '../../../core/models/Scene';
+import type { Line, Vertex, Area, Hole, Item } from '../../../core/models/Scene';
 
 // ─── Inbound (Main → Worker) ──────────────────────────────────────────────────
 export type WorkerMessageType =
     | 'INIT'
     | 'DOM_EVENT'
     | 'PATCH_FLOOR'    // replaces STATE_SYNC — delta only
-    | 'PATCH_UI'       // tool / zoom / pan / theme updates (separate from floor)
+    | 'PATCH_UI'       // tool / zoom / pan / theme updates (separate from layer)
     | 'RESIZE'
     | 'DRAW_START'
     | 'CANCEL_DRAW';
@@ -56,18 +56,18 @@ export interface DomEventPayload {
 // ─── Delta Patches (Main → Worker) ───────────────────────────────────────────
 /**
  * PatchFloorPayload: only the entities that actually changed.
- * The worker merges this into its local floor copy.
- * Geometry (computeJoins) is only rerun if walls/vertices changed.
+ * The worker merges this into its local layer copy.
+ * Geometry (computeJoins) is only rerun if lines/vertices changed.
  */
 export interface PatchFloorPayload {
-    walls?: Record<string, Wall>;
+    lines?: Record<string, Line>;
     vertices?: Record<string, Vertex>;
     areas?: Record<string, Area>;
     holes?: Record<string, Hole>;
     items?: Record<string, Item>;
     /** IDs of entities that were deleted in this mutation */
     removed?: {
-        walls?: string[];
+        lines?: string[];
         vertices?: string[];
         areas?: string[];
         holes?: string[];
@@ -98,7 +98,7 @@ export interface PatchUIPayload {
 
 // ─── Legacy (kept for type compat — remove after full migration) ──────────────
 export interface StateSyncPayload {
-    floor: any;
+    layer: any;
     joins: any;
     ui: PatchUIPayload & {
         tool: string;

@@ -3,8 +3,8 @@ import { useSceneStore } from '../store/sceneStore';
 
 export const useAutoAreaDetection = () => {
     const recomputeAreas = useSceneStore((s) => s.recomputeAreas);
-    const wallsCount = useSceneStore((s) => Object.keys(s.activeFloor.walls).length);
-    const verticesCount = useSceneStore((s) => Object.keys(s.activeFloor.vertices).length);
+    const wallsCount = useSceneStore((s) => Object.keys(s.activeLayer.lines).length);
+    const verticesCount = useSceneStore((s) => Object.keys(s.activeLayer.vertices).length);
 
     const lastCounts = useRef({ w: 0, v: 0 });
 

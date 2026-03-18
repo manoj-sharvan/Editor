@@ -1,8 +1,8 @@
-import type { Wall, Vertex, Area } from '../models/Scene';
+import type { Line, Vertex, Area } from '../models/Scene';
 
-function buildAdjacency(walls: Record<string, Wall>): Map<string, string[]> {
+function buildAdjacency(lines: Record<string, Line>): Map<string, string[]> {
     const adj = new Map<string, string[]>();
-    for (const wall of Object.values(walls)) {
+    for (const wall of Object.values(lines)) {
         const v0 = wall.vertices[0], v1 = wall.vertices[1];
         if (!adj.has(v0)) adj.set(v0, []);
         if (!adj.has(v1)) adj.set(v1, []);
@@ -72,8 +72,8 @@ function stableId(vertexIds: string[]): string {
 
 const ROOM_COLOURS = ['#112233', '#1a1a3a', '#0d2233', '#192233', '#0a1a2a', '#131a2e', '#1e2a3a', '#0e1f33', '#162030', '#1a2535'];
 
-export function detectRooms(walls: Record<string, Wall>, vertices: Record<string, Vertex>, existingAreas: Record<string, Area> = {}): Record<string, Area> {
-    const validWalls = Object.values(walls).filter(w => vertices[w.vertices[0]] && vertices[w.vertices[1]]);
+export function detectRooms(lines: Record<string, Line>, vertices: Record<string, Vertex>, existingAreas: Record<string, Area> = {}): Record<string, Area> {
+    const validWalls = Object.values(lines).filter(w => vertices[w.vertices[0]] && vertices[w.vertices[1]]);
     if (validWalls.length < 2) return {};
     const adj = buildAdjacency(Object.fromEntries(validWalls.map(w => [w.id, w])));
     sortNeighborsByAngle(adj, vertices);

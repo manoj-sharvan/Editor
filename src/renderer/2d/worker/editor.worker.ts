@@ -2,7 +2,7 @@ import './mockDOM';
 import { Application, Container, Graphics, Text } from 'pixi.js';
 import RBush from 'rbush';
 import type { InitPayload, PatchFloorPayload, PatchUIPayload, DomEventPayload, WorkerMessage } from './types';
-import type { Wall } from '../../../core/models/Scene';
+import type { Line } from '../../../core/models/Scene';
 import { drawGrid } from '../layers/GridLayer';
 import { drawWall2D, makeDimensionLabel, updateDimensionLabel } from '../components/Wall2D';
 import { drawArea2D, makeAreaLabel, updateAreaLabel } from '../components/Area2D';
@@ -27,7 +27,7 @@ interface AreaPoolEntry { gfx: Graphics; label: Container | null }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WorkerSpatialIndex
-// Owns two persistent R-trees (walls + vertices) that are updated incrementally
+// Owns two persistent R-trees (lines + vertices) that are updated incrementally
 // on every PATCH_FLOOR delta. All hot interaction paths query these trees
 // instead of doing O(n) linear scans over the full scene.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -41,14 +41,14 @@ class WorkerSpatialIndex {
     // Called after every PATCH_FLOOR merge — only touches changed / removed IDs.
     patch(
         patch: PatchFloorPayload,
-        floor: { walls: any; vertices: any }
+        layer: { lines: any; vertices: any }
     ) {
         // ── Walls ────────────────────────────────────────────────────────────
-        const removedWalls = patch.removed?.walls ?? [];
-        const changedWalls = Object.keys(patch.walls ?? {});
+        const removedWalls = patch.removed?.lines ?? [];
+        const changedWalls = Object.keys(patch.lines ?? {});
 
         if (removedWalls.length || changedWalls.length) {
-            // Remove stale entries for changed + deleted walls
+            // Remove stale entries for changed + deleted lines
             const toRemove: WallBox[] = [];
             this.wallTree.all().forEach(item => {
                 if (removedWalls.includes(item.wallId) || changedWalls.includes(item.wallId)) {
@@ -57,13 +57,13 @@ class WorkerSpatialIndex {
             });
             toRemove.forEach(item => this.wallTree.remove(item, (a, b) => a.wallId === b.wallId));
 
-            // Re-insert changed walls (skip removed ones)
+            // Re-insert changed lines (skip removed ones)
             const toInsert: WallBox[] = [];
             for (const wid of changedWalls) {
-                const wall = floor.walls[wid];
+                const wall = layer.lines[wid];
                 if (!wall) continue;
-                const va = floor.vertices[wall.vertices[0]];
-                const vb = floor.vertices[wall.vertices[1]];
+                const va = layer.vertices[wall.vertices[0]];
+                const vb = layer.vertices[wall.vertices[1]];
                 if (!va || !vb) continue;
                 const half = (wall.properties?.thickness?.length ?? 200) / 2;
                 toInsert.push({
@@ -92,19 +92,19 @@ class WorkerSpatialIndex {
 
             const toInsert: VertBox[] = [];
             for (const vid of changedVerts) {
-                const v = floor.vertices[vid];
+                const v = layer.vertices[vid];
                 if (!v) continue;
                 toInsert.push({ minX: v.x, minY: v.y, maxX: v.x, maxY: v.y, vertId: vid });
             }
             if (toInsert.length) this.vertTree.load(toInsert);
         }
 
-        // ── When vertices move, walls attached to them need bbox refresh ──
-        // (walls are split/created on the main thread, so their PATCH_FLOOR
+        // ── When vertices move, lines attached to them need bbox refresh ──
+        // (lines are split/created on the main thread, so their PATCH_FLOOR
         //  entry always comes with the vertex patch — the loop above handles it.)
     }
 
-    /** Wall IDs whose bounding box overlaps a circle of radius `r` at (cx, cy). */
+    /** Line IDs whose bounding box overlaps a circle of radius `r` at (cx, cy). */
     wallsNear(cx: number, cy: number, r: number): string[] {
         return this.wallTree.search({
             minX: cx - r, minY: cy - r,
@@ -112,14 +112,14 @@ class WorkerSpatialIndex {
         }).map(b => b.wallId);
     }
 
-    /** Wall objects (resolved from floor) whose bbox intersects the given AABB. */
+    /** Line objects (resolved from layer) whose bbox intersects the given AABB. */
     wallsInBox(
         minX: number, minY: number, maxX: number, maxY: number,
-        floor: { walls: any }
-    ): Wall[] {
+        layer: { lines: any }
+    ): Line[] {
         return this.wallTree
             .search({ minX, minY, maxX, maxY })
-            .map(b => floor.walls[b.wallId])
+            .map(b => layer.lines[b.wallId])
             .filter(Boolean);
     }
 
@@ -131,15 +131,15 @@ class WorkerSpatialIndex {
         }).map(b => b.vertId);
     }
 
-    /** Full rebuild from scratch (used after INIT with an existing floor). */
-    rebuild(floor: { walls: any; vertices: any }) {
+    /** Full rebuild from scratch (used after INIT with an existing layer). */
+    rebuild(layer: { lines: any; vertices: any }) {
         this.wallTree.clear();
         this.vertTree.clear();
 
         const wallItems: WallBox[] = [];
-        for (const [wid, wall] of Object.entries<any>(floor.walls)) {
-            const va = floor.vertices[wall.vertices[0]];
-            const vb = floor.vertices[wall.vertices[1]];
+        for (const [wid, wall] of Object.entries<any>(layer.lines)) {
+            const va = layer.vertices[wall.vertices[0]];
+            const vb = layer.vertices[wall.vertices[1]];
             if (!va || !vb) continue;
             const half = (wall.properties?.thickness?.length ?? 200) / 2;
             wallItems.push({
@@ -153,7 +153,7 @@ class WorkerSpatialIndex {
         if (wallItems.length) this.wallTree.load(wallItems);
 
         const vertItems: VertBox[] = [];
-        for (const [vid, v] of Object.entries<any>(floor.vertices)) {
+        for (const [vid, v] of Object.entries<any>(layer.vertices)) {
             vertItems.push({ minX: v.x, minY: v.y, maxX: v.x, maxY: v.y, vertId: vid });
         }
         if (vertItems.length) this.vertTree.load(vertItems);
@@ -176,8 +176,8 @@ class EditorWorker {
     private overlayGfx!: Graphics;
     private vertsC!: Container;
 
-    // ── Local floor copy (worker-owned, updated via PATCH_FLOOR) ──────────
-    private activeFloor: any = { walls: {}, vertices: {}, areas: {}, holes: {}, items: {} };
+    // ── Local layer copy (worker-owned, updated via PATCH_FLOOR) ──────────
+    private activeLayer: any = { lines: {}, vertices: {}, areas: {}, holes: {}, items: {} };
 
     // ── Joins are computed HERE, never on the main thread ─────────────────
     private activeJoins: Map<string, any> = new Map();
@@ -252,7 +252,7 @@ class EditorWorker {
     private dragState: any = null;
     private lastWheelTime = 0;
 
-    // Wall draw — worker owns this state entirely (no round-trip to main during drag)
+    // Line draw — worker owns this state entirely (no round-trip to main during drag)
     private drawStartId?: string;
     private drawStartX?: number;
     private drawStartY?: number;
@@ -330,37 +330,37 @@ class EditorWorker {
     // ─────────────────────────────────────────────────────────────────────
     public applyPatch(patch: PatchFloorPayload) {
         // Merge additions / changes
-        if (patch.walls) Object.assign(this.activeFloor.walls, patch.walls);
-        if (patch.vertices) Object.assign(this.activeFloor.vertices, patch.vertices);
-        if (patch.areas) Object.assign(this.activeFloor.areas, patch.areas);
-        if (patch.holes) Object.assign(this.activeFloor.holes, patch.holes);
-        if (patch.items) Object.assign(this.activeFloor.items, patch.items);
+        if (patch.lines) Object.assign(this.activeLayer.lines, patch.lines);
+        if (patch.vertices) Object.assign(this.activeLayer.vertices, patch.vertices);
+        if (patch.areas) Object.assign(this.activeLayer.areas, patch.areas);
+        if (patch.holes) Object.assign(this.activeLayer.holes, patch.holes);
+        if (patch.items) Object.assign(this.activeLayer.items, patch.items);
 
         // Track removed IDs for pool cleanup
         if (patch.removed) {
-            patch.removed.walls?.forEach(id => delete this.activeFloor.walls[id]);
-            patch.removed.vertices?.forEach(id => delete this.activeFloor.vertices[id]);
-            patch.removed.areas?.forEach(id => delete this.activeFloor.areas[id]);
-            patch.removed.holes?.forEach(id => delete this.activeFloor.holes[id]);
-            patch.removed.items?.forEach(id => delete this.activeFloor.items[id]);
+            patch.removed.lines?.forEach(id => delete this.activeLayer.lines[id]);
+            patch.removed.vertices?.forEach(id => delete this.activeLayer.vertices[id]);
+            patch.removed.areas?.forEach(id => delete this.activeLayer.areas[id]);
+            patch.removed.holes?.forEach(id => delete this.activeLayer.holes[id]);
+            patch.removed.items?.forEach(id => delete this.activeLayer.items[id]);
         }
 
         // ── Spatial index incremental update ─────────────────────────────
-        // Must run AFTER the floor is merged so the index can read updated
+        // Must run AFTER the layer is merged so the index can read updated
         // vertex coordinates for wall bounding boxes.
-        this.spatialIdx.patch(patch, this.activeFloor);
+        this.spatialIdx.patch(patch, this.activeLayer);
 
         // ── Scoped computeJoins: only when structural elements changed ────
         const structureChanged =
-            !!(patch.walls || patch.vertices ||
-                patch.removed?.walls || patch.removed?.vertices);
+            !!(patch.lines || patch.vertices ||
+                patch.removed?.lines || patch.removed?.vertices);
 
         if (structureChanged) {
             this.activeJoins = computeJoins(
-                this.activeFloor.walls,
-                this.activeFloor.vertices
+                this.activeLayer.lines,
+                this.activeLayer.vertices
             );
-            // Mark adjacent walls dirty when joins change (they affect mitre geometry)
+            // Mark adjacent lines dirty when joins change (they affect mitre geometry)
             this.markAdjacentWallsDirtyFromPatch(patch);
         }
 
@@ -396,11 +396,11 @@ class EditorWorker {
         if (prevSelectedId !== this.ui.selectedId) {
             const toRedraw = new Set<string>();
             if (prevSelectedId) {
-                const prevWall = this.activeFloor.walls[prevSelectedId];
+                const prevWall = this.activeLayer.lines[prevSelectedId];
                 prevWall?.vertices?.forEach((vid: string) => toRedraw.add(vid));
             }
             if (this.ui.selectedId && this.ui.selectedType === 'wall') {
-                const newWall = this.activeFloor.walls[this.ui.selectedId];
+                const newWall = this.activeLayer.lines[this.ui.selectedId];
                 newWall?.vertices?.forEach((vid: string) => toRedraw.add(vid));
             }
             toRedraw.forEach(id => this.redrawVertex(id));
@@ -478,7 +478,7 @@ class EditorWorker {
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // Wall draw control (called from DRAW_START / CANCEL_DRAW messages)
+    // Line draw control (called from DRAW_START / CANCEL_DRAW messages)
     // ─────────────────────────────────────────────────────────────────────
     public setDrawStart(id?: string, x?: number, y?: number) {
         this.drawStartId = id;
@@ -540,17 +540,17 @@ class EditorWorker {
         const sceneY = (e.clientY - this.ui.panY) / this.ui.zoom;
         const raw = { x: sceneX, y: sceneY };
 
-        // Pre-filter nearby walls (e.g. within 100 screen pixels ~ scaled by zoom)
+        // Pre-filter nearby lines (e.g. within 100 screen pixels ~ scaled by zoom)
         const snapRadius = 100 / this.ui.zoom;
         const nearWalls = this.spatialIdx.wallsInBox(
             raw.x - snapRadius, raw.y - snapRadius,
             raw.x + snapRadius, raw.y + snapRadius,
-            this.activeFloor
+            this.activeLayer
         );
 
         // Always update snapped mouse before any handler runs
         const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
-        const snapped = snapPoint(raw, this.activeFloor, 4,
+        const snapped = snapPoint(raw, this.activeLayer, 4,
             this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
         this.mouse = { x: snapped.x, y: snapped.y, guide: snapped.guide, snappedVertexId: snapped.snappedVertexId };
 
@@ -591,20 +591,20 @@ class EditorWorker {
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
             const pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
 
-            // Optimization for stress testing huge amounts of walls
+            // Optimization for stress testing huge amounts of lines
             const snapRadius = 100 / this.ui.zoom;
             const nearWalls = this.spatialIdx.wallsInBox(
                 pos.x - snapRadius, pos.y - snapRadius,
                 pos.x + snapRadius, pos.y + snapRadius,
-                this.activeFloor
+                this.activeLayer
             );
 
             const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
-            const snp = snapPoint(pos, this.activeFloor, 4,
+            const snp = snapPoint(pos, this.activeLayer, 4,
                 this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
             // Optimistically update local vertex so preview redraws immediately
-            this.activeFloor.vertices[this.dragState.id] = {
-                ...this.activeFloor.vertices[this.dragState.id],
+            this.activeLayer.vertices[this.dragState.id] = {
+                ...this.activeLayer.vertices[this.dragState.id],
                 x: snp.x, y: snp.y
             };
             self.postMessage({
@@ -612,7 +612,7 @@ class EditorWorker {
                 payload: { id: this.dragState.id, x: snp.x, y: snp.y, done: false }
             });
             this.redrawVertex(this.dragState.id);
-            // Redraw adjacent walls (joins may shift visually during drag)
+            // Redraw adjacent lines (joins may shift visually during drag)
             this.redrawWallsForVertex(this.dragState.id);
             this.renderOverlay();
             return;
@@ -657,7 +657,7 @@ class EditorWorker {
             let nearbyVertId: string | undefined;
             const snapR = 15 / this.ui.zoom;
             for (const vid of this.spatialIdx.vertsNear(this.mouse.x, this.mouse.y, snapR)) {
-                const v = this.activeFloor.vertices[vid];
+                const v = this.activeLayer.vertices[vid];
                 if (v && Math.hypot(v.x - this.mouse.x, v.y - this.mouse.y) < snapR) {
                     nearbyVertId = vid; break;
                 }
@@ -708,7 +708,7 @@ class EditorWorker {
 
                 self.postMessage({ type: 'SELECT_ENTITY', payload: { type: hit.type, id: hit.id } });
                 if (hit.type === 'vertex') {
-                    const v = this.activeFloor.vertices[hit.id];
+                    const v = this.activeLayer.vertices[hit.id];
                     this.dragState = {
                         type: 'vertex', id: hit.id,
                         startX: e.clientX, startY: e.clientY,
@@ -736,7 +736,7 @@ class EditorWorker {
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
             const pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
             const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
-            const snp = snapPoint(pos, this.activeFloor, 10,
+            const snp = snapPoint(pos, this.activeLayer, 10,
                 this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, undefined, snapMagnetic);
             self.postMessage({
                 type: 'COMMIT_VERTEX_MOVE',
@@ -762,7 +762,7 @@ class EditorWorker {
         this.syncUIToMain();
         this.updateTransform();
         // Grid must be redrawn on zoom (it recalculates visible cell range)
-        // but walls/vertices don't need geometry rebuilds — the transform handles it.
+        // but lines/vertices don't need geometry rebuilds — the transform handles it.
         this.dirtyGrid = true;
         this.renderFrame();
     }
@@ -774,19 +774,19 @@ class EditorWorker {
         const vRadius = 15 / this.ui.zoom;
         // Vertex check: query a small box, then exact distance
         for (const vid of this.spatialIdx.vertsNear(x, y, vRadius)) {
-            const v = this.activeFloor.vertices[vid];
+            const v = this.activeLayer.vertices[vid];
             if (v && Math.hypot(v.x - x, v.y - y) < vRadius)
                 return { type: 'vertex', id: vid };
         }
-        // Wall check: find the CLOSEST wall to the click point among spatial candidates.
+        // Line check: find the CLOSEST wall to the click point among spatial candidates.
         // Using first-match was wrong with many overlapping bboxes (5000 wall stress test).
         const wRadius = 20 / this.ui.zoom;
         let bestWallId: string | null = null;
         let bestDist = wRadius;
         for (const wid of this.spatialIdx.wallsNear(x, y, wRadius)) {
-            const wall = this.activeFloor.walls[wid];
+            const wall = this.activeLayer.lines[wid];
             if (!wall) continue;
-            const snap = snapToWallLine({ x, y }, wall, this.activeFloor.vertices);
+            const snap = snapToWallLine({ x, y }, wall, this.activeLayer.vertices);
             if (snap) {
                 const d = Math.hypot(snap.x - x, snap.y - y);
                 if (d < bestDist) { bestDist = d; bestWallId = wid; }
@@ -801,31 +801,31 @@ class EditorWorker {
     // ─────────────────────────────────────────────────────────────────────
     private updateHolePreview(raw: { x: number; y: number }) {
         let bestWall = null, minD = 20 / this.ui.zoom;
-        // Only check walls that are spatially near the cursor
+        // Only check lines that are spatially near the cursor
         for (const wid of this.spatialIdx.wallsNear(raw.x, raw.y, minD * 4)) {
-            const wall = this.activeFloor.walls[wid];
+            const wall = this.activeLayer.lines[wid];
             if (!wall) continue;
-            const snap = snapToWallLine(raw, wall, this.activeFloor.vertices);
+            const snap = snapToWallLine(raw, wall, this.activeLayer.vertices);
             if (snap) {
                 const d = Math.hypot(snap.x - raw.x, snap.y - raw.y);
                 if (d < minD) { minD = d; bestWall = wall; }
             }
         }
         if (bestWall) {
-            const snap = snapToWallLine(raw, bestWall, this.activeFloor.vertices)!;
+            const snap = snapToWallLine(raw, bestWall, this.activeLayer.vertices)!;
             const w = this.ui.tool === 'door' ? 900 : 1200;
             const valid = validateHolePlacement(
-                snap.wallLen, bestWall.holes, snap.offset, w, this.activeFloor.holes);
+                snap.wallLen, bestWall.holes, snap.offset, w, this.activeLayer.holes);
             this.previewHole = {
                 wallId: bestWall.id, offset: snap.offset, valid,
                 type: this.ui.tool, width: w,
                 height: this.ui.tool === 'door' ? 2100 : 1100,
                 thickness: bestWall.properties.thickness.length,
                 angle: Math.atan2(
-                    this.activeFloor.vertices[bestWall.vertices[1]].y -
-                    this.activeFloor.vertices[bestWall.vertices[0]].y,
-                    this.activeFloor.vertices[bestWall.vertices[1]].x -
-                    this.activeFloor.vertices[bestWall.vertices[0]].x
+                    this.activeLayer.vertices[bestWall.vertices[1]].y -
+                    this.activeLayer.vertices[bestWall.vertices[0]].y,
+                    this.activeLayer.vertices[bestWall.vertices[1]].x -
+                    this.activeLayer.vertices[bestWall.vertices[0]].x
                 ),
                 wallLen: snap.wallLen,
             };
@@ -837,48 +837,48 @@ class EditorWorker {
 
     private updateItemPreview(raw: { x: number; y: number }) {
         const depth = 600, width = 1000;
-        // Pre-filter walls via spatial index before passing to O(n) helpers
+        // Pre-filter lines via spatial index before passing to O(n) helpers
         const snapRadius = Math.max(500, depth + width);
         const nearWalls = this.spatialIdx.wallsInBox(
             raw.x - snapRadius, raw.y - snapRadius,
             raw.x + snapRadius, raw.y + snapRadius,
-            this.activeFloor
+            this.activeLayer
         );
         const snap = computeItemSnapping(
-            raw.x, raw.y, 0, depth, this.activeFloor as any, false, nearWalls);
+            raw.x, raw.y, 0, depth, this.activeLayer as any, false, nearWalls);
         const overlapRadius = width + depth;
         const overlapWalls = this.spatialIdx.wallsInBox(
             snap.x - overlapRadius, snap.y - overlapRadius,
             snap.x + overlapRadius, snap.y + overlapRadius,
-            this.activeFloor
+            this.activeLayer
         );
         const hasOverlap = checkItemOverlap(
             snap.x, snap.y, snap.rotation, width, depth,
-            this.activeFloor as any, overlapWalls);
+            this.activeLayer as any, overlapWalls);
         this.previewItem = {
             x: snap.x, y: snap.y, rotation: snap.rotation,
-            width, depth, valid: !hasOverlap, mounting_type: 'floor'
+            width, depth, valid: !hasOverlap, mounting_type: 'layer'
         };
         this.mouse.x = snap.x; this.mouse.y = snap.y;
     }
 
     // ─────────────────────────────────────────────────────────────────────
     // Adjacent wall dirty-marking (for join changes)
-    // After computeJoins, walls that share a vertex with the changed wall
+    // After computeJoins, lines that share a vertex with the changed wall
     // also need their graphics refreshed.
     // ─────────────────────────────────────────────────────────────────────
     private markAdjacentWallsDirtyFromPatch(patch: PatchFloorPayload) {
-        if (!patch.walls && !patch.vertices) return;
+        if (!patch.lines && !patch.vertices) return;
         // Collect vertex IDs affected
         const affectedVertIds = new Set<string>();
-        Object.keys(patch.walls ?? {}).forEach(wid => {
-            const wall = this.activeFloor.walls[wid];
+        Object.keys(patch.lines ?? {}).forEach(wid => {
+            const wall = this.activeLayer.lines[wid];
             if (wall?.vertices) wall.vertices.forEach((vid: string) => affectedVertIds.add(vid));
         });
         Object.keys(patch.vertices ?? {}).forEach(vid => affectedVertIds.add(vid));
 
-        // Find all walls that share those vertices (adjacent walls)
-        for (const wall of Object.values(this.activeFloor.walls) as any[]) {
+        // Find all lines that share those vertices (adjacent lines)
+        for (const wall of Object.values(this.activeLayer.lines) as any[]) {
             if (wall.vertices?.some((vid: string) => affectedVertIds.has(vid))) {
                 // Force-redraw this wall even if it wasn't in the patch
                 this.redrawWall(wall.id);
@@ -896,22 +896,22 @@ class EditorWorker {
         if (this.dirtyGrid) { this.drawGrid(); this.dirtyGrid = false; }
 
         // Walls
-        Object.keys(patch.walls ?? {}).forEach(id => this.redrawWall(id));
-        patch.removed?.walls?.forEach(id => this.destroyWall(id));
+        Object.keys(patch.lines ?? {}).forEach(id => this.redrawWall(id));
+        patch.removed?.lines?.forEach(id => this.destroyWall(id));
 
-        // Vertices (also redraw walls adjacent to moved vertices)
+        // Vertices (also redraw lines adjacent to moved vertices)
         Object.keys(patch.vertices ?? {}).forEach(id => this.redrawVertex(id));
         patch.removed?.vertices?.forEach(id => this.destroyVertex(id));
 
         // Areas
         Object.keys(patch.areas ?? {}).forEach(id => {
             this.redrawArea(id);
-            // Also redraw walls that belong to this area so their dimensions
+            // Also redraw lines that belong to this area so their dimensions
             // can switch from single-green to dual blue/green now that the area exists.
-            const area = this.activeFloor.areas[id];
+            const area = this.activeLayer.areas[id];
             if (area?.vertices) {
                 const areaVertSet = new Set(area.vertices);
-                for (const [wid, wall] of Object.entries<any>(this.activeFloor.walls)) {
+                for (const [wid, wall] of Object.entries<any>(this.activeLayer.lines)) {
                     if (wall.vertices?.some((v: string) => areaVertSet.has(v))) {
                         this.redrawWall(wid);
                     }
@@ -937,7 +937,7 @@ class EditorWorker {
         this.drawGrid();
         this.dirtyGrid = false;
 
-        // Sync pool with full floor state
+        // Sync pool with full layer state
         this.syncWallPool();
         this.syncAreaPool();
         this.syncVertPool();
@@ -948,10 +948,10 @@ class EditorWorker {
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // Pool sync helpers — full floor scan (only on renderAll)
+    // Pool sync helpers — full layer scan (only on renderAll)
     // ─────────────────────────────────────────────────────────────────────
     private syncWallPool() {
-        const liveIds = new Set(Object.keys(this.activeFloor.walls));
+        const liveIds = new Set(Object.keys(this.activeLayer.lines));
         // Remove stale
         for (const id of this.wallPool.keys()) {
             if (!liveIds.has(id)) this.destroyWall(id);
@@ -961,19 +961,19 @@ class EditorWorker {
     }
 
     private syncAreaPool() {
-        const liveIds = new Set(Object.keys(this.activeFloor.areas));
+        const liveIds = new Set(Object.keys(this.activeLayer.areas));
         for (const id of this.areaPool.keys()) { if (!liveIds.has(id)) this.destroyArea(id); }
         liveIds.forEach(id => this.redrawArea(id));
     }
 
     private syncVertPool() {
-        const liveIds = new Set(Object.keys(this.activeFloor.vertices));
+        const liveIds = new Set(Object.keys(this.activeLayer.vertices));
         for (const id of this.vertPool.keys()) { if (!liveIds.has(id)) this.destroyVertex(id); }
         liveIds.forEach(id => this.redrawVertex(id));
     }
 
     private syncItemPool() {
-        const liveIds = new Set(Object.keys(this.activeFloor.items));
+        const liveIds = new Set(Object.keys(this.activeLayer.items));
         for (const id of this.itemPool.keys()) { if (!liveIds.has(id)) this.destroyItem(id); }
         liveIds.forEach(id => this.redrawItem(id));
     }
@@ -982,7 +982,7 @@ class EditorWorker {
     // Individual entity draw/destroy (pool-based)
     // ─────────────────────────────────────────────────────────────────────
     private redrawWall(id: string) {
-        const wall = this.activeFloor.walls[id];
+        const wall = this.activeLayer.lines[id];
         if (!wall) return;
 
         let entry = this.wallPool.get(id);
@@ -994,9 +994,9 @@ class EditorWorker {
         }
         entry.gfx.clear();
         drawWall2D(entry.gfx, {
-            wall, vertices: this.activeFloor.vertices,
-            allWalls: this.activeFloor.walls, joins: this.activeJoins,
-            allHoles: this.activeFloor.holes,
+            wall, vertices: this.activeLayer.vertices,
+            allWalls: this.activeLayer.lines, joins: this.activeJoins,
+            allHoles: this.activeLayer.holes,
             isSelected: this.ui.selectedId === id,
             showDimensions: this.ui.showDimensions!,
             zoom: this.ui.zoom, unit: this.ui.unit as any,
@@ -1008,7 +1008,7 @@ class EditorWorker {
                 this.wallsC.addChild(entry.label);
             }
             updateDimensionLabel(
-                entry.label as any, wall, this.activeFloor.vertices, this.activeFloor.areas,
+                entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.areas,
                 this.activeJoins, this.ui.zoom, this.ui.unit as any,
                 this.ui.lineVisibility
             );
@@ -1027,7 +1027,7 @@ class EditorWorker {
     }
 
     private redrawArea(id: string) {
-        const area = this.activeFloor.areas[id];
+        const area = this.activeLayer.areas[id];
         if (!area) return;
 
         let entry = this.areaPool.get(id);
@@ -1039,8 +1039,8 @@ class EditorWorker {
         }
         entry.gfx.clear();
         drawArea2D(entry.gfx, {
-            area, vertices: this.activeFloor.vertices,
-            walls: this.activeFloor.walls,
+            area, vertices: this.activeLayer.vertices,
+            lines: this.activeLayer.lines,
             isSelected: this.ui.selectedId === id, zoom: this.ui.zoom,
         });
 
@@ -1049,7 +1049,7 @@ class EditorWorker {
             this.areasC.addChild(lbl as any);
             entry.label = lbl as unknown as Container;
         }
-        updateAreaLabel(entry.label as any, area, this.activeFloor.vertices, this.ui.areaVisibility);
+        updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility);
     }
 
     private destroyArea(id: string) {
@@ -1061,7 +1061,7 @@ class EditorWorker {
     }
 
     private redrawVertex(id: string) {
-        const v = this.activeFloor.vertices[id];
+        const v = this.activeLayer.vertices[id];
         if (!v) return;
 
         let gfx = this.vertPool.get(id);
@@ -1075,7 +1075,7 @@ class EditorWorker {
         // Check if the vertex belongs to a selected wall
         let isWallSelected = false;
         if (this.ui.selectedType === 'wall' && this.ui.selectedId) {
-            const selectedWall = this.activeFloor.walls[this.ui.selectedId];
+            const selectedWall = this.activeLayer.lines[this.ui.selectedId];
             if (selectedWall?.vertices.includes(id)) {
                 isWallSelected = true;
             }
@@ -1098,7 +1098,7 @@ class EditorWorker {
     }
 
     private redrawItem(id: string) {
-        const item = this.activeFloor.items[id];
+        const item = this.activeLayer.items[id];
         if (!item) return;
 
         let container = this.itemPool.get(id);
@@ -1139,16 +1139,16 @@ class EditorWorker {
         this.itemPool.delete(id);
     }
 
-    // Helper: redraw all walls that share a given vertex (for drag repaints)
-    // O(log n) — uses spatial index to find the small set of walls touching this vertex.
+    // Helper: redraw all lines that share a given vertex (for drag repaints)
+    // O(log n) — uses spatial index to find the small set of lines touching this vertex.
     private redrawWallsForVertex(vertId: string) {
-        const v = this.activeFloor.vertices[vertId];
+        const v = this.activeLayer.vertices[vertId];
         if (!v) return;
         // Query a box around the vertex — any wall whose bbox overlaps is a candidate.
         // We use a generous radius (max wall thickness) to ensure we don't miss any.
         const r = 400; // px in scene-space; larger than any wall thickness
         const candidates = this.spatialIdx.wallsInBox(
-            v.x - r, v.y - r, v.x + r, v.y + r, this.activeFloor);
+            v.x - r, v.y - r, v.x + r, v.y + r, this.activeLayer);
         for (const wall of candidates) {
             if ((wall as any).vertices?.includes(vertId)) this.redrawWall((wall as any).id);
         }
@@ -1261,8 +1261,8 @@ class EditorWorker {
         if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {
             let sx = this.drawStartX;
             let sy = this.drawStartY;
-            // If the vertex exists in local floor, prefer its coords (authoritative)
-            const sv = this.activeFloor.vertices[this.drawStartId];
+            // If the vertex exists in local layer, prefer its coords (authoritative)
+            const sv = this.activeLayer.vertices[this.drawStartId];
             if (sv) { sx = sv.x; sy = sv.y; }
             if (sx !== undefined && sy !== undefined) {
                 // Draw live wall segment
@@ -1277,14 +1277,14 @@ class EditorWorker {
                     let refWall = null;
                     let otherVert = null;
 
-                    for (const wall of Object.values(this.activeFloor.walls) as any[]) {
+                    for (const wall of Object.values(this.activeLayer.lines) as any[]) {
                         if (wall.vertices[0] === this.drawStartId) {
                             refWall = wall;
-                            otherVert = this.activeFloor.vertices[wall.vertices[1]];
+                            otherVert = this.activeLayer.vertices[wall.vertices[1]];
                             break;
                         } else if (wall.vertices[1] === this.drawStartId) {
                             refWall = wall;
-                            otherVert = this.activeFloor.vertices[wall.vertices[0]];
+                            otherVert = this.activeLayer.vertices[wall.vertices[0]];
                             break;
                         }
                     }
@@ -1415,10 +1415,10 @@ class EditorWorker {
         }
 
         // Hole preview
-        if (this.previewHole?.wallId && this.activeFloor.walls[this.previewHole.wallId]) {
+        if (this.previewHole?.wallId && this.activeLayer.lines[this.previewHole.wallId]) {
             const pts = computeHolePoints(
-                this.activeFloor.walls[this.previewHole.wallId],
-                this.activeFloor.vertices,
+                this.activeLayer.lines[this.previewHole.wallId],
+                this.activeLayer.vertices,
                 this.previewHole.offset,
                 this.previewHole.width
             );

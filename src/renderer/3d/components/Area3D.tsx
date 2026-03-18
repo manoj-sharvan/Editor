@@ -14,12 +14,12 @@ interface Area3DProps {
 
 export const Area3D: React.FC<Area3DProps> = ({ areaId }) => {
     // 🎯 ULTRA-GRANULAR SELECTORS
-    const area = useSceneStore((s) => s.activeFloor.areas[areaId]);
+    const area = useSceneStore((s) => s.activeLayer.areas[areaId]);
 
     // Only re-renders if the SPECIFIC vertices defining this room change
     const vIds = area?.vertices || [];
     const perimeterVertices = useSceneStore(
-        useShallow((s) => vIds.map(vid => s.activeFloor.vertices[vid]).filter(Boolean))
+        useShallow((s) => vIds.map(vid => s.activeLayer.vertices[vid]).filter(Boolean))
     );
 
     const select = useUIStore((s) => s.select);
@@ -77,7 +77,7 @@ export const Area3D: React.FC<Area3DProps> = ({ areaId }) => {
 
     return (
         <group>
-            {/* Floor */}
+            {/* Layer */}
             {area.floor_properties.isvisible && floorGeometry && (
                 <mesh
                     geometry={floorGeometry}

@@ -80,7 +80,7 @@ const BgTransition: React.FC<{ dayColor: string; nightColor: string; lightingMod
 };
 
 /**
- * ⚡ MemoizedWalls: Prevents re-render of all walls when only mode changes.
+ * ⚡ MemoizedWalls: Prevents re-render of all lines when only mode changes.
  * Walls don't need to know about interactionMode3D for GEOMETRY — only for click handlers.
  */
 const MemoizedStaticGroup = React.memo<{
@@ -96,7 +96,7 @@ const MemoizedStaticGroup = React.memo<{
             ))}
 
             {wallIds.map((id) => (
-                <SceneErrorBoundary key={id} name={`Wall-${id}`}>
+                <SceneErrorBoundary key={id} name={`Line-${id}`}>
                     <Wall3D wallId={id} />
                 </SceneErrorBoundary>
             ))}
@@ -106,8 +106,8 @@ const MemoizedStaticGroup = React.memo<{
 
 export const Scene3D: React.FC = () => {
     // 🎯 GRANULAR SELECTORS
-    const wallIds = useSceneStore(useShallow((s) => Object.keys(s.activeFloor.walls)));
-    const areaIds = useSceneStore(useShallow((s) => Object.keys(s.activeFloor.areas)));
+    const wallIds = useSceneStore(useShallow((s) => Object.keys(s.activeLayer.lines)));
+    const areaIds = useSceneStore(useShallow((s) => Object.keys(s.activeLayer.areas)));
 
     // UI Selectors (Individual fields)
     const clearSelection = useUIStore((s) => s.clearSelection);

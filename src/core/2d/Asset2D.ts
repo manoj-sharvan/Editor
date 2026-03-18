@@ -2,7 +2,7 @@ import { Graphics, Container, Text, TextStyle } from 'pixi.js';
 import type { Item } from '../models/Item';
 
 /**
- * A PixiJS-based 2D asset representation for floor items.
+ * A PixiJS-based 2D asset representation for layer items.
  * Manages its own Container (group) and redraws on demand.
  */
 export class Asset2D {

@@ -14,8 +14,8 @@ export const RightPanel: React.FC = () => {
     const appTheme = useUIStore(s => s.theme);
     const rightPanelOpen = useUIStore(s => s.rightPanelOpen);
     const toggleRightPanel = useUIStore(s => s.toggleRightPanel);
-    const wallCount = useSceneStore(s => Object.keys(s.activeFloor.walls).length);
-    const roomCount = useSceneStore(s => Object.keys(s.activeFloor.areas).length);
+    const wallCount = useSceneStore(s => Object.keys(s.activeLayer.lines).length);
+    const roomCount = useSceneStore(s => Object.keys(s.activeLayer.areas).length);
 
     const t = appTheme === 'dark' ? dk : lt;
     const styles = React.useMemo(() => getSharedStyles(t), [t]);

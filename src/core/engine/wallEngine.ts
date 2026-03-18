@@ -1,10 +1,10 @@
 import { v4 as uuid } from 'uuid';
-import type { Floor, Wall } from '../models/Scene';
+import type { Layer, Line } from '../models/Scene';
 import { addWallWithIntersections, runCollinearMerge } from '../geometry/wallGeometry';
 
 export const wallEngine = {
     /** Add a basic wall segment between two vertices */
-    addWall: (floor: Floor, startId: string, endId: string, opts: Partial<Wall> = {}) => {
+    addWall: (layer: Layer, startId: string, endId: string, opts: Partial<Line> = {}) => {
         if (startId === endId) return null;
         const id = uuid();
 
@@ -16,7 +16,7 @@ export const wallEngine = {
 
         const defaultMat = { code: 'DEFAULT', color, roughness: 0.8, metalness: 0, map: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" };
 
-        floor.walls[id] = {
+        layer.lines[id] = {
             id,
             type: 'wall',
             visible: true,
@@ -38,8 +38,8 @@ export const wallEngine = {
     },
 
     /** Add a wall with automatic splitting and intersection handling */
-    addWallSmart: (floor: Floor, startId: string, endId: string, opts: Partial<Wall> = {}) => {
-        addWallWithIntersections(floor, startId, endId, {
+    addWallSmart: (layer: Layer, startId: string, endId: string, opts: Partial<Line> = {}) => {
+        addWallWithIntersections(layer, startId, endId, {
             thickness: opts.properties?.thickness?.length ?? 200,
             height: opts.properties?.height?.length ?? 2800,
             color: opts.properties?.color ?? '#b0bec5',
@@ -48,24 +48,24 @@ export const wallEngine = {
     },
 
     /** Delete a wall and clean up orphaned vertices */
-    deleteWall: (floor: Floor, id: string) => {
-        const w = floor.walls[id];
+    deleteWall: (layer: Layer, id: string) => {
+        const w = layer.lines[id];
         if (!w) return;
         // Capture vertex IDs before deleting — these are the only vertices
         // that could become collinear-mergeable after this wall is removed.
         const affectedVerts = [...w.vertices];
-        delete floor.walls[id];
-        const usedVerts = new Set(Object.values(floor.walls).flatMap((w) => w.vertices));
+        delete layer.lines[id];
+        const usedVerts = new Set(Object.values(layer.lines).flatMap((w) => w.vertices));
         for (const vid of affectedVerts) {
-            if (!usedVerts.has(vid)) delete floor.vertices[vid];
+            if (!usedVerts.has(vid)) delete layer.vertices[vid];
         }
         // Targeted O(k) merge — only check the 2 affected vertices
-        runCollinearMerge(floor, affectedVerts.filter(vid => floor.vertices[vid]));
+        runCollinearMerge(layer, affectedVerts.filter(vid => layer.vertices[vid]));
     },
 
     /** Apply updates to an existing wall */
-    updateWall: (floor: Floor, id: string, updates: Partial<Wall>) => {
-        const wall = floor.walls[id];
+    updateWall: (layer: Layer, id: string, updates: Partial<Line>) => {
+        const wall = layer.lines[id];
         if (!wall) return;
 
         // Create a new wall object (so Zustand detects the change via referential equality)
@@ -106,6 +106,6 @@ export const wallEngine = {
         const { properties, inner_properties, outer_properties, ...rest } = updates;
         Object.assign(updated, rest);
 
-        floor.walls[id] = updated;
+        layer.lines[id] = updated;
     },
 };

@@ -50,7 +50,7 @@ export function getLineMaterial(mat: LineMaterial): THREE.MeshStandardMaterial {
 }
 
 /**
- * Returns a material for an area (floor/ceiling)
+ * Returns a material for an area (layer/ceiling)
  */
 export function getAreaMaterial(mat: AreaMaterialConfig): THREE.MeshStandardMaterial {
     if (!mat) {

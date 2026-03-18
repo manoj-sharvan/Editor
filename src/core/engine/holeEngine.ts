@@ -1,17 +1,17 @@
 import { v4 as uuid } from 'uuid';
-import type { Floor } from '../models/Scene';
+import type { Layer } from '../models/Scene';
 import type { Hole } from '../models/Hole';
 
 export const holeEngine = {
-    addHole: (floor: Floor, wallId: string, hole: Omit<Hole, 'id'>) => {
-        const wall = floor.walls[wallId];
+    addHole: (layer: Layer, wallId: string, hole: Omit<Hole, 'id'>) => {
+        const wall = layer.lines[wallId];
         if (!wall) return null;
 
         const id = uuid();
         const newHole = { ...hole, id } as Hole;
 
-        // Store in global floor record
-        floor.holes[id] = newHole;
+        // Store in global layer record
+        layer.holes[id] = newHole;
 
         // Add ID to wall
         wall.holes.push(id);
@@ -19,8 +19,8 @@ export const holeEngine = {
         return id;
     },
 
-    updateHole: (floor: Floor, id: string, updates: Partial<Hole>) => {
-        const hole = floor.holes[id];
+    updateHole: (layer: Layer, id: string, updates: Partial<Hole>) => {
+        const hole = layer.holes[id];
         if (!hole) return;
 
         if (updates.properties) {
@@ -37,12 +37,12 @@ export const holeEngine = {
         Object.assign(hole, rest);
     },
 
-    deleteHole: (floor: Floor, wallId: string, holeId: string) => {
-        // Remove from floor global record
-        delete floor.holes[holeId];
+    deleteHole: (layer: Layer, wallId: string, holeId: string) => {
+        // Remove from layer global record
+        delete layer.holes[holeId];
 
         // Remove from wall lookup
-        const wall = floor.walls[wallId];
+        const wall = layer.lines[wallId];
         if (wall) {
             wall.holes = wall.holes.filter((id) => id !== holeId);
         }

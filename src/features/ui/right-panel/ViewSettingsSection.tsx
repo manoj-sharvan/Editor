@@ -69,11 +69,11 @@ export const ViewSettingsSection: React.FC<ViewSettingsSectionProps> = memo(({
                 </button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px', marginTop: '8px' }}>
-                <button className={`zlendo-btn ${wallTransparency ? 'active' : ''}`} onClick={toggleWallTransparency}>Wall Transparency</button>
+                <button className={`zlendo-btn ${wallTransparency ? 'active' : ''}`} onClick={toggleWallTransparency}>Line Transparency</button>
                 <button className={`zlendo-btn ${hideCeilingFromAbove ? 'active' : ''}`} onClick={toggleCeilingHideFromAbove}>Hide Ceilings Above</button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
-                <button className={`zlendo-btn ${showFloorList ? 'active' : ''}`} onClick={toggleFloorList}>Floors</button>
+                <button className={`zlendo-btn ${showFloorList ? 'active' : ''}`} onClick={toggleFloorList}>Layers</button>
                 <button className={`zlendo-btn ${showFurnitureCatalog ? 'active' : ''}`} onClick={toggleFurnitureCatalog}>Models</button>
             </div>
 

@@ -256,9 +256,9 @@ export const Toolbar: React.FC = () => {
             isActive: buildPopoverOpen || activeTool === 'wall' || activeTool === 'area' || activeTool === 'door' || activeTool === 'window',
         },
         {
-            id: 'floor-plan',
+            id: 'layer-plan',
             icon: <EditFloorPlanIcon />,
-            title: "Floor Plan",
+            title: "Layer Plan",
             handleFunction: () => setTool('measure'), // Temporary mapping
             isActive: activeTool === 'measure',
         },
@@ -607,7 +607,7 @@ export const Toolbar: React.FC = () => {
                             <PopoverGrid>
                                 <PopoverItem
                                     icon={<DrawWallIcon />}
-                                    label="Straight Wall"
+                                    label="Straight Line"
                                     onClick={() => { setTool('wall'); setBuildAnchorEl(null); }}
                                 />
                                 <PopoverItem
@@ -656,7 +656,7 @@ export const Toolbar: React.FC = () => {
                                 <PopoverItem icon={<StairsIcon />} label="U Staircase" onClick={() => { setBuildAnchorEl(null); }} />
                                 <PopoverItem icon={<StructureIcon />} label="Steps" onClick={() => { setBuildAnchorEl(null); }} />
                                 <PopoverItem icon={<StructureIcon />} label="False Ceiling" onClick={() => { setBuildAnchorEl(null); }} />
-                                <PopoverItem icon={<StructureBoxOpeningIcon />} label="Floor opening" onClick={() => { setBuildAnchorEl(null); }} />
+                                <PopoverItem icon={<StructureBoxOpeningIcon />} label="Layer opening" onClick={() => { setBuildAnchorEl(null); }} />
                             </PopoverGrid>
                         </PopoverSection>
                     </Box>

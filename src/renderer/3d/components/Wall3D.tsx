@@ -32,12 +32,12 @@ function getWallFootprint(wall: any, vertices: any, join: any) {
 export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
     // 🎯 SELECTOR: Re-renders ONLY when this specific wall's own data changes.
     // useShallow compares each key individually — so when an unrelated wall is
-    // drawn (mutate shallow-clones the whole walls dict), this component bails
+    // drawn (mutate shallow-clones the whole lines dict), this component bails
     // out if its own wall's fields are reference-equal, stopping the
     // getLineMaterial cascade.
     const wall = useSceneStore(
-        useShallow((s): import('../../../core/models/Scene').Wall | null => {
-            const w = s.activeFloor.walls[wallId];
+        useShallow((s): import('../../../core/models/Scene').Line | null => {
+            const w = s.activeLayer.lines[wallId];
             return w ?? null;
         })
     );
@@ -46,21 +46,21 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
     const vIds = wall?.vertices || [];
     const connectedVertices = useSceneStore(
         useShallow((s) => ({
-            v0: s.activeFloor.vertices[vIds[0]],
-            v1: s.activeFloor.vertices[vIds[1]]
+            v0: s.activeLayer.vertices[vIds[0]],
+            v1: s.activeLayer.vertices[vIds[1]]
         }))
     );
 
     // 🎯 LOCAL JOIN: Compute only this wall's join from its two vertices.
-    // computeJoins is O(N²) on the full floor, but here we scope it to the
-    // walls that share vertices with THIS wall — making it effectively O(k)
-    // where k is the number of connected walls (typically 1-4).
+    // computeJoins is O(N²) on the full layer, but here we scope it to the
+    // lines that share vertices with THIS wall — making it effectively O(k)
+    // where k is the number of connected lines (typically 1-4).
     const wallsForJoin = useSceneStore(
         useShallow((s) => s.getConnectedWalls(vIds))
     );
     const wallJoin = useMemo(() => {
         if (!connectedVertices.v0 || !connectedVertices.v1) return undefined;
-        const allVerts = useSceneStore.getState().activeFloor.vertices;
+        const allVerts = useSceneStore.getState().activeLayer.vertices;
         const joins = computeJoins(wallsForJoin, allVerts);
         return joins.get(wallId);
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -69,7 +69,7 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
     // 🎯 SELECTOR: Holes
     const wallHoleIds = wall?.holes || [];
     const wallHoles = useSceneStore(
-        useShallow((s) => Array.from(new Set(wallHoleIds)).map(id => s.activeFloor.holes[id]).filter(Boolean))
+        useShallow((s) => Array.from(new Set(wallHoleIds)).map(id => s.activeLayer.holes[id]).filter(Boolean))
     );
 
     const addHole = useSceneStore((s) => s.addHole);
@@ -185,15 +185,15 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
                     const snap = snapToWallLine(pt2d, wall, { [vIds[0]]: connectedVertices.v0, [vIds[1]]: connectedVertices.v1 });
                     if (snap) {
                         const width = tool === 'door' ? 900 : 1200;
-                        const valid = !!validateHolePlacement(snap.wallLen, wall.holes, snap.offset, width, useSceneStore.getState().activeFloor.holes);
+                        const valid = !!validateHolePlacement(snap.wallLen, wall.holes, snap.offset, width, useSceneStore.getState().activeLayer.holes);
                         setPreviewHole({ wallId, offset: snap.offset, valid, type: tool as 'door' | 'window', width, height: tool === 'door' ? 2100 : 1100, thickness: wall.properties.thickness.length, angle: Math.atan2(connectedVertices.v1.y - connectedVertices.v0.y, connectedVertices.v1.x - connectedVertices.v0.x), wallLen: snap.wallLen });
                     }
                 } else if (tool === 'item') {
                     const width = 1000, depth = 600, height = 800, altitude = 0;
-                    const targetFloor = useSceneStore.getState().activeFloor;
+                    const targetFloor = useSceneStore.getState().activeLayer;
                     const snap = computeItemSnapping(pt2d.x, pt2d.y, 0, depth, targetFloor, false);
                     const hasOverlap = checkItemOverlap(snap.x, snap.y, snap.rotation, width, depth, targetFloor);
-                    setPreviewItem({ x: snap.x, y: snap.y, rotation: snap.rotation, width, depth, height, altitude, mounting_type: 'floor', assetId: 'chair_01', valid: !hasOverlap, asset_urls: { SVG_URL: null, GLB_File_URL: null } });
+                    setPreviewItem({ x: snap.x, y: snap.y, rotation: snap.rotation, width, depth, height, altitude, mounting_type: 'layer', assetId: 'chair_01', valid: !hasOverlap, asset_urls: { SVG_URL: null, GLB_File_URL: null } });
                 }
             }}
             onPointerOut={() => {
