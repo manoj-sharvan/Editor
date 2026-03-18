@@ -711,6 +711,40 @@ class EditorWorker {
                 if (e.button === 2) return;
 
                 self.postMessage({ type: 'SELECT_ENTITY', payload: { type: hit.type, id: hit.id } });
+
+                // ── Optimistic local highlight — no round-trip needed ──────────────────
+                // Collect vertices affected by the previous and new selection to redraw.
+                const toRedraw = new Set<string>();
+                const wallsToRedraw = new Set<string>();
+
+                // Unhighlight previously selected wall
+                if (this.ui.selectedId && this.ui.selectedType === 'wall') {
+                    wallsToRedraw.add(this.ui.selectedId);
+                    const prev = this.activeLayer.lines[this.ui.selectedId];
+                    prev?.vertices?.forEach((vid: string) => toRedraw.add(vid));
+                } else if (this.ui.selectedId && this.ui.selectedType === 'vertex') {
+                    toRedraw.add(this.ui.selectedId);
+                }
+
+                // Update local state immediately (no store round-trip)
+                this.ui.selectedId = hit.id;
+                this.ui.selectedType = hit.type;
+
+                // Highlight newly selected wall
+                if (hit.type === 'wall') {
+                    wallsToRedraw.add(hit.id);
+                    const newWall = this.activeLayer.lines[hit.id];
+                    newWall?.vertices?.forEach((vid: string) => toRedraw.add(vid));
+                } else if (hit.type === 'vertex') {
+                    toRedraw.add(hit.id);
+                }
+
+                // Redraw only the affected vertices and walls — no pool rebuild, no full render
+                toRedraw.forEach(id => this.redrawVertex(id));
+                wallsToRedraw.forEach(id => this.redrawWall(id));
+                this.renderFrame(); // lightweight — just flushes the changed graphics
+                // ──────────────────────────────────────────────────────────────────────
+
                 if (hit.type === 'vertex') {
                     const v = this.activeLayer.vertices[hit.id];
                     this.dragState = {
@@ -721,6 +755,23 @@ class EditorWorker {
                 }
             } else {
                 self.postMessage({ type: 'CLEAR_SELECTION' });
+
+                // Optimistically clear local selection highlight
+                const toRedraw = new Set<string>();
+                const wallsToRedraw = new Set<string>();
+                if (this.ui.selectedId && this.ui.selectedType === 'wall') {
+                    wallsToRedraw.add(this.ui.selectedId);
+                    const prev = this.activeLayer.lines[this.ui.selectedId];
+                    prev?.vertices?.forEach((vid: string) => toRedraw.add(vid));
+                } else if (this.ui.selectedId && this.ui.selectedType === 'vertex') {
+                    toRedraw.add(this.ui.selectedId);
+                }
+                this.ui.selectedId = null;
+                this.ui.selectedType = null;
+                toRedraw.forEach(id => this.redrawVertex(id));
+                wallsToRedraw.forEach(id => this.redrawWall(id));
+                this.renderFrame();
+
                 this.isPanning = true;
                 this.dragState = {
                     startX: e.clientX, startY: e.clientY,
@@ -783,17 +834,28 @@ class EditorWorker {
                 return { type: 'vertex', id: vid };
         }
         // Line check: find the CLOSEST wall to the click point among spatial candidates.
-        // Using first-match was wrong with many overlapping bboxes (5000 wall stress test).
-        const wRadius = 20 / this.ui.zoom;
+        // We use a liberal search radius for the spatial query to intersect thick walls,
+        // then rigorously test against the actual wall thickness.
+        const searchRadius = 400 / this.ui.zoom; 
         let bestWallId: string | null = null;
-        let bestDist = wRadius;
-        for (const wid of this.spatialIdx.wallsNear(x, y, wRadius)) {
+        let bestDist = Infinity;
+        
+        for (const wid of this.spatialIdx.wallsNear(x, y, searchRadius)) {
             const wall = this.activeLayer.lines[wid];
             if (!wall) continue;
+            
             const snap = snapToWallLine({ x, y }, wall, this.activeLayer.vertices);
             if (snap) {
                 const d = Math.hypot(snap.x - x, snap.y - y);
-                if (d < bestDist) { bestDist = d; bestWallId = wid; }
+                
+                // Allow clicking anywhere inside the wall body + 10px margin
+                const thickHalf = (wall.properties?.thickness?.length ?? 200) / 2;
+                const hitThreshold = thickHalf + (10 / this.ui.zoom);
+                
+                if (d <= hitThreshold && d < bestDist) { 
+                    bestDist = d; 
+                    bestWallId = wid; 
+                }
             }
         }
         if (bestWallId) return { type: 'wall', id: bestWallId };
@@ -1188,102 +1250,8 @@ class EditorWorker {
 
         this.overlayGfx.clear();
 
-        // Snap guide
-        const guidesToRender = this.mouse.guides || (this.mouse.guide ? [this.mouse.guide] : []);
-        for (const guide of guidesToRender) {
-            if (guide.type === 'extension-x' || guide.type === 'extension-y') {
-                // Magnetic extension specific drawing (dotted green line + dimension label)
-                const gc = 0x2196F3; // Blue matching MeasurementGuide.tsx color in reference
-
-                // Draw dashed line by creating short segments (Pixi Graphics doesn't have native dashes until very recent versions)
-                const dashLen = 5 / this.ui.zoom;
-                const gapLen = 5 / this.ui.zoom;
-                const dx = guide.end.x - guide.start.x;
-                const dy = guide.end.y - guide.start.y;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-
-                const numDashes = Math.floor(dist / (dashLen + gapLen));
-                const nx = dx / dist;
-                const ny = dy / dist;
-
-                this.overlayGfx.moveTo(guide.start.x, guide.start.y);
-                for (let i = 0; i < numDashes; i++) {
-                    const sx = guide.start.x + nx * (i * (dashLen + gapLen));
-                    const sy = guide.start.y + ny * (i * (dashLen + gapLen));
-                    this.overlayGfx.moveTo(sx, sy);
-                    this.overlayGfx.lineTo(sx + nx * dashLen, sy + ny * dashLen);
-                }
-                this.overlayGfx.stroke({ color: gc, width: 1.5 / this.ui.zoom, alpha: 0.8 });
-
-                // Draw circle at target vertex
-                this.overlayGfx
-                    .circle(guide.end.x, guide.end.y, 6 / this.ui.zoom)
-                    .stroke({ color: gc, width: 2 / this.ui.zoom });
-
-                // Draw label at midpoint
-                const midX = (guide.start.x + guide.end.x) / 2;
-                const midY = (guide.start.y + guide.end.y) / 2;
-
-                const fDim = formatDimension(dist, this.ui.unit as any);
-                const text = new Text({
-                    text: fDim,
-                    style: { fontSize: 12 / this.ui.zoom, fill: 0xffffff, fontFamily: 'sans-serif' }
-                });
-                text.anchor.set(0.5);
-                text.position.set(midX, midY);
-                // Rotate to match line
-                text.rotation = Math.atan2(dy, dx);
-                if (text.rotation > Math.PI / 2 || text.rotation < -Math.PI / 2) {
-                    text.rotation += Math.PI; // Keeps text upright
-                }
-
-                // Simple background box for label
-                const tw = text.width + 10 / this.ui.zoom;
-                const th = text.height + 4 / this.ui.zoom;
-                this.overlayGfx.roundRect(midX - tw / 2, midY - th / 2, tw, th, 4 / this.ui.zoom)
-                    .fill({ color: 0x222222, alpha: 0.9 })
-                    .stroke({ color: gc, width: 1 / this.ui.zoom });
-
-                // We must add text as a child temporarily to render it, then remove it
-                // A better pattern for floating labels is keeping a pool, but for a single overlay text this is ok
-                const tempContainer = new Container();
-                tempContainer.addChild(text);
-                this.overlayGfx.addChild(tempContainer);
-
-            } else {
-                const gc = guide.type === 'midpoint' ? 0xffd93d : 0x00d4ff;
-                this.overlayGfx
-                    .moveTo(guide.start.x, guide.start.y)
-                    .lineTo(guide.end.x, guide.end.y)
-                    .stroke({ color: gc, width: 1 / this.ui.zoom, alpha: 0.5 });
-                
-                if (guide.type === 'midpoint') {
-                    // Make it a solid yellow circle
-                    this.overlayGfx
-                        .circle(this.mouse.x, this.mouse.y, 6 / this.ui.zoom)
-                        .fill({ color: gc, alpha: 1 })
-                        .stroke({ color: gc, width: 2 / this.ui.zoom });
-                } else {
-                    this.overlayGfx
-                        .circle(this.mouse.x, this.mouse.y, 6 / this.ui.zoom)
-                        .stroke({ color: gc, width: 2 / this.ui.zoom });
-                }
-
-                // ALWAYS reveal the hovering wall's midpoint in yellow (CAD-style convenience)
-                if (guide.start && guide.end) {
-                    const midX = (guide.start.x + guide.end.x) / 2;
-                    const midY = (guide.start.y + guide.end.y) / 2;
-                    
-                    // Do not redraw it if we just drew it natively via 'midpoint' snap
-                    if (guide.type !== 'midpoint') {
-                        this.overlayGfx
-                            .circle(midX, midY, 5 / this.ui.zoom)
-                            .fill({ color: 0xffd93d, alpha: 1 }) // Solid yellow
-                            .stroke({ color: 0xffd93d, width: 1.5 / this.ui.zoom });
-                    }
-                }
-            }
-        }
+        // Snap guides and vertices are rendered AFTER the wall preview
+        // to ensure they are always visible on top of everything.
 
         // Live wall preview line (pure local — zero round-trips)
         if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {
@@ -1469,9 +1437,158 @@ class EditorWorker {
                             const tempContainer = new Container();
                             tempContainer.addChild(text);
                             this.overlayGfx.addChild(tempContainer);
-                        }
                     }
                 }
+            }
+        }
+        }
+
+        // ---------------------------------------------------------------------
+        // Render Snap Guides and Intersections (Top Layer)
+        // ---------------------------------------------------------------------
+        // Snap guide — only render during active drawing or vertex drag
+        const isDrawing = this.ui.tool === 'wall' && this.drawStartId !== undefined;
+        const isDraggingVertex = this.dragState?.type === 'vertex';
+        const guidesToRender = this.mouse.guides || (this.mouse.guide ? [this.mouse.guide] : []);
+        for (const guide of guidesToRender) {
+            const isExtension = guide.type === 'extension-x' || guide.type === 'extension-y';
+            // Extension/magnetic guides show during draw OR vertex drag
+            // Midpoint/intersection guides ONLY show when actively drawing a wall
+            if (!isExtension && !isDrawing) continue;
+            if (isExtension && !isDrawing && !isDraggingVertex) continue;
+            if (guide.type === 'extension-x' || guide.type === 'extension-y') {
+                // Magnetic extension specific drawing (dotted green line + dimension label)
+                const gc = 0x2196F3; // Blue matching MeasurementGuide.tsx color in reference
+
+                // Draw dashed line by creating short segments (Pixi Graphics doesn't have native dashes until very recent versions)
+                const dashLen = 5 / this.ui.zoom;
+                const gapLen = 5 / this.ui.zoom;
+                const dx = guide.end.x - guide.start.x;
+                const dy = guide.end.y - guide.start.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                const numDashes = Math.floor(dist / (dashLen + gapLen));
+                const nx = dx / dist;
+                const ny = dy / dist;
+
+                this.overlayGfx.moveTo(guide.start.x, guide.start.y);
+                for (let i = 0; i < numDashes; i++) {
+                    const sx = guide.start.x + nx * (i * (dashLen + gapLen));
+                    const sy = guide.start.y + ny * (i * (dashLen + gapLen));
+                    this.overlayGfx.moveTo(sx, sy);
+                    this.overlayGfx.lineTo(sx + nx * dashLen, sy + ny * dashLen);
+                }
+                this.overlayGfx.stroke({ color: gc, width: 1.5 / this.ui.zoom, alpha: 0.8 });
+
+                // Draw circle at target vertex
+                this.overlayGfx
+                    .circle(guide.end.x, guide.end.y, 6 / this.ui.zoom)
+                    .stroke({ color: gc, width: 2 / this.ui.zoom });
+
+                // Draw label at midpoint
+                const midX = (guide.start.x + guide.end.x) / 2;
+                const midY = (guide.start.y + guide.end.y) / 2;
+
+                const fDim = formatDimension(dist, this.ui.unit as any);
+                const text = new Text({
+                    text: fDim,
+                    style: { fontSize: 12 / this.ui.zoom, fill: 0xffffff, fontFamily: 'sans-serif' }
+                });
+                text.anchor.set(0.5);
+                text.position.set(midX, midY);
+                // Rotate to match line
+                text.rotation = Math.atan2(dy, dx);
+                if (text.rotation > Math.PI / 2 || text.rotation < -Math.PI / 2) {
+                    text.rotation += Math.PI; // Keeps text upright
+                }
+
+                // Simple background box for label
+                const tw = text.width + 10 / this.ui.zoom;
+                const th = text.height + 4 / this.ui.zoom;
+                this.overlayGfx.roundRect(midX - tw / 2, midY - th / 2, tw, th, 4 / this.ui.zoom)
+                    .fill({ color: 0x222222, alpha: 0.9 })
+                    .stroke({ color: gc, width: 1 / this.ui.zoom });
+
+                // We must add text as a child temporarily to render it, then remove it
+                // A better pattern for floating labels is keeping a pool, but for a single overlay text this is ok
+                const tempContainer = new Container();
+                tempContainer.addChild(text);
+                this.overlayGfx.addChild(tempContainer);
+
+            } else {
+                // Use guide.point (authoritative snapped scene coord) always
+                const px = (guide.point ?? this.mouse).x;
+                const py = (guide.point ?? this.mouse).y;
+
+                if (guide.type === 'midpoint') {
+                    // Midpoint: draw a dashed guide line along the wall + solid yellow dot at midpoint
+                    this.overlayGfx
+                        .moveTo(guide.start.x, guide.start.y)
+                        .lineTo(guide.end.x, guide.end.y)
+                        .stroke({ color: 0xffd93d, width: 1 / this.ui.zoom, alpha: 0.4 });
+                    this.overlayGfx
+                        .circle(px, py, 6 / this.ui.zoom)
+                        .fill({ color: 0xffd93d, alpha: 1 })
+                        .stroke({ color: 0xffd93d, width: 2 / this.ui.zoom });
+
+                } else if (guide.type.startsWith('edge-')) {
+                    // Intersection: draw a perpendicular tick across the wall at the snap point
+                    const size = 6 / this.ui.zoom;
+                    const isecColor = 0x29B0A1;
+
+                    // Guide normal is stored for edge snaps — use it to draw a small tick mark
+                    const normal = (guide as any).normal;
+                    if (normal) {
+                        const tickLen = size * 2;
+                        this.overlayGfx
+                            .moveTo(px + normal.x * tickLen, py + normal.y * tickLen)
+                            .lineTo(px - normal.x * tickLen, py - normal.y * tickLen)
+                            .stroke({ color: isecColor, width: 2 / this.ui.zoom, alpha: 0.8 });
+                    }
+
+                    // Crosshair circle at exact snap point
+                    this.overlayGfx
+                        .circle(px, py, size)
+                        .fill({ color: 0xffffff, alpha: 1 });
+                    this.overlayGfx
+                        .moveTo(px - size * 1.6, py)
+                        .lineTo(px + size * 1.6, py)
+                        .moveTo(px, py - size * 1.6)
+                        .lineTo(px, py + size * 1.6)
+                        .stroke({ color: isecColor, width: 2.5 / this.ui.zoom });
+
+                    // Also show the midpoint of this wall in yellow
+                    if (guide.start && guide.end) {
+                        const midX = (guide.start.x + guide.end.x) / 2;
+                        const midY = (guide.start.y + guide.end.y) / 2;
+                        this.overlayGfx
+                            .circle(midX, midY, 5 / this.ui.zoom)
+                            .fill({ color: 0xffd93d, alpha: 1 })
+                            .stroke({ color: 0xffd93d, width: 1.5 / this.ui.zoom });
+                    }
+
+                } else {
+                    this.overlayGfx
+                        .circle(px, py, 6 / this.ui.zoom)
+                        .stroke({ color: 0x00d4ff, width: 2 / this.ui.zoom });
+                }
+            }
+        }
+
+        // Draw a vertex snap indicator when directly snapping to an existing corner vertex
+        if (this.mouse.snappedVertexId) {
+            const v = this.activeLayer.vertices[this.mouse.snappedVertexId];
+            if (v) {
+                const size = 7 / this.ui.zoom;
+                this.overlayGfx
+                    .circle(v.x, v.y, size)
+                    .fill({ color: 0xffffff, alpha: 1 });
+                this.overlayGfx
+                    .moveTo(v.x - size * 1.5, v.y)
+                    .lineTo(v.x + size * 1.5, v.y)
+                    .moveTo(v.x, v.y - size * 1.5)
+                    .lineTo(v.x, v.y + size * 1.5)
+                    .stroke({ color: 0x00cc88, width: 2.5 / this.ui.zoom });
             }
         }
 
