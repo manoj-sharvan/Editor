@@ -1636,16 +1636,17 @@ class EditorWorker {
         // ---------------------------------------------------------------------
         // Render Snap Guides and Intersections (Top Layer)
         // ---------------------------------------------------------------------
-        // Snap guide — only render during active drawing or vertex drag
-        const isDrawing = this.ui.tool === 'wall' && this.drawStartId !== undefined;
+        // Snap guide — render when wall tool is active or vertex drag
+        const isWallTool = this.ui.tool === 'wall';
+        const isDrawing = isWallTool && this.drawStartId !== undefined;
         const isDraggingVertex = this.dragState?.type === 'vertex';
         const guidesToRender = this.mouse.guides || (this.mouse.guide ? [this.mouse.guide] : []);
         for (const guide of guidesToRender) {
-            const isExtension = guide.type === 'extension-x' || guide.type === 'extension-y';
-            // Extension/magnetic guides show during draw OR vertex drag
-            // Midpoint/intersection guides ONLY show when actively drawing a wall
-            if (!isExtension && !isDrawing) continue;
-            if (isExtension && !isDrawing && !isDraggingVertex) continue;
+            // Snap guides show when wall tool is active OR during vertex drag
+            if (!isWallTool && !isDraggingVertex) continue;
+            
+            // Intersection cross hairs should only show when actively drawing (or dragging vertex)
+            if (guide.type.startsWith('edge-') && !isDrawing && !isDraggingVertex) continue;
             if (guide.type === 'extension-x' || guide.type === 'extension-y') {
                 // Magnetic extension specific drawing (dotted green line + dimension label)
                 const gc = 0x2196F3; // Blue matching MeasurementGuide.tsx color in reference
@@ -1766,7 +1767,7 @@ class EditorWorker {
         }
 
         // Draw a vertex snap indicator when directly snapping to an existing corner vertex
-        if (this.mouse.snappedVertexId) {
+        if (this.mouse.snappedVertexId && (this.ui.tool === 'wall' || this.dragState?.type === 'vertex')) {
             const v = this.activeLayer.vertices[this.mouse.snappedVertexId];
             if (v) {
                 const size = 7 / this.ui.zoom;
