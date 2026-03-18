@@ -85,6 +85,8 @@ const initialProject: Project = {
     unit: 'mm',
     selectedLayer: initialFloor.id,
     layers: { [initialFloor.id]: initialFloor },
+    directionangle: 0,
+    version: '1.0.0',
 };
 
 export const useSceneStore = create<SceneStore>((set, get) => ({
