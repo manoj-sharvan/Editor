@@ -59,7 +59,8 @@ export function snapPoint(
     /** Pre-filtered walls from a spatial index query. When provided, the internal
      *  O(n) bounding-box scan is skipped entirely.  Pass undefined to keep the
      *  existing fallback behaviour (backward compatible). */
-    preFilteredWalls?: Wall[]
+    preFilteredWalls?: Wall[],
+    snapMagnetic: boolean = true
 ): SnapResult {
     const threshold = 16 / zoom;
 
@@ -102,44 +103,46 @@ export function snapPoint(
         }
         
         // If no exact vertex snap, try extending from a nearby axis
-        if (nearestExtX && nearestExtY && nearestExtXD < threshold && nearestExtYD < threshold) {
-            // Snapped to both X and Y extensions of two different (or same) vertices
-            // A precise corner intersection of two magnetic lines
-            return {
-                x: nearestExtX.x,
-                y: nearestExtY.y,
-                guide: {
-                    type: 'extension-x', // Dual-guide representation isn't fully robust in single guide obj, so pick closest 
-                    wallId: '',
-                    start: { x: nearestExtX.x, y: nearestExtX.y },
-                    end: { x: nearestExtX.x, y: nearestExtY.y },
-                    point: { x: nearestExtX.x, y: nearestExtY.y }
-                }
-            };
-        } else if (nearestExtX && nearestExtXD < threshold) { // Vertical magnetic guide
-            return {
-                x: nearestExtX.x,
-                y: raw.y,
-                guide: {
-                    type: 'extension-x',
-                    wallId: '', // extensions don't belong to a wall
-                    start: { x: nearestExtX.x, y: nearestExtX.y },
-                    end: { x: nearestExtX.x, y: raw.y },
-                    point: { x: nearestExtX.x, y: raw.y }
-                }
-            };
-        } else if (nearestExtY && nearestExtYD < threshold) { // Horizontal magnetic guide
-            return {
-                x: raw.x,
-                y: nearestExtY.y,
-                guide: {
-                    type: 'extension-y',
-                    wallId: '',
-                    start: { x: nearestExtY.x, y: nearestExtY.y },
-                    end: { x: raw.x, y: nearestExtY.y },
-                    point: { x: raw.x, y: nearestExtY.y }
-                }
-            };
+        if (snapMagnetic) {
+            if (nearestExtX && nearestExtY && nearestExtXD < threshold && nearestExtYD < threshold) {
+                // Snapped to both X and Y extensions of two different (or same) vertices
+                // A precise corner intersection of two magnetic lines
+                return {
+                    x: nearestExtX.x,
+                    y: nearestExtY.y,
+                    guide: {
+                        type: 'extension-x', // Dual-guide representation isn't fully robust in single guide obj, so pick closest 
+                        wallId: '',
+                        start: { x: nearestExtX.x, y: nearestExtX.y },
+                        end: { x: nearestExtX.x, y: nearestExtY.y },
+                        point: { x: nearestExtX.x, y: nearestExtY.y }
+                    }
+                };
+            } else if (nearestExtX && nearestExtXD < threshold) { // Vertical magnetic guide
+                return {
+                    x: nearestExtX.x,
+                    y: raw.y,
+                    guide: {
+                        type: 'extension-x',
+                        wallId: '', // extensions don't belong to a wall
+                        start: { x: nearestExtX.x, y: nearestExtX.y },
+                        end: { x: nearestExtX.x, y: raw.y },
+                        point: { x: nearestExtX.x, y: raw.y }
+                    }
+                };
+            } else if (nearestExtY && nearestExtYD < threshold) { // Horizontal magnetic guide
+                return {
+                    x: raw.x,
+                    y: nearestExtY.y,
+                    guide: {
+                        type: 'extension-y',
+                        wallId: '',
+                        start: { x: nearestExtY.x, y: nearestExtY.y },
+                        end: { x: raw.x, y: nearestExtY.y },
+                        point: { x: raw.x, y: nearestExtY.y }
+                    }
+                };
+            }
         }
     }
 

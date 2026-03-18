@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WallMaterial } from '../models/Wall';
+import type { LineMaterial } from '../models/Line';
 import type { AreaMaterialConfig } from '../models/Area';
 import { getSmartTexture } from './TextureManager';
 
@@ -15,7 +15,7 @@ const materialCache = new Map<string, THREE.MeshStandardMaterial>();
  * Returns a material for a given config.
  * Uses shared texture objects from TextureManager.
  */
-export function getWallMaterial(mat: WallMaterial): THREE.MeshStandardMaterial {
+export function getLineMaterial(mat: LineMaterial): THREE.MeshStandardMaterial {
     if (!mat) {
         return new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8 });
     }

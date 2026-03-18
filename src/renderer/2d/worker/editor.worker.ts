@@ -549,8 +549,9 @@ class EditorWorker {
         );
 
         // Always update snapped mouse before any handler runs
+        const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
         const snapped = snapPoint(raw, this.activeFloor, 4,
-            this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls);
+            this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
         this.mouse = { x: snapped.x, y: snapped.y, guide: snapped.guide, snappedVertexId: snapped.snappedVertexId };
 
         switch (e.type) {
@@ -598,8 +599,9 @@ class EditorWorker {
                 this.activeFloor
             );
 
+            const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
             const snp = snapPoint(pos, this.activeFloor, 4,
-                this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls);
+                this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
             // Optimistically update local vertex so preview redraws immediately
             this.activeFloor.vertices[this.dragState.id] = {
                 ...this.activeFloor.vertices[this.dragState.id],
@@ -733,8 +735,9 @@ class EditorWorker {
             const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
             const pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
+            const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
             const snp = snapPoint(pos, this.activeFloor, 10,
-                this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom);
+                this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, undefined, snapMagnetic);
             self.postMessage({
                 type: 'COMMIT_VERTEX_MOVE',
                 payload: { id: this.dragState.id, x: snp.x, y: snp.y, done: true }
@@ -1160,7 +1163,7 @@ class EditorWorker {
         drawGrid(this.gridGfx, {
             width: this.app.renderer.width,
             height: this.app.renderer.height,
-            gridSize: 4,
+            gridSize: 100,
             panX: this.ui.panX,
             panY: this.ui.panY,
             zoom: this.ui.zoom,
@@ -1173,12 +1176,12 @@ class EditorWorker {
     // ─────────────────────────────────────────────────────────────────────
     private renderOverlay() {
         if (!this.pixiReady) return;
-        
+
         for (const child of this.overlayGfx.children) {
             child.destroy({ children: true });
         }
         this.overlayGfx.removeChildren();
-        
+
         this.overlayGfx.clear();
 
         // Snap guide
@@ -1186,18 +1189,18 @@ class EditorWorker {
             if (this.mouse.guide.type === 'extension-x' || this.mouse.guide.type === 'extension-y') {
                 // Magnetic extension specific drawing (dotted green line + dimension label)
                 const gc = 0x2196F3; // Blue matching MeasurementGuide.tsx color in reference
-                
+
                 // Draw dashed line by creating short segments (Pixi Graphics doesn't have native dashes until very recent versions)
                 const dashLen = 5 / this.ui.zoom;
                 const gapLen = 5 / this.ui.zoom;
                 const dx = this.mouse.guide.end.x - this.mouse.guide.start.x;
                 const dy = this.mouse.guide.end.y - this.mouse.guide.start.y;
                 const dist = Math.sqrt(dx * dx + dy * dy);
-                
+
                 const numDashes = Math.floor(dist / (dashLen + gapLen));
                 const nx = dx / dist;
                 const ny = dy / dist;
-                
+
                 this.overlayGfx.moveTo(this.mouse.guide.start.x, this.mouse.guide.start.y);
                 for (let i = 0; i < numDashes; i++) {
                     const sx = this.mouse.guide.start.x + nx * (i * (dashLen + gapLen));
@@ -1206,16 +1209,16 @@ class EditorWorker {
                     this.overlayGfx.lineTo(sx + nx * dashLen, sy + ny * dashLen);
                 }
                 this.overlayGfx.stroke({ color: gc, width: 1.5 / this.ui.zoom, alpha: 0.8 });
-                
+
                 // Draw circle at target vertex
                 this.overlayGfx
                     .circle(this.mouse.guide.start.x, this.mouse.guide.start.y, 6 / this.ui.zoom)
                     .stroke({ color: gc, width: 2 / this.ui.zoom });
-                
+
                 // Draw label at midpoint
                 const midX = (this.mouse.guide.start.x + this.mouse.guide.end.x) / 2;
                 const midY = (this.mouse.guide.start.y + this.mouse.guide.end.y) / 2;
-                
+
                 const fDim = formatDimension(dist, this.ui.unit as any);
                 const text = new Text({
                     text: fDim,
@@ -1226,22 +1229,22 @@ class EditorWorker {
                 // Rotate to match line
                 text.rotation = Math.atan2(dy, dx);
                 if (text.rotation > Math.PI / 2 || text.rotation < -Math.PI / 2) {
-                     text.rotation += Math.PI; // Keeps text upright
+                    text.rotation += Math.PI; // Keeps text upright
                 }
-                
+
                 // Simple background box for label
                 const tw = text.width + 10 / this.ui.zoom;
                 const th = text.height + 4 / this.ui.zoom;
-                this.overlayGfx.roundRect(midX - tw/2, midY - th/2, tw, th, 4 / this.ui.zoom)
+                this.overlayGfx.roundRect(midX - tw / 2, midY - th / 2, tw, th, 4 / this.ui.zoom)
                     .fill({ color: 0x222222, alpha: 0.9 })
                     .stroke({ color: gc, width: 1 / this.ui.zoom });
-                
+
                 // We must add text as a child temporarily to render it, then remove it
                 // A better pattern for floating labels is keeping a pool, but for a single overlay text this is ok
                 const tempContainer = new Container();
                 tempContainer.addChild(text);
                 this.overlayGfx.addChild(tempContainer);
-                
+
             } else {
                 const gc = this.mouse.guide.type === 'midpoint' ? 0xffd93d : 0x00d4ff;
                 this.overlayGfx
@@ -1267,13 +1270,13 @@ class EditorWorker {
                     .moveTo(sx, sy)
                     .lineTo(this.mouse.x, this.mouse.y)
                     .stroke({ color: 0x00d4ff, width: 8 / this.ui.zoom, alpha: 0.5 });
-                    
+
                 // Render angle if extending from an existing wall
                 if (sv) {
                     // Find an existing wall connected to this vertex to use as reference
                     let refWall = null;
                     let otherVert = null;
-                    
+
                     for (const wall of Object.values(this.activeFloor.walls) as any[]) {
                         if (wall.vertices[0] === this.drawStartId) {
                             refWall = wall;
@@ -1285,26 +1288,26 @@ class EditorWorker {
                             break;
                         }
                     }
-                    
+
                     if (refWall && otherVert) {
                         // Calculate vectors
                         const v1x = otherVert.x - sx;
                         const v1y = otherVert.y - sy;
                         const v2x = this.mouse.x - sx;
                         const v2y = this.mouse.y - sy;
-                        
+
                         // Calculate angles from X axis
                         const angle1 = Math.atan2(v1y, v1x);
                         const angle2 = Math.atan2(v2y, v2x);
-                        
+
                         // Calculate difference (0 to PI)
                         let diff = angle2 - angle1;
                         if (diff < -Math.PI) diff += 2 * Math.PI;
                         if (diff > Math.PI) diff -= 2 * Math.PI;
-                        
+
                         const absDiff = Math.abs(diff);
                         const degrees = absDiff * (180 / Math.PI);
-                        
+
                         // If mouse is too close to vertex, don't show arc
                         const distToMouse = Math.hypot(v2x, v2y);
                         if (distToMouse > 20 / this.ui.zoom) {
@@ -1312,7 +1315,7 @@ class EditorWorker {
                             const extRadius = arcRadius + (10 / this.ui.zoom);
                             const gc = 0x4CAF50;
                             const lw = 1.5 / this.ui.zoom;
-                            
+
                             // Draw dashed extension lines along both vectors
                             this.overlayGfx.beginPath();
                             const dashCount = 8;
@@ -1320,71 +1323,71 @@ class EditorWorker {
                                 if (i % 2 === 0) {
                                     const r1 = extRadius * (i / dashCount);
                                     const r2 = extRadius * ((i + 1) / dashCount);
-                                    
+
                                     this.overlayGfx.moveTo(sx + Math.cos(angle1) * r1, sy + Math.sin(angle1) * r1)
                                         .lineTo(sx + Math.cos(angle1) * r2, sy + Math.sin(angle1) * r2);
-                                        
+
                                     this.overlayGfx.moveTo(sx + Math.cos(angle2) * r1, sy + Math.sin(angle2) * r1)
                                         .lineTo(sx + Math.cos(angle2) * r2, sy + Math.sin(angle2) * r2);
                                 }
                             }
                             this.overlayGfx.stroke({ color: gc, width: 1 / this.ui.zoom, alpha: 0.6 });
-                            
+
                             // Draw arc
                             this.overlayGfx.beginPath();
                             // Arc drawing needs absolute angles aligned correctly
                             const startAngle = diff > 0 ? angle1 : angle2;
                             const endAngle = diff > 0 ? angle2 : angle1;
-                            
+
                             // Arc requires starting moveTo
                             this.overlayGfx.moveTo(
                                 sx + Math.cos(startAngle) * arcRadius,
                                 sy + Math.sin(startAngle) * arcRadius
                             );
-                            
+
                             this.overlayGfx.arc(sx, sy, arcRadius, startAngle, endAngle, false);
                             this.overlayGfx.stroke({ color: gc, width: lw, alpha: 0.8 });
-                            
+
                             // Draw degree text
                             const midAngle = startAngle + absDiff / 2;
                             const textDist = arcRadius + (15 / this.ui.zoom);
                             const tx = sx + Math.cos(midAngle) * textDist;
                             const ty = sy + Math.sin(midAngle) * textDist;
-                            
+
                             const text = new Text({
                                 text: `${degrees.toFixed(1)}°`,
-                                style: { 
-                                    fontSize: 12 / this.ui.zoom, 
-                                    fill: gc, 
+                                style: {
+                                    fontSize: 12 / this.ui.zoom,
+                                    fill: gc,
                                     fontFamily: 'JetBrains Mono, Nunito, monospace',
                                     fontWeight: '600'
                                 }
                             });
                             text.anchor.set(0.5);
                             text.position.set(tx, ty);
-                            
+
                             // Slight rotation for readability
                             text.rotation = midAngle;
                             if (text.rotation > Math.PI / 2 || text.rotation < -Math.PI / 2) {
-                               text.rotation += Math.PI;
+                                text.rotation += Math.PI;
                             }
-                            
+
                             // Add a subtle background box
                             const tw = text.width + 6 / this.ui.zoom;
                             const th = text.height + 4 / this.ui.zoom;
-                            
+
                             this.overlayGfx.position.set(0, 0); // Background relies on main coords
-                            
+
                             // We have to draw the rotation box manually on the path since overlayGfx is global
                             this.overlayGfx.beginPath();
-                            
+
                             // To rotate a box correctly in a global graphics context without moving the whole context,
                             // we calculate the 4 corners of the rotated box.
                             const rw = tw / 2;
                             const rh = th / 2;
                             const cosA = Math.cos(text.rotation);
                             const sinA = Math.sin(text.rotation);
-                            
+
                             const pts = [
                                 { x: -rw, y: -rh },
                                 { x: rw, y: -rh },
@@ -1394,14 +1397,14 @@ class EditorWorker {
                                 x: tx + (p.x * cosA - p.y * sinA),
                                 y: ty + (p.x * sinA + p.y * cosA)
                             }));
-                            
+
                             this.overlayGfx.moveTo(pts[0].x, pts[0].y)
                                 .lineTo(pts[1].x, pts[1].y)
                                 .lineTo(pts[2].x, pts[2].y)
                                 .lineTo(pts[3].x, pts[3].y)
                                 .closePath()
                                 .fill({ color: 0xFFFFFF, alpha: 0.95 });
-                                
+
                             const tempContainer = new Container();
                             tempContainer.addChild(text);
                             this.overlayGfx.addChild(tempContainer);

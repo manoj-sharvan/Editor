@@ -14,10 +14,12 @@ export const RightPanel: React.FC = () => {
     const appTheme = useUIStore(s => s.theme);
     const rightPanelOpen = useUIStore(s => s.rightPanelOpen);
     const toggleRightPanel = useUIStore(s => s.toggleRightPanel);
-    const activeFloor = useSceneStore(s => s.activeFloor);
+    const wallCount = useSceneStore(s => Object.keys(s.activeFloor.walls).length);
+    const roomCount = useSceneStore(s => Object.keys(s.activeFloor.areas).length);
 
     const t = appTheme === 'dark' ? dk : lt;
-    const { rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle } = getSharedStyles(t);
+    const styles = React.useMemo(() => getSharedStyles(t), [t]);
+    const { rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle } = styles;
 
     const PANEL_WIDTH = 290;
 
@@ -129,11 +131,11 @@ export const RightPanel: React.FC = () => {
                 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <span>Walls:</span>
-                        <span style={{ color: t.accent }}>{Object.keys(activeFloor.walls).length}</span>
+                        <span style={{ color: t.accent }}>{wallCount}</span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <span>Rooms:</span>
-                        <span style={{ color: t.accent }}>{Object.keys(activeFloor.areas).length}</span>
+                        <span style={{ color: t.accent }}>{roomCount}</span>
                     </div>
                 </div>
             </aside>

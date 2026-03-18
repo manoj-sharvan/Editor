@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { v4 as uuid } from 'uuid';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
-import { getWallMaterial } from '../../../core/engine/materialManager';
+import { getLineMaterial } from '../../../core/engine/materialManager';
 import { WallGeometryBuilder } from '../../../core/engine/WallGeometryBuilder';
 import { validateHolePlacement, computeItemSnapping, checkItemOverlap, computeJoins } from '../../../core/geometry/wallGeometry';
 import { snapToWallLine } from '../../../core/geometry/snapping';
@@ -34,7 +34,7 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
     // useShallow compares each key individually — so when an unrelated wall is
     // drawn (mutate shallow-clones the whole walls dict), this component bails
     // out if its own wall's fields are reference-equal, stopping the
-    // getWallMaterial cascade.
+    // getLineMaterial cascade.
     const wall = useSceneStore(
         useShallow((s): import('../../../core/models/Scene').Wall | null => {
             const w = s.activeFloor.walls[wallId];
@@ -93,7 +93,7 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
     // Materials
     const materialArray = useMemo<THREE.Material[]>(() => {
         const createMat = (sourceMat: any): THREE.MeshStandardMaterial => {
-            const m = getWallMaterial(sourceMat).clone();
+            const m = getLineMaterial(sourceMat).clone();
             m.side = THREE.DoubleSide;
             if (wallTransparency) {
                 m.transparent = true;

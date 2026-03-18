@@ -1,13 +1,13 @@
 import { v4 as uuid } from 'uuid';
-import type { Floor, Vertex, Wall } from '../models/Scene';
+import type { Layer, Vertex, Line } from '../models/Scene';
 
-export function generateStressTestFloor(numWalls: number = 5000): Floor {
+export function generateStressTestFloor(numWalls: number = 5000): Layer {
     const floorId = uuid();
     const vertices: Record<string, Vertex> = {};
-    const walls: Record<string, Wall> = {};
+    const lines: Record<string, Line> = {};
 
     const gridSize = Math.ceil(Math.sqrt(numWalls));
-    const spacing = 100; // mm
+    const spacing = 500; // mm
 
     let wallCount = 0;
 
@@ -22,7 +22,7 @@ export function generateStressTestFloor(numWalls: number = 5000): Floor {
             vertices[v2Id] = { id: v2Id, x: i * spacing + spacing, y: j * spacing };
 
             const wallId = uuid();
-            walls[wallId] = {
+            lines[wallId] = {
                 id: wallId,
                 type: 'wall',
                 selected: false,
@@ -51,15 +51,19 @@ export function generateStressTestFloor(numWalls: number = 5000): Floor {
 
     return {
         id: floorId,
-        name: 'Stress Test Floor',
-        elevation: 0,
+        name: 'Stress Test Layer',
+        altitude: 0,
         visible: true,
         locked: false,
         color: '#00d4ff',
         vertices,
-        walls,
+        lines,
         areas: {},
         items: {},
         holes: {},
+        externalAreas: {},
+        structures: {},
+        order: 0,
+        opacity: 1,
     };
 }

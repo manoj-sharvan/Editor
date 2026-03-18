@@ -1,42 +1,43 @@
 import type { Vertex } from './Vertex';
-import type { Wall } from './Wall';
+import type { Line } from './Line';
 import type { Area } from './Area';
 import type { Item } from './Item';
 import type { Hole } from './Hole';
+import type { ExternalArea } from './ExternalArea';
+import type { Structure } from './Structure';
 
-export type { Vertex, Wall, Area, Item, Hole };
+export type { Vertex, Line, Area, Item, Hole };
 
 export type Units = 'mm' | 'cm' | 'm' | 'ft' | 'in';
 
-export interface Scene {
+//interface name Floor change to  "Layer"
+export interface Layer {
     id: string;
     name: string;
-    units: Units;
-    vertices: Record<string, Vertex>;
-    walls: Record<string, Wall>;
-    areas: Record<string, Area>;
-    items: Record<string, Item>;
-    holes: Record<string, Hole>;
-}
-
-export interface Floor {
-    id: string;
-    name: string;
-    elevation: number;
+    altitude: number;
+    order: number;
+    opacity: number;
     visible: boolean;
     locked: boolean;
     color: string;
     vertices: Record<string, Vertex>;
-    walls: Record<string, Wall>;
+    //  lines: Record<string, Line>;
+    lines: Record<string, Line>;
     areas: Record<string, Area>;
     items: Record<string, Item>;
     holes: Record<string, Hole>;
+    externalAreas: Record<string, ExternalArea>;
+    structures: Record<string, Structure>;
+
 }
 
 export interface Project {
     id: string;
     name: string;
-    units: Units;
-    activeFloorId: string;
-    floors: Record<string, Floor>;
+    unit: Units;
+    directionangle: number;
+    version: string
+    selectedLayer: string;
+    layers: Record<string, Layer>;
+    showAllFloors?: boolean;
 }
