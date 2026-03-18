@@ -76,7 +76,7 @@ const createInitialFloor = (): Layer => ({
     structures: {},
 });
 
-const USE_STRESS_TEST = true;
+const USE_STRESS_TEST = false;
 const initialFloor = USE_STRESS_TEST ? generateStressTestFloor(5000) : createInitialFloor();
 
 const initialProject: Project = {
