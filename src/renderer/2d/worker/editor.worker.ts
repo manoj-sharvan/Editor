@@ -396,6 +396,7 @@ class EditorWorker {
         const prevSelectedId = this.ui.selectedId;
         const prevLineVis = this.ui.lineVisibility;
         const prevAreaVis = this.ui.areaVisibility;
+        const prevUnit = this.ui.unit;
 
         Object.assign(this.ui, patch);
 
@@ -405,6 +406,10 @@ class EditorWorker {
         if (prevLineVis !== this.ui.lineVisibility || prevAreaVis !== this.ui.areaVisibility) {
             this.renderAll();
             return;
+        }
+
+        if (prevUnit !== this.ui.unit) {
+            this.refreshAllLabels();
         }
 
         // Targeted vertex redraws + immediate light render when selection changed.
@@ -586,8 +591,8 @@ class EditorWorker {
             const wall = this.activeLayer.lines[id];
             if (!wall || !entry.label) continue;
             updateDimensionLabel(
-                entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.areas,
-                this.activeJoins, this.ui.zoom, this.ui.unit as any,
+                entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.lines,
+                this.activeLayer.areas, this.activeJoins, this.ui.zoom, this.ui.unit as any,
                 this.ui.lineVisibility
             );
         }
@@ -1187,8 +1192,8 @@ class EditorWorker {
                 this.dimLabelsC.addChild(entry.label);
             }
             updateDimensionLabel(
-                entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.areas,
-                this.activeJoins, this.ui.zoom, this.ui.unit as any,
+                entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.lines,
+                this.activeLayer.areas, this.activeJoins, this.ui.zoom, this.ui.unit as any,
                 this.ui.lineVisibility
             );
         } else if (entry.label) {
@@ -1388,8 +1393,8 @@ class EditorWorker {
                     const ny = dx / len;
 
                     let offset = 0;
-                    if (align === 'left') offset = -thick / 2;
-                    else if (align === 'right') offset = thick / 2;
+                    if (align === 'left') offset = thick / 2;
+                    else if (align === 'right') offset = -thick / 2;
 
                     // Calculate the 4 corners of the wall rectangle
                     const p1x = sx + nx * (offset - thick / 2);
@@ -1419,12 +1424,13 @@ class EditorWorker {
                     let labelAngle = wallAngle;
                     if (labelAngle > Math.PI / 2 || labelAngle < -Math.PI / 2) labelAngle += Math.PI;
 
-                    // Perpendicular offset above the wall (to the left of direction)
-                    const perpOffsetDist = thick / 2 + 30 / this.ui.zoom;
                     const perpNx = -dy / len;
                     const perpNy = dx / len;
                     // Choose side that goes "up" on screen (negative screen-y)
                     const perpSign = perpNy < 0 ? 1 : -1;
+                    
+                    // Perpendicular offset dynamically clearing the wall edge on the chosen side
+                    const perpOffsetDist = (offset * perpSign) + thick / 2 + 30 / this.ui.zoom;
                     const lx = midX + perpNx * perpOffsetDist * perpSign;
                     const ly = midY + perpNy * perpOffsetDist * perpSign;
 
@@ -1645,8 +1651,8 @@ class EditorWorker {
             // Snap guides show when wall tool is active OR during vertex drag
             if (!isWallTool && !isDraggingVertex) continue;
             
-            // Intersection cross hairs should only show when actively drawing (or dragging vertex)
-            if (guide.type.startsWith('edge-') && !isDrawing && !isDraggingVertex) continue;
+            // Intersection cross hairs should ONLY show when actively drawing to join lines
+            if (guide.type.startsWith('edge-') && !isDrawing) continue;
             if (guide.type === 'extension-x' || guide.type === 'extension-y') {
                 // Magnetic extension specific drawing (dotted green line + dimension label)
                 const gc = 0x2196F3; // Blue matching MeasurementGuide.tsx color in reference
@@ -1766,8 +1772,8 @@ class EditorWorker {
             }
         }
 
-        // Draw a vertex snap indicator when directly snapping to an existing corner vertex
-        if (this.mouse.snappedVertexId && (this.ui.tool === 'wall' || this.dragState?.type === 'vertex')) {
+        // Draw a vertex snap indicator ONLY when actively drawing to join lines
+        if (this.mouse.snappedVertexId && isDrawing) {
             const v = this.activeLayer.vertices[this.mouse.snappedVertexId];
             if (v) {
                 const size = 7 / this.ui.zoom;
