@@ -198,6 +198,10 @@ class EditorWorker {
         unit: 'mm',
         lineVisibility: 'both',
         areaVisibility: 'area',
+        defaultWallThickness: 228.6,
+        defaultWallHeight: 3048,
+        defaultWallColor: '#b0bec5',
+        defaultWallAlignment: 'center',
     };
 
     private pixiReady = false;
@@ -246,7 +250,7 @@ class EditorWorker {
     // ── Interaction state ──────────────────────────────────────────────────
     private previewHole: any = null;
     private previewItem: any = null;
-    private mouse = { x: 0, y: 0, guide: null as any, snappedVertexId: undefined as string | undefined };
+    private mouse = { x: 0, y: 0, guide: null as any, guides: null as any, snappedVertexId: undefined as string | undefined };
     private screenMouse = { x: 0, y: 0 };
     private isPanning = false;
     private dragState: any = null;
@@ -552,7 +556,7 @@ class EditorWorker {
         const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
         const snapped = snapPoint(raw, this.activeLayer, 4,
             this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
-        this.mouse = { x: snapped.x, y: snapped.y, guide: snapped.guide, snappedVertexId: snapped.snappedVertexId };
+        this.mouse = { x: snapped.x, y: snapped.y, guide: snapped.guide, guides: snapped.guides, snappedVertexId: snapped.snappedVertexId };
 
         switch (e.type) {
             case 'pointermove': this.handlePointerMove(e, raw); break;
@@ -1185,26 +1189,27 @@ class EditorWorker {
         this.overlayGfx.clear();
 
         // Snap guide
-        if (this.mouse.guide) {
-            if (this.mouse.guide.type === 'extension-x' || this.mouse.guide.type === 'extension-y') {
+        const guidesToRender = this.mouse.guides || (this.mouse.guide ? [this.mouse.guide] : []);
+        for (const guide of guidesToRender) {
+            if (guide.type === 'extension-x' || guide.type === 'extension-y') {
                 // Magnetic extension specific drawing (dotted green line + dimension label)
                 const gc = 0x2196F3; // Blue matching MeasurementGuide.tsx color in reference
 
                 // Draw dashed line by creating short segments (Pixi Graphics doesn't have native dashes until very recent versions)
                 const dashLen = 5 / this.ui.zoom;
                 const gapLen = 5 / this.ui.zoom;
-                const dx = this.mouse.guide.end.x - this.mouse.guide.start.x;
-                const dy = this.mouse.guide.end.y - this.mouse.guide.start.y;
+                const dx = guide.end.x - guide.start.x;
+                const dy = guide.end.y - guide.start.y;
                 const dist = Math.sqrt(dx * dx + dy * dy);
 
                 const numDashes = Math.floor(dist / (dashLen + gapLen));
                 const nx = dx / dist;
                 const ny = dy / dist;
 
-                this.overlayGfx.moveTo(this.mouse.guide.start.x, this.mouse.guide.start.y);
+                this.overlayGfx.moveTo(guide.start.x, guide.start.y);
                 for (let i = 0; i < numDashes; i++) {
-                    const sx = this.mouse.guide.start.x + nx * (i * (dashLen + gapLen));
-                    const sy = this.mouse.guide.start.y + ny * (i * (dashLen + gapLen));
+                    const sx = guide.start.x + nx * (i * (dashLen + gapLen));
+                    const sy = guide.start.y + ny * (i * (dashLen + gapLen));
                     this.overlayGfx.moveTo(sx, sy);
                     this.overlayGfx.lineTo(sx + nx * dashLen, sy + ny * dashLen);
                 }
@@ -1212,12 +1217,12 @@ class EditorWorker {
 
                 // Draw circle at target vertex
                 this.overlayGfx
-                    .circle(this.mouse.guide.start.x, this.mouse.guide.start.y, 6 / this.ui.zoom)
+                    .circle(guide.end.x, guide.end.y, 6 / this.ui.zoom)
                     .stroke({ color: gc, width: 2 / this.ui.zoom });
 
                 // Draw label at midpoint
-                const midX = (this.mouse.guide.start.x + this.mouse.guide.end.x) / 2;
-                const midY = (this.mouse.guide.start.y + this.mouse.guide.end.y) / 2;
+                const midX = (guide.start.x + guide.end.x) / 2;
+                const midY = (guide.start.y + guide.end.y) / 2;
 
                 const fDim = formatDimension(dist, this.ui.unit as any);
                 const text = new Text({
@@ -1246,14 +1251,37 @@ class EditorWorker {
                 this.overlayGfx.addChild(tempContainer);
 
             } else {
-                const gc = this.mouse.guide.type === 'midpoint' ? 0xffd93d : 0x00d4ff;
+                const gc = guide.type === 'midpoint' ? 0xffd93d : 0x00d4ff;
                 this.overlayGfx
-                    .moveTo(this.mouse.guide.start.x, this.mouse.guide.start.y)
-                    .lineTo(this.mouse.guide.end.x, this.mouse.guide.end.y)
+                    .moveTo(guide.start.x, guide.start.y)
+                    .lineTo(guide.end.x, guide.end.y)
                     .stroke({ color: gc, width: 1 / this.ui.zoom, alpha: 0.5 });
-                this.overlayGfx
-                    .circle(this.mouse.x, this.mouse.y, 6 / this.ui.zoom)
-                    .stroke({ color: gc, width: 2 / this.ui.zoom });
+                
+                if (guide.type === 'midpoint') {
+                    // Make it a solid yellow circle
+                    this.overlayGfx
+                        .circle(this.mouse.x, this.mouse.y, 6 / this.ui.zoom)
+                        .fill({ color: gc, alpha: 1 })
+                        .stroke({ color: gc, width: 2 / this.ui.zoom });
+                } else {
+                    this.overlayGfx
+                        .circle(this.mouse.x, this.mouse.y, 6 / this.ui.zoom)
+                        .stroke({ color: gc, width: 2 / this.ui.zoom });
+                }
+
+                // ALWAYS reveal the hovering wall's midpoint in yellow (CAD-style convenience)
+                if (guide.start && guide.end) {
+                    const midX = (guide.start.x + guide.end.x) / 2;
+                    const midY = (guide.start.y + guide.end.y) / 2;
+                    
+                    // Do not redraw it if we just drew it natively via 'midpoint' snap
+                    if (guide.type !== 'midpoint') {
+                        this.overlayGfx
+                            .circle(midX, midY, 5 / this.ui.zoom)
+                            .fill({ color: 0xffd93d, alpha: 1 }) // Solid yellow
+                            .stroke({ color: 0xffd93d, width: 1.5 / this.ui.zoom });
+                    }
+                }
             }
         }
 
@@ -1265,11 +1293,44 @@ class EditorWorker {
             const sv = this.activeLayer.vertices[this.drawStartId];
             if (sv) { sx = sv.x; sy = sv.y; }
             if (sx !== undefined && sy !== undefined) {
-                // Draw live wall segment
-                this.overlayGfx
-                    .moveTo(sx, sy)
-                    .lineTo(this.mouse.x, this.mouse.y)
-                    .stroke({ color: 0x00d4ff, width: 8 / this.ui.zoom, alpha: 0.5 });
+                // Draw live wall segment matching default properties
+                const thick = this.ui.defaultWallThickness ?? 228.6;
+                const align = this.ui.defaultWallAlignment ?? 'center';
+                const wallColor = this.ui.defaultWallColor || '#b0bec5';
+
+                const dx = this.mouse.x - sx;
+                const dy = this.mouse.y - sy;
+                const len = Math.hypot(dx, dy);
+
+                if (len > 0.1) {
+                    const nx = -dy / len;
+                    const ny = dx / len;
+
+                    let offset = 0;
+                    if (align === 'left') offset = -thick / 2;
+                    else if (align === 'right') offset = thick / 2;
+
+                    // Calculate the 4 corners of the wall rectangle
+                    const p1x = sx + nx * (offset - thick / 2);
+                    const p1y = sy + ny * (offset - thick / 2);
+                    const p2x = sx + nx * (offset + thick / 2);
+                    const p2y = sy + ny * (offset + thick / 2);
+
+                    const p3x = this.mouse.x + nx * (offset + thick / 2);
+                    const p3y = this.mouse.y + ny * (offset + thick / 2);
+                    const p4x = this.mouse.x + nx * (offset - thick / 2);
+                    const p4y = this.mouse.y + ny * (offset - thick / 2);
+
+                    this.overlayGfx.beginPath();
+                    this.overlayGfx.moveTo(p1x, p1y);
+                    this.overlayGfx.lineTo(p2x, p2y);
+                    this.overlayGfx.lineTo(p3x, p3y);
+                    this.overlayGfx.lineTo(p4x, p4y);
+                    this.overlayGfx.closePath();
+                    
+                    this.overlayGfx.fill({ color: wallColor, alpha: 0.6 });
+                    this.overlayGfx.stroke({ color: 0x00d4ff, width: 2 / this.ui.zoom, alpha: 0.8 });
+                }
 
                 // Render angle if extending from an existing wall
                 if (sv) {

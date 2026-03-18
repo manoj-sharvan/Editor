@@ -88,12 +88,17 @@ export const Editor2D: React.FC = () => {
         theme: uiState.theme,
         unit: uiState.unit,
         lineVisibility: uiState.lineVisibility,
-        areaVisibility: uiState.areaVisibility
+        areaVisibility: uiState.areaVisibility,
+        defaultWallThickness: uiState.defaultWallThickness,
+        defaultWallHeight: uiState.defaultWallHeight,
+        defaultWallColor: uiState.defaultWallColor,
+        defaultWallAlignment: uiState.defaultWallAlignment
     }), [
         uiState.tool, uiState.selectedId, uiState.selectedType,
         uiState.gridVisible, uiState.snapToGrid, uiState.snapToVertex,
         uiState.showDimensions, uiState.zoom, uiState.panX, uiState.panY,
-        uiState.theme, uiState.unit, uiState.lineVisibility, uiState.areaVisibility
+        uiState.theme, uiState.unit, uiState.lineVisibility, uiState.areaVisibility,
+        uiState.defaultWallThickness, uiState.defaultWallHeight, uiState.defaultWallColor, uiState.defaultWallAlignment
     ]);
 
     const { select, clearSelection, setZoom, setPan } = uiState;
@@ -170,7 +175,7 @@ export const Editor2D: React.FC = () => {
                                 height: { length: st.defaultWallHeight },
                                 bearingType: false,
                                 color: st.defaultWallColor,
-                                alignment: 'center',
+                                alignment: st.defaultWallAlignment || 'center',
                             },
                         });
                     }
