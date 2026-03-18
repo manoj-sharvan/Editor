@@ -1,6 +1,7 @@
 import React from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { ZoomIn, ZoomOut } from 'lucide-react';
+import { internalToDisplay, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../core/utils/zoomScale';
 
 export const CanvasControls: React.FC = () => {
     const { zoom, setZoom, selectedId } = useUIStore();
@@ -15,8 +16,8 @@ export const CanvasControls: React.FC = () => {
         setZoom(zoom / 1.2);
     };
 
-    const isZoomInDisabled = zoom >= 8;
-    const isZoomOutDisabled = zoom <= 0.05;
+    const isZoomInDisabled = zoom >= MAX_INTERNAL_ZOOM;
+    const isZoomOutDisabled = zoom <= MIN_INTERNAL_ZOOM;
 
     // --- Styles for the Zoom Control (Bottom Right Pill) ---
     const zoomContainerStyle: React.CSSProperties = {
@@ -181,7 +182,7 @@ export const CanvasControls: React.FC = () => {
                     textAlign: 'center',
                     fontFamily: 'Inter, sans-serif'
                 }}>
-                    {Math.round(zoom * 100)}%
+                    {internalToDisplay(zoom)}%
                 </div>
                 <button
                     onClick={handleZoomIn}

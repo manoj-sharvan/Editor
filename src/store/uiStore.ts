@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { type Unit } from '../core/utils/units';
 import type { AssetLightMeta } from '../renderer/3d/components/LightingManager';
+import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/zoomScale';
 
 export type Tool2D = 'select' | 'wall' | 'area' | 'door' | 'window' | 'item' | 'measure' | 'pan' | 'erase';
 export type SelectionType = 'vertex' | 'wall' | 'area' | 'item' | 'face' | null;
@@ -122,7 +123,7 @@ export const useUIStore = create<UIStore>((set) => ({
     showDimensions: true,
     lineVisibility: 'both',
     areaVisibility: 'area',
-    zoom: 0.5,
+    zoom: BASE_ZOOM,
     panX: 0,
     panY: 0,
     defaultWallThickness: 228.6,
@@ -157,7 +158,7 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleFloorList: () => set((s) => ({ showFloorList: !s.showFloorList })),
     toggleFurnitureCatalog: () => set((s) => ({ showFurnitureCatalog: !s.showFurnitureCatalog })),
     toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
-    setZoom: (z) => set({ zoom: Math.min(Math.max(z, 0.05), 8) }),
+    setZoom: (z) => set({ zoom: Math.min(Math.max(z, MIN_INTERNAL_ZOOM), MAX_INTERNAL_ZOOM) }),
     setPan: (x, y) => set({ panX: x, panY: y }),
     setDefaultWallThickness: (v) => set({ defaultWallThickness: v }),
     setDefaultWallHeight: (v) => set({ defaultWallHeight: v }),

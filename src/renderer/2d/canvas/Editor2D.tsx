@@ -116,19 +116,34 @@ export const Editor2D: React.FC = () => {
         const worker = new EditorWorker();
         workerRef.current = worker;
 
+        const containerW = Math.max(100, Math.floor(containerRef.current.clientWidth));
+        const containerH = Math.max(100, Math.floor(containerRef.current.clientHeight));
+
+        // Centre the origin on first load: if panX/panY are both 0 (default),
+        // place (0,0) scene-space at the viewport centre so the drawable area
+        // starts in the middle of the screen, matching tools like CooHome.
+        const initZoom = uiState.zoom;   // comes from uiStore (0.05 default)
+        const initPanX = uiState.panX !== 0 ? uiState.panX : containerW / 2;
+        const initPanY = uiState.panY !== 0 ? uiState.panY : containerH / 2;
+
+        // Keep the store in sync so components that read panX/panY are accurate
+        if (uiState.panX === 0 && uiState.panY === 0) {
+            useUIStore.getState().setPan(initPanX, initPanY);
+        }
+
         const offscreen = canvas.transferControlToOffscreen();
 
         worker.postMessage({
             type: 'INIT',
             payload: {
                 canvas: offscreen,
-                width: Math.max(100, Math.floor(containerRef.current.clientWidth)),
-                height: Math.max(100, Math.floor(containerRef.current.clientHeight)),
+                width: containerW,
+                height: containerH,
                 resolution: Math.floor(window.devicePixelRatio || 1),
                 theme: uiState.theme,
-                zoom: uiState.zoom,
-                panX: uiState.panX,
-                panY: uiState.panY,
+                zoom: initZoom,
+                panX: initPanX,
+                panY: initPanY,
             }
         }, [offscreen]);
 
