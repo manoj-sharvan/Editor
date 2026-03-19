@@ -8,7 +8,8 @@ export type WorkerMessageType =
     | 'PATCH_UI'       // tool / zoom / pan / theme updates (separate from layer)
     | 'RESIZE'
     | 'DRAW_START'
-    | 'CANCEL_DRAW';
+    | 'CANCEL_DRAW'
+    | 'ESCAPE_KEY';
 
 // ─── Outbound (Worker → Main) ─────────────────────────────────────────────────
 export type WorkerOutboundType =
@@ -20,7 +21,8 @@ export type WorkerOutboundType =
     | 'COMMIT_VERTEX_MOVE'
     | 'SELECT_ENTITY'
     | 'CLEAR_SELECTION'
-    | 'CANCEL_DRAW';        // right-click cancel signal to main thread
+    | 'CANCEL_DRAW'         // right-click cancel signal to main thread
+    | 'END_CHAIN';
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 export interface WorkerMessage {
