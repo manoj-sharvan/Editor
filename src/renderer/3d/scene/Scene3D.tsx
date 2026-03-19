@@ -91,13 +91,13 @@ const MemoizedStaticGroup = React.memo<{
     // ⚡ Progressive Background Mounting:
     // Mounting 5,000 React-Three-Fiber nodes at once blocks the main thread for 15+ seconds.
     // We chunk them into batches so the app remains instantly responsive.
-    const [renderLimit, setRenderLimit] = useState(250);
+    const [renderLimit, setRenderLimit] = useState(50);
 
     // Reset render limit if the scene changes drastically (e.g. loading a new project)
     // but don't reset for small edits where the lengths are roughly the same.
     useEffect(() => {
         if (wallIds.length + areaIds.length < renderLimit) {
-            setRenderLimit(250);
+            setRenderLimit(50);
         }
     }, [wallIds.length, areaIds.length]);
 
@@ -105,8 +105,8 @@ const MemoizedStaticGroup = React.memo<{
         const totalElements = wallIds.length + areaIds.length;
         if (renderLimit < totalElements) {
             const timer = setTimeout(() => {
-                // Mount 500 more elements every 50ms in the background
-                setRenderLimit(prev => Math.min(prev + 500, totalElements));
+    // Mount 25 more elements every 50ms in the background to ensure 60fps in the Main Thread Event Loop
+                setRenderLimit(prev => Math.min(prev + 25, totalElements));
             }, 50);
             return () => clearTimeout(timer);
         }

@@ -61,7 +61,10 @@ export function snapPoint(
      *  O(n) bounding-box scan is skipped entirely.  Pass undefined to keep the
      *  existing fallback behaviour (backward compatible). */
     preFilteredWalls?: Line[],
-    snapMagnetic: boolean = true
+    snapMagnetic: boolean = true,
+    /** Pre-filtered nearby vertices from a spatial index query.
+     *  When provided, the O(N) vertex scan is skipped. */
+    preFilteredVertices?: Vertex[]
 ): SnapResult {
     const threshold = 16 / zoom;
     let magneticResult: SnapResult | null = null;
@@ -79,9 +82,13 @@ export function snapPoint(
         let nearestExtYD = threshold;
         let nearestExtYDx = Infinity;
 
-        for (const vid in layer.vertices) {
-            if (excludeIds?.includes(vid)) continue;
-            const v = layer.vertices[vid];
+        // Use pre-filtered vertices (O(1..k)) when provided, else fall back to full O(N) scan
+        const vertexIterable: Iterable<Vertex> = preFilteredVertices
+            ? preFilteredVertices
+            : Object.values(layer.vertices) as Vertex[];
+
+        for (const v of vertexIterable) {
+            if (excludeIds?.includes(v.id)) continue;
             
             // Exact vertex distance
             const d = dist(raw, v);
