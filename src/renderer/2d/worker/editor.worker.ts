@@ -1,5 +1,5 @@
 import './mockDOM';
-import { Application, Container, Graphics, Text } from 'pixi.js';
+import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
 import RBush from 'rbush';
 import type { InitPayload, PatchFloorPayload, PatchUIPayload, DomEventPayload, WorkerMessage } from './types';
 import type { Line } from '../../../core/models/Scene';
@@ -183,6 +183,43 @@ class EditorWorker {
 
     // ── Joins are computed HERE, never on the main thread ─────────────────
     private activeJoins: Map<string, any> = new Map();
+    // ── Precomputed component centers for O(1) dimension label updates ────
+    private componentCenters: Map<string, {cx: number, cy: number}> = new Map();
+
+    // ── Object Pools to prevent WebGL Context Loss on UI updates ──────────
+    private textPool: Text[] = [];
+    private textPoolIdx = 0;
+
+    private getOverlayText(opts: { text: string; fill: any; fontFamily: string; fontWeight?: string; targetSize: number }): Text {
+        if (this.textPoolIdx >= this.textPool.length) {
+            const style = new TextStyle({
+                fontSize: 64, // High-res baseline
+                fill: 0xffffff,
+                fontFamily: 'sans-serif'
+            });
+            const t = new Text({ text: '', style });
+            t.anchor.set(0.5);
+            this.overlayGfx.addChild(t);
+            this.textPool.push(t);
+        }
+        const t = this.textPool[this.textPoolIdx++];
+        
+        t.text = opts.text;
+        t.style.fill = opts.fill;
+        t.style.fontFamily = opts.fontFamily;
+        if (opts.fontWeight) t.style.fontWeight = opts.fontWeight as any;
+        
+        t.scale.set(opts.targetSize / 64);
+        t.visible = true;
+        return t;
+    }
+
+    private resetOverlayTexts() {
+        this.textPoolIdx = 0;
+        for (const t of this.textPool) {
+            t.visible = false;
+        }
+    }
 
     // ── UI state (updated via PATCH_UI) ───────────────────────────────────
     private ui: Required<PatchUIPayload> = {
@@ -377,6 +414,7 @@ class EditorWorker {
                 this.activeLayer.lines,
                 this.activeLayer.vertices
             );
+            this.recomputeComponentCenters();
             // Mark adjacent lines dirty when joins change (they affect mitre geometry)
             this.markAdjacentWallsDirtyFromPatch(patch);
         }
@@ -395,6 +433,7 @@ class EditorWorker {
         const prevTheme = this.ui.theme;
         const prevGrid = this.ui.gridVisible;
         const prevSelectedId = this.ui.selectedId;
+        const prevSelectedType = this.ui.selectedType;
         const prevLineVis = this.ui.lineVisibility;
         const prevAreaVis = this.ui.areaVisibility;
         const prevUnit = this.ui.unit;
@@ -413,24 +452,55 @@ class EditorWorker {
             this.refreshAllLabels();
         }
 
-        // Targeted vertex redraws + immediate light render when selection changed.
-        // The vertex highlights are already updated above — no need for a full pool rebuild.
+        // Targeted vertex/wall redraws + immediate light render when selection changed.
         if (prevSelectedId !== this.ui.selectedId) {
-            const toRedraw = new Set<string>();
+            const toRedrawVerts = new Set<string>();
+            const toRedrawWalls = new Set<string>();
+
+            // ── Unhighlight previous selection ────────────────────────────────
             if (prevSelectedId) {
                 const prevWall = this.activeLayer.lines[prevSelectedId];
-                prevWall?.vertices?.forEach((vid: string) => toRedraw.add(vid));
+                if (prevWall) {
+                    // Previously selected wall
+                    toRedrawWalls.add(prevSelectedId);
+                    prevWall.vertices?.forEach((vid: string) => toRedrawVerts.add(vid));
+                }
+                // Previously selected area — unhighlight all its walls
+                const prevArea = this.activeLayer.areas[prevSelectedId];
+                if (prevArea && prevSelectedType === 'area') {
+                    const prevAreaVertSet = new Set(prevArea.vertices);
+                    for (const [wid, w] of Object.entries<any>(this.activeLayer.lines)) {
+                        if (w.vertices?.every((v: string) => prevAreaVertSet.has(v))) {
+                            toRedrawWalls.add(wid);
+                        }
+                    }
+                }
             }
-            if (this.ui.selectedId && this.ui.selectedType === 'wall') {
-                const newWall = this.activeLayer.lines[this.ui.selectedId];
-                newWall?.vertices?.forEach((vid: string) => toRedraw.add(vid));
+
+            // ── Highlight new selection ───────────────────────────────────────
+            if (this.ui.selectedId) {
+                if (this.ui.selectedType === 'wall') {
+                    const newWall = this.activeLayer.lines[this.ui.selectedId];
+                    if (newWall) {
+                        toRedrawWalls.add(this.ui.selectedId);
+                        newWall.vertices?.forEach((vid: string) => toRedrawVerts.add(vid));
+                    }
+                } else if (this.ui.selectedType === 'area') {
+                    const newArea = this.activeLayer.areas[this.ui.selectedId];
+                    if (newArea) {
+                        const newAreaVertSet = new Set(newArea.vertices);
+                        for (const [wid, w] of Object.entries<any>(this.activeLayer.lines)) {
+                            if (w.vertices?.every((v: string) => newAreaVertSet.has(v))) {
+                                toRedrawWalls.add(wid);
+                            }
+                        }
+                    }
+                }
             }
-            toRedraw.forEach(id => this.redrawVertex(id));
-            // Vertices are updated; render the frame immediately without a full pool rebuild.
+
+            toRedrawVerts.forEach(id => this.redrawVertex(id));
+            toRedrawWalls.forEach(id => this.redrawWall(id));
             this.renderFrame();
-            // Return early — no need for scheduleRender below.
-            // (Theme/grid/tool changes in the same patch are rare simultaneous events;
-            //  they'll apply on the next PATCH_UI tick.)
             return;
         }
 
@@ -584,6 +654,64 @@ class EditorWorker {
         }, 200); // 200ms ensures it only regenerates heavy text geometry after zooming COMPLETELY STOPS
     }
 
+    private recomputeComponentCenters() {
+        this.componentCenters.clear();
+        
+        const vMap = new Map<string, string[]>();
+        const allWalls = this.activeLayer.lines;
+        const allVerts = this.activeLayer.vertices;
+        
+        for (const w of Object.values<any>(allWalls)) {
+            for (const vid of w.vertices) {
+                if (!vMap.has(vid)) vMap.set(vid, []);
+                vMap.get(vid)!.push(w.id);
+            }
+        }
+
+        const visitedWalls = new Set<string>();
+
+        for (const wid of Object.keys(allWalls)) {
+            if (visitedWalls.has(wid)) continue;
+            
+            const compWalls: string[] = [];
+            const compVerts = new Set<string>();
+            const queue: string[] = [wid];
+            visitedWalls.add(wid);
+
+            while (queue.length > 0) {
+                const currId = queue.shift()!;
+                compWalls.push(currId);
+                const w = allWalls[currId];
+                if (!w) continue;
+                
+                for (const vid of w.vertices) {
+                    compVerts.add(vid);
+                    const neighbors = vMap.get(vid) || [];
+                    for (const nWid of neighbors) {
+                        if (!visitedWalls.has(nWid)) {
+                            visitedWalls.add(nWid);
+                            queue.push(nWid);
+                        }
+                    }
+                }
+            }
+
+            let cx = 0, cy = 0;
+            compVerts.forEach(vid => {
+                const v = allVerts[vid];
+                if (v) { cx += v.x; cy += v.y; }
+            });
+            if (compVerts.size > 0) {
+                cx /= compVerts.size;
+                cy /= compVerts.size;
+            }
+
+            for (const cWid of compWalls) {
+                this.componentCenters.set(cWid, { cx, cy });
+            }
+        }
+    }
+
     // Recompute all wall dimension labels for the current zoom.
     // Called once after scrolling settles — NOT on every wheel event.
     private refreshAllLabels() {
@@ -591,10 +719,12 @@ class EditorWorker {
         for (const [id, entry] of this.wallPool) {
             const wall = this.activeLayer.lines[id];
             if (!wall || !entry.label) continue;
+            
+            const compCenter = this.componentCenters.get(wall.id);
             updateDimensionLabel(
                 entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.lines,
                 this.activeLayer.areas, this.activeJoins, this.ui.zoom, this.ui.unit as any,
-                this.ui.lineVisibility
+                this.ui.lineVisibility, compCenter
             );
         }
     }
@@ -832,36 +962,57 @@ class EditorWorker {
                 self.postMessage({ type: 'SELECT_ENTITY', payload: { type: hit.type, id: hit.id } });
 
                 // ── Optimistic local highlight — no round-trip needed ──────────────────
-                // Collect vertices affected by the previous and new selection to redraw.
-                const toRedraw = new Set<string>();
-                const wallsToRedraw = new Set<string>();
+                const toRedrawVerts = new Set<string>();
+                const toRedrawWalls = new Set<string>();
 
-                // Unhighlight previously selected wall
-                if (this.ui.selectedId && this.ui.selectedType === 'wall') {
-                    wallsToRedraw.add(this.ui.selectedId);
-                    const prev = this.activeLayer.lines[this.ui.selectedId];
-                    prev?.vertices?.forEach((vid: string) => toRedraw.add(vid));
-                } else if (this.ui.selectedId && this.ui.selectedType === 'vertex') {
-                    toRedraw.add(this.ui.selectedId);
+                // Unhighlight previous selection
+                if (this.ui.selectedId) {
+                    if (this.ui.selectedType === 'wall') {
+                        toRedrawWalls.add(this.ui.selectedId);
+                        const prev = this.activeLayer.lines[this.ui.selectedId];
+                        prev?.vertices?.forEach((vid: string) => toRedrawVerts.add(vid));
+                    } else if (this.ui.selectedType === 'vertex') {
+                        toRedrawVerts.add(this.ui.selectedId);
+                    } else if (this.ui.selectedType === 'area') {
+                        const prevArea = this.activeLayer.areas[this.ui.selectedId];
+                        if (prevArea) {
+                            const prevAreaVertSet = new Set(prevArea.vertices);
+                            for (const [wid, w] of Object.entries<any>(this.activeLayer.lines)) {
+                                if (w.vertices?.every((v: string) => prevAreaVertSet.has(v))) {
+                                    toRedrawWalls.add(wid);
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Update local state immediately (no store round-trip)
                 this.ui.selectedId = hit.id;
                 this.ui.selectedType = hit.type;
 
-                // Highlight newly selected wall
+                // Highlight new selection
                 if (hit.type === 'wall') {
-                    wallsToRedraw.add(hit.id);
+                    toRedrawWalls.add(hit.id);
                     const newWall = this.activeLayer.lines[hit.id];
-                    newWall?.vertices?.forEach((vid: string) => toRedraw.add(vid));
+                    newWall?.vertices?.forEach((vid: string) => toRedrawVerts.add(vid));
                 } else if (hit.type === 'vertex') {
-                    toRedraw.add(hit.id);
+                    toRedrawVerts.add(hit.id);
+                } else if (hit.type === 'area') {
+                    const newArea = this.activeLayer.areas[hit.id];
+                    if (newArea) {
+                        const newAreaVertSet = new Set(newArea.vertices);
+                        for (const [wid, w] of Object.entries<any>(this.activeLayer.lines)) {
+                            if (w.vertices?.every((v: string) => newAreaVertSet.has(v))) {
+                                toRedrawWalls.add(wid);
+                            }
+                        }
+                    }
                 }
 
-                // Redraw only the affected vertices and walls — no pool rebuild, no full render
-                toRedraw.forEach(id => this.redrawVertex(id));
-                wallsToRedraw.forEach(id => this.redrawWall(id));
-                this.renderFrame(); // lightweight — just flushes the changed graphics
+                // Redraw affected entities
+                toRedrawVerts.forEach(id => this.redrawVertex(id));
+                toRedrawWalls.forEach(id => this.redrawWall(id));
+                this.renderFrame();
                 // ──────────────────────────────────────────────────────────────────────
 
                 if (hit.type === 'vertex') {
@@ -876,19 +1027,31 @@ class EditorWorker {
                 self.postMessage({ type: 'CLEAR_SELECTION' });
 
                 // Optimistically clear local selection highlight
-                const toRedraw = new Set<string>();
-                const wallsToRedraw = new Set<string>();
-                if (this.ui.selectedId && this.ui.selectedType === 'wall') {
-                    wallsToRedraw.add(this.ui.selectedId);
-                    const prev = this.activeLayer.lines[this.ui.selectedId];
-                    prev?.vertices?.forEach((vid: string) => toRedraw.add(vid));
-                } else if (this.ui.selectedId && this.ui.selectedType === 'vertex') {
-                    toRedraw.add(this.ui.selectedId);
+                const toRedrawVerts = new Set<string>();
+                const toRedrawWalls = new Set<string>();
+                if (this.ui.selectedId) {
+                    if (this.ui.selectedType === 'wall') {
+                        toRedrawWalls.add(this.ui.selectedId);
+                        const prev = this.activeLayer.lines[this.ui.selectedId];
+                        prev?.vertices?.forEach((vid: string) => toRedrawVerts.add(vid));
+                    } else if (this.ui.selectedType === 'vertex') {
+                        toRedrawVerts.add(this.ui.selectedId);
+                    } else if (this.ui.selectedType === 'area') {
+                        const prevArea = this.activeLayer.areas[this.ui.selectedId];
+                        if (prevArea) {
+                            const prevAreaVertSet = new Set(prevArea.vertices);
+                            for (const [wid, w] of Object.entries<any>(this.activeLayer.lines)) {
+                                if (w.vertices?.every((v: string) => prevAreaVertSet.has(v))) {
+                                    toRedrawWalls.add(wid);
+                                }
+                            }
+                        }
+                    }
                 }
                 this.ui.selectedId = null;
                 this.ui.selectedType = null;
-                toRedraw.forEach(id => this.redrawVertex(id));
-                wallsToRedraw.forEach(id => this.redrawWall(id));
+                toRedrawVerts.forEach(id => this.redrawVertex(id));
+                toRedrawWalls.forEach(id => this.redrawWall(id));
                 this.renderFrame();
 
                 this.isPanning = true;
@@ -978,6 +1141,26 @@ class EditorWorker {
             }
         }
         if (bestWallId) return { type: 'wall', id: bestWallId };
+
+        // ── Area check: point-in-polygon via ray casting ──────────────────
+        // Only run if click missed all walls/vertices (interior of a room)
+        for (const [aid, area] of Object.entries<any>(this.activeLayer.areas)) {
+            const verts = (area.vertices as string[])
+                .map((vid: string) => this.activeLayer.vertices[vid])
+                .filter(Boolean);
+            if (verts.length < 3) continue;
+            // Ray-cast test
+            let inside = false;
+            for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+                const xi = verts[i].x, yi = verts[i].y;
+                const xj = verts[j].x, yj = verts[j].y;
+                if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) {
+                    inside = !inside;
+                }
+            }
+            if (inside) return { type: 'area', id: aid };
+        }
+
         return null;
     }
 
@@ -1178,11 +1361,23 @@ class EditorWorker {
             this.wallPool.set(id, entry);
         }
         entry.gfx.clear();
+
+        // Determine if this wall belongs to the currently selected area
+        let isInSelectedArea = false;
+        if (this.ui.selectedType === 'area' && this.ui.selectedId) {
+            const selArea = this.activeLayer.areas[this.ui.selectedId];
+            if (selArea?.vertices) {
+                const areaVertSet = new Set(selArea.vertices);
+                isInSelectedArea = wall.vertices?.every((v: string) => areaVertSet.has(v)) ?? false;
+            }
+        }
+
         drawWall2D(entry.gfx, {
             wall, vertices: this.activeLayer.vertices,
             allWalls: this.activeLayer.lines, joins: this.activeJoins,
             allHoles: this.activeLayer.holes,
             isSelected: this.ui.selectedId === id,
+            isInSelectedArea,
             showDimensions: this.ui.showDimensions!,
             zoom: this.ui.zoom, unit: this.ui.unit as any,
         });
@@ -1192,10 +1387,11 @@ class EditorWorker {
                 entry.label = makeDimensionLabel() as unknown as Container;
                 this.dimLabelsC.addChild(entry.label);
             }
+            const compCenter = this.componentCenters.get(wall.id);
             updateDimensionLabel(
                 entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.lines,
                 this.activeLayer.areas, this.activeJoins, this.ui.zoom, this.ui.unit as any,
-                this.ui.lineVisibility
+                this.ui.lineVisibility, compCenter
             );
         } else if (entry.label) {
             entry.label.destroy();
@@ -1362,10 +1558,8 @@ class EditorWorker {
     private renderOverlay() {
         if (!this.pixiReady) return;
 
-        for (const child of this.overlayGfx.children) {
-            child.destroy({ children: true });
-        }
-        this.overlayGfx.removeChildren();
+        // Reset object pools
+        this.resetOverlayTexts();
 
         this.overlayGfx.clear();
 
@@ -1436,16 +1630,14 @@ class EditorWorker {
                     const ly = midY + perpNy * perpOffsetDist * perpSign;
 
                     const dimStr = formatDimension(len, this.ui.unit as any);
-                    const dimText = new Text({
+                    const dimText = this.getOverlayText({
                         text: dimStr,
-                        style: {
-                            fontSize: 13 / this.ui.zoom,
-                            fill: 0x00d4ff,
-                            fontFamily: 'Nunito, sans-serif',
-                            fontWeight: '600'
-                        }
+                        targetSize: 13 / this.ui.zoom,
+                        fill: 0x00d4ff,
+                        fontFamily: 'Nunito, sans-serif',
+                        fontWeight: '600'
                     });
-                    dimText.anchor.set(0.5);
+                    
                     dimText.position.set(lx, ly);
                     dimText.rotation = labelAngle;
 
@@ -1471,31 +1663,27 @@ class EditorWorker {
                         .closePath()
                         .fill({ color: 0x1a2a3a, alpha: 0.92 });
 
-                    const tempDimContainer = new Container();
-                    tempDimContainer.addChild(dimText);
-                    this.overlayGfx.addChild(tempDimContainer);
+                    // text was added to overlayGfx automatically via pool
                 }
 
                 // Ortho Drawing Tooltip
                 const tooltipText = "Press shift key to enable Orthodrawing";
-                const tooltipDims = new Text({
+                const tooltipDims = this.getOverlayText({
                     text: tooltipText,
-                    style: {
-                        fontSize: 11 / this.ui.zoom,
-                        fill: 0xffffff,
-                        fontFamily: 'Nunito, sans-serif',
-                        fontWeight: 'bold'
-                    }
+                    targetSize: 11 / this.ui.zoom,
+                    fill: 0xffffff,
+                    fontFamily: 'Nunito, sans-serif',
+                    fontWeight: 'bold'
                 });
                 
-                tooltipDims.position.set(this.mouse.x + 20 / this.ui.zoom, this.mouse.y + 45 / this.ui.zoom);
+                // Adjust position due to anchor.set(0.5) in pooled text
+                tooltipDims.position.set(
+                    this.mouse.x + 20 / this.ui.zoom + (tooltipDims.width || 0) / 2, 
+                    this.mouse.y + 45 / this.ui.zoom + (tooltipDims.height || 0) / 2
+                );
                 
-                const tooltipBg = new Graphics();
-                tooltipBg.roundRect(this.mouse.x + 15 / this.ui.zoom, this.mouse.y + 40 / this.ui.zoom, tooltipDims.width + 10 / this.ui.zoom, tooltipDims.height + 10 / this.ui.zoom, 3 / this.ui.zoom)
+                this.overlayGfx.roundRect(this.mouse.x + 15 / this.ui.zoom, this.mouse.y + 40 / this.ui.zoom, tooltipDims.width + 10 / this.ui.zoom, tooltipDims.height + 10 / this.ui.zoom, 3 / this.ui.zoom)
                     .fill({ color: 0x4A90E2, alpha: 0.95 });
-                    
-                this.overlayGfx.addChild(tooltipBg);
-                this.overlayGfx.addChild(tooltipDims);
 
                 // Render angle if extending from an existing wall
                 if (sv) {
@@ -1580,16 +1768,13 @@ class EditorWorker {
                             const tx = sx + Math.cos(midAngle) * textDist;
                             const ty = sy + Math.sin(midAngle) * textDist;
 
-                            const text = new Text({
+                            const text = this.getOverlayText({
                                 text: `${degrees.toFixed(1)}°`,
-                                style: {
-                                    fontSize: 12 / this.ui.zoom,
-                                    fill: gc,
-                                    fontFamily: 'JetBrains Mono, Nunito, monospace',
-                                    fontWeight: '600'
-                                }
+                                targetSize: 12 / this.ui.zoom,
+                                fill: gc,
+                                fontFamily: 'JetBrains Mono, Nunito, monospace',
+                                fontWeight: '600'
                             });
-                            text.anchor.set(0.5);
                             text.position.set(tx, ty);
 
                             // Slight rotation for readability
@@ -1630,10 +1815,6 @@ class EditorWorker {
                                 .lineTo(pts[3].x, pts[3].y)
                                 .closePath()
                                 .fill({ color: 0xFFFFFF, alpha: 0.95 });
-
-                            const tempContainer = new Container();
-                            tempContainer.addChild(text);
-                            this.overlayGfx.addChild(tempContainer);
                     }
                 }
             }
@@ -1688,11 +1869,12 @@ class EditorWorker {
                 const midY = (guide.start.y + guide.end.y) / 2;
 
                 const fDim = formatDimension(dist, this.ui.unit as any);
-                const text = new Text({
+                const text = this.getOverlayText({
                     text: fDim,
-                    style: { fontSize: 12 / this.ui.zoom, fill: 0xffffff, fontFamily: 'sans-serif' }
+                    targetSize: 12 / this.ui.zoom,
+                    fill: 0xffffff,
+                    fontFamily: 'sans-serif'
                 });
-                text.anchor.set(0.5);
                 text.position.set(midX, midY);
                 // Rotate to match line
                 text.rotation = Math.atan2(dy, dx);
@@ -1706,12 +1888,6 @@ class EditorWorker {
                 this.overlayGfx.roundRect(midX - tw / 2, midY - th / 2, tw, th, 4 / this.ui.zoom)
                     .fill({ color: 0x222222, alpha: 0.9 })
                     .stroke({ color: gc, width: 1 / this.ui.zoom });
-
-                // We must add text as a child temporarily to render it, then remove it
-                // A better pattern for floating labels is keeping a pool, but for a single overlay text this is ok
-                const tempContainer = new Container();
-                tempContainer.addChild(text);
-                this.overlayGfx.addChild(tempContainer);
 
             } else {
                 // Use guide.point (authoritative snapped scene coord) always

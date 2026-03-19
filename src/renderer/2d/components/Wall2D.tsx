@@ -12,6 +12,7 @@ interface Wall2DParams {
     joins: Map<string, any>;
     allHoles: Record<string, any>;
     isSelected: boolean;
+    isInSelectedArea?: boolean;
     showDimensions: boolean;
     zoom: number;
     unit: Unit;
@@ -19,36 +20,93 @@ interface Wall2DParams {
 
 /**
  * Draws a wall (with holes) onto a PixiJS Graphics object.
+ * Uses separate fill + edge lines approach (mirroring ZRealty3DEditor),
+ * so miter corners at junctions are clean and selection is clearly visible.
  */
 export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
-    const { wall, vertices, allWalls, joins, allHoles, isSelected, zoom } = params;
-    
+    const { wall, vertices, allWalls, joins, allHoles, isSelected, isInSelectedArea, zoom } = params;
+
     const rd = computeWallRender(wall, vertices, allWalls, joins, allHoles);
-    
-    // Use the wall's material color, default to #1e2a38 if missing
-    const materialColor = wall.outer_properties?.material?.color || '#1e2a38';
-    
-    // In Pixi v8, fill options can accept standard CSS hex strings directly.
-    // If selected, we can keep the same fill but rely on the brightly colored stroke.
-    const fill = materialColor;
-    const stroke = isSelected ? '#00d4ff' : '#546e7a';
-    const sw = Math.min(20, (isSelected ? 1.5 : 0.8) / zoom);
+
+    // Combined: wall is highlighted if directly selected OR part of selected area
+    const shouldHighlight = isSelected || isInSelectedArea;
+
+    // ── Color scheme (same palette as ZRealty3DEditor reference) ──────────
+    // Selected  → green fill + dark green edges
+    // Visible   → material color fill + grey edges
+    // Hidden    → near-transparent fill + very dim edges
+    let fillColor: string;
+    let edgeColor: string;
+    if (wall.visible === false) {
+        fillColor = '#f8f5f505';
+        edgeColor = shouldHighlight ? '#00805040' : '#f8f5f505';
+    } else if (shouldHighlight) {
+        fillColor = '#00B368';
+        edgeColor = '#014b30';
+    } else {
+        fillColor = wall.outer_properties?.material?.color || '#1e2a38';
+        edgeColor = '#546e7a';
+    }
+
+    const edgeSW = Math.min(20, (shouldHighlight ? 1.5 : 0.8) / zoom);
 
     gfx.clear();
+    gfx.alpha = wall.visible === false ? 0.3 : 1;
 
-    const opacity = wall.visible === false ? 0.3 : 1;
-    gfx.alpha = opacity;
+    // ── Determine free (unconnected) wall ends — free ends get a cap line ─
+    // A vertex shared by only 1 wall = free endpoint → draw a square cap.
+    // A vertex shared by 2+ walls = junction    → miter already closes it, no cap.
+    const vertexWallCount = new Map<string, number>();
+    for (const w of Object.values(allWalls)) {
+        for (const vid of w.vertices) {
+            vertexWallCount.set(vid, (vertexWallCount.get(vid) ?? 0) + 1);
+        }
+    }
+    const startFree = (vertexWallCount.get(wall.vertices[0]) ?? 0) <= 1;
+    const endFree   = (vertexWallCount.get(wall.vertices[1]) ?? 0) <= 1;
 
-    for (const chunk of rd.chunks) {
-        const p = chunk.pts;
+    for (let ci = 0; ci < rd.chunks.length; ci++) {
+        const p = rd.chunks[ci].pts;
+        // pts layout (from computeWallRender):
+        //   [0,1] = startLeft   [2,3] = endLeft
+        //   [4,5] = endRight    [6,7] = startRight
+
+        // ── 1. Fill polygon — no stroke on the fill shape ─────────────────
         gfx
             .moveTo(p[0], p[1])
             .lineTo(p[2], p[3])
             .lineTo(p[4], p[5])
             .lineTo(p[6], p[7])
             .closePath()
-            .fill({ color: fill })
-            .stroke({ color: stroke, width: sw });
+            .fill({ color: fillColor });
+
+        // ── 2. Left edge line  startLeft → endLeft ───────────────────────
+        gfx
+            .moveTo(p[0], p[1])
+            .lineTo(p[2], p[3])
+            .stroke({ color: edgeColor, width: edgeSW });
+
+        // ── 3. Right edge line startRight → endRight ─────────────────────
+        gfx
+            .moveTo(p[6], p[7])
+            .lineTo(p[4], p[5])
+            .stroke({ color: edgeColor, width: edgeSW });
+
+        // ── 4. Start cap — only on first chunk at a free end ─────────────
+        if (ci === 0 && startFree) {
+            gfx
+                .moveTo(p[0], p[1])
+                .lineTo(p[6], p[7])
+                .stroke({ color: edgeColor, width: edgeSW });
+        }
+
+        // ── 5. End cap — only on last chunk at a free end ─────────────────
+        if (ci === rd.chunks.length - 1 && endFree) {
+            gfx
+                .moveTo(p[2], p[3])
+                .lineTo(p[4], p[5])
+                .stroke({ color: edgeColor, width: edgeSW });
+        }
     }
 
     // Draw holes
@@ -72,29 +130,17 @@ function getMeasurementSide(
     return 'outer';
 }
 
-function createDimSet() {
-    return {
-        lines: new Graphics(),
-        bg: new Graphics(),
-        label: new Text({
-            text: '',
-            style: new TextStyle({ fontSize: 14, fill: 0x333333, fontFamily: 'Nunito, sans-serif', fontWeight: '600' }),
-        })
-    };
+function createDimSet(container: Container) {
+    const lines = new Graphics();
+    const bg = new Graphics();
+    container.addChild(lines, bg);
+    return { lines, bg, label: null };
 }
 
 export function makeDimensionLabel(): Container {
     const container = new Container();
-    const set1 = createDimSet();
-    const set2 = createDimSet();
-    set1.label.anchor.set(0.5);
-    set2.label.anchor.set(0.5);
-    
-    container.addChild(set1.lines, set1.bg, set1.label);
-    container.addChild(set2.lines, set2.bg, set2.label);
-    
-    (container as any).set1 = set1;
-    (container as any).set2 = set2;
+    (container as any).set1 = createDimSet(container);
+    (container as any).set2 = createDimSet(container);
     return container;
 }
 
@@ -107,7 +153,8 @@ export function updateDimensionLabel(
     joins: Map<string, any>,
     zoom: number,
     unit: Unit,
-    lineVis: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none'
+    lineVis: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none',
+    compCenter?: { cx: number, cy: number }
 ): void {
      const dimensionLineColor = 0x999999
      const dimensionLabelColor = 0x999999
@@ -117,8 +164,11 @@ export function updateDimensionLabel(
 
     const set1 = (container as any).set1;
     const set2 = (container as any).set2;
-    set1.label.visible = false; set1.lines.clear(); set1.bg.clear();
-    set2.label.visible = false; set2.lines.clear(); set2.bg.clear();
+    if (set1.label) set1.label.visible = false;
+    set1.lines.clear(); set1.bg.clear();
+    
+    if (set2.label) set2.label.visible = false;
+    set2.lines.clear(); set2.bg.clear();
 
     const dx = v1.x - v0.x;
     const dy = v1.y - v0.y;
@@ -212,44 +262,50 @@ export function updateDimensionLabel(
         drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, 0, dimensionLineColor, dimensionLabelColor, false);
     } else if (!measurementSide && (lineVis === 'both' || lineVis === 'outline-only')) {
         let localCx = 0, localCy = 0;
-        const visitedWalls = new Set<string>();
-        const visitedVerts = new Set<string>();
-        const queue: string[] = [wall.id];
-
-        // Build vertex-to-walls map for fast traversal
-        const vMap = new Map<string, string[]>();
-        for (const w of Object.values(allWalls)) {
-            for (const vid of w.vertices) {
-                if (!vMap.has(vid)) vMap.set(vid, []);
-                vMap.get(vid)!.push(w.id);
-            }
-        }
         
-        while (queue.length > 0) {
-            const currId = queue.shift()!;
-            if (visitedWalls.has(currId)) continue;
-            visitedWalls.add(currId);
-            
-            const w = allWalls[currId];
-            if (!w) continue;
-            
-            for (const vid of w.vertices) {
-                visitedVerts.add(vid);
-                const neighbors = vMap.get(vid) || [];
-                for (const nWid of neighbors) {
-                    if (!visitedWalls.has(nWid)) queue.push(nWid);
+        if (compCenter) {
+            localCx = compCenter.cx;
+            localCy = compCenter.cy;
+        } else {
+            const visitedWalls = new Set<string>();
+            const visitedVerts = new Set<string>();
+            const queue: string[] = [wall.id];
+
+            // Build vertex-to-walls map for fast traversal
+            const vMap = new Map<string, string[]>();
+            for (const w of Object.values(allWalls)) {
+                for (const vid of w.vertices) {
+                    if (!vMap.has(vid)) vMap.set(vid, []);
+                    vMap.get(vid)!.push(w.id);
                 }
             }
-        }
+            
+            while (queue.length > 0) {
+                const currId = queue.shift()!;
+                if (visitedWalls.has(currId)) continue;
+                visitedWalls.add(currId);
+                
+                const w = allWalls[currId];
+                if (!w) continue;
+                
+                for (const vid of w.vertices) {
+                    visitedVerts.add(vid);
+                    const neighbors = vMap.get(vid) || [];
+                    for (const nWid of neighbors) {
+                        if (!visitedWalls.has(nWid)) queue.push(nWid);
+                    }
+                }
+            }
 
-        visitedVerts.forEach(vid => {
-            const v = vertices[vid];
-            if (v) { localCx += v.x; localCy += v.y; }
-        });
-        
-        if (visitedVerts.size > 0) {
-            localCx /= visitedVerts.size;
-            localCy /= visitedVerts.size;
+            visitedVerts.forEach(vid => {
+                const v = vertices[vid];
+                if (v) { localCx += v.x; localCy += v.y; }
+            });
+            
+            if (visitedVerts.size > 0) {
+                localCx /= visitedVerts.size;
+                localCy /= visitedVerts.size;
+            }
         }
 
         const mx = (v0.x + v1.x) / 2;
@@ -283,7 +339,7 @@ function drawDimensionLayer(
     offsetDist: number,
     lineColor: number, textColor: number, background: boolean
 ) {
-    const { lines, bg, label } = drawSet;
+    const { lines, bg } = drawSet;
     const distanceStr = formatDimension(distance, unit);
 
     // Angle along the WALL (parallel to the dimension line), not the perpendicular.
@@ -312,28 +368,36 @@ function drawDimensionLayer(
     const lnx = wallDx / centerDist;
     const lny = wallDy / centerDist;
 
-    // Set label text first so label.width is accurate after layout
-    // The text explicitly writes the mitered true `distance`, while the line
-    // anchors geographically to the centerline `centerDist`.
-    label.text = distanceStr;
-    label.style.fill = textColor;
-    // Clamp fontSize to prevent WebGL context loss at extreme zoom-outs
-    label.style.fontSize = Math.min(150, 13 / zoom);
-    label.style.fontWeight = '600';
-    label.position.set(midX, midY);
-    label.rotation = angle;
-
     // Use ZRealty3DEditor scalable threshold to hide small measurements when zoomed out
     const MIN_THRESHOLD_AT_LOW_ZOOM = 550; // pixels
     const hideLabel = zoom < 0.15 || distance < Math.max(0, MIN_THRESHOLD_AT_LOW_ZOOM * (1 - zoom));
 
-    label.visible = !hideLabel;
+    // Lazy instantiate Text to save VRAM and load time
+    if (!hideLabel && !drawSet.label) {
+        drawSet.label = new Text({
+            text: '',
+            style: new TextStyle({ fontSize: 64, fill: 0x333333, fontFamily: 'Nunito, sans-serif', fontWeight: '600' }),
+        });
+        drawSet.label.anchor.set(0.5);
+        drawSet.lines.parent.addChild(drawSet.label);
+    }
+
+    if (drawSet.label) {
+        drawSet.label.text = distanceStr;
+        drawSet.label.style.fill = textColor;
+        // Transform the 64px font rather than reallocating textures every zoom tick
+        const targetSize = Math.min(150, 13 / zoom);
+        drawSet.label.scale.set(targetSize / 64);
+        drawSet.label.position.set(midX, midY);
+        drawSet.label.rotation = angle;
+        drawSet.label.visible = !hideLabel;
+    }
 
     // Use the label's actual width to compute gap so it's truly centered
     // label.width is already in scene-space (fontSize is set in scene units)
     let halfGap = 0;
-    if (!hideLabel) {
-        halfGap = ((label.width || (distanceStr.length * 5 / zoom)) + 6 / zoom) / 2;
+    if (!hideLabel && drawSet.label) {
+        halfGap = ((drawSet.label.width || (distanceStr.length * 5 / zoom)) + 6 / zoom) / 2;
     }
     const gapX = lnx * halfGap;
     const gapY = lny * halfGap;
@@ -381,10 +445,10 @@ function drawDimensionLayer(
     }
 
     // Background pill behind the label
-    if (background && !hideLabel) {
+    if (background && !hideLabel && drawSet.label) {
         // label.width is in scene-space (fontSize is already scene-scaled)
         // Add padding in scene-space units (8/zoom)
-        const tw = (label.width || (distanceStr.length * 7 / zoom)) + 8 / zoom;
+        const tw = (drawSet.label.width || (distanceStr.length * 7 / zoom)) + 8 / zoom;
         const th = 16 / zoom;
         bg.position.set(midX, midY);
         bg.rotation = angle;
