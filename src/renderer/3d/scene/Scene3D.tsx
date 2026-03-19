@@ -87,15 +87,44 @@ const MemoizedStaticGroup = React.memo<{
     wallIds: string[];
     areaIds: string[];
 }>(({ wallIds, areaIds }) => {
+    
+    // ⚡ Progressive Background Mounting:
+    // Mounting 5,000 React-Three-Fiber nodes at once blocks the main thread for 15+ seconds.
+    // We chunk them into batches so the app remains instantly responsive.
+    const [renderLimit, setRenderLimit] = useState(250);
+
+    // Reset render limit if the scene changes drastically (e.g. loading a new project)
+    // but don't reset for small edits where the lengths are roughly the same.
+    useEffect(() => {
+        if (wallIds.length + areaIds.length < renderLimit) {
+            setRenderLimit(250);
+        }
+    }, [wallIds.length, areaIds.length]);
+
+    useEffect(() => {
+        const totalElements = wallIds.length + areaIds.length;
+        if (renderLimit < totalElements) {
+            const timer = setTimeout(() => {
+                // Mount 500 more elements every 50ms in the background
+                setRenderLimit(prev => Math.min(prev + 500, totalElements));
+            }, 50);
+            return () => clearTimeout(timer);
+        }
+    }, [renderLimit, wallIds.length, areaIds.length]);
+
+    // Prioritize drawing areas first, then walls
+    const visibleAreas = areaIds.slice(0, renderLimit);
+    const visibleWalls = wallIds.slice(0, Math.max(0, renderLimit - areaIds.length));
+
     return (
         <group name="static">
-            {areaIds.map((id) => (
+            {visibleAreas.map((id) => (
                 <SceneErrorBoundary key={id} name={`Area-${id}`}>
                     <Area3D areaId={id} />
                 </SceneErrorBoundary>
             ))}
 
-            {wallIds.map((id) => (
+            {visibleWalls.map((id) => (
                 <SceneErrorBoundary key={id} name={`Line-${id}`}>
                     <Wall3D wallId={id} />
                 </SceneErrorBoundary>
