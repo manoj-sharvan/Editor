@@ -1,6 +1,6 @@
 import { Graphics, Text, TextStyle, Container } from 'pixi.js';
 import type { Line, Vertex, Area } from '../../../core/models/Scene';
-import { computeWallRender } from '../../../core/geometry/wallGeometry';
+import { computeWallRender, lOff, rOff } from '../../../core/geometry/wallGeometry';
 import type { HoleRender } from '../../../core/geometry/wallGeometry';
 import { drawHole2D } from './Hole2D';
 import { formatDimension, type Unit } from '../../../core/utils/units';
@@ -102,6 +102,7 @@ export function updateDimensionLabel(
     container: Container,
     wall: Line,
     vertices: Record<string, Vertex>,
+    allWalls: Record<string, Line>,
     areas: Record<string, Area>,
     joins: Map<string, any>,
     zoom: number,
@@ -152,10 +153,6 @@ export function updateDimensionLabel(
             ddy = -ddy;
         }
     }
-
-    const thickness = wall.properties?.thickness?.length || 20;
-    const halfThick = thickness / 2;
-
     // Use mitered join corners to calculate true inner/outer lengths
     const jd = joins.get(wall.id);
     let innerStart: {x: number, y: number} = v0;
@@ -214,8 +211,59 @@ export function updateDimensionLabel(
         // Draw standard centerline label directly on top of wall (equivalent to legacy 'mid' setting)
         drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, 0, dimensionLineColor, dimensionLabelColor, false);
     } else if (!measurementSide && (lineVis === 'both' || lineVis === 'outline-only')) {
+        let localCx = 0, localCy = 0;
+        const visitedWalls = new Set<string>();
+        const visitedVerts = new Set<string>();
+        const queue: string[] = [wall.id];
+
+        // Build vertex-to-walls map for fast traversal
+        const vMap = new Map<string, string[]>();
+        for (const w of Object.values(allWalls)) {
+            for (const vid of w.vertices) {
+                if (!vMap.has(vid)) vMap.set(vid, []);
+                vMap.get(vid)!.push(w.id);
+            }
+        }
+        
+        while (queue.length > 0) {
+            const currId = queue.shift()!;
+            if (visitedWalls.has(currId)) continue;
+            visitedWalls.add(currId);
+            
+            const w = allWalls[currId];
+            if (!w) continue;
+            
+            for (const vid of w.vertices) {
+                visitedVerts.add(vid);
+                const neighbors = vMap.get(vid) || [];
+                for (const nWid of neighbors) {
+                    if (!visitedWalls.has(nWid)) queue.push(nWid);
+                }
+            }
+        }
+
+        visitedVerts.forEach(vid => {
+            const v = vertices[vid];
+            if (v) { localCx += v.x; localCy += v.y; }
+        });
+        
+        if (visitedVerts.size > 0) {
+            localCx /= visitedVerts.size;
+            localCy /= visitedVerts.size;
+        }
+
+        const mx = (v0.x + v1.x) / 2;
+        const my = (v0.y + v1.y) / 2;
+        const vcx = localCx - mx;
+        const vcy = localCy - my;
+        // The normal vector (ddx, ddy) points left of the line's travel direction.
+        // If it points toward the scene's center of mass, the 'outside' of the structure is on the right.
+        const dot = vcx * ddx + vcy * ddy;
+        const offsetDist = dot > 0 ? -(rOff(wall) + 60) : (lOff(wall) + 60);
+
         // Fallback for lines without valid areas (no inner/outer logic), draw single outer label
-        drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, halfThick + 60, dimensionLineColor, dimensionLabelColor, false);
+        // drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, halfThick + 60, dimensionLineColor, dimensionLabelColor, false);
+        drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, offsetDist, dimensionLineColor, dimensionLabelColor, true);
     }
 
     (container as any).wallLength = len;

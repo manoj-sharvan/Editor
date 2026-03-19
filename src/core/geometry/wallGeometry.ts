@@ -183,19 +183,47 @@ export function addWallWithIntersections(
     endId: string,
     opts: { thickness: number; height: number; color: string; alignment?: Line['properties']['alignment'] }
 ): void {
+    // ── Snap start/end to any coincident vertex (same position, different ID) ──
+    // This prevents duplicate overlapping walls when two rooms share a boundary
+    // and the user re-clicks an existing vertex position without snapping to its ID.
+    const VERTEX_MERGE_TOL = 8; // units: merge if within 8 scene-units
+    const resolveVertex = (id: string): string => {
+        const v = layer.vertices[id];
+        if (!v) return id;
+        for (const [otherId, ov] of Object.entries(layer.vertices)) {
+            if (otherId !== id && dist2(v, ov) < VERTEX_MERGE_TOL) {
+                // Merge: remap every reference to `id` → `otherId`, then delete `id`
+                for (const w of Object.values(layer.lines)) {
+                    if (w.vertices[0] === id) w.vertices[0] = otherId;
+                    if (w.vertices[1] === id) w.vertices[1] = otherId;
+                }
+                delete layer.vertices[id];
+                return otherId;
+            }
+        }
+        return id;
+    };
+    startId = resolveVertex(startId);
+    endId   = resolveVertex(endId);
+
     const vStart = layer.vertices[startId], vEnd = layer.vertices[endId];
     if (!vStart || !vEnd || startId === endId || dist2(vStart, vEnd) < 2) return;
 
     const tree = buildWallIndex(layer);
+    // Search bbox expanded by max expected wall half-thickness (200 units)
+    // so that walls whose centerline lies up to that far from the endpoint
+    // are included as T-junction candidates.
+    const SEARCH_PAD = 200;
     const candidates = tree.search({
-        minX: Math.min(vStart.x, vEnd.x) - 4,
-        minY: Math.min(vStart.y, vEnd.y) - 4,
-        maxX: Math.max(vStart.x, vEnd.x) + 4,
-        maxY: Math.max(vStart.y, vEnd.y) + 4,
+        minX: Math.min(vStart.x, vEnd.x) - SEARCH_PAD,
+        minY: Math.min(vStart.y, vEnd.y) - SEARCH_PAD,
+        maxX: Math.max(vStart.x, vEnd.x) + SEARCH_PAD,
+        maxY: Math.max(vStart.y, vEnd.y) + SEARCH_PAD,
     });
 
     const newPts = [{ id: startId, t: 0 }, { id: endId, t: 1 }];
-    const splitJobs: { wallId: string; splitVid: string; t: number }[] = [];
+    // Use a Map keyed by wallId to avoid duplicate split jobs on the same wall
+    const splitJobMap = new Map<string, { splitVid: string; t: number }[]>();
 
     for (const { wallId } of candidates) {
         const wall = layer.lines[wallId];
@@ -208,39 +236,64 @@ export function addWallWithIntersections(
             let vid = Object.values(layer.vertices).find(v => dist2(v, ip) < 4)?.id;
             if (!vid) { vid = uuid(); layer.vertices[vid] = { id: vid, x: ip.x, y: ip.y }; }
             const wt = dist2(wa, layer.vertices[vid]) / dist2(wa, wb);
-            splitJobs.push({ wallId, splitVid: vid, t: wt });
+            if (!splitJobMap.has(wallId)) splitJobMap.set(wallId, []);
+            splitJobMap.get(wallId)!.push({ splitVid: vid, t: wt });
             newPts.push({ id: vid, t: dist2(vStart, layer.vertices[vid]) / dist2(vStart, vEnd) });
         } else {
+            // Use the wall's half-thickness as the perpendicular tolerance so we
+            // detect T-junctions even when the endpoint snapped to a wall face
+            // instead of the exact centerline (perp can be up to halfThick away).
+            const wallHalfThick = (wall.properties?.thickness?.length ?? 200) / 2 + 4;
             for (const [eid, ev] of [[startId, vStart], [endId, vEnd]] as [string, Vertex][]) {
-                const t = pointOnSegment(ev, wa, wb);
-                if (t !== null) splitJobs.push({ wallId, splitVid: eid, t });
+                const t = pointOnSegment(ev, wa, wb, wallHalfThick);
+                if (t !== null) {
+                    // Project and snap the endpoint vertex onto the wall centerline.
+                    // This ensures the split vertex is exactly on the centerline,
+                    // preventing mis-aligned T-junctions and gap artifacts.
+                    const projX = wa.x + t * (wb.x - wa.x);
+                    const projY = wa.y + t * (wb.y - wa.y);
+                    layer.vertices[eid] = { ...layer.vertices[eid], x: projX, y: projY };
+                    if (!splitJobMap.has(wallId)) splitJobMap.set(wallId, []);
+                    splitJobMap.get(wallId)!.push({ splitVid: eid, t });
+                }
             }
         }
     }
 
-    splitJobs.forEach(({ wallId, splitVid, t }) => {
+    // Apply split jobs — each wall split once, sorted by t-param
+    for (const [wallId, jobs] of splitJobMap) {
         const w = layer.lines[wallId];
-        if (!w) return;
-        const pts = [{ id: w.vertices[0], t: 0 }, { id: splitVid, t }, { id: w.vertices[1], t: 1 }].sort((a, b) => a.t - b.t);
+        if (!w) continue;
+        const allPts = [{ id: w.vertices[0], t: 0 }, { id: w.vertices[1], t: 1 }];
+        for (const job of jobs) allPts.push({ id: job.splitVid, t: job.t });
+        allPts.sort((a, b) => a.t - b.t);
+        // Deduplicate by t (keep first)
+        const dedupPts = [allPts[0]];
+        for (let i = 1; i < allPts.length; i++) {
+            if (allPts[i].t - dedupPts[dedupPts.length - 1].t > 0.001) dedupPts.push(allPts[i]);
+        }
         delete layer.lines[wallId];
-        for (let i = 0; i < pts.length - 1; i++) {
-            if (pts[i].id === pts[i + 1].id) continue;
+        for (let i = 0; i < dedupPts.length - 1; i++) {
+            if (dedupPts[i].id === dedupPts[i + 1].id) continue;
             const sid = uuid();
             layer.lines[sid] = {
                 ...w,
                 id: sid,
-                vertices: [pts[i].id, pts[i + 1].id],
+                vertices: [dedupPts[i].id, dedupPts[i + 1].id],
                 outer_properties: { material: { ...w.outer_properties.material } },
                 inner_properties: { material: { ...w.inner_properties.material } }
             };
         }
-    });
+    }
 
     const sortedNew = newPts.sort((a, b) => a.t - b.t).filter((p, i, a) => i === 0 || Math.abs(p.t - a[i - 1].t) > 0.001);
     for (let i = 0; i < sortedNew.length - 1; i++) {
         const sid = sortedNew[i].id, eid = sortedNew[i + 1].id;
         if (sid === eid) continue;
-        const dup = Object.values(layer.lines).some(w => (w.vertices[0] === sid && w.vertices[1] === eid) || (w.vertices[0] === eid && w.vertices[1] === sid));
+        const dup = Object.values(layer.lines).some(w =>
+            (w.vertices[0] === sid && w.vertices[1] === eid) ||
+            (w.vertices[0] === eid && w.vertices[1] === sid)
+        );
         if (!dup) {
             const wid = uuid();
             const defaultMat = {
@@ -306,7 +359,7 @@ export function computeJoins(
     const getNeighbors = (vid: string, wallId: string) => {
         const wids = vMap.get(vid);
         const v = vertices[vid];
-        if (!wids || wids.length < 2 || !v) return { left: null, right: null };
+        if (!wids || wids.length < 2 || !v) return { left: null, right: null, isContinuous: false };
 
         const arms = wids.map(wid => {
             const w = lines[wid];
@@ -317,7 +370,12 @@ export function computeJoins(
             const len = Math.hypot(dx, dy);
             if (len < 1e-6) return null;
             const angle = Math.atan2(dy, dx);
-            return { wid, angle, ux: dx / len, uy: dy / len, lo: lOff(w), ro: rOff(w) };
+            const isFlipped = w.vertices[0] !== vid;
+            return { 
+                wid, angle, ux: dx / len, uy: dy / len, 
+                lo: isFlipped ? rOff(w) : lOff(w), 
+                ro: isFlipped ? lOff(w) : rOff(w) 
+            };
         }).filter(Boolean) as { wid: string; angle: number; ux: number; uy: number; lo: number; ro: number }[];
 
         arms.sort((a, b) => {
@@ -328,38 +386,45 @@ export function computeJoins(
 
         const n = arms.length;
         const idx = arms.findIndex(a => a.wid === wallId);
-        if (idx < 0) return { left: null, right: null };
+        if (idx < 0) return { left: null, right: null, isContinuous: false };
 
         const leftArm = arms[(idx + 1) % n];  // CCW next
         const rightArm = arms[(idx - 1 + n) % n];  // CW prev
+
+        const myArm = arms[idx];
+        let isContinuous = false;
+        // Check if this arm has any opposite neighbor (angle ~ 180 degrees)
+        for (const arm of arms) {
+            if (arm.wid === wallId) continue;
+            let dAng = Math.abs(myArm.angle - arm.angle);
+            if (dAng > Math.PI) dAng = 2 * Math.PI - dAng;
+            if (Math.abs(dAng - Math.PI) < 0.1) {
+                isContinuous = true;
+                break;
+            }
+        }
 
         // Only return a neighbor if it's a different wall
         return {
             left: leftArm.wid !== wallId ? leftArm : null,
             right: rightArm.wid !== wallId ? rightArm : null,
+            isContinuous
         };
     };
 
-    // ── Trim a corner point against a neighbor's facing edge ─────────────────
-    // corner    : the vertex position
-    // walkDir   : direction we walk along the wall FROM this corner (fwd or inv)
-    // edgeNx/Ny : offset normal for the edge we're trimming
-    // edgeHalf  : offset distance
-    // neighbor  : adjacent arm data (direction + offsets)
-    // nHalf     : which half-offset of the neighbor to use
-    // nNx/Ny    : normal direction for the neighbor's facing edge
     const trimPt = (
         corner: Pt,
         walkDir: { x: number; y: number },
         edgeNx: number, edgeNy: number,
         edgeHalf: number,
-        neighbor: { ux: number; uy: number; lo: number; ro: number } | null,
+        neighbor: { ux: number; uy: number; lo: number; ro: number; angle: number } | null,
+        forceSquare: boolean,
         nHalf: (a: { lo: number; ro: number }) => number,
         nNx: (a: { ux: number; uy: number }) => number,
         nNy: (a: { ux: number; uy: number }) => number
     ): Pt => {
         const base: Pt = { x: corner.x + edgeNx * edgeHalf, y: corner.y + edgeNy * edgeHalf };
-        if (!neighbor) return base;
+        if (forceSquare || !neighbor) return base;
 
         const nh = nHalf(neighbor);
         const nnx = nNx(neighbor), nny = nNy(neighbor);
@@ -397,15 +462,16 @@ export function computeJoins(
         const eN = getNeighbors(wall.vertices[1], wall.id); // neighbors at end vertex
 
         // ── Start vertex ─────────────────────────────────────────────────────
+        // ── Start vertex ─────────────────────────────────────────────────────
         // startLeft  : left edge, trimmed by LEFT neighbor's right-facing edge
         const startLeft = trimPt(
-            va, fwd, -uy, ux, lo, sN.left,
+            va, fwd, -uy, ux, lo, sN.left, sN.isContinuous,
             a => a.ro,                      // right half of left neighbor
             a => a.uy, a => -a.ux           // rightNormal(neighbor.dir)
         );
         // startRight : right edge, trimmed by RIGHT neighbor's left-facing edge
         const startRight = trimPt(
-            va, fwd, uy, -ux, ro, sN.right,
+            va, fwd, uy, -ux, ro, sN.right, sN.isContinuous,
             a => a.lo,                      // left half of right neighbor
             a => -a.uy, a => a.ux           // leftNormal(neighbor.dir)
         );
@@ -413,13 +479,13 @@ export function computeJoins(
         // ── End vertex ───────────────────────────────────────────────────────
         // endLeft  : left edge, trimmed by RIGHT neighbor's left-facing edge (perspective flips at end)
         const endLeft = trimPt(
-            vb, inv, -uy, ux, lo, eN.right,
+            vb, inv, -uy, ux, lo, eN.right, eN.isContinuous,
             a => a.lo,                      // left half of right neighbor
             a => -a.uy, a => a.ux           // leftNormal(neighbor.dir)
         );
         // endRight : right edge, trimmed by LEFT neighbor's right-facing edge
         const endRight = trimPt(
-            vb, inv, uy, -ux, ro, eN.left,
+            vb, inv, uy, -ux, ro, eN.left, eN.isContinuous,
             a => a.ro,                      // right half of left neighbor
             a => a.uy, a => -a.ux           // rightNormal(neighbor.dir)
         );
