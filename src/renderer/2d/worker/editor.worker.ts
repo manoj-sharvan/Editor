@@ -654,8 +654,11 @@ class EditorWorker {
         }, 200); // 200ms ensures it only regenerates heavy text geometry after zooming COMPLETELY STOPS
     }
 
+    private vertexWallCount = new Map<string, number>();
+    
     private recomputeComponentCenters() {
         this.componentCenters.clear();
+        this.vertexWallCount.clear();
         
         const vMap = new Map<string, string[]>();
         const allWalls = this.activeLayer.lines;
@@ -665,6 +668,7 @@ class EditorWorker {
             for (const vid of w.vertices) {
                 if (!vMap.has(vid)) vMap.set(vid, []);
                 vMap.get(vid)!.push(w.id);
+                this.vertexWallCount.set(vid, (this.vertexWallCount.get(vid) ?? 0) + 1);
             }
         }
 
@@ -795,10 +799,17 @@ class EditorWorker {
             this.activeLayer
         );
 
+        // Pre-filter nearby vertices from spatial index — avoids O(N) vertex scan in snapPoint
+        const nearVertIds = this.spatialIdx.vertsNear(raw.x, raw.y, snapRadius);
+        const nearVerts = nearVertIds
+            .map((vid: string) => this.activeLayer.vertices[vid])
+            .filter(Boolean);
+
         // Always update snapped mouse before any handler runs
         const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
         const snapped = snapPoint(raw, this.activeLayer, 100,
-            this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
+            this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic, nearVerts);
+
             
         // If we ortho-snapped but snapPoint didn't find any guides, add our ortho guide
         if (orthoGuide && !snapped.guide && (!snapped.guides || snapped.guides.length === 0)) {
@@ -1249,7 +1260,7 @@ class EditorWorker {
         for (const wall of Object.values(this.activeLayer.lines) as any[]) {
             if (wall.vertices?.some((vid: string) => affectedVertIds.has(vid))) {
                 // Force-redraw this wall even if it wasn't in the patch
-                this.redrawWall(wall.id);
+                this.queueRedrawWall(wall.id);
             }
         }
     }
@@ -1260,11 +1271,15 @@ class EditorWorker {
     private renderChangedEntities(patch: PatchFloorPayload) {
         if (!this.pixiReady) return;
 
+        if (patch.lines || patch.vertices || patch.removed?.lines || patch.removed?.vertices) {
+            this.recomputeComponentCenters();
+        }
+
         // Grid only if theme changed or resize
         if (this.dirtyGrid) { this.drawGrid(); this.dirtyGrid = false; }
 
         // Walls
-        Object.keys(patch.lines ?? {}).forEach(id => this.redrawWall(id));
+        Object.keys(patch.lines ?? {}).forEach(id => this.queueRedrawWall(id));
         patch.removed?.lines?.forEach(id => this.destroyWall(id));
 
         // Vertices (also redraw lines adjacent to moved vertices)
@@ -1273,7 +1288,7 @@ class EditorWorker {
 
         // Areas
         Object.keys(patch.areas ?? {}).forEach(id => {
-            this.redrawArea(id);
+            this.queueRedrawArea(id);
             // Also redraw lines that belong to this area so their dimensions
             // can switch from single-green to dual blue/green now that the area exists.
             const area = this.activeLayer.areas[id];
@@ -1281,7 +1296,7 @@ class EditorWorker {
                 const areaVertSet = new Set(area.vertices);
                 for (const [wid, wall] of Object.entries<any>(this.activeLayer.lines)) {
                     if (wall.vertices?.some((v: string) => areaVertSet.has(v))) {
-                        this.redrawWall(wid);
+                        this.queueRedrawWall(wid);
                     }
                 }
             }
@@ -1295,6 +1310,7 @@ class EditorWorker {
 
         this.renderOverlay();
         this.app.render();
+        this.scheduleProcessQueue();
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -1302,6 +1318,9 @@ class EditorWorker {
     // ─────────────────────────────────────────────────────────────────────
     private renderAll() {
         if (!this.pixiReady) return;
+
+        this.recomputeComponentCenters();
+
         this.drawGrid();
         this.dirtyGrid = false;
 
@@ -1313,6 +1332,7 @@ class EditorWorker {
 
         this.renderOverlay();
         this.app.render();
+        this.scheduleProcessQueue();
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -1325,13 +1345,13 @@ class EditorWorker {
             if (!liveIds.has(id)) this.destroyWall(id);
         }
         // Add/update
-        liveIds.forEach(id => this.redrawWall(id));
+        liveIds.forEach(id => this.queueRedrawWall(id));
     }
 
     private syncAreaPool() {
         const liveIds = new Set(Object.keys(this.activeLayer.areas));
         for (const id of this.areaPool.keys()) { if (!liveIds.has(id)) this.destroyArea(id); }
-        liveIds.forEach(id => this.redrawArea(id));
+        liveIds.forEach(id => this.queueRedrawArea(id));
     }
 
     private syncVertPool() {
@@ -1344,6 +1364,53 @@ class EditorWorker {
         const liveIds = new Set(Object.keys(this.activeLayer.items));
         for (const id of this.itemPool.keys()) { if (!liveIds.has(id)) this.destroyItem(id); }
         liveIds.forEach(id => this.redrawItem(id));
+    }
+
+    private renderQueue = new Set<string>();
+    private renderRaf: number | null = null;
+    
+    private queueRedrawWall(id: string) {
+        this.renderQueue.add('wall:' + id);
+    }
+    private queueRedrawArea(id: string) {
+        this.renderQueue.add('area:' + id);
+    }
+
+    private scheduleProcessQueue() {
+        if (!this.pixiReady) return;
+        if (this.renderRaf !== null) return;
+        this.renderRaf = requestAnimationFrame(() => this.processRenderQueue());
+        // Removed immediate flush block to allow queue to aggregate heavily during fast loads
+    }
+
+    private processRenderQueue() {
+        this.renderRaf = null;
+        if (!this.pixiReady) return;
+
+        const start = performance.now();
+        let processed = 0;
+        
+        for (const taskId of this.renderQueue) {
+            this.renderQueue.delete(taskId);
+            
+            if (taskId.startsWith('wall:')) this.redrawWall(taskId.slice(5));
+            else if (taskId.startsWith('area:')) this.redrawArea(taskId.slice(5));
+            
+            processed++;
+            // Bumped chunk limit to 500 walls/16ms to prevent 15 second load locks.
+            // It will easily process 5,000 walls in ~10 frames (<200ms) and yield appropriately.
+            if (processed > 500 && performance.now() - start > 16) {
+                break;
+            }
+        }
+
+        // Only upload to GPU (app.render) when the triangulation queue is completely finished!
+        // This avoids uploading highly complex 5,000-wall buffers repeatedly while only halfway done.
+        if (this.renderQueue.size > 0) {
+            this.scheduleProcessQueue();
+        } else {
+            this.app.render();
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -1380,6 +1447,7 @@ class EditorWorker {
             isInSelectedArea,
             showDimensions: this.ui.showDimensions!,
             zoom: this.ui.zoom, unit: this.ui.unit as any,
+            vertexWallCount: this.vertexWallCount,
         });
 
         if (this.ui.showDimensions) {

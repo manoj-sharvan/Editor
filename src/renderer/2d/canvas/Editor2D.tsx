@@ -97,7 +97,7 @@ export const Editor2D: React.FC = () => {
         const containerW = Math.max(100, Math.floor(containerRef.current.clientWidth));
         const containerH = Math.max(100, Math.floor(containerRef.current.clientHeight));
 
-      
+
 
         const offscreen = canvas.transferControlToOffscreen();
 
@@ -126,28 +126,30 @@ export const Editor2D: React.FC = () => {
             items: { ...initialFloor.items },
         };
         worker.postMessage({ type: 'PATCH_FLOOR', payload: initPatch });
-        
+
         // Initial UI payload sync
-        worker.postMessage({ type: 'PATCH_UI', payload: {
-            tool: initUIObj.tool,
-            selectedId: initUIObj.selectedId,
-            selectedType: initUIObj.selectedType,
-            gridVisible: initUIObj.gridVisible,
-            snapToGrid: initUIObj.snapToGrid,
-            snapToVertex: initUIObj.snapToVertex,
-            showDimensions: initUIObj.showDimensions,
-            zoom: initUIObj.zoom,
-            panX: initUIObj.panX,
-            panY: initUIObj.panY,
-            theme: initUIObj.theme,
-            unit: initUIObj.unit,
-            lineVisibility: initUIObj.lineVisibility,
-            areaVisibility: initUIObj.areaVisibility,
-            defaultWallThickness: initUIObj.defaultWallThickness,
-            defaultWallHeight: initUIObj.defaultWallHeight,
-            defaultWallColor: initUIObj.defaultWallColor,
-            defaultWallAlignment: initUIObj.defaultWallAlignment
-        } });
+        worker.postMessage({
+            type: 'PATCH_UI', payload: {
+                tool: initUIObj.tool,
+                selectedId: initUIObj.selectedId,
+                selectedType: initUIObj.selectedType,
+                gridVisible: initUIObj.gridVisible,
+                snapToGrid: initUIObj.snapToGrid,
+                snapToVertex: initUIObj.snapToVertex,
+                showDimensions: initUIObj.showDimensions,
+                zoom: initUIObj.zoom,
+                panX: initUIObj.panX,
+                panY: initUIObj.panY,
+                theme: initUIObj.theme,
+                unit: initUIObj.unit,
+                lineVisibility: initUIObj.lineVisibility,
+                areaVisibility: initUIObj.areaVisibility,
+                defaultWallThickness: initUIObj.defaultWallThickness,
+                defaultWallHeight: initUIObj.defaultWallHeight,
+                defaultWallColor: initUIObj.defaultWallColor,
+                defaultWallAlignment: initUIObj.defaultWallAlignment
+            }
+        });
 
 
         // ── Worker → Main message handler ───────────────────────────────────

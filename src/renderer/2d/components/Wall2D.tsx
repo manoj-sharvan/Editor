@@ -16,6 +16,7 @@ interface Wall2DParams {
     showDimensions: boolean;
     zoom: number;
     unit: Unit;
+    vertexWallCount: Map<string, number>;
 }
 
 /**
@@ -24,7 +25,7 @@ interface Wall2DParams {
  * so miter corners at junctions are clean and selection is clearly visible.
  */
 export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
-    const { wall, vertices, allWalls, joins, allHoles, isSelected, isInSelectedArea, zoom } = params;
+    const { wall, vertices, allWalls, joins, allHoles, isSelected, isInSelectedArea, zoom, vertexWallCount } = params;
 
     const rd = computeWallRender(wall, vertices, allWalls, joins, allHoles);
 
@@ -56,12 +57,6 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
     // ── Determine free (unconnected) wall ends — free ends get a cap line ─
     // A vertex shared by only 1 wall = free endpoint → draw a square cap.
     // A vertex shared by 2+ walls = junction    → miter already closes it, no cap.
-    const vertexWallCount = new Map<string, number>();
-    for (const w of Object.values(allWalls)) {
-        for (const vid of w.vertices) {
-            vertexWallCount.set(vid, (vertexWallCount.get(vid) ?? 0) + 1);
-        }
-    }
     const startFree = (vertexWallCount.get(wall.vertices[0]) ?? 0) <= 1;
     const endFree   = (vertexWallCount.get(wall.vertices[1]) ?? 0) <= 1;
 
