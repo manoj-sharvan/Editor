@@ -210,6 +210,7 @@ class EditorWorker {
         if (opts.fontWeight) t.style.fontWeight = opts.fontWeight as any;
         
         t.scale.set(opts.targetSize / 64);
+        t.rotation = 0; // Reset rotation — pooled objects retain state from previous frame
         t.visible = true;
         return t;
     }
