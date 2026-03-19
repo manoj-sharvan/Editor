@@ -253,8 +253,7 @@ export const Scene3D: React.FC = () => {
                     ref={orbitRef}
                     makeDefault
                     enabled={interactionMode3D === 'EDIT' || interactionMode3D === 'RENDER'}
-                    enableDamping
-                    dampingFactor={0.06}
+                    enableDamping={false}
                 />
 
                 <Player3D
