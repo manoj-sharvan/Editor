@@ -1,6 +1,7 @@
 import { Graphics, Text, TextStyle, Container } from 'pixi.js';
 import type { Area, Vertex, Line } from '../../../core/models/Scene';
 import { findPolygonVisualCenter, calculateInnerPolygonPointsWithIndividualThicknesses } from '../../../utils/geometry';
+import { lOff, rOff } from '../../../core/geometry/wallGeometry';
 
 interface Area2DParams {
     area: Area;
@@ -23,6 +24,13 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
 
     if (pts.length < 3) return false;
 
+    let signedArea = 0;
+    for (let i = 0; i < pts.length; i++) {
+        const j = (i + 1) % pts.length;
+        signedArea += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
+    }
+    const isClockwise = signedArea > 0;
+
     // Calculate wall thicknesses for each edge of the area
     // Edge i connects area.vertices[i] to area.vertices[(i+1)%n]
     const edgeThicknesses = area.vertices.map((vid1, i) => {
@@ -31,8 +39,15 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
             (w.vertices[0] === vid1 && w.vertices[1] === vid2) || 
             (w.vertices[0] === vid2 && w.vertices[1] === vid1)
         );
-        // Half-thickness is used because the wall is centered on the vertex line
-        return sharedWall ? (sharedWall.properties.thickness.length / 2) : 10;
+        
+        if (!sharedWall) return 10;
+        
+        const isForwards = sharedWall.vertices[0] === vid1;
+        if (isClockwise) {
+            return isForwards ? lOff(sharedWall) : rOff(sharedWall);
+        } else {
+            return isForwards ? rOff(sharedWall) : lOff(sharedWall);
+        }
     });
 
     const innerPts = calculateInnerPolygonPointsWithIndividualThicknesses(pts, edgeThicknesses);

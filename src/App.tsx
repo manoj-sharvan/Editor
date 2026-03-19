@@ -1,5 +1,6 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { useUIStore } from './store/uiStore';
+import { useSceneStore } from './store/sceneStore';
 import { Editor2D } from './renderer/2d/canvas/Editor2D';
 import { ThemeProvider, CssBaseline } from '@mui/material';
 import plannerTheme from './theme/plannerTheme';
@@ -26,6 +27,35 @@ const App: React.FC = () => {
 
   // Auto detection hook
   useAutoAreaDetection();
+
+  // Global Undo/Redo Keyboard Shortcuts
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const activeElement = document.activeElement;
+      const isInput = activeElement && (
+          activeElement.tagName.toLowerCase() === 'input' ||
+          activeElement.tagName.toLowerCase() === 'textarea' ||
+          (activeElement as HTMLElement).isContentEditable
+      );
+
+      if (isInput) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) {
+              useSceneStore.getState().redo();
+          } else {
+              useSceneStore.getState().undo();
+          }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+          e.preventDefault();
+          useSceneStore.getState().redo();
+      }
+    };
+    
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, []);
 
   return (
     <ThemeProvider theme={muiTheme}>
