@@ -22,7 +22,7 @@ interface Wall2DParams {
  */
 export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
     const { wall, vertices, allWalls, joins, allHoles, isSelected, zoom } = params;
-
+    
     const rd = computeWallRender(wall, vertices, allWalls, joins, allHoles);
     
     // Use the wall's material color, default to #1e2a38 if missing
@@ -109,9 +109,11 @@ export function updateDimensionLabel(
     unit: Unit,
     lineVis: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none'
 ): void {
+     const dimensionLineColor = 0x999999
+     const dimensionLabelColor = 0x999999
     const v0 = vertices[wall.vertices[0]];
     const v1 = vertices[wall.vertices[1]];
-    if (!v0 || !v1 || zoom < 0.15) { container.visible = false; return; }
+    if (!v0 || !v1 || zoom < 0.05) { container.visible = false; return; }
 
     const set1 = (container as any).set1;
     const set2 = (container as any).set2;
@@ -198,16 +200,16 @@ export function updateDimensionLabel(
         // Since innerStart and outerStart are ALREADY offset to the wall edges by computeJoins, 
         // we only need to offset by 40, not halfThick + 40.
         if (lineVis === 'both' || lineVis === 'inline-only') {
-            drawDimensionLayer(set1, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 40 * innerSign, 0x4A90E2, 0x1565C0, false);
+            drawDimensionLayer(set1, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 40 * innerSign, dimensionLineColor, dimensionLabelColor, false);
         }
         if (lineVis === 'both' || lineVis === 'outline-only') {
-            drawDimensionLayer(set2, outerStart, outerEnd, outerDist, ddx, ddy, zoom, unit, 40 * -innerSign, 0x6B8E23, 0x333333, true);
+            drawDimensionLayer(set2, outerStart, outerEnd, outerDist, ddx, ddy, zoom, unit, 40 * -innerSign, dimensionLineColor, dimensionLabelColor, false);
         }
     } 
 
     if (lineVis === 'mid') {
         // Draw standard centerline label directly on top of wall (equivalent to legacy 'mid' setting)
-        drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, 0, 0x6B8E23, 0x333333, true);
+        drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, 0, dimensionLineColor, dimensionLabelColor, false);
     } else if (!measurementSide && (lineVis === 'both' || lineVis === 'outline-only')) {
         let localCx = 0, localCy = 0;
         const visitedWalls = new Set<string>();
@@ -260,7 +262,8 @@ export function updateDimensionLabel(
         const offsetDist = dot > 0 ? -(rOff(wall) + 60) : (lOff(wall) + 60);
 
         // Fallback for lines without valid areas (no inner/outer logic), draw single outer label
-        drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, offsetDist, 0x6B8E23, 0x333333, true);
+        // drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, halfThick + 60, dimensionLineColor, dimensionLabelColor, false);
+        drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, offsetDist, dimensionLineColor, dimensionLabelColor, true);
     }
 
     (container as any).wallLength = len;

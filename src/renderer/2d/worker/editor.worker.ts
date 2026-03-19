@@ -12,6 +12,7 @@ import { drawItemPreview2D } from '../components/ItemPreview2D';
 import { snapPoint, snapToWallLine } from '../../../core/geometry/snapping';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
 import { formatDimension } from '../../../core/utils/units';
+import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import {
     computeHolePoints,
     validateHolePlacement,
@@ -192,7 +193,7 @@ class EditorWorker {
         snapToGrid: true,
         snapToVertex: true,
         showDimensions: true,
-        zoom: 1,
+        zoom: BASE_ZOOM,
         panX: 0,
         panY: 0,
         theme: 'dark',
@@ -666,7 +667,7 @@ class EditorWorker {
 
         // Always update snapped mouse before any handler runs
         const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
-        const snapped = snapPoint(raw, this.activeLayer, 4,
+        const snapped = snapPoint(raw, this.activeLayer, 100,
             this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
             
         // If we ortho-snapped but snapPoint didn't find any guides, add our ortho guide
@@ -722,7 +723,7 @@ class EditorWorker {
             );
 
             const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
-            const snp = snapPoint(pos, this.activeLayer, 4,
+            const snp = snapPoint(pos, this.activeLayer, 100,
                 this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
             // Optimistically update local vertex so preview redraws immediately
             this.activeLayer.vertices[this.dragState.id] = {
@@ -909,7 +910,7 @@ class EditorWorker {
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
             const pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
             const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
-            const snp = snapPoint(pos, this.activeLayer, 10,
+            const snp = snapPoint(pos, this.activeLayer, 100,
                 this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, undefined, snapMagnetic);
             self.postMessage({
                 type: 'COMMIT_VERTEX_MOVE',
@@ -926,7 +927,7 @@ class EditorWorker {
     private handleWheel(e: DomEventPayload) {
         this.lastWheelTime = Date.now();
         const factor = (e.deltaY || 0) > 0 ? 1 / 1.1 : 1.1;
-        const newZoom = Math.min(Math.max(this.ui.zoom * factor, 0.05), 8);
+        const newZoom = Math.min(Math.max(this.ui.zoom * factor, MIN_INTERNAL_ZOOM), MAX_INTERNAL_ZOOM);
         if (newZoom === this.ui.zoom) return;
         const realFactor = newZoom / this.ui.zoom;
         this.ui.panX = e.clientX - (e.clientX - this.ui.panX) * realFactor;
@@ -1347,7 +1348,7 @@ class EditorWorker {
         drawGrid(this.gridGfx, {
             width: this.app.renderer.width,
             height: this.app.renderer.height,
-            gridSize: 100,
+            gridSize: 500,
             panX: this.ui.panX,
             panY: this.ui.panY,
             zoom: this.ui.zoom,

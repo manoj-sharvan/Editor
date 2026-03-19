@@ -1,14 +1,20 @@
 import React, { useCallback } from 'react';
 import { useUIStore } from '../../../store/uiStore';
 import { Maximize2, Minus, Plus } from 'lucide-react';
+import {
+    internalToDisplay,
+    displayToInternal,
+    MIN_INTERNAL_ZOOM,
+    MAX_INTERNAL_ZOOM,
+    BASE_ZOOM,
+} from '../../../core/utils/zoomScale';
 
-// Zoom levels for the step buttons (same factor as the worker's wheel handler)
+// Step factor for +/- buttons (identical to worker's wheel factor)
 const ZOOM_FACTOR = 1.25;
-const MIN_ZOOM = 0.05;
-const MAX_ZOOM = 8;
 
 // Preset zoom percentages shown in the dropdown
-const ZOOM_PRESETS = [25, 50, 75, 100, 150, 200, 300, 400];
+// These are USER-FACING percentages (100 = default view, 200 = 2× zoomed-in)
+const ZOOM_PRESETS = [25, 50, 75, 100, 150, 200, 400, 800];
 
 interface ZoomControls2DProps {
     /** Callback so the component can instruct the worker to re-center the view */
@@ -20,13 +26,12 @@ export const ZoomControls2D: React.FC<ZoomControls2DProps> = ({ onResetView }) =
     const setZoom = useUIStore(s => s.setZoom);
     const setPan = useUIStore(s => s.setPan);
 
-    const pct = Math.round(zoom * 100);
+    // User-facing percentage (0.05 internal → 100%)
+    const pct = internalToDisplay(zoom);
 
     // ── Zoom in / out centred on the viewport ─────────────────────────────
     const zoomBy = useCallback((factor: number) => {
-        const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor));
-        // Keep the scene visually centred: adjust pan so centre stays centre.
-        // We read the viewport size from the canvas container.
+        const next = Math.min(MAX_INTERNAL_ZOOM, Math.max(MIN_INTERNAL_ZOOM, zoom * factor));
         const el = document.querySelector('.canvas-container') as HTMLDivElement | null;
         const cx = el ? el.clientWidth / 2 : window.innerWidth / 2;
         const cy = el ? el.clientHeight / 2 : window.innerHeight / 2;
@@ -44,8 +49,9 @@ export const ZoomControls2D: React.FC<ZoomControls2DProps> = ({ onResetView }) =
     const zoomIn = useCallback(() => zoomBy(ZOOM_FACTOR), [zoomBy]);
     const zoomOut = useCallback(() => zoomBy(1 / ZOOM_FACTOR), [zoomBy]);
 
-    const zoomToPreset = useCallback((pct: number) => {
-        const next = pct / 100;
+    // Preset selected: convert display % → internal zoom, zoom to viewport centre
+    const zoomToPreset = useCallback((displayPct: number) => {
+        const next = displayToInternal(displayPct);   // e.g. 100% → 0.05
         const el = document.querySelector('.canvas-container') as HTMLDivElement | null;
         const cx = el ? el.clientWidth / 2 : window.innerWidth / 2;
         const cy = el ? el.clientHeight / 2 : window.innerHeight / 2;
@@ -56,12 +62,12 @@ export const ZoomControls2D: React.FC<ZoomControls2DProps> = ({ onResetView }) =
         setPan(cx - (cx - panX) * realFactor, cy - (cy - panY) * realFactor);
     }, [zoom, setZoom, setPan]);
 
+    // Reset to 100% view (BASE_ZOOM = 0.05), centred on viewport
     const resetView = useCallback(() => {
-        // Reset zoom to 1, centre on the viewport
         const el = document.querySelector('.canvas-container') as HTMLDivElement | null;
         const cx = el ? el.clientWidth / 2 : 600;
         const cy = el ? el.clientHeight / 2 : 400;
-        setZoom(1);
+        setZoom(BASE_ZOOM);  // ← was `1`, now correctly 0.05 = 100%
         setPan(cx, cy);
         onResetView?.();
     }, [setZoom, setPan, onResetView]);
@@ -73,8 +79,8 @@ export const ZoomControls2D: React.FC<ZoomControls2DProps> = ({ onResetView }) =
                 id="zoom-out-btn"
                 className="zoom-ctrl-btn"
                 onClick={zoomOut}
-                disabled={zoom <= MIN_ZOOM}
-                title="Zoom Out  (Ctrl +  −)"
+                disabled={zoom <= MIN_INTERNAL_ZOOM}
+                title="Zoom Out  (Ctrl + −)"
                 aria-label="Zoom out"
             >
                 <Minus size={13} />
@@ -105,8 +111,8 @@ export const ZoomControls2D: React.FC<ZoomControls2DProps> = ({ onResetView }) =
                 id="zoom-in-btn"
                 className="zoom-ctrl-btn"
                 onClick={zoomIn}
-                disabled={zoom >= MAX_ZOOM}
-                title="Zoom In  (Ctrl +  +)"
+                disabled={zoom >= MAX_INTERNAL_ZOOM}
+                title="Zoom In  (Ctrl + +)"
                 aria-label="Zoom in"
             >
                 <Plus size={13} />

@@ -94,6 +94,11 @@ export const Editor2D: React.FC = () => {
         const worker = new EditorWorker();
         workerRef.current = worker;
 
+        const containerW = Math.max(100, Math.floor(containerRef.current.clientWidth));
+        const containerH = Math.max(100, Math.floor(containerRef.current.clientHeight));
+
+      
+
         const offscreen = canvas.transferControlToOffscreen();
 
         const initUIObj = useUIStore.getState();
@@ -101,8 +106,8 @@ export const Editor2D: React.FC = () => {
             type: 'INIT',
             payload: {
                 canvas: offscreen,
-                width: Math.max(100, Math.floor(containerRef.current.clientWidth)),
-                height: Math.max(100, Math.floor(containerRef.current.clientHeight)),
+                width: containerW,
+                height: containerH,
                 resolution: Math.floor(window.devicePixelRatio || 1),
                 theme: initUIObj.theme,
                 zoom: initUIObj.zoom,
