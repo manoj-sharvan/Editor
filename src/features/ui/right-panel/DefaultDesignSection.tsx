@@ -21,9 +21,11 @@ export const DefaultDesignSection: React.FC<DefaultDesignSectionProps> = memo(({
     const defaultWallHeight = useUIStore(s => s.defaultWallHeight);
     const defaultWallColor = useUIStore(s => s.defaultWallColor);
     const unit = useUIStore(s => s.unit);
+    const defaultWallAlignment = useUIStore(s => s.defaultWallAlignment);
     const setDefaultWallThickness = useUIStore(s => s.setDefaultWallThickness);
     const setDefaultWallHeight = useUIStore(s => s.setDefaultWallHeight);
     const setDefaultWallColor = useUIStore(s => s.setDefaultWallColor);
+    const setDefaultWallAlignment = useUIStore(s => s.setDefaultWallAlignment);
 
     return (
         <CollapsibleSection title="DEFAULT DESIGN" icon={<Settings size={14} />} defaultOpen={true} t={t}>
@@ -63,6 +65,23 @@ export const DefaultDesignSection: React.FC<DefaultDesignSectionProps> = memo(({
                         borderRadius: '6px', padding: '0', cursor: 'pointer', background: 'none'
                     }}
                 />
+            </div>
+            <div style={rowStyle}>
+                <label style={labelStyle}>Alignment</label>
+                <select
+                    value={defaultWallAlignment}
+                    onChange={(e) => setDefaultWallAlignment(e.target.value as 'center' | 'left' | 'right')}
+                    style={{
+                        width: '100%', height: '30px',
+                        border: `1px solid ${t.colorSwatchBorder}`,
+                        borderRadius: '6px', padding: '0 8px', cursor: 'pointer',
+                        background: t.panelBg, color: t.floorItemText
+                    }}
+                >
+                    <option value="center">Center</option>
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                </select>
             </div>
         </CollapsibleSection>
     );

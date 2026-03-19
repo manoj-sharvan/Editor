@@ -38,6 +38,10 @@ export interface InitPayload {
     zoom?: number;
     panX?: number;
     panY?: number;
+    defaultWallThickness?: number;
+    defaultWallHeight?: number;
+    defaultWallColor?: string;
+    defaultWallAlignment?: 'center' | 'left' | 'right';
 }
 
 // ─── DOM Events ───────────────────────────────────────────────────────────────
@@ -92,6 +96,10 @@ export interface PatchUIPayload {
     zoom?: number;
     panX?: number;
     panY?: number;
+    defaultWallThickness?: number;
+    defaultWallHeight?: number;
+    defaultWallColor?: string;
+    defaultWallAlignment?: 'center' | 'left' | 'right';
     lineVisibility?: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none';
     areaVisibility?: 'area' | 'length-width';
 }

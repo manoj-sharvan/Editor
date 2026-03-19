@@ -31,6 +31,7 @@ interface UIStore {
     defaultWallThickness: number;
     defaultWallHeight: number;
     defaultWallColor: string;
+    defaultWallAlignment: 'center' | 'left' | 'right';
 
     wallTransparency: boolean;
     hideCeilingFromAbove: boolean;
@@ -99,6 +100,7 @@ interface UIStore {
     setDefaultWallThickness: (v: number) => void;
     setDefaultWallHeight: (v: number) => void;
     setDefaultWallColor: (v: string) => void;
+    setDefaultWallAlignment: (v: 'center' | 'left' | 'right') => void;
     setPreviewHole: (p: UIStore['previewHole']) => void;
     setPreviewItem: (p: UIStore['previewItem']) => void;
     setAssetLightMetas: (metas: AssetLightMeta[]) => void;
@@ -129,6 +131,7 @@ export const useUIStore = create<UIStore>((set) => ({
     defaultWallThickness: 228.6,
     defaultWallHeight: 3048,
     defaultWallColor: '#b0bec5',
+    defaultWallAlignment: 'center',
     wallTransparency: false,
     hideCeilingFromAbove: true,
     showFloorList: true,
@@ -163,6 +166,7 @@ export const useUIStore = create<UIStore>((set) => ({
     setDefaultWallThickness: (v) => set({ defaultWallThickness: v }),
     setDefaultWallHeight: (v) => set({ defaultWallHeight: v }),
     setDefaultWallColor: (v) => set({ defaultWallColor: v }),
+    setDefaultWallAlignment: (v) => set({ defaultWallAlignment: v }),
     setPreviewHole: (p) => set({ previewHole: p }),
     setPreviewItem: (p) => set({ previewItem: p }),
     setAssetLightMetas: (metas) => set({ assetLightMetas: metas }),
