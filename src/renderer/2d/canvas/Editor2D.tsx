@@ -384,13 +384,9 @@ export const Editor2D: React.FC = () => {
 
     // ── 6. ESC key — cancel drawing ─────────────────────────────────────────
     useEffect(() => {
-        const drawingTools = ['wall', 'area', 'door', 'window'];
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
-                const currentTool = useUIStore.getState().tool;
-                if (drawingTools.includes(currentTool)) {
-                    useUIStore.getState().setTool('select');
-                }
+                workerRef.current?.postMessage({ type: 'ESCAPE_KEY' });
             }
         };
         window.addEventListener('keydown', handleKeyDown);

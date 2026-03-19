@@ -210,6 +210,7 @@ class EditorWorker {
         if (opts.fontWeight) t.style.fontWeight = opts.fontWeight as any;
         
         t.scale.set(opts.targetSize / 64);
+        t.rotation = 0; // Reset rotation — pooled objects retain state from previous frame
         t.visible = true;
         return t;
     }
@@ -290,6 +291,8 @@ class EditorWorker {
     private previewHole: any = null;
     private previewItem: any = null;
     private mouse = { x: 0, y: 0, guide: null as any, guides: null as any, snappedVertexId: undefined as string | undefined };
+    /** Track vertices that had hover highlight so we can clear them when cursor moves away. */
+    private hoveredVertIds = new Set<string>();
     private screenMouse = { x: 0, y: 0 };
     private isPanning = false;
     private dragState: any = null;
@@ -808,12 +811,29 @@ class EditorWorker {
         // Always update snapped mouse before any handler runs
         const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
         const snapped = snapPoint(raw, this.activeLayer, 100,
-            this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic, nearVerts);
+            this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic, snapMagnetic ? undefined : nearVerts);
 
             
-        // If we ortho-snapped but snapPoint didn't find any guides, add our ortho guide
-        if (orthoGuide && !snapped.guide && (!snapped.guides || snapped.guides.length === 0)) {
-            snapped.guide = orthoGuide;
+        // If we ortho-snapped, combine it with the returned guide to form an intersection if applicable
+        if (orthoGuide) {
+            if (!snapped.guide && (!snapped.guides || snapped.guides.length === 0)) {
+                snapped.guide = orthoGuide;
+            } else if (snapped.guide && (!snapped.guides || snapped.guides.length === 0) && (
+                (orthoGuide.type === 'extension-x' && snapped.guide.type === 'extension-y') ||
+                (orthoGuide.type === 'extension-y' && snapped.guide.type === 'extension-x')
+            )) {
+                orthoGuide.end = { x: snapped.x, y: snapped.y };
+                orthoGuide.point = { x: snapped.x, y: snapped.y };
+                
+                snapped.guides = [orthoGuide, snapped.guide];
+                snapped.guide = {
+                    type: 'intersection',
+                    wallId: '',
+                    start: { x: snapped.x, y: snapped.y },
+                    end: { x: snapped.x, y: snapped.y },
+                    point: { x: snapped.x, y: snapped.y }
+                } as any;
+            }
         }
 
         this.mouse = { x: snapped.x, y: snapped.y, guide: snapped.guide, guides: snapped.guides, snappedVertexId: snapped.snappedVertexId };
@@ -888,15 +908,38 @@ class EditorWorker {
         } else if (this.ui.tool === 'item') {
             this.updateItemPreview(raw);
         }
+
+        // During active wall drawing, redraw nearby vertices so their hover highlight
+        // (isHovered in drawVertex2D) refreshes every frame as the cursor moves.
+        if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {
+            const hoverRadius = 24 / this.ui.zoom;
+            const newHovered = new Set<string>();
+            for (const vid of this.spatialIdx.vertsNear(this.mouse.x, this.mouse.y, hoverRadius)) {
+                newHovered.add(vid);
+                this.redrawVertex(vid);
+            }
+            // Clear vertices that are no longer in hover range
+            for (const vid of this.hoveredVertIds) {
+                if (!newHovered.has(vid)) this.redrawVertex(vid);
+            }
+            this.hoveredVertIds = newHovered;
+        } else if (this.hoveredVertIds.size > 0) {
+            // Tool changed or drawing ended — clear all hovered vertices
+            for (const vid of this.hoveredVertIds) this.redrawVertex(vid);
+            this.hoveredVertIds.clear();
+        }
+
         this.renderOverlay();
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // Pointer down — wall tool commits HERE (no pointermove round-trip)
-    // ─────────────────────────────────────────────────────────────────────
-    private handlePointerDown(e: DomEventPayload, raw: { x: number; y: number }) {
-        // Right-click: cancel any active drawing
-        if (e.button === 2) {
+    public handleEscape() {
+        if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {
+            this.drawStartId = undefined;
+            this.drawStartX = undefined;
+            this.drawStartY = undefined;
+            this.renderOverlay();
+            self.postMessage({ type: 'END_CHAIN' });
+        } else {
             this.drawStartId = undefined;
             this.drawStartX = undefined;
             this.drawStartY = undefined;
@@ -904,6 +947,13 @@ class EditorWorker {
             this.previewItem = null;
             this.renderOverlay();
             self.postMessage({ type: 'CANCEL_DRAW' });
+        }
+    }
+
+    private handlePointerDown(e: DomEventPayload, raw: { x: number; y: number }) {
+        // Right-click: cancel any active drawing
+        if (e.button === 2) {
+            this.handleEscape();
             return;
         }
 
@@ -1536,6 +1586,9 @@ class EditorWorker {
             isWallSelected,
             // Only mark as snap target when snap engine specifically locked onto THIS vertex
             isSnapTarget: this.mouse.snappedVertexId === id && !!this.mouse.snappedVertexId,
+            // Show vertex dot when cursor is near it during active drawing (hover hint)
+            isHovered: this.ui.tool === 'wall' && this.drawStartId !== undefined &&
+                Math.hypot(this.mouse.x - v.x, this.mouse.y - v.y) < 24 / this.ui.zoom,
         });
     }
 
@@ -1896,7 +1949,9 @@ class EditorWorker {
         const isWallTool = this.ui.tool === 'wall';
         const isDrawing = isWallTool && this.drawStartId !== undefined;
         const isDraggingVertex = this.dragState?.type === 'vertex';
-        const guidesToRender = this.mouse.guides || (this.mouse.guide ? [this.mouse.guide] : []);
+        const guidesToRender: any[] = [];
+        if (this.mouse.guides) guidesToRender.push(...this.mouse.guides);
+        if (this.mouse.guide) guidesToRender.push(this.mouse.guide);
         for (const guide of guidesToRender) {
             // Snap guides show when wall tool is active OR during vertex drag
             if (!isWallTool && !isDraggingVertex) continue;
@@ -1973,7 +2028,7 @@ class EditorWorker {
                         .fill({ color: 0xffd93d, alpha: 1 })
                         .stroke({ color: 0xffd93d, width: 2 / this.ui.zoom });
 
-                } else if (guide.type.startsWith('edge-')) {
+                } else if (guide.type.startsWith('edge-') || guide.type === 'intersection') {
                     // Intersection: draw a perpendicular tick across the wall at the snap point
                     const size = 6 / this.ui.zoom;
                     const isecColor = 0x29B0A1;
@@ -1999,8 +2054,8 @@ class EditorWorker {
                         .lineTo(px, py + size * 1.6)
                         .stroke({ color: isecColor, width: 2.5 / this.ui.zoom });
 
-                    // Also show the midpoint of this wall in yellow
-                    if (guide.start && guide.end) {
+                    // Also show the midpoint of this wall in yellow (only for edge snaps)
+                    if (guide.start && guide.end && guide.type !== 'intersection') {
                         const midX = (guide.start.x + guide.end.x) / 2;
                         const midY = (guide.start.y + guide.end.y) / 2;
                         this.overlayGfx
@@ -2008,6 +2063,28 @@ class EditorWorker {
                             .fill({ color: 0xffd93d, alpha: 1 })
                             .stroke({ color: 0xffd93d, width: 1.5 / this.ui.zoom });
                     }
+
+                    // Intersection Tooltip
+                    const isecText = this.getOverlayText({
+                        text: 'Intersection',
+                        targetSize: 11 / this.ui.zoom,
+                        fill: 0xffffff,
+                        fontFamily: 'Nunito, sans-serif',
+                        fontWeight: '600'
+                    });
+                    
+                    const padX = 6 / this.ui.zoom;
+                    const padY = 4 / this.ui.zoom;
+                    const tw = isecText.width + padX * 2;
+                    const th = isecText.height + padY * 2;
+                    
+                    // Position mostly below and right of the crosshair
+                    const tx = px + size * 3 + tw / 2;
+                    const ty = py + size * 3 + th / 2;
+                    isecText.position.set(tx, ty);
+                    
+                    this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / this.ui.zoom)
+                        .fill({ color: 0x334155, alpha: 0.95 });
 
                 } else {
                     this.overlayGfx
@@ -2090,6 +2167,9 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
                 break;
             case 'CANCEL_DRAW':
                 editor.setDrawStart(undefined);
+                break;
+            case 'ESCAPE_KEY':
+                editor.handleEscape();
                 break;
         }
     } catch (err) {

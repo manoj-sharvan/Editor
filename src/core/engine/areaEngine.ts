@@ -1,6 +1,7 @@
 import type { Layer, Area } from '../models/Scene';
 import { detectRooms } from '../geometry/areaBuilder';
 import { v4 as uuid } from 'uuid';
+import { wallEngine } from './wallEngine';
 
 export const areaEngine = {
     recomputeAreas: (layer: Layer) => {
@@ -51,6 +52,20 @@ export const areaEngine = {
     },
 
     deleteArea: (layer: Layer, id: string) => {
+        const area = layer.areas[id];
+        if (area && area.vertices) {
+            const areaVerts = new Set(area.vertices);
+            const wallsToDelete: string[] = [];
+            for (const wid of Object.keys(layer.lines)) {
+                const wall = layer.lines[wid];
+                if (wall.vertices.every(v => areaVerts.has(v))) {
+                    wallsToDelete.push(wid);
+                }
+            }
+            for (const wid of wallsToDelete) {
+                wallEngine.deleteWall(layer, wid);
+            }
+        }
         delete layer.areas[id];
     },
 
