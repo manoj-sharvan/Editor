@@ -302,6 +302,9 @@ class EditorWorker {
     private drawStartId?: string;
     private drawStartX?: number;
     private drawStartY?: number;
+    // True after the first Esc/right-click when a chain was active.
+    // A second Esc/right-click while this is true will fully exit draw mode.
+    private justCancelledChain = false;
 
     // ── Spatial index — persistent, incrementally updated on each PATCH_FLOOR ─
     private spatialIdx = new WorkerSpatialIndex();
@@ -579,6 +582,8 @@ class EditorWorker {
         this.drawStartId = id;
         this.drawStartX = x;
         this.drawStartY = y;
+        // Starting a new chain clears the "just cancelled" armed state
+        if (id !== undefined) this.justCancelledChain = false;
         this.renderOverlay();
     }
 
@@ -909,9 +914,10 @@ class EditorWorker {
             this.updateItemPreview(raw);
         }
 
-        // During active wall drawing, redraw nearby vertices so their hover highlight
+        // When the wall tool is active, redraw nearby vertices so their hover highlight
         // (isHovered in drawVertex2D) refreshes every frame as the cursor moves.
-        if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {
+        // This runs whether or not the user has already started drawing a line.
+        if (this.ui.tool === 'wall') {
             const hoverRadius = 24 / this.ui.zoom;
             const newHovered = new Set<string>();
             for (const vid of this.spatialIdx.vertsNear(this.mouse.x, this.mouse.y, hoverRadius)) {
@@ -934,12 +940,24 @@ class EditorWorker {
 
     public handleEscape() {
         if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {
+            // First press while actively drawing: cancel the current chain but stay in wall mode.
+            // The user can start a new chain from a different point.
             this.drawStartId = undefined;
             this.drawStartX = undefined;
             this.drawStartY = undefined;
+            this.justCancelledChain = true;  // arm: next Esc/right-click exits draw mode
             this.renderOverlay();
             self.postMessage({ type: 'END_CHAIN' });
+        } else if (this.ui.tool === 'wall' && this.justCancelledChain) {
+            // Second press (no active chain, but we just cancelled one): exit draw mode.
+            this.justCancelledChain = false;
+            this.previewHole = null;
+            this.previewItem = null;
+            this.renderOverlay();
+            self.postMessage({ type: 'CANCEL_DRAW' });
         } else {
+            // No active chain and no recent cancel: exit immediately (Scenario 1).
+            this.justCancelledChain = false;
             this.drawStartId = undefined;
             this.drawStartX = undefined;
             this.drawStartY = undefined;
@@ -967,13 +985,16 @@ class EditorWorker {
         }
 
         if (this.ui.tool === 'wall') {
-            // Find nearby vertex — O(log n) via spatial index
-            let nearbyVertId: string | undefined;
-            const snapR = 15 / this.ui.zoom;
-            for (const vid of this.spatialIdx.vertsNear(this.mouse.x, this.mouse.y, snapR)) {
-                const v = this.activeLayer.vertices[vid];
-                if (v && Math.hypot(v.x - this.mouse.x, v.y - this.mouse.y) < snapR) {
-                    nearbyVertId = vid; break;
+            // Prefer snappedVertexId already set by handlePointerMove (covers any zoom level).
+            // Fall back to a 15/zoom radius lookup if snapping didn't lock onto a vertex.
+            let nearbyVertId: string | undefined = this.mouse.snappedVertexId;
+            if (!nearbyVertId) {
+                const snapR = 15 / this.ui.zoom;
+                for (const vid of this.spatialIdx.vertsNear(this.mouse.x, this.mouse.y, snapR)) {
+                    const v = this.activeLayer.vertices[vid];
+                    if (v && Math.hypot(v.x - this.mouse.x, v.y - this.mouse.y) < snapR) {
+                        nearbyVertId = vid; break;
+                    }
                 }
             }
 
@@ -1586,8 +1607,8 @@ class EditorWorker {
             isWallSelected,
             // Only mark as snap target when snap engine specifically locked onto THIS vertex
             isSnapTarget: this.mouse.snappedVertexId === id && !!this.mouse.snappedVertexId,
-            // Show vertex dot when cursor is near it during active drawing (hover hint)
-            isHovered: this.ui.tool === 'wall' && this.drawStartId !== undefined &&
+            // Show vertex dot when cursor is near it while the wall tool is active (hover hint)
+            isHovered: this.ui.tool === 'wall' &&
                 Math.hypot(this.mouse.x - v.x, this.mouse.y - v.y) < 24 / this.ui.zoom,
         });
     }
@@ -1733,58 +1754,65 @@ class EditorWorker {
                     this.overlayGfx.fill({ color: wallColor, alpha: 0.6 });
                     this.overlayGfx.stroke({ color: 0x00d4ff, width: 2 / this.ui.zoom, alpha: 0.8 });
 
-                    // Live dimension label above the wall midpoint
-                    const midX = (sx + this.mouse.x) / 2;
-                    const midY = (sy + this.mouse.y) / 2;
-                    const wallAngle = Math.atan2(dy, dx);
-                    let labelAngle = wallAngle;
-                    if (labelAngle > Math.PI / 2 || labelAngle < -Math.PI / 2) labelAngle += Math.PI;
+                    // Live dimension label above the wall midpoint.
+                    // Suppress it when an extension snap guide is active — the guide already
+                    // renders its own label for the same measurement, so only one is needed.
+                    const hasExtensionGuide = !!(this.mouse.guides?.some(
+                        (g: any) => g.type === 'extension-x' || g.type === 'extension-y'
+                    ) || (this.mouse.guide?.type === 'extension-x' || this.mouse.guide?.type === 'extension-y'));
 
-                    const perpNx = -dy / len;
-                    const perpNy = dx / len;
-                    // Choose side that goes "up" on screen (negative screen-y)
-                    const perpSign = perpNy < 0 ? 1 : -1;
-                    
-                    // Perpendicular offset dynamically clearing the wall edge on the chosen side
-                    const perpOffsetDist = (offset * perpSign) + thick / 2 + 30 / this.ui.zoom;
-                    const lx = midX + perpNx * perpOffsetDist * perpSign;
-                    const ly = midY + perpNy * perpOffsetDist * perpSign;
+                    if (!hasExtensionGuide) {
+                        const midX = (sx + this.mouse.x) / 2;
+                        const midY = (sy + this.mouse.y) / 2;
+                        const wallAngle = Math.atan2(dy, dx);
+                        let labelAngle = wallAngle;
+                        if (labelAngle > Math.PI / 2 || labelAngle < -Math.PI / 2) labelAngle += Math.PI;
 
-                    const dimStr = formatDimension(len, this.ui.unit as any);
-                    const dimText = this.getOverlayText({
-                        text: dimStr,
-                        targetSize: 13 / this.ui.zoom,
-                        fill: 0x00d4ff,
-                        fontFamily: 'Nunito, sans-serif',
-                        fontWeight: '600'
-                    });
-                    
-                    dimText.position.set(lx, ly);
-                    dimText.rotation = labelAngle;
+                        const perpNx = -dy / len;
+                        const perpNy = dx / len;
+                        // Choose side that goes "up" on screen (negative screen-y)
+                        const perpSign = perpNy < 0 ? 1 : -1;
 
-                    // Background pill
-                    const pillW = dimText.width + 8 / this.ui.zoom;
-                    const pillH = 16 / this.ui.zoom;
-                    const cosA = Math.cos(labelAngle);
-                    const sinA = Math.sin(labelAngle);
-                    const rw = pillW / 2;
-                    const rh = pillH / 2;
-                    const pillPts = [
-                        { x: -rw, y: -rh }, { x: rw, y: -rh },
-                        { x: rw, y: rh }, { x: -rw, y: rh }
-                    ].map((p: { x: number; y: number }) => ({
-                        x: lx + (p.x * cosA - p.y * sinA),
-                        y: ly + (p.x * sinA + p.y * cosA)
-                    }));
-                    this.overlayGfx.beginPath();
-                    this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
-                        .lineTo(pillPts[1].x, pillPts[1].y)
-                        .lineTo(pillPts[2].x, pillPts[2].y)
-                        .lineTo(pillPts[3].x, pillPts[3].y)
-                        .closePath()
-                        .fill({ color: 0x1a2a3a, alpha: 0.92 });
+                        // Perpendicular offset dynamically clearing the wall edge on the chosen side
+                        const perpOffsetDist = (offset * perpSign) + thick / 2 + 30 / this.ui.zoom;
+                        const lx = midX + perpNx * perpOffsetDist * perpSign;
+                        const ly = midY + perpNy * perpOffsetDist * perpSign;
 
-                    // text was added to overlayGfx automatically via pool
+                        const dimStr = formatDimension(len, this.ui.unit as any);
+                        const dimText = this.getOverlayText({
+                            text: dimStr,
+                            targetSize: 13 / this.ui.zoom,
+                            fill: 0x00d4ff,
+                            fontFamily: 'Nunito, sans-serif',
+                            fontWeight: '600'
+                        });
+
+                        dimText.position.set(lx, ly);
+                        dimText.rotation = labelAngle;
+
+                        // Background pill
+                        const pillW = dimText.width + 8 / this.ui.zoom;
+                        const pillH = 16 / this.ui.zoom;
+                        const cosA = Math.cos(labelAngle);
+                        const sinA = Math.sin(labelAngle);
+                        const rw = pillW / 2;
+                        const rh = pillH / 2;
+                        const pillPts = [
+                            { x: -rw, y: -rh }, { x: rw, y: -rh },
+                            { x: rw, y: rh }, { x: -rw, y: rh }
+                        ].map((p: { x: number; y: number }) => ({
+                            x: lx + (p.x * cosA - p.y * sinA),
+                            y: ly + (p.x * sinA + p.y * cosA)
+                        }));
+                        this.overlayGfx.beginPath();
+                        this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
+                            .lineTo(pillPts[1].x, pillPts[1].y)
+                            .lineTo(pillPts[2].x, pillPts[2].y)
+                            .lineTo(pillPts[3].x, pillPts[3].y)
+                            .closePath()
+                            .fill({ color: 0x1a2a3a, alpha: 0.92 });
+                        // text was added to overlayGfx automatically via pool
+                    }
                 }
 
                 // Ortho Drawing Tooltip
@@ -2005,109 +2033,117 @@ class EditorWorker {
                     text.rotation += Math.PI; // Keeps text upright
                 }
 
-                // Simple background box for label
+                // Rotated background pill — must rotate with the text so vertical labels display correctly.
+                // A plain roundRect is always axis-aligned and clips rotated text.
                 const tw = text.width + 10 / this.ui.zoom;
                 const th = text.height + 4 / this.ui.zoom;
-                this.overlayGfx.roundRect(midX - tw / 2, midY - th / 2, tw, th, 4 / this.ui.zoom)
-                    .fill({ color: 0x222222, alpha: 0.9 })
+                const cosA = Math.cos(text.rotation);
+                const sinA = Math.sin(text.rotation);
+                const rw = tw / 2;
+                const rh = th / 2;
+                const pillPts = [
+                    { x: -rw, y: -rh }, { x: rw, y: -rh },
+                    { x: rw, y: rh },  { x: -rw, y: rh }
+                ].map((p: { x: number; y: number }) => ({
+                    x: midX + (p.x * cosA - p.y * sinA),
+                    y: midY + (p.x * sinA + p.y * cosA)
+                }));
+                this.overlayGfx.beginPath();
+                this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
+                    .lineTo(pillPts[1].x, pillPts[1].y)
+                    .lineTo(pillPts[2].x, pillPts[2].y)
+                    .lineTo(pillPts[3].x, pillPts[3].y)
+                    .closePath()
+                    .fill({ color: 0x222222, alpha: 0.9 });
+                this.overlayGfx.beginPath();
+                this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
+                    .lineTo(pillPts[1].x, pillPts[1].y)
+                    .lineTo(pillPts[2].x, pillPts[2].y)
+                    .lineTo(pillPts[3].x, pillPts[3].y)
+                    .closePath()
                     .stroke({ color: gc, width: 1 / this.ui.zoom });
 
             } else {
                 // Use guide.point (authoritative snapped scene coord) always
                 const px = (guide.point ?? this.mouse).x;
                 const py = (guide.point ?? this.mouse).y;
+                const sz = 6 / this.ui.zoom; // half-size of snap squares
 
-                if (guide.type === 'midpoint') {
-                    // Midpoint: draw a dashed guide line along the wall + solid yellow dot at midpoint
-                    this.overlayGfx
-                        .moveTo(guide.start.x, guide.start.y)
-                        .lineTo(guide.end.x, guide.end.y)
-                        .stroke({ color: 0xffd93d, width: 1 / this.ui.zoom, alpha: 0.4 });
-                    this.overlayGfx
-                        .circle(px, py, 6 / this.ui.zoom)
-                        .fill({ color: 0xffd93d, alpha: 1 })
-                        .stroke({ color: 0xffd93d, width: 2 / this.ui.zoom });
-
-                } else if (guide.type.startsWith('edge-') || guide.type === 'intersection') {
-                    // Intersection: draw a perpendicular tick across the wall at the snap point
-                    const size = 6 / this.ui.zoom;
-                    const isecColor = 0x29B0A1;
-
-                    // Guide normal is stored for edge snaps — use it to draw a small tick mark
-                    const normal = (guide as any).normal;
-                    if (normal) {
-                        const tickLen = size * 2;
-                        this.overlayGfx
-                            .moveTo(px + normal.x * tickLen, py + normal.y * tickLen)
-                            .lineTo(px - normal.x * tickLen, py - normal.y * tickLen)
-                            .stroke({ color: isecColor, width: 2 / this.ui.zoom, alpha: 0.8 });
-                    }
-
-                    // Crosshair circle at exact snap point
-                    this.overlayGfx
-                        .circle(px, py, size)
-                        .fill({ color: 0xffffff, alpha: 1 });
-                    this.overlayGfx
-                        .moveTo(px - size * 1.6, py)
-                        .lineTo(px + size * 1.6, py)
-                        .moveTo(px, py - size * 1.6)
-                        .lineTo(px, py + size * 1.6)
-                        .stroke({ color: isecColor, width: 2.5 / this.ui.zoom });
-
-                    // Also show the midpoint of this wall in yellow (only for edge snaps)
-                    if (guide.start && guide.end && guide.type !== 'intersection') {
-                        const midX = (guide.start.x + guide.end.x) / 2;
-                        const midY = (guide.start.y + guide.end.y) / 2;
-                        this.overlayGfx
-                            .circle(midX, midY, 5 / this.ui.zoom)
-                            .fill({ color: 0xffd93d, alpha: 1 })
-                            .stroke({ color: 0xffd93d, width: 1.5 / this.ui.zoom });
-                    }
-
-                    // Intersection Tooltip
-                    const isecText = this.getOverlayText({
-                        text: 'Intersection',
+                // Helper: draw tooltip pill below the snap square
+                const drawSnapTooltip = (label: string, atX: number, atY: number) => {
+                    const txt = this.getOverlayText({
+                        text: label,
                         targetSize: 11 / this.ui.zoom,
                         fill: 0xffffff,
                         fontFamily: 'Nunito, sans-serif',
                         fontWeight: '600'
                     });
-                    
                     const padX = 6 / this.ui.zoom;
                     const padY = 4 / this.ui.zoom;
-                    const tw = isecText.width + padX * 2;
-                    const th = isecText.height + padY * 2;
-                    
-                    // Position mostly below and right of the crosshair
-                    const tx = px + size * 3 + tw / 2;
-                    const ty = py + size * 3 + th / 2;
-                    isecText.position.set(tx, ty);
-                    
+                    const tw = txt.width + padX * 2;
+                    const th = txt.height + padY * 2;
+                    // Position pill centred below the snap square
+                    const tx = atX;
+                    const ty = atY + sz + th / 2 + 4 / this.ui.zoom;
+                    txt.position.set(tx, ty);
                     this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / this.ui.zoom)
                         .fill({ color: 0x334155, alpha: 0.95 });
+                };
+
+                if (guide.type === 'midpoint') {
+                    // ── Midpoint: orange filled square + "Midpoint" label
+                    this.overlayGfx
+                        .rect(px - sz, py - sz, sz * 2, sz * 2)
+                        .fill({ color: 0xFF8C00, alpha: 1 })
+                        .stroke({ color: 0xffffff, width: 1 / this.ui.zoom });
+                    drawSnapTooltip('Midpoint', px, py);
+
+                } else if (guide.type.startsWith('edge-')) {
+                    // ── Wall edge snap: orange filled square + "Midpoint" label
+                    this.overlayGfx
+                        .rect(px - sz, py - sz, sz * 2, sz * 2)
+                        .fill({ color: 0xFF8C00, alpha: 1 })
+                        .stroke({ color: 0xffffff, width: 1 / this.ui.zoom });
+                    drawSnapTooltip('Midpoint', px, py);
+
+                } else if (guide.type === 'intersection') {
+                    // ── Magnetic alignment intersection: tooltip only
+                    drawSnapTooltip('Intersection', px, py);
 
                 } else {
                     this.overlayGfx
-                        .circle(px, py, 6 / this.ui.zoom)
+                        .circle(px, py, sz)
                         .stroke({ color: 0x00d4ff, width: 2 / this.ui.zoom });
                 }
             }
         }
 
-        // Draw a vertex snap indicator ONLY when actively drawing to join lines
+        // ── Vertex snap = Endpoint: purple filled square + "Endpoint" label
         if (this.mouse.snappedVertexId && isDrawing) {
             const v = this.activeLayer.vertices[this.mouse.snappedVertexId];
             if (v) {
-                const size = 7 / this.ui.zoom;
+                const sz = 6 / this.ui.zoom;
                 this.overlayGfx
-                    .circle(v.x, v.y, size)
-                    .fill({ color: 0xffffff, alpha: 1 });
-                this.overlayGfx
-                    .moveTo(v.x - size * 1.5, v.y)
-                    .lineTo(v.x + size * 1.5, v.y)
-                    .moveTo(v.x, v.y - size * 1.5)
-                    .lineTo(v.x, v.y + size * 1.5)
-                    .stroke({ color: 0x00cc88, width: 2.5 / this.ui.zoom });
+                    .rect(v.x - sz, v.y - sz, sz * 2, sz * 2)
+                    .fill({ color: 0x800080, alpha: 1 })
+                    .stroke({ color: 0xffffff, width: 1 / this.ui.zoom });
+                // Tooltip below the square
+                const txt = this.getOverlayText({
+                    text: 'Endpoint',
+                    targetSize: 11 / this.ui.zoom,
+                    fill: 0xffffff,
+                    fontFamily: 'Nunito, sans-serif',
+                    fontWeight: '600'
+                });
+                const padX = 6 / this.ui.zoom;
+                const padY = 4 / this.ui.zoom;
+                const tw = txt.width + padX * 2;
+                const th = txt.height + padY * 2;
+                const tx = v.x;
+                const ty = v.y + sz + th / 2 + 4 / this.ui.zoom;
+                txt.position.set(tx, ty);
+                this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / this.ui.zoom)
+                    .fill({ color: 0x334155, alpha: 0.95 });
             }
         }
 

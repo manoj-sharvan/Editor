@@ -55,10 +55,21 @@ export const areaEngine = {
         const area = layer.areas[id];
         if (area && area.vertices) {
             const areaVerts = new Set(area.vertices);
+
+            // Build vertex sets for all OTHER areas so we can detect shared boundary walls.
+            // A wall whose vertices are claimed by another area must not be deleted.
+            const otherAreaVertSets = Object.entries(layer.areas)
+                .filter(([aid]) => aid !== id)
+                .map(([, a]) => new Set<string>(a.vertices));
+
             const wallsToDelete: string[] = [];
             for (const wid of Object.keys(layer.lines)) {
                 const wall = layer.lines[wid];
-                if (wall.vertices.every(v => areaVerts.has(v))) {
+                const wallVerts = wall.vertices;
+                if (wallVerts.every(v => areaVerts.has(v))) {
+                    // Skip walls that are shared with another area (boundary walls).
+                    const sharedByOther = otherAreaVertSets.some(s => wallVerts.every(v => s.has(v)));
+                    if (sharedByOther) continue;
                     wallsToDelete.push(wid);
                 }
             }

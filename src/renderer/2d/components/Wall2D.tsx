@@ -242,13 +242,14 @@ export function updateDimensionLabel(
     }
 
     if (measurementSide) {
-        // Since innerStart and outerStart are ALREADY offset to the wall edges by computeJoins, 
-        // we only need to offset by 40, not halfThick + 40.
-        if (lineVis === 'both' || lineVis === 'inline-only') {
-            drawDimensionLayer(set1, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 40 * innerSign, dimensionLineColor, dimensionLabelColor, false);
-        }
+        // set1 = OUTER label (outside the area), set2 = INNER label (inside the area).
+        // Using consistent sets ensures 'both' shows two distinct labels on opposite sides
+        // of the wall — not duplicates stacked on the same side.
         if (lineVis === 'both' || lineVis === 'outline-only') {
-            drawDimensionLayer(set2, outerStart, outerEnd, outerDist, ddx, ddy, zoom, unit, 40 * -innerSign, dimensionLineColor, dimensionLabelColor, false);
+            drawDimensionLayer(set1, outerStart, outerEnd, outerDist, ddx, ddy, zoom, unit, 40 * -innerSign, dimensionLineColor, dimensionLabelColor, false);
+        }
+        if (lineVis === 'both' || lineVis === 'inline-only') {
+            drawDimensionLayer(set2, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 40 * innerSign, dimensionLineColor, dimensionLabelColor, false);
         }
     } 
 
