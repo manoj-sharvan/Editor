@@ -391,6 +391,23 @@ class EditorWorker {
         if (patch.items) Object.assign(this.activeLayer.items, patch.items);
 
         // Track removed IDs for pool cleanup
+        // ── Before removing areas, capture walls that belonged to them so we can
+        //    redraw them without the isInSelectedArea flag (clearing green highlight).
+        const wallsAffectedByRemovedAreas = new Set<string>();
+        if (patch.removed?.areas?.length) {
+            for (const areaId of patch.removed.areas) {
+                const area = this.activeLayer.areas[areaId];
+                if (area?.vertices) {
+                    const areaVertSet = new Set(area.vertices as string[]);
+                    for (const [wid, wall] of Object.entries<any>(this.activeLayer.lines)) {
+                        if (wall.vertices?.every((v: string) => areaVertSet.has(v))) {
+                            wallsAffectedByRemovedAreas.add(wid);
+                        }
+                    }
+                }
+            }
+        }
+
         if (patch.removed) {
             patch.removed.lines?.forEach(id => delete this.activeLayer.lines[id]);
             patch.removed.vertices?.forEach(id => delete this.activeLayer.vertices[id]);
@@ -398,6 +415,9 @@ class EditorWorker {
             patch.removed.holes?.forEach(id => delete this.activeLayer.holes[id]);
             patch.removed.items?.forEach(id => delete this.activeLayer.items[id]);
         }
+
+        // Store for use in renderChangedEntities
+        (patch as any)._wallsAffectedByRemovedAreas = wallsAffectedByRemovedAreas;
 
         // ── Spatial index incremental update ─────────────────────────────
         // Must run AFTER the layer is merged so the index can read updated
@@ -471,9 +491,11 @@ class EditorWorker {
                     toRedrawWalls.add(prevSelectedId);
                     prevWall.vertices?.forEach((vid: string) => toRedrawVerts.add(vid));
                 }
-                // Previously selected area — unhighlight all its walls
+                // Previously selected area — unhighlight only its walls (targeted redraw).
+                // If the area is already gone (it was just deleted), Fix 1 in applyPatch has
+                // already queued the precise wall redraws before deletion — nothing to do here.
                 const prevArea = this.activeLayer.areas[prevSelectedId];
-                if (prevArea && prevSelectedType === 'area') {
+                if (prevSelectedType === 'area' && prevArea) {
                     const prevAreaVertSet = new Set(prevArea.vertices);
                     for (const [wid, w] of Object.entries<any>(this.activeLayer.lines)) {
                         if (w.vertices?.every((v: string) => prevAreaVertSet.has(v))) {
@@ -584,6 +606,16 @@ class EditorWorker {
         this.drawStartY = y;
         // Starting a new chain clears the "just cancelled" armed state
         if (id !== undefined) this.justCancelledChain = false;
+
+        // When the chain ends (room completed or cancelled), clear the stale
+        // snappedVertexId so the closing vertex is no longer drawn as a snap target
+        // on the next new line draw.
+        if (id === undefined && this.mouse.snappedVertexId) {
+            const prevSnapped = this.mouse.snappedVertexId;
+            this.mouse = { ...this.mouse, snappedVertexId: undefined };
+            this.redrawVertex(prevSnapped);
+        }
+
         this.renderOverlay();
     }
 
@@ -946,6 +978,12 @@ class EditorWorker {
             this.drawStartX = undefined;
             this.drawStartY = undefined;
             this.justCancelledChain = true;  // arm: next Esc/right-click exits draw mode
+            // Clear stale snap-target highlight
+            if (this.mouse.snappedVertexId) {
+                const prevSnapped = this.mouse.snappedVertexId;
+                this.mouse = { ...this.mouse, snappedVertexId: undefined };
+                this.redrawVertex(prevSnapped);
+            }
             this.renderOverlay();
             self.postMessage({ type: 'END_CHAIN' });
         } else if (this.ui.tool === 'wall' && this.justCancelledChain) {
@@ -963,6 +1001,12 @@ class EditorWorker {
             this.drawStartY = undefined;
             this.previewHole = null;
             this.previewItem = null;
+            // Clear stale snap-target highlight
+            if (this.mouse.snappedVertexId) {
+                const prevSnapped = this.mouse.snappedVertexId;
+                this.mouse = { ...this.mouse, snappedVertexId: undefined };
+                this.redrawVertex(prevSnapped);
+            }
             this.renderOverlay();
             self.postMessage({ type: 'CANCEL_DRAW' });
         }
@@ -1374,6 +1418,12 @@ class EditorWorker {
         });
         patch.removed?.areas?.forEach(id => this.destroyArea(id));
 
+        // Redraw walls that used to belong to removed areas so their isInSelectedArea
+        // flag is re-evaluated (now false, since the area no longer exists in activeLayer)
+        // and the green selection highlight is cleared.
+        const affectedWalls: Set<string> = (patch as any)._wallsAffectedByRemovedAreas ?? new Set();
+        affectedWalls.forEach(wid => this.queueRedrawWall(wid));
+
 
         // Items
         Object.keys(patch.items ?? {}).forEach(id => this.redrawItem(id));
@@ -1601,15 +1651,26 @@ class EditorWorker {
             }
         }
 
+        const isHovered = this.ui.tool === 'wall' &&
+            Math.hypot(this.mouse.x - v.x, this.mouse.y - v.y) < 24 / this.ui.zoom;
+
+        // Keep hoveredVertIds in sync with vertices that are actually drawn as hovered.
+        // renderChangedEntities calls redrawVertex outside the pointer-move loop, so without
+        // this tracking those vertices would never be cleared by the cleanup loop when the
+        // cursor moves away (causing them to stay highlighted indefinitely).
+        if (isHovered) {
+            this.hoveredVertIds.add(id);
+        } else {
+            this.hoveredVertIds.delete(id);
+        }
+
         drawVertex2D(gfx, {
             v, zoom: this.ui.zoom,
             isSelected: this.ui.selectedId === id,
             isWallSelected,
             // Only mark as snap target when snap engine specifically locked onto THIS vertex
             isSnapTarget: this.mouse.snappedVertexId === id && !!this.mouse.snappedVertexId,
-            // Show vertex dot when cursor is near it while the wall tool is active (hover hint)
-            isHovered: this.ui.tool === 'wall' &&
-                Math.hypot(this.mouse.x - v.x, this.mouse.y - v.y) < 24 / this.ui.zoom,
+            isHovered,
         });
     }
 
@@ -2099,12 +2160,7 @@ class EditorWorker {
                     drawSnapTooltip('Midpoint', px, py);
 
                 } else if (guide.type.startsWith('edge-')) {
-                    // ── Wall edge snap: orange filled square + "Midpoint" label
-                    this.overlayGfx
-                        .rect(px - sz, py - sz, sz * 2, sz * 2)
-                        .fill({ color: 0xFF8C00, alpha: 1 })
-                        .stroke({ color: 0xffffff, width: 1 / this.ui.zoom });
-                    drawSnapTooltip('Midpoint', px, py);
+                    // ── Wall edge snap: no visual indicator
 
                 } else if (guide.type === 'intersection') {
                     // ── Magnetic alignment intersection: tooltip only
