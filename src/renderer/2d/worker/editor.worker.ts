@@ -10,7 +10,7 @@ import { drawVertex2D } from '../components/Vertex2D';
 import { drawHolePreview2D } from '../components/HolePreview2D';
 import { drawItemPreview2D } from '../components/ItemPreview2D';
 import { snapPoint, snapToWallLine } from '../../../core/geometry/snapping';
-import { computeJoins } from '../../../core/geometry/wallGeometry';
+import { computeJoins, getFaceAnchors } from '../../../core/geometry/wallGeometry';
 import { formatDimension } from '../../../core/utils/units';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import {
@@ -1768,6 +1768,51 @@ class EditorWorker {
 
         // Snap guides and vertices are rendered AFTER the wall preview
         // to ensure they are always visible on top of everything.
+
+        // ── Face anchor indicator for selected wall ────────────────────────
+        // Draws a dashed reference line at the CURRENT location line position.
+        // center  → at vertex line (middle of body)
+        // left    → at left face  (leftStart / leftEnd)
+        // right   → at right face (rightStart / rightEnd)
+        // Because lineOffset keeps the body fixed, these points sit at DIFFERENT
+        // positions — giving the user clear visual feedback when alignment changes.
+        if (this.ui.selectedType === 'wall' && this.ui.selectedId) {
+            const selWall = this.activeLayer.lines[this.ui.selectedId];
+            const anchors = selWall ? getFaceAnchors(selWall, this.activeLayer.vertices) : null;
+            if (anchors) {
+                const align = selWall.properties.alignment;
+                const ptA = align === 'left'  ? anchors.leftStart
+                          : align === 'right' ? anchors.rightStart
+                          : anchors.refStart;
+                const ptB = align === 'left'  ? anchors.leftEnd
+                          : align === 'right' ? anchors.rightEnd
+                          : anchors.refEnd;
+
+                const z = this.ui.zoom;
+                const dashLen = 8 / z, gapLen = 5 / z;
+                const dx = ptB.x - ptA.x, dy = ptB.y - ptA.y;
+                const total = Math.hypot(dx, dy);
+                if (total > 1) {
+                    const ux = dx / total, uy = dy / total;
+                    let drawn = 0, isLine = true;
+                    this.overlayGfx.beginPath();
+                    while (drawn < total) {
+                        const segLen = Math.min(isLine ? dashLen : gapLen, total - drawn);
+                        const x0 = ptA.x + ux * drawn,      y0 = ptA.y + uy * drawn;
+                        const x1 = ptA.x + ux * (drawn + segLen), y1 = ptA.y + uy * (drawn + segLen);
+                        if (isLine) { this.overlayGfx.moveTo(x0, y0); this.overlayGfx.lineTo(x1, y1); }
+                        drawn += segLen;
+                        isLine = !isLine;
+                    }
+                    this.overlayGfx.stroke({ color: 0xffd700, width: 1.5 / z, alpha: 0.9 });
+                    // Anchor squares
+                    const sq = 5 / z;
+                    this.overlayGfx.rect(ptA.x - sq / 2, ptA.y - sq / 2, sq, sq).fill({ color: 0xffd700 });
+                    this.overlayGfx.rect(ptB.x - sq / 2, ptB.y - sq / 2, sq, sq).fill({ color: 0xffd700 });
+                }
+            }
+        }
+
 
         // Live wall preview line (pure local — zero round-trips)
         if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {

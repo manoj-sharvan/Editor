@@ -54,11 +54,14 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
     gfx.clear();
     gfx.alpha = wall.visible === false ? 0.3 : 1;
 
-    // ── Determine free (unconnected) wall ends — free ends get a cap line ─
-    // A vertex shared by only 1 wall = free endpoint → draw a square cap.
-    // A vertex shared by 2+ walls = junction    → miter already closes it, no cap.
+    // ── Determine when to draw cap lines ─────────────────────────────────────
+    // Free end (vertexWallCount=1): always draw cap.
+    // T-junction end (this wall terminates into a through-wall): also draw cap.
+    // L-corner / 4-way: square cuts leave a small gap — covered by junction fill below.
+
     const startFree = (vertexWallCount.get(wall.vertices[0]) ?? 0) <= 1;
-    const endFree   = (vertexWallCount.get(wall.vertices[1]) ?? 0) <= 1;
+    const endFree = (vertexWallCount.get(wall.vertices[1]) ?? 0) <= 1;
+
 
     for (let ci = 0; ci < rd.chunks.length; ci++) {
         const p = rd.chunks[ci].pts;
@@ -66,14 +69,32 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
         //   [0,1] = startLeft   [2,3] = endLeft
         //   [4,5] = endRight    [6,7] = startRight
 
-        // ── 1. Fill polygon — no stroke on the fill shape ─────────────────
-        gfx
-            .moveTo(p[0], p[1])
-            .lineTo(p[2], p[3])
-            .lineTo(p[4], p[5])
-            .lineTo(p[6], p[7])
-            .closePath()
-            .fill({ color: fillColor });
+        // Actual topology vertex centers — needed to close junction gaps.
+        const v0 = vertices[wall.vertices[0]];
+        const v1 = vertices[wall.vertices[1]];
+
+        // ── 1. Fill polygon ───────────────────────────────────────────────
+        // At T-junctions (3+ walls meeting) a triangular gap appears between
+        // the mitered corners of adjacent walls.  Fix: route the fill polygon
+        // THROUGH the topology vertex center, exactly as the reference
+        // WallRenderer does (wall2DMiterUtils: connectionCount >= 3 path).
+        //
+        // Winding (matching reference):
+        //   startLeft → [startVertex if T-junction] → startRight
+        //   → endRight → [endVertex if T-junction] → endLeft → close
+        // Reference uses connectionCount >= 3 for ALL walls at a junction,
+        // not just T-junction walls. This ensures every wall's polygon fills
+        // the triangular gap at multi-way vertices.
+        const startIs3Way = (vertexWallCount.get(wall.vertices[0]) ?? 0) >= 3;
+        const endIs3Way = (vertexWallCount.get(wall.vertices[1]) ?? 0) >= 3;
+
+        gfx.moveTo(p[0], p[1]);                                                          // startLeft
+        if (ci === 0 && startIs3Way && v0) gfx.lineTo(v0.x, v0.y);                      // ← center fill
+        gfx.lineTo(p[6], p[7]);                                                          // startRight
+        gfx.lineTo(p[4], p[5]);                                                          // endRight
+        if (ci === rd.chunks.length - 1 && endIs3Way && v1) gfx.lineTo(v1.x, v1.y);    // ← center fill
+        gfx.lineTo(p[2], p[3]);                                                          // endLeft
+        gfx.closePath().fill({ color: fillColor });
 
         // ── 2. Left edge line  startLeft → endLeft ───────────────────────
         gfx
@@ -87,7 +108,9 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
             .lineTo(p[4], p[5])
             .stroke({ color: edgeColor, width: edgeSW });
 
-        // ── 4. Start cap — only on first chunk at a free end ─────────────
+        // ── 4. Start cap — ONLY at free ends (dead ends) ──────────────────
+        // At junctions the center-vertex fill polygon already closes the gap.
+        // Drawing a cap stroke there creates a visible "cut" line.
         if (ci === 0 && startFree) {
             gfx
                 .moveTo(p[0], p[1])
@@ -95,7 +118,7 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
                 .stroke({ color: edgeColor, width: edgeSW });
         }
 
-        // ── 5. End cap — only on last chunk at a free end ─────────────────
+        // ── 5. End cap — ONLY at free ends ────────────────────────────────
         if (ci === rd.chunks.length - 1 && endFree) {
             gfx
                 .moveTo(p[2], p[3])
@@ -151,8 +174,8 @@ export function updateDimensionLabel(
     lineVis: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none',
     compCenter?: { cx: number, cy: number }
 ): void {
-     const dimensionLineColor = 0x999999
-     const dimensionLabelColor = 0x999999
+    const dimensionLineColor = 0x999999
+    const dimensionLabelColor = 0x999999
     const v0 = vertices[wall.vertices[0]];
     const v1 = vertices[wall.vertices[1]];
     if (!v0 || !v1 || zoom < 0.05) { container.visible = false; return; }
@@ -161,7 +184,7 @@ export function updateDimensionLabel(
     const set2 = (container as any).set2;
     if (set1.label) set1.label.visible = false;
     set1.lines.clear(); set1.bg.clear();
-    
+
     if (set2.label) set2.label.visible = false;
     set2.lines.clear(); set2.bg.clear();
 
@@ -200,10 +223,10 @@ export function updateDimensionLabel(
     }
     // Use mitered join corners to calculate true inner/outer lengths
     const jd = joins.get(wall.id);
-    let innerStart: {x: number, y: number} = v0;
-    let innerEnd: {x: number, y: number} = v1;
-    let outerStart: {x: number, y: number} = v0;
-    let outerEnd: {x: number, y: number} = v1;
+    let innerStart: { x: number, y: number } = v0;
+    let innerEnd: { x: number, y: number } = v1;
+    let outerStart: { x: number, y: number } = v0;
+    let outerEnd: { x: number, y: number } = v1;
 
     let innerDist = len;
     let outerDist = len;
@@ -251,14 +274,14 @@ export function updateDimensionLabel(
         if (lineVis === 'both' || lineVis === 'inline-only') {
             drawDimensionLayer(set2, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 40 * innerSign, dimensionLineColor, dimensionLabelColor, false);
         }
-    } 
+    }
 
     if (lineVis === 'mid') {
         // Draw standard centerline label directly on top of wall (equivalent to legacy 'mid' setting)
         drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, 0, dimensionLineColor, dimensionLabelColor, false);
     } else if (!measurementSide && (lineVis === 'both' || lineVis === 'outline-only')) {
         let localCx = 0, localCy = 0;
-        
+
         if (compCenter) {
             localCx = compCenter.cx;
             localCy = compCenter.cy;
@@ -275,15 +298,15 @@ export function updateDimensionLabel(
                     vMap.get(vid)!.push(w.id);
                 }
             }
-            
+
             while (queue.length > 0) {
                 const currId = queue.shift()!;
                 if (visitedWalls.has(currId)) continue;
                 visitedWalls.add(currId);
-                
+
                 const w = allWalls[currId];
                 if (!w) continue;
-                
+
                 for (const vid of w.vertices) {
                     visitedVerts.add(vid);
                     const neighbors = vMap.get(vid) || [];
@@ -297,7 +320,7 @@ export function updateDimensionLabel(
                 const v = vertices[vid];
                 if (v) { localCx += v.x; localCy += v.y; }
             });
-            
+
             if (visitedVerts.size > 0) {
                 localCx /= visitedVerts.size;
                 localCy /= visitedVerts.size;
@@ -320,7 +343,7 @@ export function updateDimensionLabel(
 
     (container as any).wallLength = len;
     const MIN_THRESHOLD_AT_LOW_ZOOM = 550;
-    
+
     // Hide all labels if zoom is too small to prevent extreme clutter and WebGL crashes
     const isZoomTooSmall = zoom < 0.15;
     container.visible = !isZoomTooSmall && len >= Math.max(0, MIN_THRESHOLD_AT_LOW_ZOOM * (1 - zoom));
@@ -328,7 +351,7 @@ export function updateDimensionLabel(
 
 function drawDimensionLayer(
     drawSet: any,
-    v0: {x: number, y: number}, v1: {x: number, y: number},
+    v0: { x: number, y: number }, v1: { x: number, y: number },
     distance: number,
     ddx: number, ddy: number,
     zoom: number, unit: Unit,
@@ -414,7 +437,7 @@ function drawDimensionLayer(
     const extLen = Math.abs(offsetDist) - extGap;
     if (extLen > 0) {
         const dashLen = 4 / zoom;
-        const gapLen  = 3 / zoom;
+        const gapLen = 3 / zoom;
 
         const drawDashedLine = (sx: number, sy: number, ex: number, ey: number) => {
             const segDist = Math.hypot(ex - sx, ey - sy);

@@ -63,6 +63,43 @@ export const wallEngine = {
         runCollinearMerge(layer, affectedVerts.filter(vid => layer.vertices[vid]));
     },
 
+    /**
+     * Change alignment WITHOUT moving any vertices.
+     *
+     * The wall body stays at its current world-space position. We store a
+     * `lineOffset` on the wall so that `lOff`/`rOff` (in wallGeometry.ts) shift
+     * the rendered faces accordingly — shared corner vertices are NEVER touched,
+     * so adjacent walls cannot gap or distort.
+     *
+     * bodyCenter(align) = (lOff - rOff) / 2:
+     *   center → 0  |  left → +T/2  |  right → -T/2
+     * newLineOffset = existingOffset + bodyCenter(old) - bodyCenter(new)
+     */
+    changeAlignment: (layer: Layer, id: string, newAlignment: 'center' | 'left' | 'right') => {
+        const wall = layer.lines[id];
+        if (!wall) return;
+
+        const oldAlignment = wall.properties.alignment;
+        if (oldAlignment === newAlignment) return;
+
+        const T = wall.properties.thickness.length;
+        const existing = wall.properties.lineOffset ?? 0;
+
+        const bodyCenter = (align: string): number => {
+            if (align === 'left')  return  T / 2;
+            if (align === 'right') return -T / 2;
+            return 0;
+        };
+
+        const newLineOffset = existing + bodyCenter(oldAlignment) - bodyCenter(newAlignment);
+
+        layer.lines[id] = {
+            ...wall,
+            properties: { ...wall.properties, alignment: newAlignment, lineOffset: newLineOffset }
+        };
+    },
+
+
     /** Apply updates to an existing wall */
     updateWall: (layer: Layer, id: string, updates: Partial<Line>) => {
         const wall = layer.lines[id];

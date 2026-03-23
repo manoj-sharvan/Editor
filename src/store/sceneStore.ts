@@ -32,6 +32,7 @@ interface SceneStore {
     addWall: (startId: string, endId: string, opts?: Partial<Line>) => void;
     addWallSmart: (startId: string, endId: string, opts?: Partial<Line>) => void;
     updateWall: (id: string, updates: Partial<Line>) => void;
+    changeWallAlignment: (id: string, alignment: 'center' | 'left' | 'right') => void;
     deleteWall: (id: string) => void;
 
     addArea: (vertexIds: string[], type: Area['properties']['type'], label?: string) => void;
@@ -195,6 +196,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     addWall: (sid, eid, opts) => get().mutate((f) => wallEngine.addWall(f, sid, eid, opts)),
     addWallSmart: (sid, eid, opts) => get().mutate((f) => wallEngine.addWallSmart(f, sid, eid, opts)),
     updateWall: (id, updates) => get().mutate((f) => wallEngine.updateWall(f, id, updates)),
+    changeWallAlignment: (id, alignment) => get().mutate((f) => wallEngine.changeAlignment(f, id, alignment)),
     deleteWall: (id) => get().mutate((f) => wallEngine.deleteWall(f, id)),
 
     addArea: (vids, type, label) => get().mutate((f) => areaEngine.addArea(f, vids, type, label)),

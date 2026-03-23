@@ -38,6 +38,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
     }));
 
     const updateWall = useSceneStore(s => s.updateWall);
+    const changeWallAlignment = useSceneStore(s => s.changeWallAlignment);
     const deleteWall = useSceneStore(s => s.deleteWall);
     const updateArea = useSceneStore(s => s.updateArea);
     const deleteArea = useSceneStore(s => s.deleteArea);
@@ -125,7 +126,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                                 <select
                                     className="zlendo-select"
                                     value={(selection as any).properties.alignment}
-                                    onChange={(e) => updateWall(selectedId!, { properties: { alignment: e.target.value as any } } as any)}
+                                    onChange={(e) => changeWallAlignment(selectedId!, e.target.value as 'center' | 'left' | 'right')}
                                 >
                                     <option value="center">Center</option>
                                     <option value="left">Left</option>

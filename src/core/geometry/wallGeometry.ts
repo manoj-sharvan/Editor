@@ -204,7 +204,7 @@ export function addWallWithIntersections(
         return id;
     };
     startId = resolveVertex(startId);
-    endId   = resolveVertex(endId);
+    endId = resolveVertex(endId);
 
     const vStart = layer.vertices[startId], vEnd = layer.vertices[endId];
     if (!vStart || !vEnd || startId === endId || dist2(vStart, vEnd) < 2) return;
@@ -327,23 +327,47 @@ export function addWallWithIntersections(
 }
 
 export function lOff(w: Line) {
-    if (w.properties.alignment === 'left') return w.properties.thickness.length;
-    if (w.properties.alignment === 'right') return 0;
-    return w.properties.thickness.length / 2;
+    const base = w.properties.alignment === 'left' ? w.properties.thickness.length
+        : w.properties.alignment === 'right' ? 0
+            : w.properties.thickness.length / 2;
+    return base + (w.properties.lineOffset ?? 0);
 }
 
 export function rOff(w: Line) {
-    if (w.properties.alignment === 'left') return 0;
-    if (w.properties.alignment === 'right') return w.properties.thickness.length;
-    return w.properties.thickness.length / 2;
+    const base = w.properties.alignment === 'left' ? 0
+        : w.properties.alignment === 'right' ? w.properties.thickness.length
+            : w.properties.thickness.length / 2;
+    return base - (w.properties.lineOffset ?? 0);
 }
+
+/** Returns the 6 key face-anchor positions for a wall.
+ *  These are NOT topology vertices — they are computed from lOff/rOff + lineOffset
+ *  and represent the actual rendered face positions used for display and snapping. */
+export function getFaceAnchors(w: Line, vertices: Record<string, { x: number; y: number }>) {
+    const va = vertices[w.vertices[0]], vb = vertices[w.vertices[1]];
+    if (!va || !vb) return null;
+    const dx = vb.x - va.x, dy = vb.y - va.y;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len < 1) return null;
+    const nx = -dy / len, ny = dx / len;
+    const lo = lOff(w), ro = rOff(w);
+    return {
+        refStart: { x: va.x, y: va.y },
+        refEnd: { x: vb.x, y: vb.y },
+        leftStart: { x: va.x + nx * lo, y: va.y + ny * lo },
+        leftEnd: { x: vb.x + nx * lo, y: vb.y + ny * lo },
+        rightStart: { x: va.x - nx * ro, y: va.y - ny * ro },
+        rightEnd: { x: vb.x - nx * ro, y: vb.y - ny * ro },
+    };
+}
+
 
 export function computeJoins(
     lines: Record<string, Line>,
     vertices: Record<string, Vertex>
-): Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt } }> {
-    const res = new Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt } }>();
-    const MAX_MITER_RATIO = 10; // spike guard: max trim distance as multiple of offset
+): Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt }; startIsTee: boolean; endIsTee: boolean }> {
+    const res = new Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt }; startIsTee: boolean; endIsTee: boolean }>();
+
 
     // ── Build vertex → wall list ─────────────────────────────────────────────
     const vMap = new Map<string, string[]>();
@@ -359,7 +383,7 @@ export function computeJoins(
     const getNeighbors = (vid: string, wallId: string) => {
         const wids = vMap.get(vid);
         const v = vertices[vid];
-        if (!wids || wids.length < 2 || !v) return { left: null, right: null, isContinuous: false };
+        if (!wids || wids.length < 2 || !v) return { left: null, right: null, connectionCount: 0 };
 
         const arms = wids.map(wid => {
             const w = lines[wid];
@@ -371,44 +395,28 @@ export function computeJoins(
             if (len < 1e-6) return null;
             const angle = Math.atan2(dy, dx);
             const isFlipped = w.vertices[0] !== vid;
-            return { 
-                wid, angle, ux: dx / len, uy: dy / len, 
-                lo: isFlipped ? rOff(w) : lOff(w), 
-                ro: isFlipped ? lOff(w) : rOff(w) 
+            return {
+                wid, angle, ux: dx / len, uy: dy / len,
+                lo: isFlipped ? rOff(w) : lOff(w),
+                ro: isFlipped ? lOff(w) : rOff(w),
+                thickness: w.properties.thickness.length
             };
-        }).filter(Boolean) as { wid: string; angle: number; ux: number; uy: number; lo: number; ro: number }[];
+        }).filter(Boolean) as { wid: string; angle: number; ux: number; uy: number; lo: number; ro: number; thickness: number }[];
 
-        arms.sort((a, b) => {
-            const aa = a.angle < 0 ? a.angle + Math.PI * 2 : a.angle;
-            const ba = b.angle < 0 ? b.angle + Math.PI * 2 : b.angle;
-            return aa - ba;
-        });
+        // Sort by angle — match reference: sort by raw angle (-PI to PI)
+        arms.sort((a, b) => a.angle - b.angle);
 
         const n = arms.length;
         const idx = arms.findIndex(a => a.wid === wallId);
-        if (idx < 0) return { left: null, right: null, isContinuous: false };
+        if (idx < 0) return { left: null, right: null, connectionCount: 0 };
 
         const leftArm = arms[(idx + 1) % n];  // CCW next
         const rightArm = arms[(idx - 1 + n) % n];  // CW prev
 
-        const myArm = arms[idx];
-        let isContinuous = false;
-        // Check if this arm has any opposite neighbor (angle ~ 180 degrees)
-        for (const arm of arms) {
-            if (arm.wid === wallId) continue;
-            let dAng = Math.abs(myArm.angle - arm.angle);
-            if (dAng > Math.PI) dAng = 2 * Math.PI - dAng;
-            if (Math.abs(dAng - Math.PI) < 0.1) {
-                isContinuous = true;
-                break;
-            }
-        }
-
-        // Only return a neighbor if it's a different wall
         return {
             left: leftArm.wid !== wallId ? leftArm : null,
             right: rightArm.wid !== wallId ? rightArm : null,
-            isContinuous
+            connectionCount: n,
         };
     };
 
@@ -418,13 +426,16 @@ export function computeJoins(
         edgeNx: number, edgeNy: number,
         edgeHalf: number,
         neighbor: { ux: number; uy: number; lo: number; ro: number; angle: number } | null,
-        forceSquare: boolean,
         nHalf: (a: { lo: number; ro: number }) => number,
         nNx: (a: { ux: number; uy: number }) => number,
         nNy: (a: { ux: number; uy: number }) => number
     ): Pt => {
         const base: Pt = { x: corner.x + edgeNx * edgeHalf, y: corner.y + edgeNy * edgeHalf };
-        if (forceSquare || !neighbor) return base;
+        if (!neighbor) return base;
+
+        // Skip miter for near-parallel walls (intersection shoots to infinity).
+        const dotN = walkDir.x * neighbor.ux + walkDir.y * neighbor.uy;
+        if (Math.abs(dotN) > 0.998) return base; // walls within ~4° of parallel
 
         const nh = nHalf(neighbor);
         const nnx = nNx(neighbor), nny = nNy(neighbor);
@@ -433,10 +444,11 @@ export function computeJoins(
         const hit = rayIsect(base, walkDir.x, walkDir.y, nBase, neighbor.ux, neighbor.uy);
         if (!hit) return base;
 
-        // Spike guard only — outer corner intersections are validly "behind" the walk direction,
-        // so the forward-dot check must NOT be applied here.
+        // Spike guard — match reference: maxExtension = max(halfThickness, neighborThickness) * 1000
+        // This is effectively unlimited but prevents numerical blowup.
         const fx = hit.x - corner.x, fy = hit.y - corner.y;
-        if (Math.hypot(fx, fy) > edgeHalf * MAX_MITER_RATIO) return base;
+        const maxExt = Math.max(edgeHalf, nh) * 1000;
+        if (Math.hypot(fx, fy) > maxExt) return base;
 
         return hit;
     };
@@ -451,48 +463,45 @@ export function computeJoins(
         if (len < 1e-6) continue;
 
         const ux = dx / len, uy = dy / len;
-        // Left normal (CCW of travel): (-uy, ux)
-        // Right normal (CW of travel): ( uy,-ux)
         const lo = lOff(wall), ro = rOff(wall);
         const fwd = { x: ux, y: uy };
-        const inv = { x: -ux, y: -uy };
 
-        // Neighbor arms at each endpoint
-        const sN = getNeighbors(wall.vertices[0], wall.id); // neighbors at start vertex
-        const eN = getNeighbors(wall.vertices[1], wall.id); // neighbors at end vertex
+        const sN = getNeighbors(wall.vertices[0], wall.id);
+        const eN = getNeighbors(wall.vertices[1], wall.id);
 
-        // ── Start vertex ─────────────────────────────────────────────────────
-        // ── Start vertex ─────────────────────────────────────────────────────
-        // startLeft  : left edge, trimmed by LEFT neighbor's right-facing edge
+        // ── Start vertex (reference: computeStartCornerMiter) ────────────────
+        // Left miter: ray from defaultLeft along outgoingDir,
+        //             meets LEFT neighbor's RIGHT edge
         const startLeft = trimPt(
-            va, fwd, -uy, ux, lo, sN.left, sN.isContinuous,
-            a => a.ro,                      // right half of left neighbor
-            a => a.uy, a => -a.ux           // rightNormal(neighbor.dir)
+            va, fwd, -uy, ux, lo, sN.left,
+            a => a.ro, a => a.uy, a => -a.ux
         );
-        // startRight : right edge, trimmed by RIGHT neighbor's left-facing edge
+        // Right miter: ray from defaultRight along outgoingDir,
+        //              meets RIGHT neighbor's LEFT edge
         const startRight = trimPt(
-            va, fwd, uy, -ux, ro, sN.right, sN.isContinuous,
-            a => a.lo,                      // left half of right neighbor
-            a => -a.uy, a => a.ux           // leftNormal(neighbor.dir)
+            va, fwd, uy, -ux, ro, sN.right,
+            a => a.lo, a => -a.uy, a => a.ux
         );
 
-        // ── End vertex ───────────────────────────────────────────────────────
-        // endLeft  : left edge, trimmed by RIGHT neighbor's left-facing edge (perspective flips at end)
+        // ── End vertex (reference: computeEndCornerMiter) ────────────────────
+        // Left miter: ray from defaultLeft along incomingDir (same as fwd),
+        //             meets RIGHT neighbor's LEFT edge
         const endLeft = trimPt(
-            vb, inv, -uy, ux, lo, eN.right, eN.isContinuous,
-            a => a.lo,                      // left half of right neighbor
-            a => -a.uy, a => a.ux           // leftNormal(neighbor.dir)
+            vb, fwd, -uy, ux, lo, eN.right,
+            a => a.lo, a => -a.uy, a => a.ux
         );
-        // endRight : right edge, trimmed by LEFT neighbor's right-facing edge
+        // Right miter: ray from defaultRight along incomingDir,
+        //              meets LEFT neighbor's RIGHT edge
         const endRight = trimPt(
-            vb, inv, uy, -ux, ro, eN.left, eN.isContinuous,
-            a => a.ro,                      // right half of left neighbor
-            a => a.uy, a => -a.ux           // rightNormal(neighbor.dir)
+            vb, fwd, uy, -ux, ro, eN.left,
+            a => a.ro, a => a.uy, a => -a.ux
         );
 
         res.set(wall.id, {
             start: { left: startLeft, right: startRight },
             end: { left: endLeft, right: endRight },
+            startIsTee: sN.connectionCount >= 3,
+            endIsTee: eN.connectionCount >= 3,
         });
     }
 

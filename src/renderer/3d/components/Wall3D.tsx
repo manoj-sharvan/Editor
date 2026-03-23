@@ -5,7 +5,7 @@ import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import { getLineMaterial } from '../../../core/engine/materialManager';
 import { WallGeometryBuilder } from '../../../core/engine/WallGeometryBuilder';
-import { validateHolePlacement, computeItemSnapping, checkItemOverlap, computeJoins } from '../../../core/geometry/wallGeometry';
+import { validateHolePlacement, computeItemSnapping, checkItemOverlap, computeJoins, lOff, rOff } from '../../../core/geometry/wallGeometry';
 import { snapToWallLine } from '../../../core/geometry/snapping';
 import { useShallow } from 'zustand/react/shallow';
 import { HoleGLB3D } from './HoleGLB3D';
@@ -14,8 +14,8 @@ function getWallFootprint(wall: any, vertices: any, join: any) {
     const va = vertices[wall.vertices[0]], vb = vertices[wall.vertices[1]];
     if (!va || !vb) return null;
 
-    const lo = (wall.properties.alignment === 'left') ? 0 : (wall.properties.alignment === 'right') ? wall.properties.thickness.length : wall.properties.thickness.length / 2;
-    const ro = (wall.properties.alignment === 'left') ? wall.properties.thickness.length : (wall.properties.alignment === 'right') ? 0 : wall.properties.thickness.length / 2;
+    const lo = lOff(wall);
+    const ro = rOff(wall);
 
     const dx = vb.x - va.x, dy = vb.y - va.y;
     const len = Math.sqrt(dx * dx + dy * dy);
