@@ -1362,14 +1362,39 @@ class EditorWorker {
     // also need their graphics refreshed.
     // ─────────────────────────────────────────────────────────────────────
     private markAdjacentWallsDirtyFromPatch(patch: PatchFloorPayload) {
-        if (!patch.lines && !patch.vertices) return;
-        // Collect vertex IDs affected
+        const hasModified = !!(patch.lines || patch.vertices);
+        const hasRemoved = !!(patch.removed?.lines || patch.removed?.vertices);
+        if (!hasModified && !hasRemoved) return;
+
+        // Collect vertex IDs affected by modified OR removed walls
         const affectedVertIds = new Set<string>();
+
+        // Modified walls
         Object.keys(patch.lines ?? {}).forEach(wid => {
             const wall = this.activeLayer.lines[wid];
             if (wall?.vertices) wall.vertices.forEach((vid: string) => affectedVertIds.add(vid));
         });
+
+        // Removed walls — their vertices still exist (shared with remaining walls)
+        // We need to redraw remaining walls at those vertices since joins changed.
+        // Note: the wall objects are already deleted from activeLayer at this point,
+        // but the patch stores the removed IDs. We need to look up vertices from
+        // the wall pool which may have cached the vertex info, or from the
+        // _wallsAffectedByRemovedAreas set. We collect via remaining walls instead.
+        if (patch.removed?.lines) {
+            // After deletion, scan remaining walls to find any that share vertices
+            // with other remaining walls — these need redraw since topology changed.
+            // Since removed wall data is gone, mark ALL vertices that lost a wall.
+            for (const wall of Object.values(this.activeLayer.lines) as any[]) {
+                if (wall.vertices) {
+                    wall.vertices.forEach((vid: string) => affectedVertIds.add(vid));
+                }
+            }
+        }
+
+        // Modified/removed vertices
         Object.keys(patch.vertices ?? {}).forEach(vid => affectedVertIds.add(vid));
+        patch.removed?.vertices?.forEach(vid => affectedVertIds.add(vid));
 
         // Find all lines that share those vertices (adjacent lines)
         for (const wall of Object.values(this.activeLayer.lines) as any[]) {

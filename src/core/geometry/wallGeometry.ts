@@ -368,6 +368,21 @@ export function computeJoins(
 ): Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt }; startIsTee: boolean; endIsTee: boolean }> {
     const res = new Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt }; startIsTee: boolean; endIsTee: boolean }>();
 
+    // ── Direct port of reference helper functions ─────────────────────────────
+    const normalize = (v: Pt): Pt => {
+        const l = Math.sqrt(v.x * v.x + v.y * v.y);
+        if (l < 0.0001) return { x: 1, y: 0 };
+        return { x: v.x / l, y: v.y / l };
+    };
+    const leftNormal = (d: Pt): Pt => ({ x: -d.y, y: d.x });
+    const rightNormal = (d: Pt): Pt => ({ x: d.y, y: -d.x });
+    const lineIsect = (p1: Pt, d1: Pt, p2: Pt, d2: Pt): Pt | null => {
+        const den = d1.x * d2.y - d1.y * d2.x;
+        if (Math.abs(den) < 0.0001) return null;
+        const dx = p2.x - p1.x, dy = p2.y - p1.y;
+        const t = (dx * d2.y - dy * d2.x) / den;
+        return { x: p1.x + t * d1.x, y: p1.y + t * d1.y };
+    };
 
     // ── Build vertex → wall list ─────────────────────────────────────────────
     const vMap = new Map<string, string[]>();
@@ -378,130 +393,185 @@ export function computeJoins(
         }
     }
 
-    // ── Get left/right sorted neighbor arms at a vertex for a given wall ─────
-    // "left" = next CCW arm (angular idx+1), "right" = next CW arm (angular idx-1)
-    const getNeighbors = (vid: string, wallId: string) => {
-        const wids = vMap.get(vid);
+    // ── Direct port of reference getConnectedVertexForMiter ──────────────────
+    const getMiterInfo = (vid: string, wallId: string) => {
         const v = vertices[vid];
-        if (!wids || wids.length < 2 || !v) return { left: null, right: null, connectionCount: 0 };
+        const wids = vMap.get(vid);
+        if (!v || !wids) return { count: 0, canApply: false, left: null as any, right: null as any };
 
-        const arms = wids.map(wid => {
-            const w = lines[wid];
-            const ovid = w.vertices[0] === vid ? w.vertices[1] : w.vertices[0];
-            const ov = vertices[ovid];
-            if (!ov) return null;
-            const dx = ov.x - v.x, dy = ov.y - v.y;
-            const len = Math.hypot(dx, dy);
-            if (len < 1e-6) return null;
-            const angle = Math.atan2(dy, dx);
-            const isFlipped = w.vertices[0] !== vid;
+        const connected = wids.map(wid => lines[wid]).filter(Boolean);
+        if (connected.length < 1) return { count: 0, canApply: false, left: null, right: null };
+
+        const lineAngles = connected.map(line => {
+            const otherId = line.vertices[0] === vid ? line.vertices[1] : line.vertices[0];
+            const otherV = vertices[otherId];
+            if (!otherV) return { line, angle: 0, otherV: { x: 0, y: 0 } };
             return {
-                wid, angle, ux: dx / len, uy: dy / len,
-                lo: isFlipped ? rOff(w) : lOff(w),
-                ro: isFlipped ? lOff(w) : rOff(w),
-                thickness: w.properties.thickness.length
+                line,
+                angle: Math.atan2(otherV.y - v.y, otherV.x - v.x),
+                otherV: { x: otherV.x, y: otherV.y }
             };
-        }).filter(Boolean) as { wid: string; angle: number; ux: number; uy: number; lo: number; ro: number; thickness: number }[];
+        });
 
-        // Sort by angle — match reference: sort by raw angle (-PI to PI)
-        arms.sort((a, b) => a.angle - b.angle);
+        lineAngles.sort((a, b) => a.angle - b.angle);
 
-        const n = arms.length;
-        const idx = arms.findIndex(a => a.wid === wallId);
-        if (idx < 0) return { left: null, right: null, connectionCount: 0 };
+        const currentIndex = lineAngles.findIndex(item => item.line.id === wallId);
+        if (currentIndex === -1) return { count: connected.length, canApply: false, left: null, right: null };
 
-        const leftArm = arms[(idx + 1) % n];  // CCW next
-        const rightArm = arms[(idx - 1 + n) % n];  // CW prev
+        const count = lineAngles.length;
+        const leftItem = lineAngles[(currentIndex + 1) % count];
+        const rightItem = lineAngles[(currentIndex - 1 + count) % count];
 
         return {
-            left: leftArm.wid !== wallId ? leftArm : null,
-            right: rightArm.wid !== wallId ? rightArm : null,
-            connectionCount: n,
+            count,
+            canApply: true,
+            left: {
+                vertex: leftItem.otherV,
+                thickness: leftItem.line.properties?.thickness?.length || 20
+            },
+            right: {
+                vertex: rightItem.otherV,
+                thickness: rightItem.line.properties?.thickness?.length || 20
+            }
         };
     };
 
-    const trimPt = (
-        corner: Pt,
-        walkDir: { x: number; y: number },
-        edgeNx: number, edgeNy: number,
-        edgeHalf: number,
-        neighbor: { ux: number; uy: number; lo: number; ro: number; angle: number } | null,
-        nHalf: (a: { lo: number; ro: number }) => number,
-        nNx: (a: { ux: number; uy: number }) => number,
-        nNy: (a: { ux: number; uy: number }) => number
-    ): Pt => {
-        const base: Pt = { x: corner.x + edgeNx * edgeHalf, y: corner.y + edgeNy * edgeHalf };
-        if (!neighbor) return base;
+    // ── Direct port of reference computeStartCornerMiter ─────────────────────
+    const computeStartMiter = (
+        corner: Pt, next: Pt, halfT: number,
+        miter: { canApply: boolean; left: any; right: any }
+    ) => {
+        const outDir = normalize({ x: next.x - corner.x, y: next.y - corner.y });
+        const lN = leftNormal(outDir);
+        const rN = rightNormal(outDir);
 
-        // Skip miter for near-parallel walls (intersection shoots to infinity).
-        const dotN = walkDir.x * neighbor.ux + walkDir.y * neighbor.uy;
-        if (Math.abs(dotN) > 0.998) return base; // walls within ~4° of parallel
+        const defLeft: Pt = { x: corner.x + lN.x * halfT, y: corner.y + lN.y * halfT };
+        const defRight: Pt = { x: corner.x + rN.x * halfT, y: corner.y + rN.y * halfT };
 
-        const nh = nHalf(neighbor);
-        const nnx = nNx(neighbor), nny = nNy(neighbor);
-        const nBase: Pt = { x: corner.x + nnx * nh, y: corner.y + nny * nh };
+        let left = defLeft, right = defRight;
+        const maxExt = Math.max(halfT, (miter.left?.thickness || 20), (miter.right?.thickness || 20)) * 1000;
 
-        const hit = rayIsect(base, walkDir.x, walkDir.y, nBase, neighbor.ux, neighbor.uy);
-        if (!hit) return base;
+        // Left miter — meets left neighbor's RIGHT edge
+        if (miter.left) {
+            const nDir = normalize({ x: miter.left.vertex.x - corner.x, y: miter.left.vertex.y - corner.y });
+            const nRN = rightNormal(nDir);
+            const nEdge: Pt = { x: corner.x + nRN.x * (miter.left.thickness / 2), y: corner.y + nRN.y * (miter.left.thickness / 2) };
+            const hit = lineIsect(defLeft, outDir, nEdge, nDir);
+            if (hit) {
+                const d = Math.hypot(hit.x - corner.x, hit.y - corner.y);
+                if (d <= maxExt) left = hit;
+                else {
+                    const s = maxExt / d;
+                    left = { x: corner.x + (hit.x - corner.x) * s, y: corner.y + (hit.y - corner.y) * s };
+                }
+            }
+        }
 
-        // Spike guard — match reference: maxExtension = max(halfThickness, neighborThickness) * 1000
-        // This is effectively unlimited but prevents numerical blowup.
-        const fx = hit.x - corner.x, fy = hit.y - corner.y;
-        const maxExt = Math.max(edgeHalf, nh) * 1000;
-        if (Math.hypot(fx, fy) > maxExt) return base;
+        // Right miter — meets right neighbor's LEFT edge
+        if (miter.right) {
+            const nDir = normalize({ x: miter.right.vertex.x - corner.x, y: miter.right.vertex.y - corner.y });
+            const nLN = leftNormal(nDir);
+            const nEdge: Pt = { x: corner.x + nLN.x * (miter.right.thickness / 2), y: corner.y + nLN.y * (miter.right.thickness / 2) };
+            const hit = lineIsect(defRight, outDir, nEdge, nDir);
+            if (hit) {
+                const d = Math.hypot(hit.x - corner.x, hit.y - corner.y);
+                if (d <= maxExt) right = hit;
+                else {
+                    const s = maxExt / d;
+                    right = { x: corner.x + (hit.x - corner.x) * s, y: corner.y + (hit.y - corner.y) * s };
+                }
+            }
+        }
 
-        return hit;
+        return { left, right };
     };
 
-    // ── Per-wall trim pass ────────────────────────────────────────────────────
+    // ── Direct port of reference computeEndCornerMiter ───────────────────────
+    const computeEndMiter = (
+        prev: Pt, corner: Pt, halfT: number,
+        miter: { canApply: boolean; left: any; right: any }
+    ) => {
+        const inDir = normalize({ x: corner.x - prev.x, y: corner.y - prev.y });
+        const lN = leftNormal(inDir);
+        const rN = rightNormal(inDir);
+
+        const defLeft: Pt = { x: corner.x + lN.x * halfT, y: corner.y + lN.y * halfT };
+        const defRight: Pt = { x: corner.x + rN.x * halfT, y: corner.y + rN.y * halfT };
+
+        let left = defLeft, right = defRight;
+        const maxExt = Math.max(halfT, (miter.left?.thickness || 20), (miter.right?.thickness || 20)) * 1000;
+
+        // Left miter — connects to RIGHT neighbor, meets RIGHT neighbor's LEFT edge
+        if (miter.right) {
+            const nDir = normalize({ x: miter.right.vertex.x - corner.x, y: miter.right.vertex.y - corner.y });
+            const nLN = leftNormal(nDir);
+            const nEdge: Pt = { x: corner.x + nLN.x * (miter.right.thickness / 2), y: corner.y + nLN.y * (miter.right.thickness / 2) };
+            const hit = lineIsect(defLeft, inDir, nEdge, nDir);
+            if (hit) {
+                const d = Math.hypot(hit.x - corner.x, hit.y - corner.y);
+                if (d <= maxExt) left = hit;
+                else {
+                    const s = maxExt / d;
+                    left = { x: corner.x + (hit.x - corner.x) * s, y: corner.y + (hit.y - corner.y) * s };
+                }
+            }
+        }
+
+        // Right miter — connects to LEFT neighbor, meets LEFT neighbor's RIGHT edge
+        if (miter.left) {
+            const nDir = normalize({ x: miter.left.vertex.x - corner.x, y: miter.left.vertex.y - corner.y });
+            const nRN = rightNormal(nDir);
+            const nEdge: Pt = { x: corner.x + nRN.x * (miter.left.thickness / 2), y: corner.y + nRN.y * (miter.left.thickness / 2) };
+            const hit = lineIsect(defRight, inDir, nEdge, nDir);
+            if (hit) {
+                const d = Math.hypot(hit.x - corner.x, hit.y - corner.y);
+                if (d <= maxExt) right = hit;
+                else {
+                    const s = maxExt / d;
+                    right = { x: corner.x + (hit.x - corner.x) * s, y: corner.y + (hit.y - corner.y) * s };
+                }
+            }
+        }
+
+        return { left, right };
+    };
+
+    // ── Per-wall computation (mirrors reference computeWallPolygon2D) ─────────
     for (const wall of Object.values(lines)) {
         const va = vertices[wall.vertices[0]], vb = vertices[wall.vertices[1]];
         if (!va || !vb) continue;
 
-        const dx = vb.x - va.x, dy = vb.y - va.y;
-        const len = Math.hypot(dx, dy);
-        if (len < 1e-6) continue;
+        const thickness = wall.properties.thickness.length;
+        const halfT = thickness / 2;
 
-        const ux = dx / len, uy = dy / len;
-        const lo = lOff(wall), ro = rOff(wall);
-        const fwd = { x: ux, y: uy };
+        const sMiter = getMiterInfo(wall.vertices[0], wall.id);
+        const eMiter = getMiterInfo(wall.vertices[1], wall.id);
 
-        const sN = getNeighbors(wall.vertices[0], wall.id);
-        const eN = getNeighbors(wall.vertices[1], wall.id);
+        let start = {
+            left: { x: va.x + (-((vb.y - va.y) / Math.max(Math.hypot(vb.x - va.x, vb.y - va.y), 0.001))) * halfT,
+                    y: va.y + ((vb.x - va.x) / Math.max(Math.hypot(vb.x - va.x, vb.y - va.y), 0.001)) * halfT },
+            right: { x: va.x + ((vb.y - va.y) / Math.max(Math.hypot(vb.x - va.x, vb.y - va.y), 0.001)) * halfT,
+                     y: va.y + (-(vb.x - va.x) / Math.max(Math.hypot(vb.x - va.x, vb.y - va.y), 0.001)) * halfT }
+        };
+        let end = {
+            left: { x: vb.x + (-((vb.y - va.y) / Math.max(Math.hypot(vb.x - va.x, vb.y - va.y), 0.001))) * halfT,
+                    y: vb.y + ((vb.x - va.x) / Math.max(Math.hypot(vb.x - va.x, vb.y - va.y), 0.001)) * halfT },
+            right: { x: vb.x + ((vb.y - va.y) / Math.max(Math.hypot(vb.x - va.x, vb.y - va.y), 0.001)) * halfT,
+                     y: vb.y + (-(vb.x - va.x) / Math.max(Math.hypot(vb.x - va.x, vb.y - va.y), 0.001)) * halfT }
+        };
 
-        // ── Start vertex (reference: computeStartCornerMiter) ────────────────
-        // Left miter: ray from defaultLeft along outgoingDir,
-        //             meets LEFT neighbor's RIGHT edge
-        const startLeft = trimPt(
-            va, fwd, -uy, ux, lo, sN.left,
-            a => a.ro, a => a.uy, a => -a.ux
-        );
-        // Right miter: ray from defaultRight along outgoingDir,
-        //              meets RIGHT neighbor's LEFT edge
-        const startRight = trimPt(
-            va, fwd, uy, -ux, ro, sN.right,
-            a => a.lo, a => -a.uy, a => a.ux
-        );
-
-        // ── End vertex (reference: computeEndCornerMiter) ────────────────────
-        // Left miter: ray from defaultLeft along incomingDir (same as fwd),
-        //             meets RIGHT neighbor's LEFT edge
-        const endLeft = trimPt(
-            vb, fwd, -uy, ux, lo, eN.right,
-            a => a.lo, a => -a.uy, a => a.ux
-        );
-        // Right miter: ray from defaultRight along incomingDir,
-        //              meets LEFT neighbor's RIGHT edge
-        const endRight = trimPt(
-            vb, fwd, uy, -ux, ro, eN.left,
-            a => a.ro, a => a.uy, a => -a.ux
-        );
+        if (sMiter.canApply) {
+            start = computeStartMiter(va, vb, halfT, sMiter);
+        }
+        if (eMiter.canApply) {
+            end = computeEndMiter(va, vb, halfT, eMiter);
+        }
 
         res.set(wall.id, {
-            start: { left: startLeft, right: startRight },
-            end: { left: endLeft, right: endRight },
-            startIsTee: sN.connectionCount >= 3,
-            endIsTee: eN.connectionCount >= 3,
+            start,
+            end,
+            startIsTee: sMiter.count >= 3,
+            endIsTee: eMiter.count >= 3,
         });
     }
 
