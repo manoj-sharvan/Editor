@@ -84,18 +84,20 @@ export const areaEngine = {
         const area = layer.areas[id];
         if (!area) return;
 
+        const updated = { ...area };
+
         if (updates.properties) {
-            area.properties = { ...area.properties, ...updates.properties };
+            updated.properties = { ...area.properties, ...updates.properties };
         }
         if (updates.ceiling_properties) {
-            area.ceiling_properties = {
+            updated.ceiling_properties = {
                 ...area.ceiling_properties,
                 ...updates.ceiling_properties,
                 material: { ...area.ceiling_properties.material, ...(updates.ceiling_properties.material || {}) }
             };
         }
         if (updates.floor_properties) {
-            area.floor_properties = {
+            updated.floor_properties = {
                 ...area.floor_properties,
                 ...updates.floor_properties,
                 material: { ...area.floor_properties.material, ...(updates.floor_properties.material || {}) }
@@ -103,6 +105,8 @@ export const areaEngine = {
         }
 
         const { properties, ceiling_properties, floor_properties, ...rest } = updates;
-        Object.assign(area, rest);
+        Object.assign(updated, rest);
+
+        layer.areas[id] = updated;
     },
 };

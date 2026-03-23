@@ -56,15 +56,32 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
 
     gfx.clear();
 
-    const fillColor = isSelected ? 0x00d4ff : parseInt((area.floor_properties.material.color || '#1a2a4a').replace('#', ''), 16);
+    const baseColorStr = area.floor_properties?.material?.color || '#1a2a4a';
+    const fillColor = parseInt(baseColorStr.replace('#', ''), 16);
     const strokeColor = isSelected ? 0x00d4ff : 0x2a4a6a;
-    const sw = 1 / zoom;
+    const sw = (isSelected ? 3 : 1) / zoom;
+    const isVisible = area.floor_properties?.isvisible ?? true;
 
     gfx.moveTo(innerPts[0].x, innerPts[0].y);
     for (let i = 1; i < innerPts.length; i++) gfx.lineTo(innerPts[i].x, innerPts[i].y);
     gfx.closePath();
-    
-    gfx.fill({ color: fillColor, alpha: isSelected ? 0.12 : 0.53 });
+
+    if (isVisible) {
+        gfx.fill({ color: fillColor, alpha: 0.53 });
+        if (isSelected) {
+            // Draw a faint blue selection overlay on top of the original color
+            gfx.fill({ color: 0x00d4ff, alpha: 0.2 });
+        }
+    } else {
+        if (isSelected) {
+            // If hidden but selected, show a faint blue bounding highlight
+            gfx.fill({ color: 0x00d4ff, alpha: 0.12 });
+        } else {
+            // Completely transparent when hidden and not selected
+            gfx.fill({ color: fillColor, alpha: 0 });
+        }
+    }
+
     gfx.stroke({ color: strokeColor, width: sw });
     return true;
 }
