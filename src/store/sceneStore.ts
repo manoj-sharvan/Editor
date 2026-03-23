@@ -50,6 +50,7 @@ interface SceneStore {
     updateMaterialOverride: (itemId: string, meshName: string, config: Partial<MaterialConfig>) => void;
 
     moveVertex: (id: string, x: number, y: number, silent?: boolean) => void;
+    moveVertices: (moves: Array<{id: string; x: number; y: number}>, silent?: boolean) => void;
     importProject: (project: Project) => void;
 
     // Transient cached adjacency map for 3D lines (avoids O(N^2) hook loops)
@@ -227,6 +228,27 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 if (f.vertices[id]) {
                     f.vertices[id].x = x;
                     f.vertices[id].y = y;
+                }
+            });
+        }
+    },
+
+    moveVertices: (moves, silent = false) => {
+        if (silent) {
+            const state = get();
+            const nextVertices = { ...state.activeLayer.vertices };
+            for (const m of moves) {
+                const prevV = nextVertices[m.id];
+                if (prevV) nextVertices[m.id] = { ...prevV, x: m.x, y: m.y };
+            }
+            set({ activeLayer: { ...state.activeLayer, vertices: nextVertices } });
+        } else {
+            get().mutate((f) => {
+                for (const m of moves) {
+                    if (f.vertices[m.id]) {
+                        f.vertices[m.id].x = m.x;
+                        f.vertices[m.id].y = m.y;
+                    }
                 }
             });
         }

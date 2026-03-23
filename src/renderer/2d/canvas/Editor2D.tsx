@@ -69,6 +69,7 @@ export const Editor2D: React.FC = () => {
     const addWallSmart = useSceneStore(s => s.addWallSmart);
     const mutate = useSceneStore(s => s.mutate);
     const moveVertex = useSceneStore(s => s.moveVertex);
+    const moveVertices = useSceneStore(s => s.moveVertices);
     const addHole = useSceneStore(s => s.addHole);
     const addItem = useSceneStore(s => s.addItem);
 
@@ -233,6 +234,12 @@ export const Editor2D: React.FC = () => {
                 case 'COMMIT_VERTEX_MOVE':
                     moveVertex(data.payload.id, data.payload.x, data.payload.y, !data.payload.done);
                     break;
+
+                case 'COMMIT_LINE_MOVE': {
+                    const { vertexMoves, done } = data.payload;
+                    moveVertices(vertexMoves, !done);
+                    break;
+                }
 
                 case 'CANCEL_DRAW':
                     // Worker signals right-click cancel — switch to select tool

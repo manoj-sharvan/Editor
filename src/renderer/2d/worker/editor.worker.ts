@@ -910,32 +910,162 @@ class EditorWorker {
         if (this.dragState?.type === 'vertex') {
             const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
-            const pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
+            let pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
 
-            // Optimization for stress testing huge amounts of lines
-            const snapRadius = 100 / this.ui.zoom;
-            const nearWalls = this.spatialIdx.wallsInBox(
-                pos.x - snapRadius, pos.y - snapRadius,
-                pos.x + snapRadius, pos.y + snapRadius,
-                this.activeLayer
-            );
+            // ── Snap-to-origin: if dragged back near original position, snap exactly ──
+            const ORIGIN_SNAP = 15 / this.ui.zoom;
+            const distToOrigin = Math.hypot(pos.x - this.dragState.origPos.x, pos.y - this.dragState.origPos.y);
+            if (distToOrigin < ORIGIN_SNAP) {
+                pos.x = this.dragState.origPos.x;
+                pos.y = this.dragState.origPos.y;
+            } else {
+                // Only apply other snapping if not snapping to origin
+                const snapRadius = 100 / this.ui.zoom;
+                const nearWalls = this.spatialIdx.wallsInBox(
+                    pos.x - snapRadius, pos.y - snapRadius,
+                    pos.x + snapRadius, pos.y + snapRadius,
+                    this.activeLayer
+                );
+                const snapMagnetic = true;
+                const snp = snapPoint(pos, this.activeLayer, 100,
+                    this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
+                pos.x = snp.x;
+                pos.y = snp.y;
+            }
 
-            const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
-            const snp = snapPoint(pos, this.activeLayer, 100,
-                this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
             // Optimistically update local vertex so preview redraws immediately
             this.activeLayer.vertices[this.dragState.id] = {
                 ...this.activeLayer.vertices[this.dragState.id],
-                x: snp.x, y: snp.y
+                x: pos.x, y: pos.y
             };
+            // Recompute joins so wall corners/miters are correct during drag
+            this.activeJoins = computeJoins(
+                this.activeLayer.lines,
+                this.activeLayer.vertices
+            );
+            this.recomputeComponentCenters();
             self.postMessage({
                 type: 'COMMIT_VERTEX_MOVE',
-                payload: { id: this.dragState.id, x: snp.x, y: snp.y, done: false }
+                payload: { id: this.dragState.id, x: pos.x, y: pos.y, done: false }
             });
             this.redrawVertex(this.dragState.id);
             // Redraw adjacent lines (joins may shift visually during drag)
             this.redrawWallsForVertex(this.dragState.id);
+            // Redraw areas that share this vertex so floor polygons track the move
+            this.redrawAreasForVertices([this.dragState.id]);
             this.renderOverlay();
+            this.app.render();
+            return;
+        }
+
+        // Line (wall) drag — move both vertices together
+        if (this.dragState?.type === 'line') {
+            let dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            let dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+
+            // ── Snap-to-origin: if total movement is tiny, snap back to start ──
+            const ORIGIN_SNAP = 15 / this.ui.zoom;
+            const moveDist = Math.hypot(dx, dy);
+            if (moveDist < ORIGIN_SNAP) {
+                dx = 0;
+                dy = 0;
+            } else {
+                // ── Shift-key constraint: perpendicular to wall direction only ──
+                if (e.shiftKey) {
+                    const wall = this.activeLayer.lines[this.dragState.id];
+                    if (wall) {
+                        const v0 = this.dragState.origPositions.get(wall.vertices[0]);
+                        const v1 = this.dragState.origPositions.get(wall.vertices[1]);
+                        if (v0 && v1) {
+                            const isHorizontal = Math.abs(v1.x - v0.x) > Math.abs(v1.y - v0.y);
+                            if (isHorizontal) dx = 0; else dy = 0;
+                        }
+                    }
+                } else {
+                    // ── Alignment snapping to connected neighbors ──
+                    const wall = this.activeLayer.lines[this.dragState.id];
+                    let snappedDx: number | null = null;
+                    let snappedDy: number | null = null;
+                    const ALIGNMENT_THRESHOLD = 15;
+
+                    if (wall) {
+                        for (const vId of wall.vertices) {
+                            const origV = this.dragState.origPositions.get(vId);
+                            if (!origV) continue;
+                            const targetX = origV.x + dx;
+                            const targetY = origV.y + dy;
+
+                            // Find connected walls' neighbor vertices
+                            const r = 400;
+                            const candidates = this.spatialIdx.wallsInBox(
+                                origV.x - r, origV.y - r, origV.x + r, origV.y + r, this.activeLayer);
+                            for (const cw of candidates) {
+                                if ((cw as any).id === this.dragState.id) continue;
+                                if (!(cw as any).vertices?.includes(vId)) continue;
+                                const neighborId = (cw as any).vertices.find((id: string) => id !== vId);
+                                const neighbor = this.activeLayer.vertices[neighborId];
+                                if (neighbor) {
+                                    if (Math.abs(neighbor.x - targetX) < ALIGNMENT_THRESHOLD) snappedDx = neighbor.x - origV.x;
+                                    if (Math.abs(neighbor.y - targetY) < ALIGNMENT_THRESHOLD) snappedDy = neighbor.y - origV.y;
+                                }
+                            }
+                        }
+                    }
+
+                    if (snappedDx !== null) dx = snappedDx;
+                    if (snappedDy !== null) dy = snappedDy;
+
+                    // ── Angle snapping when no alignment snap ──
+                    if (snappedDx === null && snappedDy === null) {
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist > 10) {
+                            const angle = (Math.atan2(Math.abs(dy), Math.abs(dx)) * 180) / Math.PI;
+                            const SNAP_THRESHOLD = 20;
+                            if (angle < SNAP_THRESHOLD) dy = 0;
+                            else if (angle > 90 - SNAP_THRESHOLD) dx = 0;
+                        }
+                    }
+                }
+            }
+
+            // Apply delta to both vertices optimistically
+            const vertexMoves: Array<{id: string; x: number; y: number}> = [];
+            const movedVertIds: string[] = [];
+            for (const vId of this.dragState.vertexIds) {
+                const orig = this.dragState.origPositions.get(vId);
+                if (!orig) continue;
+                const nx = orig.x + dx;
+                const ny = orig.y + dy;
+                this.activeLayer.vertices[vId] = {
+                    ...this.activeLayer.vertices[vId],
+                    x: nx, y: ny
+                };
+                vertexMoves.push({ id: vId, x: nx, y: ny });
+                movedVertIds.push(vId);
+            }
+
+            // Recompute joins so wall corners/miters are correct during drag
+            this.activeJoins = computeJoins(
+                this.activeLayer.lines,
+                this.activeLayer.vertices
+            );
+            this.recomputeComponentCenters();
+
+            // Notify main thread (silent move during drag)
+            self.postMessage({
+                type: 'COMMIT_LINE_MOVE',
+                payload: { vertexMoves, done: false }
+            });
+
+            // Redraw the dragged wall, its vertices, adjacent walls, and affected areas
+            this.redrawWall(this.dragState.id);
+            for (const vid of movedVertIds) {
+                this.redrawVertex(vid);
+                this.redrawWallsForVertex(vid);
+            }
+            this.redrawAreasForVertices(movedVertIds);
+            this.renderOverlay();
+            this.app.render();
             return;
         }
 
@@ -1148,6 +1278,22 @@ class EditorWorker {
                         startX: e.clientX, startY: e.clientY,
                         origPos: { x: v.x, y: v.y }
                     };
+                } else if (hit.type === 'wall') {
+                    // Start line drag — store original positions of both vertices
+                    const wall = this.activeLayer.lines[hit.id];
+                    if (wall) {
+                        const origPositions = new Map<string, {x: number; y: number}>();
+                        for (const vid of wall.vertices) {
+                            const v = this.activeLayer.vertices[vid];
+                            if (v) origPositions.set(vid, { x: v.x, y: v.y });
+                        }
+                        this.dragState = {
+                            type: 'line', id: hit.id,
+                            startX: e.clientX, startY: e.clientY,
+                            vertexIds: [...wall.vertices],
+                            origPositions
+                        };
+                    }
                 }
             } else {
                 self.postMessage({ type: 'CLEAR_SELECTION' });
@@ -1197,14 +1343,104 @@ class EditorWorker {
         if (this.dragState?.type === 'vertex') {
             const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
-            const pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
-            const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
-            const snp = snapPoint(pos, this.activeLayer, 100,
-                this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, undefined, snapMagnetic);
-            self.postMessage({
-                type: 'COMMIT_VERTEX_MOVE',
-                payload: { id: this.dragState.id, x: snp.x, y: snp.y, done: true }
-            });
+            let pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
+
+            // Snap-to-origin check
+            const ORIGIN_SNAP = 15 / this.ui.zoom;
+            const distToOrigin = Math.hypot(pos.x - this.dragState.origPos.x, pos.y - this.dragState.origPos.y);
+            if (distToOrigin < ORIGIN_SNAP) {
+                pos.x = this.dragState.origPos.x;
+                pos.y = this.dragState.origPos.y;
+            } else {
+                const snapMagnetic = true;
+                const snp = snapPoint(pos, this.activeLayer, 100,
+                    this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, undefined, snapMagnetic);
+                pos.x = snp.x;
+                pos.y = snp.y;
+            }
+
+            // Only commit to history if position actually changed
+            const noChange = pos.x === this.dragState.origPos.x && pos.y === this.dragState.origPos.y;
+            if (!noChange) {
+                self.postMessage({
+                    type: 'COMMIT_VERTEX_MOVE',
+                    payload: { id: this.dragState.id, x: pos.x, y: pos.y, done: true }
+                });
+            }
+        } else if (this.dragState?.type === 'line') {
+            // Re-compute final delta with same logic as drag move
+            let dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            let dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+
+            // Snap-to-origin
+            const ORIGIN_SNAP = 15 / this.ui.zoom;
+            if (Math.hypot(dx, dy) < ORIGIN_SNAP) {
+                dx = 0;
+                dy = 0;
+            } else if (e.shiftKey) {
+                const wall = this.activeLayer.lines[this.dragState.id];
+                if (wall) {
+                    const v0 = this.dragState.origPositions.get(wall.vertices[0]);
+                    const v1 = this.dragState.origPositions.get(wall.vertices[1]);
+                    if (v0 && v1) {
+                        const isHorizontal = Math.abs(v1.x - v0.x) > Math.abs(v1.y - v0.y);
+                        if (isHorizontal) dx = 0; else dy = 0;
+                    }
+                }
+            } else {
+                // Alignment snapping
+                const wall = this.activeLayer.lines[this.dragState.id];
+                let snappedDx: number | null = null;
+                let snappedDy: number | null = null;
+                const ALIGNMENT_THRESHOLD = 15;
+                if (wall) {
+                    for (const vId of wall.vertices) {
+                        const origV = this.dragState.origPositions.get(vId);
+                        if (!origV) continue;
+                        const targetX = origV.x + dx;
+                        const targetY = origV.y + dy;
+                        const r = 400;
+                        const candidates = this.spatialIdx.wallsInBox(
+                            origV.x - r, origV.y - r, origV.x + r, origV.y + r, this.activeLayer);
+                        for (const cw of candidates) {
+                            if ((cw as any).id === this.dragState.id) continue;
+                            if (!(cw as any).vertices?.includes(vId)) continue;
+                            const neighborId = (cw as any).vertices.find((id: string) => id !== vId);
+                            const neighbor = this.activeLayer.vertices[neighborId];
+                            if (neighbor) {
+                                if (Math.abs(neighbor.x - targetX) < ALIGNMENT_THRESHOLD) snappedDx = neighbor.x - origV.x;
+                                if (Math.abs(neighbor.y - targetY) < ALIGNMENT_THRESHOLD) snappedDy = neighbor.y - origV.y;
+                            }
+                        }
+                    }
+                }
+                if (snappedDx !== null) dx = snappedDx;
+                if (snappedDy !== null) dy = snappedDy;
+                if (snappedDx === null && snappedDy === null) {
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist > 10) {
+                        const angle = (Math.atan2(Math.abs(dy), Math.abs(dx)) * 180) / Math.PI;
+                        const SNAP_THRESHOLD = 20;
+                        if (angle < SNAP_THRESHOLD) dy = 0;
+                        else if (angle > 90 - SNAP_THRESHOLD) dx = 0;
+                    }
+                }
+            }
+
+            // Only commit to history if there was actual movement
+            const noChange = dx === 0 && dy === 0;
+            if (!noChange) {
+                const vertexMoves: Array<{id: string; x: number; y: number}> = [];
+                for (const vId of this.dragState.vertexIds) {
+                    const orig = this.dragState.origPositions.get(vId);
+                    if (!orig) continue;
+                    vertexMoves.push({ id: vId, x: orig.x + dx, y: orig.y + dy });
+                }
+                self.postMessage({
+                    type: 'COMMIT_LINE_MOVE',
+                    payload: { vertexMoves, done: true }
+                });
+            }
         }
         this.dragState = null;
         this.syncUIToMain(true); // Always force sync on drag end
@@ -1425,6 +1661,17 @@ class EditorWorker {
         // Vertices (also redraw lines adjacent to moved vertices)
         Object.keys(patch.vertices ?? {}).forEach(id => this.redrawVertex(id));
         patch.removed?.vertices?.forEach(id => this.destroyVertex(id));
+
+        // When vertices move, redraw areas whose polygons reference those vertices
+        // (area data objects haven't changed, but their visual shape has)
+        if (patch.vertices) {
+            const changedVertIds = new Set(Object.keys(patch.vertices));
+            for (const [areaId, area] of Object.entries<any>(this.activeLayer.areas)) {
+                if (area.vertices?.some((vid: string) => changedVertIds.has(vid))) {
+                    this.queueRedrawArea(areaId);
+                }
+            }
+        }
 
         // Areas
         Object.keys(patch.areas ?? {}).forEach(id => {
@@ -1760,6 +2007,17 @@ class EditorWorker {
             v.x - r, v.y - r, v.x + r, v.y + r, this.activeLayer);
         for (const wall of candidates) {
             if ((wall as any).vertices?.includes(vertId)) this.redrawWall((wall as any).id);
+        }
+    }
+
+    // Helper: redraw areas that reference any of the given vertex IDs.
+    // Called during vertex/line drag so floor/ceiling polygons track the move.
+    private redrawAreasForVertices(vertIds: string[]) {
+        const vertSet = new Set(vertIds);
+        for (const [areaId, area] of Object.entries<any>(this.activeLayer.areas)) {
+            if (area.vertices?.some((vid: string) => vertSet.has(vid))) {
+                this.redrawArea(areaId);
+            }
         }
     }
 

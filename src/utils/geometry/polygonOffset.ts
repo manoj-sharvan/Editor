@@ -179,10 +179,24 @@ export const calculateInnerPolygonPointsWithIndividualThicknesses = (
 
       const u = (dx * dir1.y - dy * dir1.x) / det;
 
-      innerPoints.push({
-        x: p2_offset.x + u * dir2.x,
-        y: p2_offset.y + u * dir2.y
-      });
+      const ix = p2_offset.x + u * dir2.x;
+      const iy = p2_offset.y + u * dir2.y;
+
+      // Clamp: if the intersection is too far from the vertex, the polygon
+      // is severely non-convex and the intersection is invalid.  Fall back
+      // to a simple perpendicular offset to avoid self-intersecting fills.
+      const maxOffset = Math.max(prevEdgeThickness, currEdgeThickness) * 5;
+      const distFromVertex = Math.hypot(ix - curr.x, iy - curr.y);
+
+      if (distFromVertex > maxOffset) {
+        const avgThick = (prevEdgeThickness + currEdgeThickness) / 2;
+        innerPoints.push({
+          x: curr.x + perp1.x * avgThick,
+          y: curr.y + perp1.y * avgThick
+        });
+      } else {
+        innerPoints.push({ x: ix, y: iy });
+      }
     }
   }
 
