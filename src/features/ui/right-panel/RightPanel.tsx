@@ -1,14 +1,14 @@
 import React from 'react';
-import { useUIStore } from '../../store/uiStore';
-import { useSceneStore } from '../../store/sceneStore';
+import { useUIStore } from '../../../store/uiStore';
+import { useSceneStore } from '../../../store/sceneStore';
 import { ChevronRight, ChevronLeft } from 'lucide-react';
 
-import { lt, dk } from './right-panel/theme';
-import { getSharedStyles } from './right-panel/SharedStyles';
-import { SelectionPropertiesSection } from './right-panel/SelectionPropertiesSection';
-import { FloorsSection } from './right-panel/FloorsSection';
-import { DefaultDesignSection } from './right-panel/DefaultDesignSection';
-import { ViewSettingsSection } from './right-panel/ViewSettingsSection';
+import { lt, dk } from './theme';
+import { getSharedStyles } from './SharedStyles';
+import { SelectionPropertiesSection } from './SelectionPropertiesSection';
+import { FloorsSection } from './FloorsSection';
+import { DefaultDesignSection } from './DefaultDesignSection';
+import { ViewSettingsSection } from './ViewSettingsSection';
 
 export const RightPanel: React.FC = () => {
     const appTheme = useUIStore(s => s.theme);

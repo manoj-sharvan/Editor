@@ -66,8 +66,8 @@ async function initiateAsyncLoad(texture: THREE.Texture, url: string, idbKey: st
         }
 
         // B. Fetch from Network
-        const basePath = import.meta.env.VITE_API_BASE_URL || '';
-        const apiKey = import.meta.env.VITE_API_KEY || '';
+        const basePath = import.meta.env.VITE_BLOB_BASE_URL || '';
+        const apiKey = import.meta.env.VITE_BLOB_KEY || '';
         const base = basePath.endsWith('/') ? basePath : `${basePath}/`;
 
         let fullUrl = url;

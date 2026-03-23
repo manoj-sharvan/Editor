@@ -9,9 +9,9 @@ import plannerDarkTheme from './theme/plannerDarkTheme';
 const Scene3D = lazy(() => import('./renderer/3d/scene/Scene3D').then(m => ({ default: m.Scene3D })));
 
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
-import { Toolbar } from './features/ui/Toolbar';
+import { Toolbar } from './features/ui/left-panel/Toolbar';
 import { TopBar } from './features/ui/TopBar';
-import { RightPanel } from './features/ui/RightPanel';
+import { RightPanel } from './features/ui/right-panel/RightPanel';
 import { CanvasControls } from './features/ui/CanvasControls';
 import { StatusBar } from './features/ui/StatusBar';
 

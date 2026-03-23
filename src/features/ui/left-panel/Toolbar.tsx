@@ -1,0 +1,377 @@
+import React, { useState } from 'react';
+import { Box, Typography, Tooltip, IconButton, useTheme } from '@mui/material';
+import {
+    ChevronRight as ChevronRightIcon,
+    ChevronLeft as ChevronLeftIcon,
+    Build as BuildIcon,
+    AutoAwesome as AutoAwesomeIcon,
+    CameraAlt as CameraAltIcon,
+    HelpOutline as HelpOutlineIcon,
+    FileDownload as FileDownloadIcon,
+} from '@mui/icons-material';
+
+import {
+    EditFurnishIcon,
+    EditFloorPlanIcon, VastuIcon, RupeeIcon
+} from '../../../assets/icons/ZlendoIcons';
+
+import { useUIStore } from '../../../store/uiStore';
+import { BuildToolsContent } from './buildTools/BuildToolsContent';
+import { ToolbarPopover } from './ToolbarPopover';
+import { ModelsPanel } from './models';
+
+// ============================================
+
+// ============================================
+// Main Toolbar Component
+// ============================================
+
+export const Toolbar: React.FC = () => {
+    const theme = useTheme();
+    const activeTool = useUIStore((s) => s.tool);
+    const setTool = useUIStore((s) => s.setTool);
+    const isDark = useUIStore((s) => s.theme) === 'dark';
+
+    const [isToolbarOpen, setIsToolbarOpen] = useState(true);
+    const [activePopoverId, setActivePopoverId] = useState<string | null>(null);
+
+    const handleToolClick = (toolId: string) => {
+        if (activePopoverId === toolId) {
+            setActivePopoverId(null);
+            setTool('select');
+        } else {
+            setActivePopoverId(toolId);
+            if (toolId === 'build') setTool('select');
+            if (toolId === 'layer-plan') setTool('measure');
+            if (toolId === 'models') setTool('item');
+        }
+    };
+
+    const toolsConfig = [
+        {
+            id: 'build',
+            icon: <BuildIcon />,
+            title: "Build",
+            handleFunction: () => handleToolClick('build'),
+            isActive: activePopoverId === 'build' || activeTool === 'wall' || activeTool === 'area' || activeTool === 'door' || activeTool === 'window',
+        },
+        {
+            id: 'layer-plan',
+            icon: <EditFloorPlanIcon />,
+            title: "Layer Plan",
+            handleFunction: () => handleToolClick('layer-plan'),
+            isActive: activePopoverId === 'layer-plan' || activeTool === 'measure',
+        },
+        {
+            id: 'models',
+            icon: <EditFurnishIcon />,
+            title: "Models",
+            handleFunction: () => handleToolClick('models'),
+            isActive: activePopoverId === 'models' || activeTool === 'item',
+        },
+        {
+            id: 'ai-inspiration',
+            icon: <AutoAwesomeIcon />,
+            title: "AI Inspiration",
+            handleFunction: () => handleToolClick('ai-inspiration'),
+            isActive: activePopoverId === 'ai-inspiration',
+        },
+        {
+            id: 'render',
+            icon: <CameraAltIcon />,
+            title: "Render",
+            handleFunction: () => handleToolClick('render'),
+            isActive: activePopoverId === 'render',
+        },
+        {
+            id: 'vastu',
+            icon: <VastuIcon />,
+            title: "Vastu",
+            handleFunction: () => handleToolClick('vastu'),
+            isActive: activePopoverId === 'vastu',
+        },
+        {
+            id: 'cost',
+            icon: <RupeeIcon />,
+            title: "Cost",
+            handleFunction: () => handleToolClick('cost'),
+            isActive: activePopoverId === 'cost',
+        },
+        {
+            id: 'export-plan',
+            icon: <FileDownloadIcon sx={{ fontSize: 'inherit' }} />,
+            title: "Export Plan",
+            handleFunction: () => handleToolClick('export-plan'),
+            isActive: activePopoverId === 'export-plan',
+        },
+    ];
+
+    const renderToolButton = (tool: typeof toolsConfig[0]) => {
+        const isActive = tool.isActive;
+        const isDisabled = (tool as any).disabled;
+
+        return (
+            <Box
+                key={tool.id}
+                sx={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 0.5,
+                    width: '100%',
+                    position: 'relative',
+                    transition: 'all 0.25s ease',
+                    py: { xs: 0.3, sm: 0.4, md: 0.5 },
+                    opacity: isDisabled ? 0.5 : 1,
+                    flexShrink: 0,
+                    '&:hover': {
+                        transform: isDisabled ? 'none' : 'scale(1.02)',
+                    },
+                }}
+            >
+                {/* Active indicator line */}
+                {isActive && (
+                    <Box
+                        sx={{
+                            position: 'absolute',
+                            left: 0,
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            width: '3px',
+                            height: '70%',
+                            background: theme.palette.primary.main,
+                            borderRadius: '0 3px 3px 0',
+                        }}
+                    />
+                )}
+
+                <Tooltip title={tool.title} placement="right" arrow disableInteractive>
+                    <Box
+                        onClick={isDisabled ? undefined : tool.handleFunction}
+                        sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: { xs: 24, sm: 26, md: 28 },
+                            height: { xs: 24, sm: 26, md: 28 },
+                            borderRadius: '8px',
+                            cursor: isDisabled ? 'not-allowed' : 'pointer',
+                            transition: 'all 0.2s ease',
+                            backgroundColor: isActive
+                                ? `${theme.palette.primary.main}15`
+                                : 'transparent',
+                            color: theme.palette.primary.main, // Primary color for all icons
+                            '&:hover': {
+                                backgroundColor: isDisabled
+                                    ? 'transparent'
+                                    : `${theme.palette.primary.main}10`,
+                                color: isDisabled
+                                    ? theme.palette.primary.main
+                                    : theme.palette.primary.main,
+                            },
+                            '& svg': {
+                                width: { xs: '16px', sm: '18px', md: '20px' },
+                                height: { xs: '16px', sm: '18px', md: '20px' },
+                                fill: 'currentColor',
+                                color: 'currentColor',
+                            },
+                        }}
+                    >
+                        {tool.icon}
+                    </Box>
+                </Tooltip>
+
+                <Typography
+                    variant="caption"
+                    sx={{
+                        fontSize: { xs: '0.5rem', sm: '0.55rem', md: '0.6rem' },
+                        fontWeight: isActive ? 600 : 500,
+                        textAlign: 'center',
+                        color: theme.palette.primary.main, // Primary color for all labels
+                        lineHeight: 1.1,
+                        maxWidth: '100%',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                    }}
+                >
+                    {tool.title}
+                </Typography>
+            </Box>
+        );
+    };
+
+    return (
+        <>
+            {/* Left Sidebar - Full Height, Reduced Width, Background Blur */}
+            <Box
+                sx={{
+                    position: "absolute",
+                    zIndex: 101,
+                    left: isToolbarOpen ? 0 : { xs: "-48px", sm: "-52px", md: "-56px" },
+                    top: { xs: "56px", sm: "60px", md: "64px" },
+                    bottom: { xs: "60px", sm: "70px", md: "80px" },
+                    width: { xs: "52px", sm: "56px", md: "60px" },
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    backgroundColor: isDark ? 'rgba(10, 17, 32, 0.96)' : 'rgba(255, 255, 255, 0.9)',
+                    backdropFilter: "blur(16px)",
+                    WebkitBackdropFilter: "blur(16px)",
+                    borderRight: isDark ? '1px solid rgba(0, 229, 255, 0.1)' : '1px solid rgba(0, 0, 0, 0.06)',
+                    boxShadow: isDark ? '2px 0 12px rgba(0, 0, 0, 0.4)' : '2px 0 12px rgba(0, 0, 0, 0.04)',
+                    borderRadius: {
+                        xs: "0 12px 12px 0",
+                        sm: "0 14px 14px 0",
+                        md: "0 16px 16px 0"
+                    },
+                    py: { xs: 0.75, sm: 1, md: 1.25 },
+                    transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+                }}
+            >
+                {/* Top Section - Main Tools */}
+                <Box
+                    sx={{
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        width: "100%",
+                        gap: 0,
+                    }}
+                >
+                    {toolsConfig.map(renderToolButton)}
+                </Box>
+
+                {/* Toggle Button - Open/Close */}
+                <Box
+                    onClick={() => setIsToolbarOpen(!isToolbarOpen)}
+                    sx={{
+                        position: "absolute",
+                        right: { xs: "-17px", sm: "-19px", md: "-21px" },
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        width: { xs: "16px", sm: "18px", md: "20px" },
+                        height: { xs: "30px", sm: "34px", md: "38px" },
+                        display: activePopoverId ? "none" : "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: isDark ? 'rgba(14, 22, 33, 0.9)' : 'rgba(255, 255, 255, 0.34)',
+                        borderRadius: "0 20px 20px 0",
+                        boxShadow: "2px 0 8px rgba(0, 0, 0, 0.08)",
+                        cursor: "pointer",
+                        transition: "all 0.2s ease",
+                        border: isDark ? '1px solid rgba(0, 229, 255, 0.1)' : '1px solid rgba(0, 0, 0, 0.06)',
+                        borderLeft: "none",
+                        zIndex: 102,
+                        "&:hover": {
+                            backgroundColor: theme.palette.primary.main,
+                            color: "white",
+                            "& svg": { color: "white" },
+                        },
+                        "& svg": {
+                            fontSize: { xs: "14px", sm: "16px", md: "18px" },
+                            color: theme.palette.text.secondary,
+                            transition: "all 0.2s ease",
+                        },
+                    }}
+                >
+                    {isToolbarOpen ? <ChevronLeftIcon /> : <ChevronRightIcon />}
+                </Box>
+
+                {/* Bottom Section - Guide Icon & AI Sparkles */}
+                <Box
+                    sx={{
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        width: "100%",
+                        pb: 1,
+                    }}
+                >
+                    <Box
+                        sx={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 0.3,
+                            width: '100%',
+                            py: { xs: 0.5, sm: 0.75, md: 1 },
+                        }}
+                    >
+                        <Tooltip title="Help & Shortcuts" placement="right" arrow disableInteractive>
+                            <IconButton
+                                sx={{
+                                    width: 40,
+                                    height: 40,
+                                    color: theme.palette.primary.main,
+                                    backgroundColor: "transparent",
+                                    "&:hover": { backgroundColor: "transparent" },
+                                }}
+                            >
+                                <HelpOutlineIcon />
+                            </IconButton>
+                        </Tooltip>
+                        <Typography
+                            variant="caption"
+                            sx={{
+                                fontSize: { xs: '0.5rem', sm: '0.55rem', md: '0.6rem' },
+                                fontWeight: 500,
+                                textAlign: 'center',
+                                color: theme.palette.primary.main,
+                                lineHeight: 1.1,
+                            }}
+                        >
+                            Guide
+                        </Typography>
+
+                        {/* AI Assistant Chatbot Floating Button Equivalent */}
+                        <Box sx={{ mt: 1.5 }}>
+                            <Tooltip title="AI Assistant" placement="right" arrow disableInteractive>
+                                <IconButton
+                                    sx={{
+                                        width: 44,
+                                        height: 44,
+                                        backgroundColor: theme.palette.primary.main,
+                                        color: "white",
+                                        boxShadow: `0 4px 14px ${theme.palette.primary.main}40`,
+                                        "&:hover": {
+                                            backgroundColor: theme.palette.primary.dark,
+                                        },
+                                        "& svg": {
+                                            width: 24, height: 24
+                                        }
+                                    }}
+                                >
+                                    <AutoAwesomeIcon />
+                                </IconButton>
+                            </Tooltip>
+                        </Box>
+                    </Box>
+                </Box>
+            </Box>
+
+            {/* Dynamic Toolbar Popover Overlay */}
+            <ToolbarPopover
+                isOpen={Boolean(activePopoverId)}
+                title={toolsConfig.find(t => t.id === activePopoverId)?.title || "Options"}
+                onClose={() => setActivePopoverId(null)}
+                isToolbarOpen={isToolbarOpen}
+               
+                width={activePopoverId === 'models' ? { xs: '90vw', sm: '80vw', md: 850 } : undefined}
+            >
+                {/* Dynamically render content based on activePopoverId */}
+                {activePopoverId === 'build' && <BuildToolsContent onClose={() => setActivePopoverId(null)} />}
+                {activePopoverId === 'models' && <ModelsPanel />}
+                {activePopoverId === 'layer-plan' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Manage your layer plans here.</Typography></Box>}
+                {activePopoverId === 'ai-inspiration' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">AI Inspiration coming soon!</Typography></Box>}
+                {activePopoverId === 'render' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Render options coming soon!</Typography></Box>}
+                {activePopoverId === 'vastu' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Vastu analysis module.</Typography></Box>}
+                {activePopoverId === 'cost' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Real-time cost estimation.</Typography></Box>}
+                {activePopoverId === 'export-plan' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Export plan formats.</Typography></Box>}
+            </ToolbarPopover>
+        </>
+    );
+};
