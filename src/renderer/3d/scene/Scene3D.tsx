@@ -12,6 +12,7 @@ import {
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import { useShallow } from 'zustand/react/shallow';
+import { disposeGeometryWorker } from '../worker/SceneManager3D';
 
 import { Wall3D } from '../components/Wall3D';
 import { Area3D } from '../components/Area3D';
@@ -66,10 +67,12 @@ const BgTransition: React.FC<{ dayColor: string; nightColor: string; lightingMod
     const tRef = useRef(lightingMode === 'night' ? 1 : 0);
 
     useFrame((_, delta) => {
+        // Sky mesh controls scene.background = null when active.
+        // BgTransition only sets a solid color — LightingManager overrides it
+        // with null when sky is visible, so order doesn't matter.
         const target = lightingMode === 'night' ? 1 : 0;
         const t = THREE.MathUtils.lerp(tRef.current, target, Math.min(1, 3.0 * delta));
         tRef.current = t;
-
         _dayColor.set(dayColor);
         _nightColor.set(nightColor);
         _currentBg.lerpColors(_dayColor, _nightColor, t);
@@ -152,7 +155,7 @@ export const Scene3D: React.FC = () => {
 
     // Light Theme specific colors
     const nightBg = '#0b1020';
-    const dayBg = theme === 'dark' ? '#080c18' : '#f8fafc'; // Matches --bg-deep
+    const dayBg = theme === 'dark' ? '#080c18' : '#ffffff'; // Matches --bg-deep
     const bgColor = lightingMode === 'night' ? nightBg : dayBg;
 
     const [isLightTransitioning, setIsLightTransitioning] = useState(false);
@@ -160,8 +163,8 @@ export const Scene3D: React.FC = () => {
         setIsLightTransitioning(transitioning);
     }, []);
 
-    const gridMajor = theme === 'dark' ? '#003344' : '#cbd5e0';
-    const gridMinor = theme === 'dark' ? '#1a2a3a' : '#f1f5f9';
+    const gridMajor = theme === 'dark' ? '#003344' : '#e2e6eb';
+    const gridMinor = theme === 'dark' ? '#1a2a3a' : '#d4dade';
 
     const isLow = performanceMode === 'LOW';
     const isEditMode = interactionMode3D === 'EDIT';
@@ -185,6 +188,11 @@ export const Scene3D: React.FC = () => {
         cameraRef.current.fov = interactionMode3D === 'WALK' ? 60 : 50;
         cameraRef.current.updateProjectionMatrix();
     }, [interactionMode3D]);
+
+    // Cleanup geometry worker when Scene3D unmounts
+    useEffect(() => {
+        return () => { disposeGeometryWorker(); };
+    }, []);
 
     const handleClearClick = useCallback((e: any) => {
         e.stopPropagation();
@@ -253,8 +261,7 @@ export const Scene3D: React.FC = () => {
                     ref={orbitRef}
                     makeDefault
                     enabled={interactionMode3D === 'EDIT' || interactionMode3D === 'RENDER'}
-                    enableDamping
-                    dampingFactor={0.06}
+                    enableDamping={false}
                 />
 
                 <Player3D
