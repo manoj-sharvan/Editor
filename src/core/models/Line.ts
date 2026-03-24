@@ -15,6 +15,9 @@ export interface LineProperties extends Record<string, any> {
     thickness: { length: number };
     bearingType: boolean;
     alignment: 'center' | 'left' | 'right';
+    /** Perpendicular shift (scene units, along CCW normal) applied at render time.
+     *  Keeps the wall body fixed when alignment changes — no vertex movement. */
+    lineOffset?: number;
     color: string;
 }
 

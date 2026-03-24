@@ -204,7 +204,7 @@ export function addWallWithIntersections(
         return id;
     };
     startId = resolveVertex(startId);
-    endId   = resolveVertex(endId);
+    endId = resolveVertex(endId);
 
     const vStart = layer.vertices[startId], vEnd = layer.vertices[endId];
     if (!vStart || !vEnd || startId === endId || dist2(vStart, vEnd) < 2) return;
@@ -327,23 +327,64 @@ export function addWallWithIntersections(
 }
 
 export function lOff(w: Line) {
-    if (w.properties.alignment === 'left') return w.properties.thickness.length;
-    if (w.properties.alignment === 'right') return 0;
-    return w.properties.thickness.length / 2;
+    const base = w.properties.alignment === 'left' ? w.properties.thickness.length
+        : w.properties.alignment === 'right' ? 0
+            : w.properties.thickness.length / 2;
+    return base + (w.properties.lineOffset ?? 0);
 }
 
 export function rOff(w: Line) {
-    if (w.properties.alignment === 'left') return 0;
-    if (w.properties.alignment === 'right') return w.properties.thickness.length;
-    return w.properties.thickness.length / 2;
+    const base = w.properties.alignment === 'left' ? 0
+        : w.properties.alignment === 'right' ? w.properties.thickness.length
+            : w.properties.thickness.length / 2;
+    return base - (w.properties.lineOffset ?? 0);
 }
+
+/** Returns the 6 key face-anchor positions for a wall.
+ *  These are NOT topology vertices — they are computed from lOff/rOff + lineOffset
+ *  and represent the actual rendered face positions used for display and snapping. */
+export function getFaceAnchors(w: Line, vertices: Record<string, { x: number; y: number }>) {
+    const va = vertices[w.vertices[0]], vb = vertices[w.vertices[1]];
+    if (!va || !vb) return null;
+    const dx = vb.x - va.x, dy = vb.y - va.y;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len < 1) return null;
+    const nx = -dy / len, ny = dx / len;
+    const lo = lOff(w), ro = rOff(w);
+    return {
+        refStart: { x: va.x, y: va.y },
+        refEnd: { x: vb.x, y: vb.y },
+        leftStart: { x: va.x + nx * lo, y: va.y + ny * lo },
+        leftEnd: { x: vb.x + nx * lo, y: vb.y + ny * lo },
+        rightStart: { x: va.x - nx * ro, y: va.y - ny * ro },
+        rightEnd: { x: vb.x - nx * ro, y: vb.y - ny * ro },
+    };
+}
+
 
 export function computeJoins(
     lines: Record<string, Line>,
     vertices: Record<string, Vertex>
-): Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt } }> {
-    const res = new Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt } }>();
-    const MAX_MITER_RATIO = 10; // spike guard: max trim distance as multiple of offset
+): Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt }; startIsTee: boolean; endIsTee: boolean }> {
+    const res = new Map<string, { start: { left: Pt; right: Pt }; end: { left: Pt; right: Pt }; startIsTee: boolean; endIsTee: boolean }>();
+
+    // ── Direct port of reference helper functions ─────────────────────────────
+    const normalize = (v: Pt): Pt => {
+        const l = Math.sqrt(v.x * v.x + v.y * v.y);
+        if (l < 0.0001) return { x: 1, y: 0 };
+        return { x: v.x / l, y: v.y / l };
+    };
+    const leftNormal = (d: Pt): Pt => ({ x: -d.y, y: d.x });
+    const rightNormal = (d: Pt): Pt => ({ x: d.y, y: -d.x });
+    const lineIsect = (p1: Pt, d1: Pt, p2: Pt, d2: Pt): Pt | null => {
+        const den = d1.x * d2.y - d1.y * d2.x;
+        // Tolerate up to ~3 degrees of misalignment (sin(3) ≈ 0.05) to prevent
+        // tiny outward spikes/notches when drawing "straight" multi-segment walls.
+        if (Math.abs(den) < 0.05) return null;
+        const dx = p2.x - p1.x, dy = p2.y - p1.y;
+        const t = (dx * d2.y - dy * d2.x) / den;
+        return { x: p1.x + t * d1.x, y: p1.y + t * d1.y };
+    };
 
     // ── Build vertex → wall list ─────────────────────────────────────────────
     const vMap = new Map<string, string[]>();
@@ -354,147 +395,191 @@ export function computeJoins(
         }
     }
 
-    // ── Get left/right sorted neighbor arms at a vertex for a given wall ─────
-    // "left" = next CCW arm (angular idx+1), "right" = next CW arm (angular idx-1)
-    const getNeighbors = (vid: string, wallId: string) => {
-        const wids = vMap.get(vid);
+    // ── Get connected neighbors with wall-alignment offsets ──────────────────
+    const getMiterInfo = (vid: string, wallId: string) => {
         const v = vertices[vid];
-        if (!wids || wids.length < 2 || !v) return { left: null, right: null, isContinuous: false };
+        const wids = vMap.get(vid);
+        if (!v || !wids) return { count: 0, canApply: false, left: null as any, right: null as any };
 
-        const arms = wids.map(wid => {
-            const w = lines[wid];
-            const ovid = w.vertices[0] === vid ? w.vertices[1] : w.vertices[0];
-            const ov = vertices[ovid];
-            if (!ov) return null;
-            const dx = ov.x - v.x, dy = ov.y - v.y;
-            const len = Math.hypot(dx, dy);
-            if (len < 1e-6) return null;
-            const angle = Math.atan2(dy, dx);
-            const isFlipped = w.vertices[0] !== vid;
-            return { 
-                wid, angle, ux: dx / len, uy: dy / len, 
-                lo: isFlipped ? rOff(w) : lOff(w), 
-                ro: isFlipped ? lOff(w) : rOff(w) 
+        const connected = wids.map(wid => lines[wid]).filter(Boolean);
+        if (connected.length < 1) return { count: 0, canApply: false, left: null, right: null };
+
+        const lineArms = connected.map(line => {
+            const isFlipped = line.vertices[0] !== vid;
+            const otherId = isFlipped ? line.vertices[0] : line.vertices[1];
+            const otherV = vertices[otherId];
+            if (!otherV) return { line, angle: 0, otherV: { x: 0, y: 0 }, lo: 0, ro: 0 };
+
+            // "Away" direction from the corner
+            return {
+                line,
+                angle: Math.atan2(otherV.y - v.y, otherV.x - v.x),
+                otherV: { x: otherV.x, y: otherV.y },
+                // If the arm points v1->v0 (flipped), the left side relative to the *arm*
+                // is the right side of the *wall*.
+                lo: isFlipped ? rOff(line) : lOff(line),
+                ro: isFlipped ? lOff(line) : rOff(line)
             };
-        }).filter(Boolean) as { wid: string; angle: number; ux: number; uy: number; lo: number; ro: number }[];
-
-        arms.sort((a, b) => {
-            const aa = a.angle < 0 ? a.angle + Math.PI * 2 : a.angle;
-            const ba = b.angle < 0 ? b.angle + Math.PI * 2 : b.angle;
-            return aa - ba;
         });
 
-        const n = arms.length;
-        const idx = arms.findIndex(a => a.wid === wallId);
-        if (idx < 0) return { left: null, right: null, isContinuous: false };
+        lineArms.sort((a, b) => a.angle - b.angle);
 
-        const leftArm = arms[(idx + 1) % n];  // CCW next
-        const rightArm = arms[(idx - 1 + n) % n];  // CW prev
+        const currentIndex = lineArms.findIndex(item => item.line.id === wallId);
+        if (currentIndex === -1) return { count: connected.length, canApply: false, left: null, right: null };
 
-        const myArm = arms[idx];
-        let isContinuous = false;
-        // Check if this arm has any opposite neighbor (angle ~ 180 degrees)
-        for (const arm of arms) {
-            if (arm.wid === wallId) continue;
-            let dAng = Math.abs(myArm.angle - arm.angle);
-            if (dAng > Math.PI) dAng = 2 * Math.PI - dAng;
-            if (Math.abs(dAng - Math.PI) < 0.1) {
-                isContinuous = true;
-                break;
-            }
-        }
+        const count = lineArms.length;
+        const leftItem = lineArms[(currentIndex + 1) % count];
+        const rightItem = lineArms[(currentIndex - 1 + count) % count];
 
-        // Only return a neighbor if it's a different wall
         return {
-            left: leftArm.wid !== wallId ? leftArm : null,
-            right: rightArm.wid !== wallId ? rightArm : null,
-            isContinuous
+            count,
+            canApply: true,
+            left: { vertex: leftItem.otherV, lo: leftItem.lo, ro: leftItem.ro },
+            right: { vertex: rightItem.otherV, lo: rightItem.lo, ro: rightItem.ro }
         };
     };
 
-    const trimPt = (
-        corner: Pt,
-        walkDir: { x: number; y: number },
-        edgeNx: number, edgeNy: number,
-        edgeHalf: number,
-        neighbor: { ux: number; uy: number; lo: number; ro: number; angle: number } | null,
-        forceSquare: boolean,
-        nHalf: (a: { lo: number; ro: number }) => number,
-        nNx: (a: { ux: number; uy: number }) => number,
-        nNy: (a: { ux: number; uy: number }) => number
-    ): Pt => {
-        const base: Pt = { x: corner.x + edgeNx * edgeHalf, y: corner.y + edgeNy * edgeHalf };
-        if (forceSquare || !neighbor) return base;
+    // ── Compute Start Corner Miter (corner = v0) ─────────────────────────────
+    const computeStartMiter = (
+        corner: Pt, next: Pt, lo: number, ro: number,
+        miter: { canApply: boolean; left: any; right: any }
+    ) => {
+        const outDir = normalize({ x: next.x - corner.x, y: next.y - corner.y });
+        const lN = leftNormal(outDir);
+        const rN = rightNormal(outDir);
 
-        const nh = nHalf(neighbor);
-        const nnx = nNx(neighbor), nny = nNy(neighbor);
-        const nBase: Pt = { x: corner.x + nnx * nh, y: corner.y + nny * nh };
+        const defLeft: Pt = { x: corner.x + lN.x * lo, y: corner.y + lN.y * lo };
+        const defRight: Pt = { x: corner.x + rN.x * ro, y: corner.y + rN.y * ro };
 
-        const hit = rayIsect(base, walkDir.x, walkDir.y, nBase, neighbor.ux, neighbor.uy);
-        if (!hit) return base;
+        let left = defLeft, right = defRight;
+        const maxExt = Math.max(lo, ro, (miter.left?.ro || 20), (miter.right?.lo || 20)) * 1000;
 
-        // Spike guard only — outer corner intersections are validly "behind" the walk direction,
-        // so the forward-dot check must NOT be applied here.
-        const fx = hit.x - corner.x, fy = hit.y - corner.y;
-        if (Math.hypot(fx, fy) > edgeHalf * MAX_MITER_RATIO) return base;
+        // Left miter — meets left neighbor's RIGHT edge
+        if (miter.left) {
+            const nDir = normalize({ x: miter.left.vertex.x - corner.x, y: miter.left.vertex.y - corner.y });
+            const nRN = rightNormal(nDir);
+            const nEdge: Pt = { x: corner.x + nRN.x * miter.left.ro, y: corner.y + nRN.y * miter.left.ro };
+            const hit = lineIsect(defLeft, outDir, nEdge, nDir);
+            if (hit) {
+                const d = Math.hypot(hit.x - corner.x, hit.y - corner.y);
+                if (d <= maxExt) left = hit;
+                else {
+                    const s = maxExt / d;
+                    left = { x: corner.x + (hit.x - corner.x) * s, y: corner.y + (hit.y - corner.y) * s };
+                }
+            }
+        }
 
-        return hit;
+        // Right miter — meets right neighbor's LEFT edge
+        if (miter.right) {
+            const nDir = normalize({ x: miter.right.vertex.x - corner.x, y: miter.right.vertex.y - corner.y });
+            const nLN = leftNormal(nDir);
+            const nEdge: Pt = { x: corner.x + nLN.x * miter.right.lo, y: corner.y + nLN.y * miter.right.lo };
+            const hit = lineIsect(defRight, outDir, nEdge, nDir);
+            if (hit) {
+                const d = Math.hypot(hit.x - corner.x, hit.y - corner.y);
+                if (d <= maxExt) right = hit;
+                else {
+                    const s = maxExt / d;
+                    right = { x: corner.x + (hit.x - corner.x) * s, y: corner.y + (hit.y - corner.y) * s };
+                }
+            }
+        }
+
+        return { left, right };
     };
 
-    // ── Per-wall trim pass ────────────────────────────────────────────────────
+    // ── Compute End Corner Miter (corner = v1) ───────────────────────────────
+    // Note: inDir here is va->vb (points FROM prev TO corner). We compute the forward
+    // normals and then intersect with the neighbor (which points AWAY from corner).
+    const computeEndMiter = (
+        prev: Pt, corner: Pt, lo: number, ro: number,
+        miter: { canApply: boolean; left: any; right: any }
+    ) => {
+        const inDir = normalize({ x: corner.x - prev.x, y: corner.y - prev.y });
+        const lN = leftNormal(inDir);
+        const rN = rightNormal(inDir);
+
+        const defLeft: Pt = { x: corner.x + lN.x * lo, y: corner.y + lN.y * lo };
+        const defRight: Pt = { x: corner.x + rN.x * ro, y: corner.y + rN.y * ro };
+
+        let left = defLeft, right = defRight;
+        const maxExt = Math.max(lo, ro, (miter.left?.ro || 20), (miter.right?.lo || 20)) * 1000;
+
+        // Left miter — connects to RIGHT neighbor, meets RIGHT neighbor's LEFT edge
+        if (miter.right) {
+            const nDir = normalize({ x: miter.right.vertex.x - corner.x, y: miter.right.vertex.y - corner.y });
+            const nLN = leftNormal(nDir);
+            const nEdge: Pt = { x: corner.x + nLN.x * miter.right.lo, y: corner.y + nLN.y * miter.right.lo };
+            const hit = lineIsect(defLeft, inDir, nEdge, nDir);
+            if (hit) {
+                const d = Math.hypot(hit.x - corner.x, hit.y - corner.y);
+                if (d <= maxExt) left = hit;
+                else {
+                    const s = maxExt / d;
+                    left = { x: corner.x + (hit.x - corner.x) * s, y: corner.y + (hit.y - corner.y) * s };
+                }
+            }
+        }
+
+        // Right miter — connects to LEFT neighbor, meets LEFT neighbor's RIGHT edge
+        if (miter.left) {
+            const nDir = normalize({ x: miter.left.vertex.x - corner.x, y: miter.left.vertex.y - corner.y });
+            const nRN = rightNormal(nDir);
+            const nEdge: Pt = { x: corner.x + nRN.x * miter.left.ro, y: corner.y + nRN.y * miter.left.ro };
+            const hit = lineIsect(defRight, inDir, nEdge, nDir);
+            if (hit) {
+                const d = Math.hypot(hit.x - corner.x, hit.y - corner.y);
+                if (d <= maxExt) right = hit;
+                else {
+                    const s = maxExt / d;
+                    right = { x: corner.x + (hit.x - corner.x) * s, y: corner.y + (hit.y - corner.y) * s };
+                }
+            }
+        }
+
+        return { left, right };
+    };
+
+    // ── Per-wall computation ──────────────────────────────────────────────────
     for (const wall of Object.values(lines)) {
         const va = vertices[wall.vertices[0]], vb = vertices[wall.vertices[1]];
         if (!va || !vb) continue;
 
-        const dx = vb.x - va.x, dy = vb.y - va.y;
-        const len = Math.hypot(dx, dy);
-        if (len < 1e-6) continue;
+        const lo = lOff(wall);
+        const ro = rOff(wall);
 
-        const ux = dx / len, uy = dy / len;
-        // Left normal (CCW of travel): (-uy, ux)
-        // Right normal (CW of travel): ( uy,-ux)
-        const lo = lOff(wall), ro = rOff(wall);
-        const fwd = { x: ux, y: uy };
-        const inv = { x: -ux, y: -uy };
+        const sMiter = getMiterInfo(wall.vertices[0], wall.id);
+        const eMiter = getMiterInfo(wall.vertices[1], wall.id);
 
-        // Neighbor arms at each endpoint
-        const sN = getNeighbors(wall.vertices[0], wall.id); // neighbors at start vertex
-        const eN = getNeighbors(wall.vertices[1], wall.id); // neighbors at end vertex
+        const dir = normalize({ x: vb.x - va.x, y: vb.y - va.y });
+        const lN = leftNormal(dir);
+        const rN = rightNormal(dir);
 
-        // ── Start vertex ─────────────────────────────────────────────────────
-        // ── Start vertex ─────────────────────────────────────────────────────
-        // startLeft  : left edge, trimmed by LEFT neighbor's right-facing edge
-        const startLeft = trimPt(
-            va, fwd, -uy, ux, lo, sN.left, sN.isContinuous,
-            a => a.ro,                      // right half of left neighbor
-            a => a.uy, a => -a.ux           // rightNormal(neighbor.dir)
-        );
-        // startRight : right edge, trimmed by RIGHT neighbor's left-facing edge
-        const startRight = trimPt(
-            va, fwd, uy, -ux, ro, sN.right, sN.isContinuous,
-            a => a.lo,                      // left half of right neighbor
-            a => -a.uy, a => a.ux           // leftNormal(neighbor.dir)
-        );
+        let start = {
+            left: { x: va.x + lN.x * lo, y: va.y + lN.y * lo },
+            right: { x: va.x + rN.x * ro, y: va.y + rN.y * ro }
+        };
+        let end = {
+            left: { x: vb.x + lN.x * lo, y: vb.y + lN.y * lo },
+            right: { x: vb.x + rN.x * ro, y: vb.y + rN.y * ro }
+        };
 
-        // ── End vertex ───────────────────────────────────────────────────────
-        // endLeft  : left edge, trimmed by RIGHT neighbor's left-facing edge (perspective flips at end)
-        const endLeft = trimPt(
-            vb, inv, -uy, ux, lo, eN.right, eN.isContinuous,
-            a => a.lo,                      // left half of right neighbor
-            a => -a.uy, a => a.ux           // leftNormal(neighbor.dir)
-        );
-        // endRight : right edge, trimmed by LEFT neighbor's right-facing edge
-        const endRight = trimPt(
-            vb, inv, uy, -ux, ro, eN.left, eN.isContinuous,
-            a => a.ro,                      // right half of left neighbor
-            a => a.uy, a => -a.ux           // rightNormal(neighbor.dir)
-        );
+        if (sMiter.canApply) {
+            start = computeStartMiter(va, vb, lo, ro, sMiter);
+        }
+        if (eMiter.canApply) {
+            end = computeEndMiter(va, vb, lo, ro, eMiter);
+        }
 
         res.set(wall.id, {
-            start: { left: startLeft, right: startRight },
-            end: { left: endLeft, right: endRight },
+            start,
+            end,
+            startIsTee: sMiter.count >= 3,
+            endIsTee: eMiter.count >= 3,
         });
     }
+
 
     return res;
 }

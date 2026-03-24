@@ -69,6 +69,7 @@ export const Editor2D: React.FC = () => {
     const addWallSmart = useSceneStore(s => s.addWallSmart);
     const mutate = useSceneStore(s => s.mutate);
     const moveVertex = useSceneStore(s => s.moveVertex);
+    const moveVertices = useSceneStore(s => s.moveVertices);
     const addHole = useSceneStore(s => s.addHole);
     const addItem = useSceneStore(s => s.addItem);
 
@@ -234,6 +235,12 @@ export const Editor2D: React.FC = () => {
                     moveVertex(data.payload.id, data.payload.x, data.payload.y, !data.payload.done);
                     break;
 
+                case 'COMMIT_LINE_MOVE': {
+                    const { vertexMoves, done } = data.payload;
+                    moveVertices(vertexMoves, !done);
+                    break;
+                }
+
                 case 'CANCEL_DRAW':
                     // Worker signals right-click cancel — switch to select tool
                     useUIStore.getState().setTool('select');
@@ -332,9 +339,14 @@ export const Editor2D: React.FC = () => {
 
         const proxy = (e: Event) => {
             e.preventDefault();
-            // Stop context menu explicitly
+            // Suppress the browser context menu but do NOT forward it to the worker.
+            // The native 'pointerdown' with button=2 already fires for right-clicks and
+            // is the single authoritative signal. Forwarding contextmenu as a second
+            // pointerdown caused handleEscape() to fire twice on every right-click,
+            // immediately exiting draw mode instead of just cancelling the current chain.
             if (e.type === 'contextmenu') {
                 e.stopPropagation();
+                return; // skip worker dispatch — pointerdown already handled it
             }
             const me = e as PointerEvent & WheelEvent;
 
@@ -346,11 +358,11 @@ export const Editor2D: React.FC = () => {
 
             const rect = canvas.getBoundingClientRect();
             const payload: DomEventPayload = {
-                type: me.type === 'contextmenu' ? 'pointerdown' : me.type,
+                type: me.type,
                 clientX: me.clientX - rect.left,
                 clientY: me.clientY - rect.top,
                 deltaY: 'deltaY' in me ? me.deltaY : undefined,
-                button: me.type === 'contextmenu' ? 2 : me.button,
+                button: me.button,
                 pointerId: 'pointerId' in me ? me.pointerId : undefined,
                 shiftKey: me.shiftKey,
                 ctrlKey: me.ctrlKey,

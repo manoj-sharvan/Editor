@@ -17,19 +17,23 @@ export const itemEngine = {
         const item = layer.items[id];
         if (!item) return;
 
+        const updated = { ...item };
+
         // Deep-merge properties (prevents losing depth/height/altitude when only width is updated)
         if (updates.properties) {
-            item.properties = { ...item.properties, ...updates.properties };
+            updated.properties = { ...item.properties, ...updates.properties };
         }
 
         // Deep-merge materials
         if (updates.materials) {
-            item.materials = { ...item.materials, ...updates.materials };
+            updated.materials = { ...item.materials, ...updates.materials };
         }
 
         // The rest can be shallow-assigned, excluding already-merged keys
         const { properties, materials, ...rest } = updates;
-        Object.assign(item, rest);
+        Object.assign(updated, rest);
+
+        layer.items[id] = updated;
     },
 
     /** Update a specific material override on an item (replaces editorStore.updateMaterialOverride) */
@@ -37,9 +41,13 @@ export const itemEngine = {
         const item = layer.items[itemId];
         if (!item) return;
 
-        if (!item.materials) {
-            item.materials = {};
+        const updated = { ...item };
+
+        if (!updated.materials) {
+            updated.materials = {};
         }
-        item.materials[meshName] = { ...item.materials[meshName], ...config } as MaterialConfig;
+        updated.materials[meshName] = { ...updated.materials[meshName], ...config } as MaterialConfig;
+
+        layer.items[itemId] = updated;
     },
 };

@@ -23,18 +23,22 @@ export const holeEngine = {
         const hole = layer.holes[id];
         if (!hole) return;
 
+        const updated = { ...hole };
+
         if (updates.properties) {
-            hole.properties = { ...hole.properties, ...updates.properties };
+            updated.properties = { ...hole.properties, ...updates.properties };
         }
         if (updates.asset_urls) {
-            hole.asset_urls = { ...hole.asset_urls, ...updates.asset_urls };
+            updated.asset_urls = { ...hole.asset_urls, ...updates.asset_urls };
         }
         if (updates.materials) {
-            hole.materials = { ...hole.materials, ...updates.materials };
+            updated.materials = { ...hole.materials, ...updates.materials };
         }
 
         const { properties, asset_urls, materials, ...rest } = updates;
-        Object.assign(hole, rest);
+        Object.assign(updated, rest);
+
+        layer.holes[id] = updated;
     },
 
     deleteHole: (layer: Layer, wallId: string, holeId: string) => {

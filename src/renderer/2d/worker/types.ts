@@ -19,6 +19,7 @@ export type WorkerOutboundType =
     | 'COMMIT_PAN'
     | 'COMMIT_ZOOM'
     | 'COMMIT_VERTEX_MOVE'
+    | 'COMMIT_LINE_MOVE'    // line/wall drag — moves both vertices together
     | 'SELECT_ENTITY'
     | 'CLEAR_SELECTION'
     | 'CANCEL_DRAW'         // right-click cancel signal to main thread

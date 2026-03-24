@@ -10,7 +10,7 @@ import { drawVertex2D } from '../components/Vertex2D';
 import { drawHolePreview2D } from '../components/HolePreview2D';
 import { drawItemPreview2D } from '../components/ItemPreview2D';
 import { snapPoint, snapToWallLine } from '../../../core/geometry/snapping';
-import { computeJoins } from '../../../core/geometry/wallGeometry';
+import { computeJoins, getFaceAnchors } from '../../../core/geometry/wallGeometry';
 import { formatDimension } from '../../../core/utils/units';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import {
@@ -302,6 +302,9 @@ class EditorWorker {
     private drawStartId?: string;
     private drawStartX?: number;
     private drawStartY?: number;
+    // True after the first Esc/right-click when a chain was active.
+    // A second Esc/right-click while this is true will fully exit draw mode.
+    private justCancelledChain = false;
 
     // ── Spatial index — persistent, incrementally updated on each PATCH_FLOOR ─
     private spatialIdx = new WorkerSpatialIndex();
@@ -388,6 +391,23 @@ class EditorWorker {
         if (patch.items) Object.assign(this.activeLayer.items, patch.items);
 
         // Track removed IDs for pool cleanup
+        // ── Before removing areas, capture walls that belonged to them so we can
+        //    redraw them without the isInSelectedArea flag (clearing green highlight).
+        const wallsAffectedByRemovedAreas = new Set<string>();
+        if (patch.removed?.areas?.length) {
+            for (const areaId of patch.removed.areas) {
+                const area = this.activeLayer.areas[areaId];
+                if (area?.vertices) {
+                    const areaVertSet = new Set(area.vertices as string[]);
+                    for (const [wid, wall] of Object.entries<any>(this.activeLayer.lines)) {
+                        if (wall.vertices?.every((v: string) => areaVertSet.has(v))) {
+                            wallsAffectedByRemovedAreas.add(wid);
+                        }
+                    }
+                }
+            }
+        }
+
         if (patch.removed) {
             patch.removed.lines?.forEach(id => delete this.activeLayer.lines[id]);
             patch.removed.vertices?.forEach(id => delete this.activeLayer.vertices[id]);
@@ -395,6 +415,9 @@ class EditorWorker {
             patch.removed.holes?.forEach(id => delete this.activeLayer.holes[id]);
             patch.removed.items?.forEach(id => delete this.activeLayer.items[id]);
         }
+
+        // Store for use in renderChangedEntities
+        (patch as any)._wallsAffectedByRemovedAreas = wallsAffectedByRemovedAreas;
 
         // ── Spatial index incremental update ─────────────────────────────
         // Must run AFTER the layer is merged so the index can read updated
@@ -468,9 +491,11 @@ class EditorWorker {
                     toRedrawWalls.add(prevSelectedId);
                     prevWall.vertices?.forEach((vid: string) => toRedrawVerts.add(vid));
                 }
-                // Previously selected area — unhighlight all its walls
+                // Previously selected area — unhighlight only its walls (targeted redraw).
+                // If the area is already gone (it was just deleted), Fix 1 in applyPatch has
+                // already queued the precise wall redraws before deletion — nothing to do here.
                 const prevArea = this.activeLayer.areas[prevSelectedId];
-                if (prevArea && prevSelectedType === 'area') {
+                if (prevSelectedType === 'area' && prevArea) {
                     const prevAreaVertSet = new Set(prevArea.vertices);
                     for (const [wid, w] of Object.entries<any>(this.activeLayer.lines)) {
                         if (w.vertices?.every((v: string) => prevAreaVertSet.has(v))) {
@@ -579,6 +604,18 @@ class EditorWorker {
         this.drawStartId = id;
         this.drawStartX = x;
         this.drawStartY = y;
+        // Starting a new chain clears the "just cancelled" armed state
+        if (id !== undefined) this.justCancelledChain = false;
+
+        // When the chain ends (room completed or cancelled), clear the stale
+        // snappedVertexId so the closing vertex is no longer drawn as a snap target
+        // on the next new line draw.
+        if (id === undefined && this.mouse.snappedVertexId) {
+            const prevSnapped = this.mouse.snappedVertexId;
+            this.mouse = { ...this.mouse, snappedVertexId: undefined };
+            this.redrawVertex(prevSnapped);
+        }
+
         this.renderOverlay();
     }
 
@@ -873,32 +910,162 @@ class EditorWorker {
         if (this.dragState?.type === 'vertex') {
             const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
-            const pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
+            let pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
 
-            // Optimization for stress testing huge amounts of lines
-            const snapRadius = 100 / this.ui.zoom;
-            const nearWalls = this.spatialIdx.wallsInBox(
-                pos.x - snapRadius, pos.y - snapRadius,
-                pos.x + snapRadius, pos.y + snapRadius,
-                this.activeLayer
-            );
+            // ── Snap-to-origin: if dragged back near original position, snap exactly ──
+            const ORIGIN_SNAP = 15 / this.ui.zoom;
+            const distToOrigin = Math.hypot(pos.x - this.dragState.origPos.x, pos.y - this.dragState.origPos.y);
+            if (distToOrigin < ORIGIN_SNAP) {
+                pos.x = this.dragState.origPos.x;
+                pos.y = this.dragState.origPos.y;
+            } else {
+                // Only apply other snapping if not snapping to origin
+                const snapRadius = 100 / this.ui.zoom;
+                const nearWalls = this.spatialIdx.wallsInBox(
+                    pos.x - snapRadius, pos.y - snapRadius,
+                    pos.x + snapRadius, pos.y + snapRadius,
+                    this.activeLayer
+                );
+                const snapMagnetic = true;
+                const snp = snapPoint(pos, this.activeLayer, 100,
+                    this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
+                pos.x = snp.x;
+                pos.y = snp.y;
+            }
 
-            const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
-            const snp = snapPoint(pos, this.activeLayer, 100,
-                this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
             // Optimistically update local vertex so preview redraws immediately
             this.activeLayer.vertices[this.dragState.id] = {
                 ...this.activeLayer.vertices[this.dragState.id],
-                x: snp.x, y: snp.y
+                x: pos.x, y: pos.y
             };
+            // Recompute joins so wall corners/miters are correct during drag
+            this.activeJoins = computeJoins(
+                this.activeLayer.lines,
+                this.activeLayer.vertices
+            );
+            this.recomputeComponentCenters();
             self.postMessage({
                 type: 'COMMIT_VERTEX_MOVE',
-                payload: { id: this.dragState.id, x: snp.x, y: snp.y, done: false }
+                payload: { id: this.dragState.id, x: pos.x, y: pos.y, done: false }
             });
             this.redrawVertex(this.dragState.id);
             // Redraw adjacent lines (joins may shift visually during drag)
             this.redrawWallsForVertex(this.dragState.id);
+            // Redraw areas that share this vertex so floor polygons track the move
+            this.redrawAreasForVertices([this.dragState.id]);
             this.renderOverlay();
+            this.app.render();
+            return;
+        }
+
+        // Line (wall) drag — move both vertices together
+        if (this.dragState?.type === 'line') {
+            let dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            let dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+
+            // ── Snap-to-origin: if total movement is tiny, snap back to start ──
+            const ORIGIN_SNAP = 15 / this.ui.zoom;
+            const moveDist = Math.hypot(dx, dy);
+            if (moveDist < ORIGIN_SNAP) {
+                dx = 0;
+                dy = 0;
+            } else {
+                // ── Shift-key constraint: perpendicular to wall direction only ──
+                if (e.shiftKey) {
+                    const wall = this.activeLayer.lines[this.dragState.id];
+                    if (wall) {
+                        const v0 = this.dragState.origPositions.get(wall.vertices[0]);
+                        const v1 = this.dragState.origPositions.get(wall.vertices[1]);
+                        if (v0 && v1) {
+                            const isHorizontal = Math.abs(v1.x - v0.x) > Math.abs(v1.y - v0.y);
+                            if (isHorizontal) dx = 0; else dy = 0;
+                        }
+                    }
+                } else {
+                    // ── Alignment snapping to connected neighbors ──
+                    const wall = this.activeLayer.lines[this.dragState.id];
+                    let snappedDx: number | null = null;
+                    let snappedDy: number | null = null;
+                    const ALIGNMENT_THRESHOLD = 15;
+
+                    if (wall) {
+                        for (const vId of wall.vertices) {
+                            const origV = this.dragState.origPositions.get(vId);
+                            if (!origV) continue;
+                            const targetX = origV.x + dx;
+                            const targetY = origV.y + dy;
+
+                            // Find connected walls' neighbor vertices
+                            const r = 400;
+                            const candidates = this.spatialIdx.wallsInBox(
+                                origV.x - r, origV.y - r, origV.x + r, origV.y + r, this.activeLayer);
+                            for (const cw of candidates) {
+                                if ((cw as any).id === this.dragState.id) continue;
+                                if (!(cw as any).vertices?.includes(vId)) continue;
+                                const neighborId = (cw as any).vertices.find((id: string) => id !== vId);
+                                const neighbor = this.activeLayer.vertices[neighborId];
+                                if (neighbor) {
+                                    if (Math.abs(neighbor.x - targetX) < ALIGNMENT_THRESHOLD) snappedDx = neighbor.x - origV.x;
+                                    if (Math.abs(neighbor.y - targetY) < ALIGNMENT_THRESHOLD) snappedDy = neighbor.y - origV.y;
+                                }
+                            }
+                        }
+                    }
+
+                    if (snappedDx !== null) dx = snappedDx;
+                    if (snappedDy !== null) dy = snappedDy;
+
+                    // ── Angle snapping when no alignment snap ──
+                    if (snappedDx === null && snappedDy === null) {
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist > 10) {
+                            const angle = (Math.atan2(Math.abs(dy), Math.abs(dx)) * 180) / Math.PI;
+                            const SNAP_THRESHOLD = 20;
+                            if (angle < SNAP_THRESHOLD) dy = 0;
+                            else if (angle > 90 - SNAP_THRESHOLD) dx = 0;
+                        }
+                    }
+                }
+            }
+
+            // Apply delta to both vertices optimistically
+            const vertexMoves: Array<{id: string; x: number; y: number}> = [];
+            const movedVertIds: string[] = [];
+            for (const vId of this.dragState.vertexIds) {
+                const orig = this.dragState.origPositions.get(vId);
+                if (!orig) continue;
+                const nx = orig.x + dx;
+                const ny = orig.y + dy;
+                this.activeLayer.vertices[vId] = {
+                    ...this.activeLayer.vertices[vId],
+                    x: nx, y: ny
+                };
+                vertexMoves.push({ id: vId, x: nx, y: ny });
+                movedVertIds.push(vId);
+            }
+
+            // Recompute joins so wall corners/miters are correct during drag
+            this.activeJoins = computeJoins(
+                this.activeLayer.lines,
+                this.activeLayer.vertices
+            );
+            this.recomputeComponentCenters();
+
+            // Notify main thread (silent move during drag)
+            self.postMessage({
+                type: 'COMMIT_LINE_MOVE',
+                payload: { vertexMoves, done: false }
+            });
+
+            // Redraw the dragged wall, its vertices, adjacent walls, and affected areas
+            this.redrawWall(this.dragState.id);
+            for (const vid of movedVertIds) {
+                this.redrawVertex(vid);
+                this.redrawWallsForVertex(vid);
+            }
+            this.redrawAreasForVertices(movedVertIds);
+            this.renderOverlay();
+            this.app.render();
             return;
         }
 
@@ -909,9 +1076,10 @@ class EditorWorker {
             this.updateItemPreview(raw);
         }
 
-        // During active wall drawing, redraw nearby vertices so their hover highlight
+        // When the wall tool is active, redraw nearby vertices so their hover highlight
         // (isHovered in drawVertex2D) refreshes every frame as the cursor moves.
-        if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {
+        // This runs whether or not the user has already started drawing a line.
+        if (this.ui.tool === 'wall') {
             const hoverRadius = 24 / this.ui.zoom;
             const newHovered = new Set<string>();
             for (const vid of this.spatialIdx.vertsNear(this.mouse.x, this.mouse.y, hoverRadius)) {
@@ -934,17 +1102,41 @@ class EditorWorker {
 
     public handleEscape() {
         if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {
+            // First press while actively drawing: cancel the current chain but stay in wall mode.
+            // The user can start a new chain from a different point.
             this.drawStartId = undefined;
             this.drawStartX = undefined;
             this.drawStartY = undefined;
+            this.justCancelledChain = true;  // arm: next Esc/right-click exits draw mode
+            // Clear stale snap-target highlight
+            if (this.mouse.snappedVertexId) {
+                const prevSnapped = this.mouse.snappedVertexId;
+                this.mouse = { ...this.mouse, snappedVertexId: undefined };
+                this.redrawVertex(prevSnapped);
+            }
             this.renderOverlay();
             self.postMessage({ type: 'END_CHAIN' });
+        } else if (this.ui.tool === 'wall' && this.justCancelledChain) {
+            // Second press (no active chain, but we just cancelled one): exit draw mode.
+            this.justCancelledChain = false;
+            this.previewHole = null;
+            this.previewItem = null;
+            this.renderOverlay();
+            self.postMessage({ type: 'CANCEL_DRAW' });
         } else {
+            // No active chain and no recent cancel: exit immediately (Scenario 1).
+            this.justCancelledChain = false;
             this.drawStartId = undefined;
             this.drawStartX = undefined;
             this.drawStartY = undefined;
             this.previewHole = null;
             this.previewItem = null;
+            // Clear stale snap-target highlight
+            if (this.mouse.snappedVertexId) {
+                const prevSnapped = this.mouse.snappedVertexId;
+                this.mouse = { ...this.mouse, snappedVertexId: undefined };
+                this.redrawVertex(prevSnapped);
+            }
             this.renderOverlay();
             self.postMessage({ type: 'CANCEL_DRAW' });
         }
@@ -967,13 +1159,16 @@ class EditorWorker {
         }
 
         if (this.ui.tool === 'wall') {
-            // Find nearby vertex — O(log n) via spatial index
-            let nearbyVertId: string | undefined;
-            const snapR = 15 / this.ui.zoom;
-            for (const vid of this.spatialIdx.vertsNear(this.mouse.x, this.mouse.y, snapR)) {
-                const v = this.activeLayer.vertices[vid];
-                if (v && Math.hypot(v.x - this.mouse.x, v.y - this.mouse.y) < snapR) {
-                    nearbyVertId = vid; break;
+            // Prefer snappedVertexId already set by handlePointerMove (covers any zoom level).
+            // Fall back to a 15/zoom radius lookup if snapping didn't lock onto a vertex.
+            let nearbyVertId: string | undefined = this.mouse.snappedVertexId;
+            if (!nearbyVertId) {
+                const snapR = 15 / this.ui.zoom;
+                for (const vid of this.spatialIdx.vertsNear(this.mouse.x, this.mouse.y, snapR)) {
+                    const v = this.activeLayer.vertices[vid];
+                    if (v && Math.hypot(v.x - this.mouse.x, v.y - this.mouse.y) < snapR) {
+                        nearbyVertId = vid; break;
+                    }
                 }
             }
 
@@ -1083,6 +1278,22 @@ class EditorWorker {
                         startX: e.clientX, startY: e.clientY,
                         origPos: { x: v.x, y: v.y }
                     };
+                } else if (hit.type === 'wall') {
+                    // Start line drag — store original positions of both vertices
+                    const wall = this.activeLayer.lines[hit.id];
+                    if (wall) {
+                        const origPositions = new Map<string, {x: number; y: number}>();
+                        for (const vid of wall.vertices) {
+                            const v = this.activeLayer.vertices[vid];
+                            if (v) origPositions.set(vid, { x: v.x, y: v.y });
+                        }
+                        this.dragState = {
+                            type: 'line', id: hit.id,
+                            startX: e.clientX, startY: e.clientY,
+                            vertexIds: [...wall.vertices],
+                            origPositions
+                        };
+                    }
                 }
             } else {
                 self.postMessage({ type: 'CLEAR_SELECTION' });
@@ -1132,14 +1343,104 @@ class EditorWorker {
         if (this.dragState?.type === 'vertex') {
             const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
-            const pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
-            const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
-            const snp = snapPoint(pos, this.activeLayer, 100,
-                this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, undefined, snapMagnetic);
-            self.postMessage({
-                type: 'COMMIT_VERTEX_MOVE',
-                payload: { id: this.dragState.id, x: snp.x, y: snp.y, done: true }
-            });
+            let pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
+
+            // Snap-to-origin check
+            const ORIGIN_SNAP = 15 / this.ui.zoom;
+            const distToOrigin = Math.hypot(pos.x - this.dragState.origPos.x, pos.y - this.dragState.origPos.y);
+            if (distToOrigin < ORIGIN_SNAP) {
+                pos.x = this.dragState.origPos.x;
+                pos.y = this.dragState.origPos.y;
+            } else {
+                const snapMagnetic = true;
+                const snp = snapPoint(pos, this.activeLayer, 100,
+                    this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, undefined, snapMagnetic);
+                pos.x = snp.x;
+                pos.y = snp.y;
+            }
+
+            // Only commit to history if position actually changed
+            const noChange = pos.x === this.dragState.origPos.x && pos.y === this.dragState.origPos.y;
+            if (!noChange) {
+                self.postMessage({
+                    type: 'COMMIT_VERTEX_MOVE',
+                    payload: { id: this.dragState.id, x: pos.x, y: pos.y, done: true }
+                });
+            }
+        } else if (this.dragState?.type === 'line') {
+            // Re-compute final delta with same logic as drag move
+            let dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            let dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+
+            // Snap-to-origin
+            const ORIGIN_SNAP = 15 / this.ui.zoom;
+            if (Math.hypot(dx, dy) < ORIGIN_SNAP) {
+                dx = 0;
+                dy = 0;
+            } else if (e.shiftKey) {
+                const wall = this.activeLayer.lines[this.dragState.id];
+                if (wall) {
+                    const v0 = this.dragState.origPositions.get(wall.vertices[0]);
+                    const v1 = this.dragState.origPositions.get(wall.vertices[1]);
+                    if (v0 && v1) {
+                        const isHorizontal = Math.abs(v1.x - v0.x) > Math.abs(v1.y - v0.y);
+                        if (isHorizontal) dx = 0; else dy = 0;
+                    }
+                }
+            } else {
+                // Alignment snapping
+                const wall = this.activeLayer.lines[this.dragState.id];
+                let snappedDx: number | null = null;
+                let snappedDy: number | null = null;
+                const ALIGNMENT_THRESHOLD = 15;
+                if (wall) {
+                    for (const vId of wall.vertices) {
+                        const origV = this.dragState.origPositions.get(vId);
+                        if (!origV) continue;
+                        const targetX = origV.x + dx;
+                        const targetY = origV.y + dy;
+                        const r = 400;
+                        const candidates = this.spatialIdx.wallsInBox(
+                            origV.x - r, origV.y - r, origV.x + r, origV.y + r, this.activeLayer);
+                        for (const cw of candidates) {
+                            if ((cw as any).id === this.dragState.id) continue;
+                            if (!(cw as any).vertices?.includes(vId)) continue;
+                            const neighborId = (cw as any).vertices.find((id: string) => id !== vId);
+                            const neighbor = this.activeLayer.vertices[neighborId];
+                            if (neighbor) {
+                                if (Math.abs(neighbor.x - targetX) < ALIGNMENT_THRESHOLD) snappedDx = neighbor.x - origV.x;
+                                if (Math.abs(neighbor.y - targetY) < ALIGNMENT_THRESHOLD) snappedDy = neighbor.y - origV.y;
+                            }
+                        }
+                    }
+                }
+                if (snappedDx !== null) dx = snappedDx;
+                if (snappedDy !== null) dy = snappedDy;
+                if (snappedDx === null && snappedDy === null) {
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist > 10) {
+                        const angle = (Math.atan2(Math.abs(dy), Math.abs(dx)) * 180) / Math.PI;
+                        const SNAP_THRESHOLD = 20;
+                        if (angle < SNAP_THRESHOLD) dy = 0;
+                        else if (angle > 90 - SNAP_THRESHOLD) dx = 0;
+                    }
+                }
+            }
+
+            // Only commit to history if there was actual movement
+            const noChange = dx === 0 && dy === 0;
+            if (!noChange) {
+                const vertexMoves: Array<{id: string; x: number; y: number}> = [];
+                for (const vId of this.dragState.vertexIds) {
+                    const orig = this.dragState.origPositions.get(vId);
+                    if (!orig) continue;
+                    vertexMoves.push({ id: vId, x: orig.x + dx, y: orig.y + dy });
+                }
+                self.postMessage({
+                    type: 'COMMIT_LINE_MOVE',
+                    payload: { vertexMoves, done: true }
+                });
+            }
         }
         this.dragState = null;
         this.syncUIToMain(true); // Always force sync on drag end
@@ -1297,14 +1598,39 @@ class EditorWorker {
     // also need their graphics refreshed.
     // ─────────────────────────────────────────────────────────────────────
     private markAdjacentWallsDirtyFromPatch(patch: PatchFloorPayload) {
-        if (!patch.lines && !patch.vertices) return;
-        // Collect vertex IDs affected
+        const hasModified = !!(patch.lines || patch.vertices);
+        const hasRemoved = !!(patch.removed?.lines || patch.removed?.vertices);
+        if (!hasModified && !hasRemoved) return;
+
+        // Collect vertex IDs affected by modified OR removed walls
         const affectedVertIds = new Set<string>();
+
+        // Modified walls
         Object.keys(patch.lines ?? {}).forEach(wid => {
             const wall = this.activeLayer.lines[wid];
             if (wall?.vertices) wall.vertices.forEach((vid: string) => affectedVertIds.add(vid));
         });
+
+        // Removed walls — their vertices still exist (shared with remaining walls)
+        // We need to redraw remaining walls at those vertices since joins changed.
+        // Note: the wall objects are already deleted from activeLayer at this point,
+        // but the patch stores the removed IDs. We need to look up vertices from
+        // the wall pool which may have cached the vertex info, or from the
+        // _wallsAffectedByRemovedAreas set. We collect via remaining walls instead.
+        if (patch.removed?.lines) {
+            // After deletion, scan remaining walls to find any that share vertices
+            // with other remaining walls — these need redraw since topology changed.
+            // Since removed wall data is gone, mark ALL vertices that lost a wall.
+            for (const wall of Object.values(this.activeLayer.lines) as any[]) {
+                if (wall.vertices) {
+                    wall.vertices.forEach((vid: string) => affectedVertIds.add(vid));
+                }
+            }
+        }
+
+        // Modified/removed vertices
         Object.keys(patch.vertices ?? {}).forEach(vid => affectedVertIds.add(vid));
+        patch.removed?.vertices?.forEach(vid => affectedVertIds.add(vid));
 
         // Find all lines that share those vertices (adjacent lines)
         for (const wall of Object.values(this.activeLayer.lines) as any[]) {
@@ -1336,6 +1662,17 @@ class EditorWorker {
         Object.keys(patch.vertices ?? {}).forEach(id => this.redrawVertex(id));
         patch.removed?.vertices?.forEach(id => this.destroyVertex(id));
 
+        // When vertices move, redraw areas whose polygons reference those vertices
+        // (area data objects haven't changed, but their visual shape has)
+        if (patch.vertices) {
+            const changedVertIds = new Set(Object.keys(patch.vertices));
+            for (const [areaId, area] of Object.entries<any>(this.activeLayer.areas)) {
+                if (area.vertices?.some((vid: string) => changedVertIds.has(vid))) {
+                    this.queueRedrawArea(areaId);
+                }
+            }
+        }
+
         // Areas
         Object.keys(patch.areas ?? {}).forEach(id => {
             this.queueRedrawArea(id);
@@ -1352,6 +1689,12 @@ class EditorWorker {
             }
         });
         patch.removed?.areas?.forEach(id => this.destroyArea(id));
+
+        // Redraw walls that used to belong to removed areas so their isInSelectedArea
+        // flag is re-evaluated (now false, since the area no longer exists in activeLayer)
+        // and the green selection highlight is cleared.
+        const affectedWalls: Set<string> = (patch as any)._wallsAffectedByRemovedAreas ?? new Set();
+        affectedWalls.forEach(wid => this.queueRedrawWall(wid));
 
 
         // Items
@@ -1580,15 +1923,26 @@ class EditorWorker {
             }
         }
 
+        const isHovered = this.ui.tool === 'wall' &&
+            Math.hypot(this.mouse.x - v.x, this.mouse.y - v.y) < 24 / this.ui.zoom;
+
+        // Keep hoveredVertIds in sync with vertices that are actually drawn as hovered.
+        // renderChangedEntities calls redrawVertex outside the pointer-move loop, so without
+        // this tracking those vertices would never be cleared by the cleanup loop when the
+        // cursor moves away (causing them to stay highlighted indefinitely).
+        if (isHovered) {
+            this.hoveredVertIds.add(id);
+        } else {
+            this.hoveredVertIds.delete(id);
+        }
+
         drawVertex2D(gfx, {
             v, zoom: this.ui.zoom,
             isSelected: this.ui.selectedId === id,
             isWallSelected,
             // Only mark as snap target when snap engine specifically locked onto THIS vertex
             isSnapTarget: this.mouse.snappedVertexId === id && !!this.mouse.snappedVertexId,
-            // Show vertex dot when cursor is near it during active drawing (hover hint)
-            isHovered: this.ui.tool === 'wall' && this.drawStartId !== undefined &&
-                Math.hypot(this.mouse.x - v.x, this.mouse.y - v.y) < 24 / this.ui.zoom,
+            isHovered,
         });
     }
 
@@ -1656,6 +2010,17 @@ class EditorWorker {
         }
     }
 
+    // Helper: redraw areas that reference any of the given vertex IDs.
+    // Called during vertex/line drag so floor/ceiling polygons track the move.
+    private redrawAreasForVertices(vertIds: string[]) {
+        const vertSet = new Set(vertIds);
+        for (const [areaId, area] of Object.entries<any>(this.activeLayer.areas)) {
+            if (area.vertices?.some((vid: string) => vertSet.has(vid))) {
+                this.redrawArea(areaId);
+            }
+        }
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // Grid
     // ─────────────────────────────────────────────────────────────────────
@@ -1686,6 +2051,51 @@ class EditorWorker {
 
         // Snap guides and vertices are rendered AFTER the wall preview
         // to ensure they are always visible on top of everything.
+
+        // ── Face anchor indicator for selected wall ────────────────────────
+        // Draws a dashed reference line at the CURRENT location line position.
+        // center  → at vertex line (middle of body)
+        // left    → at left face  (leftStart / leftEnd)
+        // right   → at right face (rightStart / rightEnd)
+        // Because lineOffset keeps the body fixed, these points sit at DIFFERENT
+        // positions — giving the user clear visual feedback when alignment changes.
+        if (this.ui.selectedType === 'wall' && this.ui.selectedId) {
+            const selWall = this.activeLayer.lines[this.ui.selectedId];
+            const anchors = selWall ? getFaceAnchors(selWall, this.activeLayer.vertices) : null;
+            if (anchors) {
+                const align = selWall.properties.alignment;
+                const ptA = align === 'left'  ? anchors.leftStart
+                          : align === 'right' ? anchors.rightStart
+                          : anchors.refStart;
+                const ptB = align === 'left'  ? anchors.leftEnd
+                          : align === 'right' ? anchors.rightEnd
+                          : anchors.refEnd;
+
+                const z = this.ui.zoom;
+                const dashLen = 8 / z, gapLen = 5 / z;
+                const dx = ptB.x - ptA.x, dy = ptB.y - ptA.y;
+                const total = Math.hypot(dx, dy);
+                if (total > 1) {
+                    const ux = dx / total, uy = dy / total;
+                    let drawn = 0, isLine = true;
+                    this.overlayGfx.beginPath();
+                    while (drawn < total) {
+                        const segLen = Math.min(isLine ? dashLen : gapLen, total - drawn);
+                        const x0 = ptA.x + ux * drawn,      y0 = ptA.y + uy * drawn;
+                        const x1 = ptA.x + ux * (drawn + segLen), y1 = ptA.y + uy * (drawn + segLen);
+                        if (isLine) { this.overlayGfx.moveTo(x0, y0); this.overlayGfx.lineTo(x1, y1); }
+                        drawn += segLen;
+                        isLine = !isLine;
+                    }
+                    this.overlayGfx.stroke({ color: 0xffd700, width: 1.5 / z, alpha: 0.9 });
+                    // Anchor squares
+                    const sq = 5 / z;
+                    this.overlayGfx.rect(ptA.x - sq / 2, ptA.y - sq / 2, sq, sq).fill({ color: 0xffd700 });
+                    this.overlayGfx.rect(ptB.x - sq / 2, ptB.y - sq / 2, sq, sq).fill({ color: 0xffd700 });
+                }
+            }
+        }
+
 
         // Live wall preview line (pure local — zero round-trips)
         if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {
@@ -1733,58 +2143,65 @@ class EditorWorker {
                     this.overlayGfx.fill({ color: wallColor, alpha: 0.6 });
                     this.overlayGfx.stroke({ color: 0x00d4ff, width: 2 / this.ui.zoom, alpha: 0.8 });
 
-                    // Live dimension label above the wall midpoint
-                    const midX = (sx + this.mouse.x) / 2;
-                    const midY = (sy + this.mouse.y) / 2;
-                    const wallAngle = Math.atan2(dy, dx);
-                    let labelAngle = wallAngle;
-                    if (labelAngle > Math.PI / 2 || labelAngle < -Math.PI / 2) labelAngle += Math.PI;
+                    // Live dimension label above the wall midpoint.
+                    // Suppress it when an extension snap guide is active — the guide already
+                    // renders its own label for the same measurement, so only one is needed.
+                    const hasExtensionGuide = !!(this.mouse.guides?.some(
+                        (g: any) => g.type === 'extension-x' || g.type === 'extension-y'
+                    ) || (this.mouse.guide?.type === 'extension-x' || this.mouse.guide?.type === 'extension-y'));
 
-                    const perpNx = -dy / len;
-                    const perpNy = dx / len;
-                    // Choose side that goes "up" on screen (negative screen-y)
-                    const perpSign = perpNy < 0 ? 1 : -1;
-                    
-                    // Perpendicular offset dynamically clearing the wall edge on the chosen side
-                    const perpOffsetDist = (offset * perpSign) + thick / 2 + 30 / this.ui.zoom;
-                    const lx = midX + perpNx * perpOffsetDist * perpSign;
-                    const ly = midY + perpNy * perpOffsetDist * perpSign;
+                    if (!hasExtensionGuide) {
+                        const midX = (sx + this.mouse.x) / 2;
+                        const midY = (sy + this.mouse.y) / 2;
+                        const wallAngle = Math.atan2(dy, dx);
+                        let labelAngle = wallAngle;
+                        if (labelAngle > Math.PI / 2 || labelAngle < -Math.PI / 2) labelAngle += Math.PI;
 
-                    const dimStr = formatDimension(len, this.ui.unit as any);
-                    const dimText = this.getOverlayText({
-                        text: dimStr,
-                        targetSize: 13 / this.ui.zoom,
-                        fill: 0x00d4ff,
-                        fontFamily: 'Nunito, sans-serif',
-                        fontWeight: '600'
-                    });
-                    
-                    dimText.position.set(lx, ly);
-                    dimText.rotation = labelAngle;
+                        const perpNx = -dy / len;
+                        const perpNy = dx / len;
+                        // Choose side that goes "up" on screen (negative screen-y)
+                        const perpSign = perpNy < 0 ? 1 : -1;
 
-                    // Background pill
-                    const pillW = dimText.width + 8 / this.ui.zoom;
-                    const pillH = 16 / this.ui.zoom;
-                    const cosA = Math.cos(labelAngle);
-                    const sinA = Math.sin(labelAngle);
-                    const rw = pillW / 2;
-                    const rh = pillH / 2;
-                    const pillPts = [
-                        { x: -rw, y: -rh }, { x: rw, y: -rh },
-                        { x: rw, y: rh }, { x: -rw, y: rh }
-                    ].map((p: { x: number; y: number }) => ({
-                        x: lx + (p.x * cosA - p.y * sinA),
-                        y: ly + (p.x * sinA + p.y * cosA)
-                    }));
-                    this.overlayGfx.beginPath();
-                    this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
-                        .lineTo(pillPts[1].x, pillPts[1].y)
-                        .lineTo(pillPts[2].x, pillPts[2].y)
-                        .lineTo(pillPts[3].x, pillPts[3].y)
-                        .closePath()
-                        .fill({ color: 0x1a2a3a, alpha: 0.92 });
+                        // Perpendicular offset dynamically clearing the wall edge on the chosen side
+                        const perpOffsetDist = (offset * perpSign) + thick / 2 + 30 / this.ui.zoom;
+                        const lx = midX + perpNx * perpOffsetDist * perpSign;
+                        const ly = midY + perpNy * perpOffsetDist * perpSign;
 
-                    // text was added to overlayGfx automatically via pool
+                        const dimStr = formatDimension(len, this.ui.unit as any);
+                        const dimText = this.getOverlayText({
+                            text: dimStr,
+                            targetSize: 13 / this.ui.zoom,
+                            fill: 0x00d4ff,
+                            fontFamily: 'Nunito, sans-serif',
+                            fontWeight: '600'
+                        });
+
+                        dimText.position.set(lx, ly);
+                        dimText.rotation = labelAngle;
+
+                        // Background pill
+                        const pillW = dimText.width + 8 / this.ui.zoom;
+                        const pillH = 16 / this.ui.zoom;
+                        const cosA = Math.cos(labelAngle);
+                        const sinA = Math.sin(labelAngle);
+                        const rw = pillW / 2;
+                        const rh = pillH / 2;
+                        const pillPts = [
+                            { x: -rw, y: -rh }, { x: rw, y: -rh },
+                            { x: rw, y: rh }, { x: -rw, y: rh }
+                        ].map((p: { x: number; y: number }) => ({
+                            x: lx + (p.x * cosA - p.y * sinA),
+                            y: ly + (p.x * sinA + p.y * cosA)
+                        }));
+                        this.overlayGfx.beginPath();
+                        this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
+                            .lineTo(pillPts[1].x, pillPts[1].y)
+                            .lineTo(pillPts[2].x, pillPts[2].y)
+                            .lineTo(pillPts[3].x, pillPts[3].y)
+                            .closePath()
+                            .fill({ color: 0x1a2a3a, alpha: 0.92 });
+                        // text was added to overlayGfx automatically via pool
+                    }
                 }
 
                 // Ortho Drawing Tooltip
@@ -2005,109 +2422,112 @@ class EditorWorker {
                     text.rotation += Math.PI; // Keeps text upright
                 }
 
-                // Simple background box for label
+                // Rotated background pill — must rotate with the text so vertical labels display correctly.
+                // A plain roundRect is always axis-aligned and clips rotated text.
                 const tw = text.width + 10 / this.ui.zoom;
                 const th = text.height + 4 / this.ui.zoom;
-                this.overlayGfx.roundRect(midX - tw / 2, midY - th / 2, tw, th, 4 / this.ui.zoom)
-                    .fill({ color: 0x222222, alpha: 0.9 })
+                const cosA = Math.cos(text.rotation);
+                const sinA = Math.sin(text.rotation);
+                const rw = tw / 2;
+                const rh = th / 2;
+                const pillPts = [
+                    { x: -rw, y: -rh }, { x: rw, y: -rh },
+                    { x: rw, y: rh },  { x: -rw, y: rh }
+                ].map((p: { x: number; y: number }) => ({
+                    x: midX + (p.x * cosA - p.y * sinA),
+                    y: midY + (p.x * sinA + p.y * cosA)
+                }));
+                this.overlayGfx.beginPath();
+                this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
+                    .lineTo(pillPts[1].x, pillPts[1].y)
+                    .lineTo(pillPts[2].x, pillPts[2].y)
+                    .lineTo(pillPts[3].x, pillPts[3].y)
+                    .closePath()
+                    .fill({ color: 0x222222, alpha: 0.9 });
+                this.overlayGfx.beginPath();
+                this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
+                    .lineTo(pillPts[1].x, pillPts[1].y)
+                    .lineTo(pillPts[2].x, pillPts[2].y)
+                    .lineTo(pillPts[3].x, pillPts[3].y)
+                    .closePath()
                     .stroke({ color: gc, width: 1 / this.ui.zoom });
 
             } else {
                 // Use guide.point (authoritative snapped scene coord) always
                 const px = (guide.point ?? this.mouse).x;
                 const py = (guide.point ?? this.mouse).y;
+                const sz = 6 / this.ui.zoom; // half-size of snap squares
 
-                if (guide.type === 'midpoint') {
-                    // Midpoint: draw a dashed guide line along the wall + solid yellow dot at midpoint
-                    this.overlayGfx
-                        .moveTo(guide.start.x, guide.start.y)
-                        .lineTo(guide.end.x, guide.end.y)
-                        .stroke({ color: 0xffd93d, width: 1 / this.ui.zoom, alpha: 0.4 });
-                    this.overlayGfx
-                        .circle(px, py, 6 / this.ui.zoom)
-                        .fill({ color: 0xffd93d, alpha: 1 })
-                        .stroke({ color: 0xffd93d, width: 2 / this.ui.zoom });
-
-                } else if (guide.type.startsWith('edge-') || guide.type === 'intersection') {
-                    // Intersection: draw a perpendicular tick across the wall at the snap point
-                    const size = 6 / this.ui.zoom;
-                    const isecColor = 0x29B0A1;
-
-                    // Guide normal is stored for edge snaps — use it to draw a small tick mark
-                    const normal = (guide as any).normal;
-                    if (normal) {
-                        const tickLen = size * 2;
-                        this.overlayGfx
-                            .moveTo(px + normal.x * tickLen, py + normal.y * tickLen)
-                            .lineTo(px - normal.x * tickLen, py - normal.y * tickLen)
-                            .stroke({ color: isecColor, width: 2 / this.ui.zoom, alpha: 0.8 });
-                    }
-
-                    // Crosshair circle at exact snap point
-                    this.overlayGfx
-                        .circle(px, py, size)
-                        .fill({ color: 0xffffff, alpha: 1 });
-                    this.overlayGfx
-                        .moveTo(px - size * 1.6, py)
-                        .lineTo(px + size * 1.6, py)
-                        .moveTo(px, py - size * 1.6)
-                        .lineTo(px, py + size * 1.6)
-                        .stroke({ color: isecColor, width: 2.5 / this.ui.zoom });
-
-                    // Also show the midpoint of this wall in yellow (only for edge snaps)
-                    if (guide.start && guide.end && guide.type !== 'intersection') {
-                        const midX = (guide.start.x + guide.end.x) / 2;
-                        const midY = (guide.start.y + guide.end.y) / 2;
-                        this.overlayGfx
-                            .circle(midX, midY, 5 / this.ui.zoom)
-                            .fill({ color: 0xffd93d, alpha: 1 })
-                            .stroke({ color: 0xffd93d, width: 1.5 / this.ui.zoom });
-                    }
-
-                    // Intersection Tooltip
-                    const isecText = this.getOverlayText({
-                        text: 'Intersection',
+                // Helper: draw tooltip pill below the snap square
+                const drawSnapTooltip = (label: string, atX: number, atY: number) => {
+                    const txt = this.getOverlayText({
+                        text: label,
                         targetSize: 11 / this.ui.zoom,
                         fill: 0xffffff,
                         fontFamily: 'Nunito, sans-serif',
                         fontWeight: '600'
                     });
-                    
                     const padX = 6 / this.ui.zoom;
                     const padY = 4 / this.ui.zoom;
-                    const tw = isecText.width + padX * 2;
-                    const th = isecText.height + padY * 2;
-                    
-                    // Position mostly below and right of the crosshair
-                    const tx = px + size * 3 + tw / 2;
-                    const ty = py + size * 3 + th / 2;
-                    isecText.position.set(tx, ty);
-                    
+                    const tw = txt.width + padX * 2;
+                    const th = txt.height + padY * 2;
+                    // Position pill centred below the snap square
+                    const tx = atX;
+                    const ty = atY + sz + th / 2 + 4 / this.ui.zoom;
+                    txt.position.set(tx, ty);
                     this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / this.ui.zoom)
                         .fill({ color: 0x334155, alpha: 0.95 });
+                };
+
+                if (guide.type === 'midpoint') {
+                    // ── Midpoint: orange filled square + "Midpoint" label
+                    this.overlayGfx
+                        .rect(px - sz, py - sz, sz * 2, sz * 2)
+                        .fill({ color: 0xFF8C00, alpha: 1 })
+                        .stroke({ color: 0xffffff, width: 1 / this.ui.zoom });
+                    drawSnapTooltip('Midpoint', px, py);
+
+                } else if (guide.type.startsWith('edge-')) {
+                    // ── Wall edge snap: no visual indicator
+
+                } else if (guide.type === 'intersection') {
+                    // ── Magnetic alignment intersection: tooltip only
+                    drawSnapTooltip('Intersection', px, py);
 
                 } else {
                     this.overlayGfx
-                        .circle(px, py, 6 / this.ui.zoom)
+                        .circle(px, py, sz)
                         .stroke({ color: 0x00d4ff, width: 2 / this.ui.zoom });
                 }
             }
         }
 
-        // Draw a vertex snap indicator ONLY when actively drawing to join lines
+        // ── Vertex snap = Endpoint: purple filled square + "Endpoint" label
         if (this.mouse.snappedVertexId && isDrawing) {
             const v = this.activeLayer.vertices[this.mouse.snappedVertexId];
             if (v) {
-                const size = 7 / this.ui.zoom;
+                const sz = 6 / this.ui.zoom;
                 this.overlayGfx
-                    .circle(v.x, v.y, size)
-                    .fill({ color: 0xffffff, alpha: 1 });
-                this.overlayGfx
-                    .moveTo(v.x - size * 1.5, v.y)
-                    .lineTo(v.x + size * 1.5, v.y)
-                    .moveTo(v.x, v.y - size * 1.5)
-                    .lineTo(v.x, v.y + size * 1.5)
-                    .stroke({ color: 0x00cc88, width: 2.5 / this.ui.zoom });
+                    .rect(v.x - sz, v.y - sz, sz * 2, sz * 2)
+                    .fill({ color: 0x800080, alpha: 1 })
+                    .stroke({ color: 0xffffff, width: 1 / this.ui.zoom });
+                // Tooltip below the square
+                const txt = this.getOverlayText({
+                    text: 'Endpoint',
+                    targetSize: 11 / this.ui.zoom,
+                    fill: 0xffffff,
+                    fontFamily: 'Nunito, sans-serif',
+                    fontWeight: '600'
+                });
+                const padX = 6 / this.ui.zoom;
+                const padY = 4 / this.ui.zoom;
+                const tw = txt.width + padX * 2;
+                const th = txt.height + padY * 2;
+                const tx = v.x;
+                const ty = v.y + sz + th / 2 + 4 / this.ui.zoom;
+                txt.position.set(tx, ty);
+                this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / this.ui.zoom)
+                    .fill({ color: 0x334155, alpha: 0.95 });
             }
         }
 

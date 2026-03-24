@@ -66,7 +66,11 @@ export function snapPoint(
      *  When provided, the O(N) vertex scan is skipped. */
     preFilteredVertices?: Vertex[]
 ): SnapResult {
-    const threshold = 50 / zoom;
+    // Cap the threshold so it represents at most ~20 screen pixels at any zoom.
+    // Without the cap, at zoom=0.1 the threshold grows to 500mm which makes
+    // snapping feel very "sticky" and causes the wall endpoint to appear far
+    // from the cursor position visible to the user.
+    const threshold = Math.min(50 / zoom, 120);
     let magneticResult: SnapResult | null = null;
 
     // 1. Vertex snap (endpoint snap) & Magnetic Extension Snap

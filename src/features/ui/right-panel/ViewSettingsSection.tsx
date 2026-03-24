@@ -2,7 +2,6 @@ import React, { memo } from 'react';
 import { Map } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
 import { CollapsibleSection } from './CollapsibleSection';
-import { FurnitureCatalog } from '../FurnitureCatalog';
 import type { ThemeTokens } from './theme';
 import type { Unit } from '../../../core/utils/units';
 
@@ -25,8 +24,6 @@ export const ViewSettingsSection: React.FC<ViewSettingsSectionProps> = memo(({
     const toggleCeilingHideFromAbove = useUIStore(s => s.toggleCeilingHideFromAbove);
     const showFloorList = useUIStore(s => s.showFloorList);
     const toggleFloorList = useUIStore(s => s.toggleFloorList);
-    const showFurnitureCatalog = useUIStore(s => s.showFurnitureCatalog);
-    const toggleFurnitureCatalog = useUIStore(s => s.toggleFurnitureCatalog);
     const wallTransparency = useUIStore(s => s.wallTransparency);
     const toggleWallTransparency = useUIStore(s => s.toggleWallTransparency);
 
@@ -74,15 +71,9 @@ export const ViewSettingsSection: React.FC<ViewSettingsSectionProps> = memo(({
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
                 <button className={`zlendo-btn ${showFloorList ? 'active' : ''}`} onClick={toggleFloorList}>Layers</button>
-                <button className={`zlendo-btn ${showFurnitureCatalog ? 'active' : ''}`} onClick={toggleFurnitureCatalog}>Models</button>
             </div>
 
-            {/* ─────── FURNITURE CATALOG ─────── */}
-            {showFurnitureCatalog && (
-                <div style={{ marginTop: '4px' }}>
-                    <FurnitureCatalog />
-                </div>
-            )}
+          
         </CollapsibleSection>
     );
 });

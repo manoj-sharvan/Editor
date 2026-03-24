@@ -32,6 +32,7 @@ interface SceneStore {
     addWall: (startId: string, endId: string, opts?: Partial<Line>) => void;
     addWallSmart: (startId: string, endId: string, opts?: Partial<Line>) => void;
     updateWall: (id: string, updates: Partial<Line>) => void;
+    changeWallAlignment: (id: string, alignment: 'center' | 'left' | 'right') => void;
     deleteWall: (id: string) => void;
 
     addArea: (vertexIds: string[], type: Area['properties']['type'], label?: string) => void;
@@ -49,6 +50,7 @@ interface SceneStore {
     updateMaterialOverride: (itemId: string, meshName: string, config: Partial<MaterialConfig>) => void;
 
     moveVertex: (id: string, x: number, y: number, silent?: boolean) => void;
+    moveVertices: (moves: Array<{id: string; x: number; y: number}>, silent?: boolean) => void;
     importProject: (project: Project) => void;
 
     // Transient cached adjacency map for 3D lines (avoids O(N^2) hook loops)
@@ -195,6 +197,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     addWall: (sid, eid, opts) => get().mutate((f) => wallEngine.addWall(f, sid, eid, opts)),
     addWallSmart: (sid, eid, opts) => get().mutate((f) => wallEngine.addWallSmart(f, sid, eid, opts)),
     updateWall: (id, updates) => get().mutate((f) => wallEngine.updateWall(f, id, updates)),
+    changeWallAlignment: (id, alignment) => get().mutate((f) => wallEngine.changeAlignment(f, id, alignment)),
     deleteWall: (id) => get().mutate((f) => wallEngine.deleteWall(f, id)),
 
     addArea: (vids, type, label) => get().mutate((f) => areaEngine.addArea(f, vids, type, label)),
@@ -225,6 +228,27 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 if (f.vertices[id]) {
                     f.vertices[id].x = x;
                     f.vertices[id].y = y;
+                }
+            });
+        }
+    },
+
+    moveVertices: (moves, silent = false) => {
+        if (silent) {
+            const state = get();
+            const nextVertices = { ...state.activeLayer.vertices };
+            for (const m of moves) {
+                const prevV = nextVertices[m.id];
+                if (prevV) nextVertices[m.id] = { ...prevV, x: m.x, y: m.y };
+            }
+            set({ activeLayer: { ...state.activeLayer, vertices: nextVertices } });
+        } else {
+            get().mutate((f) => {
+                for (const m of moves) {
+                    if (f.vertices[m.id]) {
+                        f.vertices[m.id].x = m.x;
+                        f.vertices[m.id].y = m.y;
+                    }
                 }
             });
         }
