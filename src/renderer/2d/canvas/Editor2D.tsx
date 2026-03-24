@@ -1,10 +1,12 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
-import type { DomEventPayload, PatchFloorPayload, PatchUIPayload } from '../worker/types';
+import type { DomEventPayload, PatchFloorPayload, PatchUIPayload, DimensionEditRequestPayload, DrawingDimensionUpdatePayload } from '../worker/types';
 import EditorWorker from '../worker/editor.worker.ts?worker';
 import { v4 as uuid } from 'uuid';
 import type { Layer } from '../../../core/models/Scene';
+import { DimensionEditOverlay } from '../components/DimensionEditOverlay';
+import { DrawingDimensionInput } from '../components/DrawingDimensionInput';
 // import { ZoomControls2D } from '../components/ZoomControls2D';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -64,6 +66,10 @@ export const Editor2D: React.FC = () => {
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const workerRef = useRef<Worker | null>(null);
+
+    // ── Dimension edit overlay state ─────────────────────────────────────────
+    const [dimensionEdit, setDimensionEdit] = useState<DimensionEditRequestPayload | null>(null);
+    const [drawingDimension, setDrawingDimension] = useState<(DrawingDimensionUpdatePayload & { initialDigit?: string }) | null>(null);
 
     // Scene store — subscribe directly (no activeJoins subscription)
     const addWallSmart = useSceneStore(s => s.addWallSmart);
@@ -245,6 +251,22 @@ export const Editor2D: React.FC = () => {
                     // Worker signals right-click cancel — switch to select tool
                     useUIStore.getState().setTool('select');
                     break;
+
+                case 'DIMENSION_EDIT_REQUEST':
+                    setDimensionEdit(data.payload as DimensionEditRequestPayload);
+                    break;
+
+                case 'DRAWING_DIMENSION_UPDATE':
+                    setDrawingDimension(prev => {
+                        const p = data.payload as DrawingDimensionUpdatePayload;
+                        // Preserve initialDigit if user already started typing on this segment
+                        return { ...p, initialDigit: prev?.initialDigit };
+                    });
+                    break;
+
+                case 'DRAWING_DIMENSION_CLEAR':
+                    setDrawingDimension(null);
+                    break;
             }
         };
 
@@ -394,16 +416,43 @@ export const Editor2D: React.FC = () => {
         };
     }, []);
 
-    // ── 6. ESC key — cancel drawing ─────────────────────────────────────────
+    // ── 6. ESC key — cancel drawing; digit keys → drawing dimension input ──
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
+            // Don't intercept if typing in an input field
+            const target = e.target as HTMLElement;
+            if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
+                return;
+            }
+
             if (e.key === 'Escape') {
+                // Close dimension edit overlay first, then pass to worker
+                if (dimensionEdit) {
+                    setDimensionEdit(null);
+                    return;
+                }
+                if (drawingDimension) {
+                    setDrawingDimension(null);
+                    return;
+                }
                 workerRef.current?.postMessage({ type: 'ESCAPE_KEY' });
+                return;
+            }
+
+            // Forward digit keys during wall drawing to trigger floating input
+            const currentTool = useUIStore.getState().tool;
+            if (/^\d$/.test(e.key) && currentTool === 'wall') {
+                setDrawingDimension(prev => {
+                    if (prev) {
+                        return { ...prev, initialDigit: e.key };
+                    }
+                    return prev;
+                });
             }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, []);
+    }, [dimensionEdit, drawingDimension]);
 
     // ── Cursor styling ──────────────────────────────────────────────────────
     let cursorStyle = 'default';
@@ -413,12 +462,63 @@ export const Editor2D: React.FC = () => {
         cursorStyle = `url("data:image/svg+xml,%3Csvg width='64' height='64' viewBox='0 0 64 64' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cline x1='32' y1='0' x2='32' y2='64' stroke='%2329b0a1' stroke-width='1'/%3E%3Cline x1='0' y1='32' x2='64' y2='32' stroke='%2329b0a1' stroke-width='1'/%3E%3C/svg%3E") 32 32, crosshair`;
     }
 
+    // ── Dimension edit callbacks ─────────────────────────────────────────────
+    const handleDimensionEditConfirm = useCallback((newLengthMm: number, mode: 'start' | 'end' | 'both') => {
+        if (!dimensionEdit) return;
+        workerRef.current?.postMessage({
+            type: 'CONFIRM_DIMENSION_EDIT',
+            payload: {
+                wallId: dimensionEdit.wallId,
+                newLengthMm,
+                displayedLengthMm: dimensionEdit.currentLengthMm,
+                mode
+            }
+        });
+        setDimensionEdit(null);
+    }, [dimensionEdit]);
+
+    const handleDrawingLengthConfirm = useCallback((lengthMm: number) => {
+        workerRef.current?.postMessage({
+            type: 'CONFIRM_DRAWING_LENGTH',
+            payload: { lengthMm }
+        });
+        setDrawingDimension(null);
+    }, []);
+
+    const unit = useUIStore(s => s.unit);
+
     return (
         <div
             ref={containerRef}
             className="canvas-container"
-            style={{ width: '100%', height: '100%', cursor: cursorStyle, overflow: 'hidden' }}
+            style={{ width: '100%', height: '100%', cursor: cursorStyle, overflow: 'hidden', position: 'relative' }}
         >
+            {/* ── Dimension Edit Overlay (click label to edit) ── */}
+            {dimensionEdit && (
+                <DimensionEditOverlay
+                    wallId={dimensionEdit.wallId}
+                    currentLengthMm={dimensionEdit.currentLengthMm}
+                    wallAngle={dimensionEdit.wallAngle}
+                    screenX={dimensionEdit.screenX}
+                    screenY={dimensionEdit.screenY}
+                    unit={unit}
+                    onConfirm={handleDimensionEditConfirm}
+                    onCancel={() => setDimensionEdit(null)}
+                />
+            )}
+
+            {/* ── Drawing Dimension Input (type number during drawing) ── */}
+            {drawingDimension && !dimensionEdit && (
+                <DrawingDimensionInput
+                    lengthMm={drawingDimension.lengthMm}
+                    screenX={drawingDimension.screenMidX}
+                    screenY={drawingDimension.screenMidY}
+                    unit={unit}
+                    initialDigit={drawingDimension.initialDigit}
+                    onConfirm={handleDrawingLengthConfirm}
+                    onCancel={() => setDrawingDimension(null)}
+                />
+            )}
             {/* <ZoomControls2D /> */}
         </div>
     );

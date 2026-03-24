@@ -25,6 +25,39 @@ export function toInternal(value: number, unit: Unit): number {
 /**
  * Format a value for display with unit suffix
  */
+/**
+ * Parse a user-entered dimension string back to internal mm.
+ * Supports plain numbers (interpreted in the given unit) and
+ * ft-in notation like 10' 2" or 10'2".
+ */
+export function parseDimension(value: string, unit: Unit): number {
+    const trimmed = value.trim();
+    if (!trimmed) return NaN;
+
+    // ft-in notation: e.g. 10' 2", 10'2", 5', 6"
+    if (unit === 'ft') {
+        const ftInMatch = trimmed.match(/^(\d+(?:\.\d+)?)\s*[''′]\s*(\d+(?:\.\d+)?)\s*[""″]?\s*$/);
+        if (ftInMatch) {
+            const feet = parseFloat(ftInMatch[1]);
+            const inches = parseFloat(ftInMatch[2]);
+            return (feet * 12 + inches) * 25.4;
+        }
+        const ftOnly = trimmed.match(/^(\d+(?:\.\d+)?)\s*[''′]\s*$/);
+        if (ftOnly) {
+            return parseFloat(ftOnly[1]) * 304.8;
+        }
+        const inOnly = trimmed.match(/^(\d+(?:\.\d+)?)\s*[""″]\s*$/);
+        if (inOnly) {
+            return parseFloat(inOnly[1]) * 25.4;
+        }
+    }
+
+    // Plain number — interpret in the given unit
+    const num = parseFloat(trimmed);
+    if (isNaN(num)) return NaN;
+    return toInternal(num, unit);
+}
+
 export function formatDimension(mm: number, unit: Unit): string {
     const val = toDisplay(mm, unit);
 

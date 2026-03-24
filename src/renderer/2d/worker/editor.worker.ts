@@ -1097,6 +1097,204 @@ class EditorWorker {
             this.hoveredVertIds.clear();
         }
 
+        // ── Drawing dimension update for floating input ──────────────────
+        if (this.ui.tool === 'wall' && this.drawStartX !== undefined && this.drawStartY !== undefined) {
+            const dx = this.mouse.x - this.drawStartX;
+            const dy = this.mouse.y - this.drawStartY;
+            const len = Math.hypot(dx, dy);
+            if (len > 1) {
+                const sceneMidX = (this.drawStartX + this.mouse.x) / 2;
+                const sceneMidY = (this.drawStartY + this.mouse.y) / 2;
+                const screenMidX = sceneMidX * this.ui.zoom + this.ui.panX;
+                const screenMidY = sceneMidY * this.ui.zoom + this.ui.panY;
+                const wallAngle = Math.atan2(dy, dx) * (180 / Math.PI);
+                self.postMessage({
+                    type: 'DRAWING_DIMENSION_UPDATE',
+                    payload: {
+                        lengthMm: len,
+                        screenMidX, screenMidY, wallAngle,
+                        drawStartX: this.drawStartX, drawStartY: this.drawStartY,
+                        drawEndX: this.mouse.x, drawEndY: this.mouse.y,
+                    }
+                });
+            }
+        } else if (this.ui.tool !== 'wall' || this.drawStartId === undefined) {
+            // Clear drawing dimension when not drawing
+            self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
+        }
+
+        this.renderOverlay();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Dimension label hit-test — checks if click is near a wall dimension label
+    // Labels are positioned with perpendicular offsets from the wall center
+    // by drawDimensionLayer(), so we read the actual PixiJS label positions.
+    // ─────────────────────────────────────────────────────────────────────
+    private dimensionLabelHitTest(x: number, y: number): boolean {
+        const hitRadius = 40 / this.ui.zoom;
+        for (const [wallId, entry] of this.wallPool) {
+            if (!entry.label || !entry.label.visible) continue;
+            const wall = this.activeLayer.lines[wallId];
+            if (!wall) continue;
+            const v0 = this.activeLayer.vertices[wall.vertices[0]];
+            const v1 = this.activeLayer.vertices[wall.vertices[1]];
+            if (!v0 || !v1) continue;
+
+            // The label container has set1 and set2, each may have a .label (Text)
+            // with its actual scene-space position set by drawDimensionLayer()
+            const labelContainer = entry.label as any;
+            const sets = [labelContainer.set1, labelContainer.set2];
+            for (const s of sets) {
+                if (!s?.label || !s.label.visible) continue;
+                const labelX = s.label.position.x;
+                const labelY = s.label.position.y;
+                const dist = Math.hypot(x - labelX, y - labelY);
+                if (dist < hitRadius) {
+                    // Read the DISPLAYED length from the label text (face/miter-adjusted)
+                    // e.g. "6788 mm" → 6788,  "10' 2\"" → parsed to mm
+                    const labelText = s.label.text as string;
+                    const numericStr = labelText.replace(/[^\d.]/g, '');
+                    const displayedValue = parseFloat(numericStr);
+                    // Use the displayed value (face distance) as currentLengthMm so the
+                    // editor shows the same value the user sees on the label.
+                    const currentLengthMm = isNaN(displayedValue) ? Math.hypot(v1.x - v0.x, v1.y - v0.y) : displayedValue;
+
+                    const screenX = labelX * this.ui.zoom + this.ui.panX;
+                    const screenY = labelY * this.ui.zoom + this.ui.panY;
+                    const wallAngle = Math.atan2(v1.y - v0.y, v1.x - v0.x) * (180 / Math.PI);
+                    self.postMessage({
+                        type: 'DIMENSION_EDIT_REQUEST',
+                        payload: {
+                            wallId,
+                            currentLengthMm,
+                            v0Id: wall.vertices[0],
+                            v1Id: wall.vertices[1],
+                            screenX, screenY, wallAngle
+                        }
+                    });
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Confirm dimension edit — user typed a new length in the overlay
+    // Uses delta approach: computes (newLength - displayedLength) and
+    // applies that delta to the vertex-to-vertex center distance.
+    // Both vertices are moved in a single COMMIT_LINE_MOVE to avoid
+    // the silent-move race condition.
+    // ─────────────────────────────────────────────────────────────────────
+    public handleConfirmDimensionEdit(payload: { wallId: string; newLengthMm: number; displayedLengthMm: number; mode: 'start' | 'end' | 'both' }) {
+        const wall = this.activeLayer.lines[payload.wallId];
+        if (!wall) return;
+        const v0 = this.activeLayer.vertices[wall.vertices[0]];
+        const v1 = this.activeLayer.vertices[wall.vertices[1]];
+        if (!v0 || !v1) return;
+
+        const dx = v1.x - v0.x;
+        const dy = v1.y - v0.y;
+        const currentVertexLen = Math.hypot(dx, dy);
+        if (currentVertexLen < 0.01) return;
+
+        const ux = dx / currentVertexLen;
+        const uy = dy / currentVertexLen;
+        // Delta is the change in displayed face distance.
+        // Apply this same delta to vertex positions.
+        const delta = payload.newLengthMm - payload.displayedLengthMm;
+
+        let newV0 = { x: v0.x, y: v0.y };
+        let newV1 = { x: v1.x, y: v1.y };
+
+        if (payload.mode === 'start') {
+            newV0 = { x: v0.x - ux * delta, y: v0.y - uy * delta };
+        } else if (payload.mode === 'end') {
+            newV1 = { x: v1.x + ux * delta, y: v1.y + uy * delta };
+        } else {
+            const half = delta / 2;
+            newV0 = { x: v0.x - ux * half, y: v0.y - uy * half };
+            newV1 = { x: v1.x + ux * half, y: v1.y + uy * half };
+        }
+
+        // Optimistically update local state
+        this.activeLayer.vertices[wall.vertices[0]] = { ...v0, x: newV0.x, y: newV0.y };
+        this.activeLayer.vertices[wall.vertices[1]] = { ...v1, x: newV1.x, y: newV1.y };
+        this.activeJoins = computeJoins(this.activeLayer.lines, this.activeLayer.vertices);
+        this.recomputeComponentCenters();
+
+        // Signal main thread — single COMMIT_LINE_MOVE so both moves go through
+        // one mutate() call (prevents losing the first vertex's update)
+        self.postMessage({
+            type: 'COMMIT_LINE_MOVE',
+            payload: {
+                vertexMoves: [
+                    { id: wall.vertices[0], x: newV0.x, y: newV0.y },
+                    { id: wall.vertices[1], x: newV1.x, y: newV1.y },
+                ],
+                done: true,
+            }
+        });
+
+        // Redraw affected elements
+        this.redrawWall(payload.wallId);
+        this.redrawVertex(wall.vertices[0]);
+        this.redrawVertex(wall.vertices[1]);
+        this.redrawWallsForVertex(wall.vertices[0]);
+        this.redrawWallsForVertex(wall.vertices[1]);
+        this.redrawAreasForVertices([wall.vertices[0], wall.vertices[1]]);
+        this.renderOverlay();
+        this.app.render();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Confirm drawing length — place endpoint at exact distance
+    // ─────────────────────────────────────────────────────────────────────
+    public handleConfirmDrawingLength(lengthMm: number) {
+        if (this.drawStartX === undefined || this.drawStartY === undefined) return;
+
+        const dx = this.mouse.x - this.drawStartX;
+        const dy = this.mouse.y - this.drawStartY;
+        const currentLen = Math.hypot(dx, dy);
+        if (currentLen < 0.01) return;
+
+        const ux = dx / currentLen;
+        const uy = dy / currentLen;
+        const endX = this.drawStartX + ux * lengthMm;
+        const endY = this.drawStartY + uy * lengthMm;
+
+        // Update mouse position to exact endpoint
+        this.mouse.x = endX;
+        this.mouse.y = endY;
+
+        // Check for nearby vertex at end position
+        const snapR = 15 / this.ui.zoom;
+        let nearbyVertId: string | undefined;
+        for (const vid of this.spatialIdx.vertsNear(endX, endY, snapR)) {
+            const v = this.activeLayer.vertices[vid];
+            if (v && Math.hypot(v.x - endX, v.y - endY) < snapR) {
+                nearbyVertId = vid; break;
+            }
+        }
+
+        // Commit the wall with exact endpoint
+        self.postMessage({
+            type: 'COMMIT_WALL',
+            payload: {
+                startId: this.drawStartId,
+                x: endX, y: endY,
+                existingVertId: nearbyVertId,
+            }
+        });
+
+        // Update local draw state
+        this.drawStartX = endX;
+        this.drawStartY = endY;
+
+        // Clear drawing dimension since the segment is committed
+        self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
+
         this.renderOverlay();
     }
 
@@ -1208,6 +1406,12 @@ class EditorWorker {
                     origPanX: this.ui.panX, origPanY: this.ui.panY
                 };
                 return;
+            }
+
+            // ── Dimension label click detection ──────────────────────────────
+            if (e.button === 0 && this.ui.showDimensions) {
+                const dimHit = this.dimensionLabelHitTest(raw.x, raw.y);
+                if (dimHit) return; // already posted DIMENSION_EDIT_REQUEST
             }
 
             const hit = this.hitTest(raw.x, raw.y);
@@ -2590,6 +2794,12 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
                 break;
             case 'ESCAPE_KEY':
                 editor.handleEscape();
+                break;
+            case 'CONFIRM_DIMENSION_EDIT':
+                editor.handleConfirmDimensionEdit(e.data.payload);
+                break;
+            case 'CONFIRM_DRAWING_LENGTH':
+                editor.handleConfirmDrawingLength(e.data.payload.lengthMm);
                 break;
         }
     } catch (err) {
