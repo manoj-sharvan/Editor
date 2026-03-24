@@ -9,7 +9,9 @@ export type WorkerMessageType =
     | 'RESIZE'
     | 'DRAW_START'
     | 'CANCEL_DRAW'
-    | 'ESCAPE_KEY';
+    | 'ESCAPE_KEY'
+    | 'CONFIRM_DIMENSION_EDIT'   // main → worker: user confirmed new wall dimension
+    | 'CONFIRM_DRAWING_LENGTH';  // main → worker: user typed exact length during drawing
 
 // ─── Outbound (Worker → Main) ─────────────────────────────────────────────────
 export type WorkerOutboundType =
@@ -23,7 +25,10 @@ export type WorkerOutboundType =
     | 'SELECT_ENTITY'
     | 'CLEAR_SELECTION'
     | 'CANCEL_DRAW'         // right-click cancel signal to main thread
-    | 'END_CHAIN';
+    | 'END_CHAIN'
+    | 'DIMENSION_EDIT_REQUEST'   // user clicked a dimension label
+    | 'DRAWING_DIMENSION_UPDATE' // drawing segment info for floating input
+    | 'DRAWING_DIMENSION_CLEAR'; // drawing stopped, clear floating input
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 export interface WorkerMessage {
@@ -58,6 +63,29 @@ export interface DomEventPayload {
     shiftKey?: boolean;
     ctrlKey?: boolean;
     altKey?: boolean;
+    key?: string;       // keyboard key for digit forwarding
+}
+
+// ─── Dimension Edit Payloads ──────────────────────────────────────────────────
+export interface DimensionEditRequestPayload {
+    wallId: string;
+    currentLengthMm: number;
+    v0Id: string;
+    v1Id: string;
+    screenX: number;    // screen-space X for overlay positioning
+    screenY: number;    // screen-space Y for overlay positioning
+    wallAngle: number;  // degrees
+}
+
+export interface DrawingDimensionUpdatePayload {
+    lengthMm: number;
+    screenMidX: number;
+    screenMidY: number;
+    wallAngle: number;
+    drawStartX: number;
+    drawStartY: number;
+    drawEndX: number;
+    drawEndY: number;
 }
 
 // ─── Delta Patches (Main → Worker) ───────────────────────────────────────────
