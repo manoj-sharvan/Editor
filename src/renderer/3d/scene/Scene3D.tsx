@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
+import React, { Suspense, useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import * as THREE from 'three';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import {
@@ -6,6 +6,7 @@ import {
     GizmoHelper,
     GizmoViewport,
     Grid,
+    Environment,
     // Stats,
 } from '@react-three/drei';
 
@@ -180,7 +181,7 @@ export const Scene3D: React.FC = () => {
         antialias: !isLow,
         powerPreference: 'high-performance' as const,
         toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1.1,
+        toneMappingExposure: 1.0, // 🔥 lowered from 1.1 — LightingManager drives this dynamically
     }), [isLow]);
 
     useEffect(() => {
@@ -228,6 +229,20 @@ export const Scene3D: React.FC = () => {
                     assetLightMetas={assetLightMetas}
                     onTransitionChange={handleTransitionChange}
                 />
+
+                {/* 🌍 IBL Environment — THIS CHANGES EVERYTHING
+                     Wrapped in Suspense: Environment fetches HDR from CDN (raw.githack.com)
+                     via React Suspense. Without this wrapper the Canvas would suspend/crash
+                     while the fetch is in-flight. Fallback=null means the scene renders
+                     immediately; the HDRI silently loads in and improves quality. */}
+                <Suspense fallback={null}>
+                    <Environment
+                        preset={lightingMode === 'night' ? 'night' : 'park'}
+                        background={false}
+                        resolution={256}
+                        environmentIntensity={lightingMode === 'night' ? 0.1 : 0.6}
+                    />
+                </Suspense>
 
                 <Grid
                     visible={interactionMode3D === 'EDIT'}

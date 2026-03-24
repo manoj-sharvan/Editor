@@ -95,11 +95,12 @@ const LightingManager: React.FC<Props> = ({
         skyRef.current = sky;
 
         // ✅ Set uniforms ONCE — sun direction is fixed (performance: no per-frame update)
+        // Tweaked for a more natural, Unreal-style daytime sky
         const u = sky.material.uniforms;
-        u['turbidity'].value       = 8;
-        u['rayleigh'].value        = 0.5;
-        u['mieCoefficient'].value  = 0.005;
-        u['mieDirectionalG'].value = 0.8;
+        u['turbidity'].value       = 6;     // cleaner sky (was 8)
+        u['rayleigh'].value        = 1.2;   // more blue-sky scattering (was 0.5)
+        u['mieCoefficient'].value  = 0.002; // less haze (was 0.005)
+        u['mieDirectionalG'].value = 0.85;  // sharper sun halo (was 0.8)
         u['sunPosition'].value.copy(_sunSkyDir);
 
         // Start hidden; useFrame will reveal it on day mode
@@ -129,6 +130,9 @@ const LightingManager: React.FC<Props> = ({
         sun.shadow.camera.bottom = -d;
         sun.shadow.camera.near   = 1;
         sun.shadow.camera.far    = 60;
+        // 🔥 Soft PCF shadows — big visual win, zero runtime cost
+        sun.shadow.radius = 2;
+        sun.shadow.bias   = -0.0003;
     }, [quality, shadowDistance, shadowMapSize]);
 
     // ── Moon — never casts shadow ─────────────────────────────────────────────
@@ -170,7 +174,7 @@ const LightingManager: React.FC<Props> = ({
     }, [assetLightMetas]);
 
     // ── MASTER RENDER LOOP — everything runs here, zero React re-renders ──────
-    useFrame((_, delta) => {
+    useFrame((state, delta) => {
         const sun     = sunRef.current;
         const moon    = moonRef.current;
         const ambient = ambientRef.current;
@@ -194,15 +198,22 @@ const LightingManager: React.FC<Props> = ({
         const isEdit         = mode === 'EDIT';
         const isDay          = lightingMode === 'day';
 
+        // 🎬 Auto-exposure: lerp toneMappingExposure day (1.0) → night (0.4)
+        // Pure GPU-side uniform change — effectively zero CPU cost
+        state.gl.toneMappingExposure = THREE.MathUtils.lerp(1.0, 0.4, t);
+
         // ☀️ SKY — toggle visibility, no per-frame uniform update (uniforms set once)
         if (sky) {
             sky.visible = isDay;
         }
 
         // ☀️ SUN directional light
+        // 🔥 Reduced from 4 → 1.5–2.5: physically correct range with ACES tone mapping
         if (sun) {
-            const daySunIntensity = (isRenderOrWalk || isPanorama) ? 4 : (isEdit ? 1.0 : 1.5);
+            const daySunIntensity = isRenderOrWalk ? 2.5 : (isPanorama ? 2.0 : (isEdit ? 0.8 : 1.5));
             sun.intensity = daySunIntensity * (1 - t);
+            // Warm afternoon sunlight color
+            sun.color.set(0xfff1d6);
             sun.castShadow = isRenderOrWalk && t < 0.5;
             if (sun.intensity > 0.01) {
                 sun.position.copy(camera.position).add(_sunOffset);
@@ -217,23 +228,29 @@ const LightingManager: React.FC<Props> = ({
             moon.position.copy(camera.position).add(_moonOffset);
         }
 
-        // 🌫️ AMBIENT
+        // 🌫️ AMBIENT — drastically reduced: HDRI environment now provides GI
+        // 🔥 Reduced from 0.6 → 0.15–0.25: ambient + hemi were flattening shadows
         if (ambient) {
             if (isEdit) {
-                ambient.intensity = 0.6;
+                // Edit mode needs more ambient so the overhead view is clear
+                ambient.intensity = 0.4;
+                ambient.color.set(0xffffff);
             } else {
-                const dayAmbient = mode === 'RENDER' ? 0.3 : 0.6;
+                const dayAmbient = mode === 'RENDER' ? 0.15 : 0.25;
                 ambient.intensity = THREE.MathUtils.lerp(dayAmbient, 0.02, t);
+                // Slightly cool ambient complements the warm sun
+                ambient.color.set(0xddeeff);
             }
         }
 
-        // 🌌 HEMISPHERE
+        // 🌌 HEMISPHERE — kept subtle; HDRI handles the bounce light now
+        // 🔥 Reduced from 0.25–0.5 → 0.15–0.25
         if (hemi) {
             if (isEdit) {
                 hemi.intensity = 0;
             } else {
-                const dayHemi = mode === 'RENDER' ? 0.25 : 0.5;
-                hemi.intensity = THREE.MathUtils.lerp(dayHemi, 0.05, t);
+                const dayHemi = mode === 'RENDER' ? 0.15 : 0.25;
+                hemi.intensity = THREE.MathUtils.lerp(dayHemi, 0.03, t);
                 hemi.color.lerpColors(_hemiDayColor, _hemiNightColor, t);
             }
         }
