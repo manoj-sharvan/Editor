@@ -13,8 +13,8 @@ export const holeEngine = {
         // Store in global layer record
         layer.holes[id] = newHole;
 
-        // Add ID to wall
-        wall.holes.push(id);
+        // Clone wall and add ID to wall
+        layer.lines[wallId] = { ...wall, holes: [...wall.holes, id] };
 
         return id;
     },
@@ -45,10 +45,10 @@ export const holeEngine = {
         // Remove from layer global record
         delete layer.holes[holeId];
 
-        // Remove from wall lookup
+        // Remove from wall lookup immutably
         const wall = layer.lines[wallId];
         if (wall) {
-            wall.holes = wall.holes.filter((id) => id !== holeId);
+            layer.lines[wallId] = { ...wall, holes: wall.holes.filter((id) => id !== holeId) };
         }
     },
 };

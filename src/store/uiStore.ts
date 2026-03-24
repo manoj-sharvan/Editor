@@ -8,6 +8,15 @@ export type SelectionType = 'vertex' | 'wall' | 'area' | 'item' | 'face' | null;
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
+export type PlacementMode = 'FLOOR' | 'CEILING';
+
+export interface VisibilitySettings {
+    floor: boolean;
+    ceiling: boolean;
+    wall: boolean;
+    furniture: boolean;
+    dimensions: boolean;
+}
 
 interface UIStore {
     viewMode: '2d' | '3d';
@@ -71,6 +80,9 @@ interface UIStore {
     // Asset Light metadata (serializable, no THREE objects)
     assetLightMetas: AssetLightMeta[];
 
+    placementMode: PlacementMode;
+    visibilitySettings: VisibilitySettings;
+
     lineVisibility: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none';
     areaVisibility: 'area' | 'length-width';
 
@@ -106,6 +118,8 @@ interface UIStore {
     setAssetLightMetas: (metas: AssetLightMeta[]) => void;
     setLineVisibility: (v: UIStore['lineVisibility']) => void;
     setAreaVisibility: (v: UIStore['areaVisibility']) => void;
+    setPlacementMode: (m: PlacementMode) => void;
+    toggleVisibility: (key: keyof VisibilitySettings) => void;
 }
 
 export const useUIStore = create<UIStore>((set) => ({
@@ -123,6 +137,14 @@ export const useUIStore = create<UIStore>((set) => ({
     snapToGrid: true,
     snapToVertex: true,
     showDimensions: true,
+    placementMode: 'FLOOR',
+    visibilitySettings: {
+        floor: true,
+        ceiling: true,
+        wall: true,
+        furniture: true,
+        dimensions: true,
+    },
     lineVisibility: 'both',
     areaVisibility: 'area',
     zoom: BASE_ZOOM,
@@ -172,4 +194,8 @@ export const useUIStore = create<UIStore>((set) => ({
     setAssetLightMetas: (metas) => set({ assetLightMetas: metas }),
     setLineVisibility: (v) => set({ lineVisibility: v }),
     setAreaVisibility: (v) => set({ areaVisibility: v }),
+    setPlacementMode: (m) => set({ placementMode: m }),
+    toggleVisibility: (key) => set((s) => ({
+        visibilitySettings: { ...s.visibilitySettings, [key]: !s.visibilitySettings[key] }
+    })),
 }));

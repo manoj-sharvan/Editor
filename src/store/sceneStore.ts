@@ -50,7 +50,7 @@ interface SceneStore {
     updateMaterialOverride: (itemId: string, meshName: string, config: Partial<MaterialConfig>) => void;
 
     moveVertex: (id: string, x: number, y: number, silent?: boolean) => void;
-    moveVertices: (moves: Array<{id: string; x: number; y: number}>, silent?: boolean) => void;
+    moveVertices: (moves: Array<{ id: string; x: number; y: number }>, silent?: boolean) => void;
     importProject: (project: Project) => void;
 
     // Transient cached adjacency map for 3D lines (avoids O(N^2) hook loops)

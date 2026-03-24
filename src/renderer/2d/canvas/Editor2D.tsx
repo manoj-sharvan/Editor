@@ -201,7 +201,20 @@ export const Editor2D: React.FC = () => {
 
 
                 case 'COMMIT_HOLE':
-                    addHole(data.payload.wallId, { ...data.payload, id: uuid() });
+                    addHole(data.payload.wallId, {
+                        ...data.payload, 
+                        line: data.payload.wallId,
+                        flipX: false,
+                        flipZ: false,
+                        properties: {
+                            width: { length: data.payload.width },
+                            height: { length: data.payload.height },
+                            altitude: { length: data.payload.type === 'door' ? 0 : 900 },
+                            thickness: { length: data.payload.thickness || 200 }
+                        }
+                    });
+                    useUIStore.getState().clearSelection();
+                    useUIStore.getState().setTool('select');
                     break;
 
                 case 'COMMIT_ITEM':

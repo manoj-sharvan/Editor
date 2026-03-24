@@ -1387,7 +1387,7 @@ class EditorWorker {
             return;
         }
 
-        if ((this.ui.tool === 'door' || this.ui.tool === 'window') && this.previewHole?.valid) {
+        if ((this.ui.tool === 'door' || this.ui.tool === 'window') && this.previewHole?.valid && this.previewHole?.wallId) {
             self.postMessage({ type: 'COMMIT_HOLE', payload: this.previewHole });
             return;
         }
@@ -1745,9 +1745,11 @@ class EditorWorker {
                 if (d < minD) { minD = d; bestWall = wall; }
             }
         }
+        const w = this.ui.tool === 'door' ? 900 : 1200;
+        const thicknessDefault = 200; // default wall thickness for floating preview
+        
         if (bestWall) {
             const snap = snapToWallLine(raw, bestWall, this.activeLayer.vertices)!;
-            const w = this.ui.tool === 'door' ? 900 : 1200;
             const valid = validateHolePlacement(
                 snap.wallLen, bestWall.holes, snap.offset, w, this.activeLayer.holes);
             this.previewHole = {
@@ -1765,7 +1767,16 @@ class EditorWorker {
             };
             this.mouse.x = snap.x; this.mouse.y = snap.y;
         } else {
-            this.previewHole = null;
+            // Floating preview (user moving mouse, but not snapped to a wall)
+            this.previewHole = {
+                wallId: undefined, offset: 0, valid: false,
+                type: this.ui.tool, width: w,
+                height: this.ui.tool === 'door' ? 2100 : 1100,
+                thickness: thicknessDefault,
+                angle: 0, // default horizontal orientation
+                x: raw.x, y: raw.y
+            };
+            this.mouse.x = raw.x; this.mouse.y = raw.y;
         }
     }
 
@@ -1862,6 +1873,14 @@ class EditorWorker {
         Object.keys(patch.lines ?? {}).forEach(id => this.queueRedrawWall(id));
         patch.removed?.lines?.forEach(id => this.destroyWall(id));
 
+        // Holes (redraw parent wall when a hole is modified)
+        Object.keys(patch.holes ?? {}).forEach(id => {
+            const h = this.activeLayer.holes[id];
+            if (h && h.line) {
+                this.queueRedrawWall(h.line);
+            }
+        });
+        
         // Vertices (also redraw lines adjacent to moved vertices)
         Object.keys(patch.vertices ?? {}).forEach(id => this.redrawVertex(id));
         patch.removed?.vertices?.forEach(id => this.destroyVertex(id));
@@ -2736,14 +2755,39 @@ class EditorWorker {
         }
 
         // Hole preview
-        if (this.previewHole?.wallId && this.activeLayer.lines[this.previewHole.wallId]) {
-            const pts = computeHolePoints(
-                this.activeLayer.lines[this.previewHole.wallId],
-                this.activeLayer.vertices,
-                this.previewHole.offset,
-                this.previewHole.width
-            );
-            if (pts) drawHolePreview2D(this.overlayGfx, { ...this.previewHole, ...pts, zoom: this.ui.zoom });
+        if (this.previewHole) {
+            if (this.previewHole.wallId && this.activeLayer.lines[this.previewHole.wallId]) {
+                // Snapped to wall
+                const pts = computeHolePoints(
+                    this.activeLayer.lines[this.previewHole.wallId],
+                    this.activeLayer.vertices,
+                    this.previewHole.offset,
+                    this.previewHole.width
+                );
+                if (pts) drawHolePreview2D(this.overlayGfx, { ...this.previewHole, ...pts, zoom: this.ui.zoom });
+            } else if (!this.previewHole.wallId && this.previewHole.x !== undefined && this.previewHole.y !== undefined) {
+                // Floating ghost
+                const cx = this.previewHole.x;
+                const cy = this.previewHole.y;
+                const hw = this.previewHole.width / 2;
+                const ht = (this.previewHole.thickness || 200) / 2;
+                const angle = this.previewHole.angle || 0;
+                
+                const ux = Math.cos(angle);
+                const uy = Math.sin(angle);
+                const vx = -uy;
+                const vy = ux;
+
+                const topL = { x: cx - hw * ux + ht * vx, y: cy - hw * uy + ht * vy };
+                const topR = { x: cx + hw * ux + ht * vx, y: cy + hw * uy + ht * vy };
+                const botL = { x: cx - hw * ux - ht * vx, y: cy - hw * uy - ht * vy };
+                const botR = { x: cx + hw * ux - ht * vx, y: cy + hw * uy - ht * vy };
+
+                drawHolePreview2D(this.overlayGfx, {
+                    ...this.previewHole,
+                    topL, topR, botL, botR, zoom: this.ui.zoom
+                });
+            }
         }
 
         // Item preview
