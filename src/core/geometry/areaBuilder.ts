@@ -70,7 +70,28 @@ function stableId(vertexIds: string[]): string {
     return `auto_${Math.abs(hash)}`;
 }
 
-const ROOM_COLOURS = ['#112233', '#1a1a3a', '#0d2233', '#192233', '#0a1a2a', '#131a2e', '#1e2a3a', '#0e1f33', '#162030', '#1a2535'];
+/**
+ * Generate a unique room color using golden-ratio hue rotation in HSL space.
+ * Produces visually distinct dark colors that maintain the professional aesthetic.
+ */
+function generateRoomColor(index: number): string {
+    // Golden ratio conjugate (~0.618) maximizes hue distance between successive indices
+    const hue = (index * 137.508) % 360;
+    const saturation = 20 + (index % 3) * 5; // 20-30%
+    const lightness = 13 + (index % 4) * 2;  // 13-19%
+    return hslToHex(hue, saturation, lightness);
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+    s /= 100; l /= 100;
+    const a = s * Math.min(l, 1 - l);
+    const f = (n: number) => {
+        const k = (n + h / 30) % 12;
+        const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+        return Math.round(255 * color).toString(16).padStart(2, '0');
+    };
+    return `#${f(0)}${f(8)}${f(4)}`;
+}
 
 export function detectRooms(lines: Record<string, Line>, vertices: Record<string, Vertex>, existingAreas: Record<string, Area> = {}): Record<string, Area> {
     const validWalls = Object.values(lines).filter(w => vertices[w.vertices[0]] && vertices[w.vertices[1]]);
@@ -92,16 +113,21 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
     const result: Record<string, Area> = {};
 
     let maxRoomNum = 0;
+    // Collect color indices already used by existing areas to avoid duplicates
+    const usedColorIndices = new Set<number>();
     for (const area of Object.values(existingAreas)) {
         if (area.properties?.label?.startsWith('Room ')) {
             const num = parseInt(area.properties.label.replace('Room ', ''), 10);
             if (!isNaN(num) && num > maxRoomNum) {
                 maxRoomNum = num;
             }
+            if (!isNaN(num)) usedColorIndices.add(num - 1);
         }
     }
     let nextRoomNum = maxRoomNum + 1;
-    let nextColorIdx = maxRoomNum; // rough approximation for color variation
+    let nextColorIdx = 0;
+    // Advance to the first unused color index
+    while (usedColorIndices.has(nextColorIdx)) nextColorIdx++;
 
     detected.forEach(({ vertexIds }) => {
         const id = stableId(vertexIds);
@@ -129,9 +155,12 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
                 floor_properties: {
                     isvisible: true,
                     thickness: 20,
-                    material: { color: ROOM_COLOURS[nextColorIdx++ % ROOM_COLOURS.length], roughness: 0.8, metalness: 0, mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
+                    material: { color: generateRoomColor(nextColorIdx), roughness: 0.8, metalness: 0, mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
                 }
             };
+            // Advance to the next unused color index
+            nextColorIdx++;
+            while (usedColorIndices.has(nextColorIdx)) nextColorIdx++;
         }
     });
     return result;

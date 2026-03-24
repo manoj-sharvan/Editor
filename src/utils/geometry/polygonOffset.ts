@@ -182,17 +182,19 @@ export const calculateInnerPolygonPointsWithIndividualThicknesses = (
       const ix = p2_offset.x + u * dir2.x;
       const iy = p2_offset.y + u * dir2.y;
 
-      // Clamp: if the intersection is too far from the vertex, the polygon
-      // is severely non-convex and the intersection is invalid.  Fall back
-      // to a simple perpendicular offset to avoid self-intersecting fills.
-      const maxOffset = Math.max(prevEdgeThickness, currEdgeThickness) * 5;
+      // Clamp: at acute angles the intersection can extend far beyond the
+      // wall boundary, creating spikes or tiny spurious rooms.  Limit the
+      // offset to 2× the wall half-thickness so the inner point stays
+      // inside the wall footprint.
+      const maxOffset = Math.max(prevEdgeThickness, currEdgeThickness) * 2;
       const distFromVertex = Math.hypot(ix - curr.x, iy - curr.y);
 
       if (distFromVertex > maxOffset) {
-        const avgThick = (prevEdgeThickness + currEdgeThickness) / 2;
+        // Clamp toward the intersection direction but limit distance
+        const scale = maxOffset / distFromVertex;
         innerPoints.push({
-          x: curr.x + perp1.x * avgThick,
-          y: curr.y + perp1.y * avgThick
+          x: curr.x + (ix - curr.x) * scale,
+          y: curr.y + (iy - curr.y) * scale
         });
       } else {
         innerPoints.push({ x: ix, y: iy });

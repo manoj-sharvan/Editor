@@ -1,7 +1,6 @@
 import { Graphics, Text, TextStyle, Container } from 'pixi.js';
 import type { Area, Vertex, Line } from '../../../core/models/Scene';
-import { findPolygonVisualCenter, calculateInnerPolygonPointsWithIndividualThicknesses } from '../../../utils/geometry';
-import { lOff, rOff } from '../../../core/geometry/wallGeometry';
+import { findPolygonVisualCenter } from '../../../utils/geometry';
 
 interface Area2DParams {
     area: Area;
@@ -13,10 +12,15 @@ interface Area2DParams {
 
 /**
  * Draws a single area polygon onto a PixiJS Graphics object.
- * Returns null if the area has fewer than 2 vertex pairs.
+ *
+ * Uses the OUTER polygon (vertex centerline positions) directly for the fill.
+ * Walls render on top of areas in the z-order (wallsC > areasC), so wall
+ * bodies fully cover the edge overlap — eliminating all gap and triangle
+ * artifacts that inner-polygon offset approaches produce at T-junctions
+ * and acute angles.
  */
 export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
-    const { area, vertices, lines, isSelected, zoom } = params;
+    const { area, vertices, isSelected, zoom } = params;
 
     const pts = area.vertices
         .map((vid) => vertices[vid])
@@ -27,60 +31,6 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
     // ── Validate outer polygon is non-self-intersecting ──────────────
     if (!isSimplePolygon(pts)) return false;
 
-    let signedArea = 0;
-    for (let i = 0; i < pts.length; i++) {
-        const j = (i + 1) % pts.length;
-        signedArea += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
-    }
-    const isClockwise = signedArea > 0;
-    const outerAbsArea = Math.abs(signedArea / 2);
-
-    // Calculate wall thicknesses for each edge of the area
-    // Edge i connects area.vertices[i] to area.vertices[(i+1)%n]
-    const edgeThicknesses = area.vertices.map((vid1, i) => {
-        const vid2 = area.vertices[(i + 1) % area.vertices.length];
-        const sharedWall = Object.values(lines).find(w => 
-            (w.vertices[0] === vid1 && w.vertices[1] === vid2) || 
-            (w.vertices[0] === vid2 && w.vertices[1] === vid1)
-        );
-        
-        if (!sharedWall) return 10;
-        
-        const isForwards = sharedWall.vertices[0] === vid1;
-        if (isClockwise) {
-            return isForwards ? lOff(sharedWall) : rOff(sharedWall);
-        } else {
-            return isForwards ? rOff(sharedWall) : lOff(sharedWall);
-        }
-    });
-
-    let innerPts = calculateInnerPolygonPointsWithIndividualThicknesses(pts, edgeThicknesses);
-
-    // ── Validate inner polygon ──────────────────────────────────────
-    // If inner polygon has < 3 points, is self-intersecting, or has
-    // flipped winding / larger area than outer, fall back to outer pts.
-    let useInner = innerPts.length >= 3;
-    if (useInner) {
-        let innerSigned = 0;
-        for (let i = 0; i < innerPts.length; i++) {
-            const j = (i + 1) % innerPts.length;
-            innerSigned += innerPts[i].x * innerPts[j].y - innerPts[j].x * innerPts[i].y;
-        }
-        const innerAbsArea = Math.abs(innerSigned / 2);
-        const innerIsClockwise = innerSigned > 0;
-        // Winding flipped or inner > outer → offset produced degenerate polygon
-        if (innerIsClockwise !== isClockwise || innerAbsArea > outerAbsArea * 1.1) {
-            useInner = false;
-        }
-        // Also check for self-intersection
-        if (useInner && !isSimplePolygon(innerPts)) {
-            useInner = false;
-        }
-    }
-
-    const drawPts = useInner ? innerPts : pts;
-    if (drawPts.length < 3) return false;
-
     gfx.clear();
 
     const baseColorStr = area.floor_properties?.material?.color || '#1a2a4a';
@@ -89,22 +39,19 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
     const sw = (isSelected ? 3 : 1) / zoom;
     const isVisible = area.floor_properties?.isvisible ?? true;
 
-    gfx.moveTo(drawPts[0].x, drawPts[0].y);
-    for (let i = 1; i < drawPts.length; i++) gfx.lineTo(drawPts[i].x, drawPts[i].y);
+    gfx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) gfx.lineTo(pts[i].x, pts[i].y);
     gfx.closePath();
 
     if (isVisible) {
         gfx.fill({ color: fillColor, alpha: 0.53 });
         if (isSelected) {
-            // Draw a faint blue selection overlay on top of the original color
             gfx.fill({ color: 0x00d4ff, alpha: 0.2 });
         }
     } else {
         if (isSelected) {
-            // If hidden but selected, show a faint blue bounding highlight
             gfx.fill({ color: 0x00d4ff, alpha: 0.12 });
         } else {
-            // Completely transparent when hidden and not selected
             gfx.fill({ color: fillColor, alpha: 0 });
         }
     }

@@ -259,7 +259,14 @@ export function snapPoint(
         if (min < threshold) {
             let snapType: SnapType = 'none';
             let res = centerPoint;
-            if (min === dCenter) {
+
+            // When drawing walls (snapMagnetic), always snap to the wall
+            // centerline so new vertices land on the topology reference
+            // line — preventing spikes from offset face positions.
+            if (snapMagnetic) {
+                snapType = 'edge-center';
+                res = centerPoint;
+            } else if (min === dCenter) {
                 snapType = 'edge-center';
                 res = centerPoint;
             } else if (min === dLeft) {

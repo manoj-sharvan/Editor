@@ -74,17 +74,8 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
         const v1 = vertices[wall.vertices[1]];
 
         // ── 1. Fill polygon ───────────────────────────────────────────────
-        // At T-junctions (3+ walls meeting) a triangular gap appears between
-        // the mitered corners of adjacent walls.  Fix: route the fill polygon
-        // THROUGH the topology vertex center, exactly as the reference
-        // WallRenderer does (wall2DMiterUtils: connectionCount >= 3 path).
-        //
-        // Winding (matching reference):
-        //   startLeft → [startVertex if T-junction] → startRight
-        //   → endRight → [endVertex if T-junction] → endLeft → close
-        // Reference uses connectionCount >= 3 for ALL walls at a junction,
-        // not just T-junction walls. This ensures every wall's polygon fills
-        // the triangular gap at multi-way vertices.
+        // At 3+ way junctions, route fill through the vertex center
+        // to close triangular gaps between mitered wall ends.
         const startIs3Way = (vertexWallCount.get(wall.vertices[0]) ?? 0) >= 3;
         const endIs3Way = (vertexWallCount.get(wall.vertices[1]) ?? 0) >= 3;
 
