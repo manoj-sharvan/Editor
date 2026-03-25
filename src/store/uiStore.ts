@@ -4,7 +4,7 @@ import type { AssetLightMeta } from '../renderer/3d/components/LightingManager';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/zoomScale';
 
 export type Tool2D = 'select' | 'wall' | 'area' | 'door' | 'window' | 'item' | 'measure' | 'pan' | 'erase';
-export type SelectionType = 'vertex' | 'wall' | 'area' | 'item' | 'face' | null;
+export type SelectionType = 'vertex' | 'wall' | 'area' | 'item' | 'face' | 'hole' | null;
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
@@ -38,6 +38,8 @@ interface UIStore {
     showFloorList: boolean;
     showFurnitureCatalog: boolean;
     rightPanelOpen: boolean;
+    previewExpanded: boolean;
+    previewHeight: number;
 
     previewHole: {
         wallId: string | null;
@@ -95,6 +97,8 @@ interface UIStore {
     toggleFloorList: () => void;
     toggleFurnitureCatalog: () => void;
     toggleRightPanel: () => void;
+    togglePreviewExpanded: () => void;
+    setPreviewHeight: (h: number) => void;
     setZoom: (z: number) => void;
     setPan: (x: number, y: number) => void;
     setDefaultWallThickness: (v: number) => void;
@@ -137,6 +141,8 @@ export const useUIStore = create<UIStore>((set) => ({
     showFloorList: true,
     showFurnitureCatalog: true,
     rightPanelOpen: false,
+    previewExpanded: true,
+    previewHeight: 260,
     previewHole: null,
     previewItem: null,
     assetLightMetas: [],
@@ -161,6 +167,8 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleFloorList: () => set((s) => ({ showFloorList: !s.showFloorList })),
     toggleFurnitureCatalog: () => set((s) => ({ showFurnitureCatalog: !s.showFurnitureCatalog })),
     toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
+    togglePreviewExpanded: () => set((s) => ({ previewExpanded: !s.previewExpanded })),
+    setPreviewHeight: (h) => set({ previewHeight: Math.max(100, Math.min(800, h)) }),
     setZoom: (z) => set({ zoom: Math.min(Math.max(z, MIN_INTERNAL_ZOOM), MAX_INTERNAL_ZOOM) }),
     setPan: (x, y) => set({ panX: x, panY: y }),
     setDefaultWallThickness: (v) => set({ defaultWallThickness: v }),

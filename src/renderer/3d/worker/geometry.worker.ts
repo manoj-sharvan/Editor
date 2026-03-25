@@ -6,13 +6,15 @@
  * Messages IN  (from main thread):
  *   { type: 'BUILD_WALL',  id, params: WallBuildParams }
  *   { type: 'BUILD_AREA',  id, params: AreaBuildParams  }
+ *   { type: 'BUILD_CHUNK', chunkId, walls: ChunkWallParam[], lodLevel: 0|1|2 }
  *   { type: 'CANCEL',      id }
  *   { type: 'CLEAR_ALL' }
  *
  * Messages OUT (to main thread) via transferable ArrayBuffers:
- *   { type: 'WALL_DONE', id, buffers: GeoBuffers }
- *   { type: 'AREA_DONE', id, floorBuffers: GeoBuffers, ceilBuffers: GeoBuffers }
- *   { type: 'ERROR',     id, message }
+ *   { type: 'WALL_DONE',  id, buffers: GeoBuffers }
+ *   { type: 'AREA_DONE',  id, floorBuffers: GeoBuffers, ceilBuffers: GeoBuffers }
+ *   { type: 'CHUNK_DONE', chunkId, wallPos, wallNorm, wallUV, wallIdx, wallGroups }
+ *   { type: 'ERROR',      id, message }
  */
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -32,6 +34,14 @@ export interface WallBuildParams {
     /** wall height in mm */
     height:  number;
     holes:   HoleParam[];
+}
+
+/** Per-wall data sent inside a BUILD_CHUNK task */
+export interface ChunkWallParam {
+    id:     string;
+    points: number[];   // same as WallBuildParams.points
+    height: number;
+    holes:  HoleParam[];
 }
 
 export interface HoleParam {
@@ -369,16 +379,100 @@ function transferList(b: GeoBuffers): ArrayBuffer[] {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Chunk geometry merge (pure typed arrays — no Three.js)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Merges an array of GeoBuffers into a single set of typed arrays.
+ * Returns null when all inputs are empty.
+ *
+ * The group structure from each wall is preserved but re-indexed so that
+ * material indices remain 0=outer, 1=inner, 2=top across the whole chunk.
+ */
+function mergeGeoBuffers(buffers: GeoBuffers[]): {
+    pos:    Float32Array;
+    norm:   Float32Array;
+    uv:     Float32Array;
+    idx:    Uint32Array;
+    groups: number[];
+} | null {
+    let totalVerts  = 0;
+    let totalIdx    = 0;
+
+    for (const b of buffers) {
+        totalVerts += b.position.length / 3;
+        totalIdx   += b.index.length;
+    }
+
+    if (totalVerts === 0) return null;
+
+    const pos    = new Float32Array(totalVerts * 3);
+    const norm   = new Float32Array(totalVerts * 3);
+    const uv     = new Float32Array(totalVerts * 2);
+    const idx    = new Uint32Array(totalIdx);
+    const groups: number[] = [];
+
+    let vCursor  = 0;   // vertex offset in output (element count, not byte)
+    let iCursor  = 0;   // index offset in output
+
+    // We use a two-pass approach:
+    // Pass 1 — write verts/indices, collect groups keyed by matIdx (merged across walls)
+    // because chunk uses one mesh with 3 materials, same as individual walls.
+    // Instead of per-wall groups, we emit one group per material per chunk.
+
+    // Accumulate index sub-arrays per material index
+    const matIdxArrays = new Map<number, number[]>();
+
+    for (const b of buffers) {
+        const vOff = vCursor;
+
+        // Copy vertex data
+        pos.set(b.position, vCursor * 3);
+        norm.set(b.normal,  vCursor * 3);
+        uv.set(b.uv,        vCursor * 2);
+        vCursor += b.position.length / 3;
+
+        // Re-index triangles per material
+        for (let g = 0; g < b.groups.length; g += 3) {
+            const gStart  = b.groups[g];
+            const gCount  = b.groups[g + 1];
+            const matIdx  = b.groups[g + 2];
+
+            if (!matIdxArrays.has(matIdx)) matIdxArrays.set(matIdx, []);
+            const arr = matIdxArrays.get(matIdx)!;
+
+            for (let i = gStart; i < gStart + gCount; i++) {
+                arr.push(b.index[i] + vOff);
+            }
+        }
+    }
+
+    // Now write merged indices in material order and build groups
+    const sortedMats = [...matIdxArrays.keys()].sort((a, b) => a - b);
+    for (const matIdx of sortedMats) {
+        const indices = matIdxArrays.get(matIdx)!;
+        const start   = iCursor;
+        for (let i = 0; i < indices.length; i++) {
+            idx[iCursor++] = indices[i];
+        }
+        groups.push(start, indices.length, matIdx);
+    }
+
+    return { pos, norm, uv, idx, groups };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Worker message handler
 // ─────────────────────────────────────────────────────────────────────────────
 
 const pending = new Set<string>();
 
 self.onmessage = (e: MessageEvent) => {
-    const { type, id, params } = e.data;
+    const { type, id, chunkId } = e.data;
 
     switch (type) {
         case 'BUILD_WALL': {
+            const { params } = e.data;
             if (!pending.has(id)) pending.add(id);
             try {
                 const buffers = buildWallGeometry(params as WallBuildParams);
@@ -392,6 +486,7 @@ self.onmessage = (e: MessageEvent) => {
         }
 
         case 'BUILD_AREA': {
+            const { params } = e.data;
             if (!pending.has(id)) pending.add(id);
             try {
                 const p = params as AreaBuildParams;
@@ -405,6 +500,73 @@ self.onmessage = (e: MessageEvent) => {
             } catch (err: any) {
                 pending.delete(id);
                 (self as any).postMessage({ type: 'ERROR', id, message: String(err?.message ?? err) });
+            }
+            break;
+        }
+
+        case 'BUILD_CHUNK': {
+            // ── Merged chunk geometry ────────────────────────────────────
+            // Build each wall individually then merge. LOD level controls
+            // how much detail each wall has (LOD 2 = simplified, no holes).
+            const { walls, lodLevel = 0 } = e.data as {
+                chunkId: string;
+                walls: Array<{
+                    id: string;
+                    points: number[];
+                    height: number;
+                    holes: HoleParam[];
+                }>;
+                lodLevel: 0 | 1 | 2;
+            };
+
+            try {
+                const wallBuffers: GeoBuffers[] = [];
+
+                for (const w of walls) {
+                    const params: WallBuildParams = {
+                        points: w.points,
+                        height: w.height,
+                        // LOD 1 → skip holes (faster + fewer tris)
+                        // LOD 2 → skip holes, simplified geometry
+                        holes: lodLevel === 0 ? w.holes : [],
+                    };
+                    wallBuffers.push(buildWallGeometry(params));
+                }
+
+                const merged = mergeGeoBuffers(wallBuffers);
+
+                if (!merged) {
+                    // Empty chunk — send empty arrays so the main thread removes the mesh
+                    const empty = new Float32Array(0);
+                    const emptyIdx = new Uint32Array(0);
+                    (self as any).postMessage(
+                        {
+                            type: 'CHUNK_DONE',
+                            chunkId,
+                            wallPos: empty, wallNorm: empty, wallUV: empty, wallIdx: emptyIdx,
+                            wallGroups: [],
+                        },
+                        [empty.buffer, emptyIdx.buffer],
+                    );
+                    break;
+                }
+
+                const { pos, norm, uv, idx, groups } = merged;
+                (self as any).postMessage(
+                    {
+                        type: 'CHUNK_DONE',
+                        chunkId,
+                        wallPos: pos, wallNorm: norm, wallUV: uv, wallIdx: idx,
+                        wallGroups: groups,
+                    },
+                    [pos.buffer, norm.buffer, uv.buffer, idx.buffer],
+                );
+            } catch (err: any) {
+                (self as any).postMessage({
+                    type: 'ERROR',
+                    id: chunkId,
+                    message: `BUILD_CHUNK error: ${String(err?.message ?? err)}`,
+                });
             }
             break;
         }

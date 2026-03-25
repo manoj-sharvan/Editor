@@ -1,218 +1,244 @@
+/**
+ * ResourceCache.ts
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Singleton GLB cache with:
+ *  • Memory cache (Map) — instant clone() on hit
+ *  • IndexedDB cache (idb-keyval) — survives page refresh
+ *  • DRACO decoder
+ *  • Texture downscaling (OffscreenCanvas)
+ *  • loadAsset()        — original full-GLB load (used by streaming after fetch)
+ *  • parseFromBuffer()  — parse ArrayBuffer already in hand (from stream queue)
+ *  • cloneFromCache()   — non-async clone for cached models
+ *
+ * STREAMING INTEGRATION:
+ *  The AssetStreamQueue fetches raw ArrayBuffers.
+ *  When a buffer arrives it calls resourceCache.parseFromBuffer(url, buffer)
+ *  which parses + optimizes + stores in both caches.
+ *  Subsequent requests hit the memory cache instantly.
+ */
+
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { get, set } from 'idb-keyval';
 import { AssetRegistry } from './AssetRegistry';
 
 const DEBUG = import.meta.env.DEV;
 
-/**
- * ⚡ MAX_TEXTURE_SIZE: Downscale any texture larger than this during load.
- * 512 is the sweet spot for room furniture at typical viewing distances.
- * Saves massive VRAM — a 2048×2048 RGBA texture = 16MB → 512×512 = 1MB
- */
-const MAX_TEXTURE_SIZE = 1024;
+/** Downscale any texture larger than this. 1024 = ~1 MB RGBA. */
+const MAX_TEXTURE_SIZE = 512;
 
-class ResourceCache {
+export class ResourceCache {
     private glbCache = new Map<string, THREE.Group>();
+    /** Inflight parse promises — prevents duplicate parses for same URL */
+    private inflight = new Map<string, Promise<THREE.Group>>();
     private loader: GLTFLoader;
 
     constructor() {
         this.loader = new GLTFLoader();
-
-        const dracoLoader = new DRACOLoader();
-        dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-        dracoLoader.setDecoderConfig({ type: 'js' });
-        dracoLoader.preload();
-        this.loader.setDRACOLoader(dracoLoader);
+        const draco = new DRACOLoader();
+        draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+        draco.setDecoderConfig({ type: 'js' });
+        draco.preload();
+        this.loader.setDRACOLoader(draco);
     }
 
-    private async parseGLB(buffer: ArrayBuffer, assetId: string): Promise<THREE.Group> {
-        if (DEBUG) console.log(`[ResourceCache] Parsing GLB for ${assetId}...`);
+    // ── Helpers ───────────────────────────────────────────────────────────
+
+    private parseGLB(buffer: ArrayBuffer, label: string): Promise<THREE.Group> {
+        if (DEBUG) console.log(`[ResourceCache] Parsing GLB: ${label}`);
         return new Promise((resolve, reject) => {
-            this.loader.parse(buffer, '', (gltf: any) => {
-                resolve(gltf.scene);
-            }, (error: any) => {
-                reject(error);
-            });
+            this.loader.parse(buffer, '', (gltf: GLTF) => resolve(gltf.scene as THREE.Group), reject);
         });
     }
 
-    /**
-     * ⚡ Optimize a loaded model:
-     * 1. Downscale oversized textures to save VRAM
-     * 2. Log triangle/mesh count for debugging
-     */
-    private optimizeModel(model: THREE.Group, source: string): void {
-        let totalTriangles = 0;
-        let originalMeshCount = 0;
-        let texturesDownscaled = 0;
-
-        // Force matrix update to ensure world matrices are correct before merging
+    private optimizeModel(model: THREE.Group, label: string): void {
+        let tris = 0, meshes = 0, texDownscaled = 0;
         model.updateMatrixWorld(true);
 
-        const meshesByMaterial = new Map<THREE.Material, THREE.Mesh[]>();
-
-        model.traverse((child: THREE.Object3D) => {
+        model.traverse((child) => {
             const mesh = child as THREE.Mesh;
             if (!mesh.isMesh) return;
-
-            originalMeshCount++;
-
-            // Count triangles
+            meshes++;
             const geo = mesh.geometry;
-            if (geo.index) {
-                totalTriangles += geo.index.count / 3;
-            } else if (geo.attributes.position) {
-                totalTriangles += geo.attributes.position.count / 3;
-            }
+            const posCount = geo.attributes.position?.count;
+            tris += geo.index ? geo.index.count / 3 : (posCount !== undefined ? posCount / 3 : 0);
 
-            // Downscale textures
-            const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            for (const mat of materials) {
-                const stdMat = mat as THREE.MeshStandardMaterial;
-                texturesDownscaled += this.downscaleTexture(stdMat.map);
-                texturesDownscaled += this.downscaleTexture(stdMat.normalMap);
-                texturesDownscaled += this.downscaleTexture(stdMat.roughnessMap);
-                texturesDownscaled += this.downscaleTexture(stdMat.metalnessMap);
-                texturesDownscaled += this.downscaleTexture(stdMat.aoMap);
-                texturesDownscaled += this.downscaleTexture(stdMat.emissiveMap);
-            }
-
-            // Collect for merging (skipping multi-material meshes for simplicity)
-            if (!Array.isArray(mesh.material)) {
-                if (!meshesByMaterial.has(mesh.material)) {
-                    meshesByMaterial.set(mesh.material, []);
-                }
-                meshesByMaterial.get(mesh.material)!.push(mesh);
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const mat of mats) {
+                const m = mat as THREE.MeshStandardMaterial;
+                texDownscaled += this.downscaleTexture(m.map);
+                texDownscaled += this.downscaleTexture(m.normalMap);
+                texDownscaled += this.downscaleTexture(m.roughnessMap);
+                texDownscaled += this.downscaleTexture(m.metalnessMap);
+                texDownscaled += this.downscaleTexture(m.aoMap);
+                texDownscaled += this.downscaleTexture(m.emissiveMap);
             }
         });
 
         if (DEBUG) {
-            const warn = totalTriangles > 10000 ? '⚠️ HIGH' : totalTriangles > 3000 ? '🟡 MID' : '✅ LOW';
-            console.log(
-                `[ResourceCache] ${warn} "${source}" → ${totalTriangles.toLocaleString()} tris, ${originalMeshCount} meshes, ${texturesDownscaled} texts downscaled`
-            );
+            const tag = tris > 10000 ? '⚠️ HIGH' : tris > 3000 ? '🟡 MID' : '✅ LOW';
+            console.log(`[ResourceCache] ${tag} "${label}" → ${tris.toLocaleString()} tris, ${meshes} meshes, ${texDownscaled} tex ↓`);
         }
+    }
+
+    private downscaleTexture(texture: THREE.Texture | null): number {
+        if (!texture?.image) return 0;
+        // texture.image can be HTMLImageElement, ImageBitmap, or HTMLVideoElement
+        const img = texture.image as HTMLImageElement & { width?: number; height?: number };
+        const w: number = img.width || 0;
+        const h: number = img.height || 0;
+        if (w <= MAX_TEXTURE_SIZE && h <= MAX_TEXTURE_SIZE) return 0;
+
+        const scale = MAX_TEXTURE_SIZE / Math.max(w, h);
+        const nw = Math.floor(w * scale), nh = Math.floor(h * scale);
+        try {
+            let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+            let canvas: HTMLCanvasElement | OffscreenCanvas;
+            if (typeof OffscreenCanvas !== 'undefined') {
+                canvas = new OffscreenCanvas(nw, nh);
+                ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D | null;
+            } else {
+                canvas = document.createElement('canvas');
+                canvas.width = nw;
+                canvas.height = nh;
+                ctx = canvas.getContext('2d');
+            }
+            if (!ctx) return 0;
+            ctx.drawImage(img as CanvasImageSource, 0, 0, nw, nh);
+            texture.image = canvas;
+            texture.needsUpdate = true;
+            return 1;
+        } catch { return 0; }
+    }
+
+    /** Build the full CDN URL from a relative or absolute GLB path. */
+    resolveUrl(source: string): string {
+        const def = AssetRegistry[source];
+        const raw = def ? def.glbSource : source;
+
+        if (raw.startsWith('http') || raw.startsWith('blob:') || raw.startsWith('data:')) {
+            return raw;
+        }
+        const base = import.meta.env.VITE_BLOB_BASE_URL ?? '';
+        const apiKey = import.meta.env.VITE_BLOB_KEY ?? '';
+        const b = base.endsWith('/') ? base : `${base}/`;
+        const rel = raw.startsWith('/') ? raw.slice(1) : raw;
+        return `${b}${rel}${apiKey}`;
+    }
+
+    // ── Public API ────────────────────────────────────────────────────────
+
+    /** Synchronous check — true if already in memory cache. */
+    isCached(source: string): boolean {
+        return this.glbCache.has(source);
     }
 
     /**
-     * ⚡ Downscale a texture if it exceeds MAX_TEXTURE_SIZE.
-     * Uses OffscreenCanvas for zero-DOM-impact resizing.
-     * Returns 1 if downscaled, 0 if not needed.
+     * Return a clone of a cached model without any async work.
+     * Returns null if not in memory cache yet.
      */
-    private downscaleTexture(texture: THREE.Texture | null): number {
-        if (!texture || !texture.image) return 0;
-        const img = texture.image as any;
-        const w: number = img.width || 0;
-        const h: number = img.height || 0;
-
-        if (w <= MAX_TEXTURE_SIZE && h <= MAX_TEXTURE_SIZE) return 0;
-
-        // Calculate new dimensions (maintain aspect ratio)
-        const scale = MAX_TEXTURE_SIZE / Math.max(w, h);
-        const newW = Math.floor(w * scale);
-        const newH = Math.floor(h * scale);
-
-        try {
-            // Use OffscreenCanvas if available, otherwise regular canvas
-            let canvas: HTMLCanvasElement | OffscreenCanvas;
-            let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-
-            if (typeof OffscreenCanvas !== 'undefined') {
-                canvas = new OffscreenCanvas(newW, newH);
-                ctx = canvas.getContext('2d');
-            } else {
-                canvas = document.createElement('canvas');
-                canvas.width = newW;
-                canvas.height = newH;
-                ctx = canvas.getContext('2d');
-            }
-
-            if (!ctx) return 0;
-
-            ctx.drawImage(img as CanvasImageSource, 0, 0, newW, newH);
-            texture.image = canvas;
-            texture.needsUpdate = true;
-
-            if (DEBUG) {
-                console.log(`[ResourceCache] 📐 Texture downscaled: ${w}×${h} → ${newW}×${newH}`);
-            }
-            return 1;
-        } catch {
-            return 0;
-        }
+    cloneFromCache(source: string): THREE.Group | null {
+        const cached = this.glbCache.get(source);
+        return cached ? cached.clone(true) : null;
     }
 
-    async loadAsset(source: string): Promise<THREE.Group> {
-        // 1. Memory cache
-        const mem = this.glbCache.get(source);
-        if (mem) {
-            if (DEBUG) console.log(`[ResourceCache] Memory hit for ${source}`);
-            return mem.clone(true);
-        }
+    /**
+     * Parse + optimize + cache an ArrayBuffer that was already fetched
+     * (e.g. by AssetStreamQueue). This is the hot path in streaming mode.
+     */
+    async parseFromBuffer(source: string, buffer: ArrayBuffer): Promise<THREE.Group> {
+        // Check cache first — another call might have beaten us
+        const existing = this.glbCache.get(source);
+        if (existing) return existing.clone(true);
 
-        // 2. IndexedDB
-        const buffer = await get<ArrayBuffer>(source);
-        if (buffer) {
-            try {
-                const scene = await this.parseGLB(buffer, source);
-                this.optimizeModel(scene, source);
-                this.glbCache.set(source, scene);
-                return scene.clone(true);
-            } catch (e) {
-                console.warn(`Failed to parse cached GLB for ${source}, refetching...`, e);
-            }
-        }
+        // Coalesce concurrent parses for the same source
+        const inflight = this.inflight.get(source);
+        if (inflight) return (await inflight).clone(true);
 
-        // 3. Resolve URL
-        let glbUrl = source;
-        const def = AssetRegistry[source];
-        if (def) {
-            glbUrl = def.glbSource;
-        }
+        const promise = this.parseGLB(buffer, source).then(scene => {
+            this.optimizeModel(scene, source);
+            this.glbCache.set(source, scene);
+            this.inflight.delete(source);
+            // Persist to IDB in the background (non-blocking)
+            set(source, buffer).catch(() => {/* storage quota — ignore */ });
+            return scene;
+        });
+        this.inflight.set(source, promise);
 
-        const basePath = import.meta.env.VITE_BLOB_BASE_URL || '';
-        const apiKey = import.meta.env.VITE_BLOB_KEY || '';
-        const base = basePath.endsWith('/') ? basePath : `${basePath}/`;
-
-        let fullUrl = glbUrl;
-        if (!glbUrl.startsWith('http') && !glbUrl.startsWith('blob:') && !glbUrl.startsWith('data:')) {
-            const relUrl = glbUrl.startsWith('/') ? glbUrl.substring(1) : glbUrl;
-            fullUrl = `${base}${relUrl}${apiKey}`;
-        }
-
-        if (DEBUG) console.log(`[ResourceCache] Fetching ${source} from ${fullUrl}...`);
-
-        const res = await fetch(fullUrl);
-        if (!res.ok) throw new Error(`Failed to fetch asset from ${fullUrl} (HTTP ${res.status})`);
-
-        const arrayBuffer = await res.arrayBuffer();
-
-        await set(source, arrayBuffer);
-
-        const scene = await this.parseGLB(arrayBuffer, source);
-        this.optimizeModel(scene, source);
-        this.glbCache.set(source, scene);
-
+        const scene = await promise;
         return scene.clone(true);
     }
 
-    // Texture cache
+    /**
+     * Full load: memory → IDB → fetch → parse.
+     * Kept for backward-compat and non-streaming paths.
+     */
+    async loadAsset(source: string): Promise<THREE.Group> {
+        // 1. Memory cache
+        const mem = this.glbCache.get(source);
+        if (mem) return mem.clone(true);
+
+        // 2. Coalesce
+        const inflight = this.inflight.get(source);
+        if (inflight) return (await inflight).clone(true);
+
+        const promise = this._loadFull(source);
+        this.inflight.set(source, promise);
+
+        try {
+            const scene = await promise;
+            return scene.clone(true);
+        } finally {
+            this.inflight.delete(source);
+        }
+    }
+
+    private async _loadFull(source: string): Promise<THREE.Group> {
+        // IDB check
+        const idbBuffer = await get<ArrayBuffer>(source);
+        if (idbBuffer) {
+            try {
+                const scene = await this.parseGLB(idbBuffer, source);
+                this.optimizeModel(scene, source);
+                this.glbCache.set(source, scene);
+                return scene;
+            } catch (e) {
+                console.warn(`[ResourceCache] IDB parse failed for ${source}, re-fetching...`, e);
+            }
+        }
+
+        // Network fetch
+        const url = this.resolveUrl(source);
+        if (DEBUG) console.log(`[ResourceCache] Fetching ${source} → ${url}`);
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+        const buffer = await res.arrayBuffer();
+
+        // Persist to IDB
+        await set(source, buffer).catch(() => {/* ignore quota */ });
+
+        const scene = await this.parseGLB(buffer, source);
+        this.optimizeModel(scene, source);
+        this.glbCache.set(source, scene);
+        return scene;
+    }
+
+    // ── Texture cache ─────────────────────────────────────────────────────
+
     private textureCache = new Map<string, THREE.Texture>();
     private textureLoader = new THREE.TextureLoader();
 
     async loadTexture(url: string): Promise<THREE.Texture> {
-        if (this.textureCache.has(url)) {
-            return this.textureCache.get(url)!;
-        }
-
-        const texture = await this.textureLoader.loadAsync(url);
-        this.textureCache.set(url, texture);
-        return texture;
+        const cached = this.textureCache.get(url);
+        if (cached) return cached;
+        const tex = await this.textureLoader.loadAsync(url);
+        this.textureCache.set(url, tex);
+        return tex;
     }
 
-    clearMemory() {
+    clearMemory(): void {
         this.glbCache.clear();
         this.textureCache.clear();
     }
