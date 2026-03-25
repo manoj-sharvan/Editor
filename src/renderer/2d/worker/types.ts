@@ -11,7 +11,8 @@ export type WorkerMessageType =
     | 'CANCEL_DRAW'
     | 'ESCAPE_KEY'
     | 'CONFIRM_DIMENSION_EDIT'   // main → worker: user confirmed new wall dimension
-    | 'CONFIRM_DRAWING_LENGTH';  // main → worker: user typed exact length during drawing
+    | 'CONFIRM_DRAWING_LENGTH'
+    | 'DROP_ITEM';  // main → worker: dropped natively on canvas
 
 // ─── Outbound (Worker → Main) ─────────────────────────────────────────────────
 export type WorkerOutboundType =

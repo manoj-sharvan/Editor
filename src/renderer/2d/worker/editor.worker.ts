@@ -215,6 +215,38 @@ class EditorWorker {
         return t;
     }
 
+    public handleDropItem(payload: { clientX: number, clientY: number, model: any }) {
+        if (!this.pixiReady) return;
+        
+        const sceneX = (payload.clientX - this.app.screen.width / 2 - this.ui.panX) / this.ui.zoom;
+        const sceneY = (payload.clientY - this.app.screen.height / 2 - this.ui.panY) / this.ui.zoom;
+
+        const w = payload.model.asset3D?.dimension_X || 1000;
+        const d = payload.model.asset3D?.dimension_Y || 600;
+        const h = payload.model.asset3D?.dimension_Z || 800;
+        const alt = payload.model.asset3D?.mounting_type === 'wall_mounted' ? 1200 : 0;
+        
+        const urlsToPass = payload.model.asset3D?.asset_urls ? 
+            (typeof payload.model.asset3D.asset_urls === 'string' ? JSON.parse(payload.model.asset3D.asset_urls) : payload.model.asset3D.asset_urls) 
+            : undefined;
+
+        self.postMessage({
+            type: 'COMMIT_ITEM',
+            payload: {
+                x: sceneX,
+                y: sceneY,
+                rotation: 0,
+                width: w,
+                depth: d,
+                height: h,
+                altitude: alt,
+                name: payload.model.asset3D?.label || payload.model.vendorProductName || 'Item',
+                assetId: payload.model.asset3D?.asset3D_Id?.toString() || payload.model.categoryId?.toString() || 'default-furniture',
+                asset_urls: urlsToPass,
+            }
+        });
+    }
+
     private resetOverlayTexts() {
         this.textPoolIdx = 0;
         for (const t of this.textPool) {
@@ -2794,7 +2826,34 @@ class EditorWorker {
         if (this.previewItem) {
             this.overlayGfx.position.set(this.previewItem.x, this.previewItem.y);
             this.overlayGfx.rotation = this.previewItem.rotation;
+            
+            // Note: params.x and params.y are 0 from the UI store initially.
+            // If they are 0, they draw relative to this translated position perfectly.
             drawItemPreview2D({ gfx: this.overlayGfx, ...this.previewItem, zoom: this.ui.zoom });
+            
+            const textString = this.previewItem.name || (this.previewItem.mounting_type === 'wall_mounted' ? 'Line Mounted' : 'Layer Item');
+            const lbl = this.getOverlayText({
+                text: textString,
+                targetSize: 12 / this.ui.zoom,
+                fill: 0x000000,
+                fontFamily: 'Inter, sans-serif'
+            });
+            // Ensure proper wrapping and alignment
+            lbl.style.wordWrap = true;
+            lbl.style.wordWrapWidth = (this.previewItem.width || 1000) - (10 / this.ui.zoom);
+            lbl.style.align = 'center';
+
+            // By setting position to previewItem's x,y we essentially put it where drawItemPreview2D centers it:
+            // (Actually drawItemPreview2D uses params.x and params.y, so we should too!)
+            const px = this.previewItem.x || 0;
+            const py = this.previewItem.y || 0;
+            // The item drawing is centered at (px, py) relative to overlayGfx
+            lbl.position.set(px, py);
+            
+            // To prevent text from spinning with the item (optional but better legibility), we could invert rotation.
+            // But if the box rotates, the wrapped text should probably rotate to stay inside it.
+            lbl.rotation = 0;
+
             this.overlayGfx.position.set(0, 0);
             this.overlayGfx.rotation = 0;
         }

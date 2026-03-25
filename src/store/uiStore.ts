@@ -59,6 +59,9 @@ interface UIStore {
         angle: number;
         wallLen: number;
     } | null;
+    
+    activePopoverId: string | null;
+    isDraggingModel: boolean;
 
     previewItem: {
         x: number;
@@ -70,6 +73,7 @@ interface UIStore {
         altitude: number;
         mounting_type?: string;
         assetId?: string;
+        name?: string;
         valid: boolean;
         asset_urls?: {
             SVG_URL?: string | null;
@@ -114,6 +118,8 @@ interface UIStore {
     setDefaultWallColor: (v: string) => void;
     setDefaultWallAlignment: (v: 'center' | 'left' | 'right') => void;
     setPreviewHole: (p: UIStore['previewHole']) => void;
+    setActivePopoverId: (id: string | null) => void;
+    setIsDraggingModel: (v: boolean) => void;
     setPreviewItem: (p: UIStore['previewItem']) => void;
     setAssetLightMetas: (metas: AssetLightMeta[]) => void;
     setLineVisibility: (v: UIStore['lineVisibility']) => void;
@@ -161,6 +167,8 @@ export const useUIStore = create<UIStore>((set) => ({
     rightPanelOpen: false,
     previewHole: null,
     previewItem: null,
+    activePopoverId: null,
+    isDraggingModel: false,
     assetLightMetas: [],
 
     setViewMode: (m) => set({ viewMode: m }),
@@ -190,6 +198,8 @@ export const useUIStore = create<UIStore>((set) => ({
     setDefaultWallColor: (v) => set({ defaultWallColor: v }),
     setDefaultWallAlignment: (v) => set({ defaultWallAlignment: v }),
     setPreviewHole: (p) => set({ previewHole: p }),
+    setActivePopoverId: (id) => set({ activePopoverId: id }),
+    setIsDraggingModel: (v) => set({ isDraggingModel: v }),
     setPreviewItem: (p) => set({ previewItem: p }),
     setAssetLightMetas: (metas) => set({ assetLightMetas: metas }),
     setLineVisibility: (v) => set({ lineVisibility: v }),

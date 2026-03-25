@@ -34,7 +34,7 @@ export const areaEngine = {
                     color: '#ffffff',
                     roughness: 0.8,
                     metalness: 0,
-                    mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
+                    //mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
                 }
             },
             floor_properties: {
@@ -44,7 +44,7 @@ export const areaEngine = {
                     color: '#ffffff',
                     roughness: 0.8,
                     metalness: 0,
-                    mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
+                    //mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
                 }
             }
         };

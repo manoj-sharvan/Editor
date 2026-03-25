@@ -12,9 +12,7 @@ import {
     useTheme
 } from '@mui/material';
 import {
-    Search as SearchIcon,
     Clear as ClearIcon,
-    CameraAlt as CameraAltIcon,
     SwapVert as SortIcon,
     FilterAltOutlined as FilterIcon,
     ColorLensOutlined as ColorIcon,
@@ -26,8 +24,13 @@ import { ModelCard } from './ModelCard';
 import { useModelStore } from '../../../../store/modelStore';
 import type { ModelItem } from '../../../../services/modelService';
 import { InnerSectionLoader } from '../../../../ui/components/InnerSectionLoader';
+import { useUIStore } from '../../../../store/uiStore';
 
-export const ModelsPanel: React.FC = () => {
+export interface ModelsPanelProps {
+    onClose?: () => void;
+}
+
+export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
     const theme = useTheme();
     const {
         models,
@@ -37,11 +40,11 @@ export const ModelsPanel: React.FC = () => {
         perPage,
         setSearchQuery,
         setPage,
-        setSortBy,
-        sortBy,
         loadCategories,
         loadModels
     } = useModelStore();
+
+    const { setPreviewItem, setTool } = useUIStore();
 
     // Local state for debounced search
     const [searchValue, setSearchValue] = useState('');
@@ -79,9 +82,32 @@ export const ModelsPanel: React.FC = () => {
     const totalPages = Math.ceil(totalModels / perPage);
 
     const onModelClick = useCallback((model: ModelItem) => {
-        // Integrate into editor canvas (Stub for future logic)
-        console.log("Model clicked for insertion:", model);
-    }, []);
+        const { asset3D, vendorProductName } = model;
+        if (!asset3D) return;
+
+        setPreviewItem({
+            x: 0,
+            y: 0,
+            rotation: 0,
+            width: asset3D.width || 1000,
+            depth: asset3D.thickness || 1000,
+            height: asset3D.height || 1000,
+            altitude: asset3D.altitude || 0,
+            mounting_type: asset3D.mounting_Type,
+            assetId: String(asset3D.asset3D_Id),
+            name: asset3D.label || vendorProductName,
+            valid: true,
+            asset_urls: {
+                SVG_URL: asset3D.svg_Url || null,
+                GLB_File_URL: asset3D.glb_Url || asset3D.lowPoly_Glb || null
+            }
+        });
+
+        setTool('item');
+        if (onClose) {
+            onClose();
+        }
+    }, [setPreviewItem, setTool, onClose]);
 
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', bgcolor: theme.palette.background.paper, borderRadius: 2, overflow: 'hidden' }}>

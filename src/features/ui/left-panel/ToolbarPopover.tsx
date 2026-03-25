@@ -21,6 +21,7 @@ export const ToolbarPopover: React.FC<ToolbarPopoverProps> = React.memo(({
 }) => {
     const theme = useTheme();
     const isDark = useUIStore((s) => s.theme) === 'dark';
+    const isDraggingModel = useUIStore((s) => s.isDraggingModel);
 
     // State for expand/collapse and custom width
     const [isExpanded, setIsExpanded] = useState(false);
@@ -87,8 +88,9 @@ export const ToolbarPopover: React.FC<ToolbarPopoverProps> = React.memo(({
                 border: isDark ? '1px solid rgba(0, 229, 255, 0.1)' : '1px solid rgba(0,0,0,0.08)',
                 overflow: "hidden",
                 backgroundColor: isDark ? '#0e1621' : '#ffffff',
-                transition: customWidth ? 'none' : "width 0.3s cubic-bezier(0.4, 0, 0.2, 1), left 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
-                pointerEvents: "auto",
+                transition: customWidth ? 'none' : "width 0.3s cubic-bezier(0.4, 0, 0.2, 1), left 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease",
+                opacity: isDraggingModel ? 0 : 1,
+                pointerEvents: isDraggingModel ? "none" : "auto",
                 display: "flex",
                 flexDirection: "column"
             }}

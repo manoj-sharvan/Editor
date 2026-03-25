@@ -217,21 +217,27 @@ export const Editor2D: React.FC = () => {
                     useUIStore.getState().setTool('select');
                     break;
 
-                case 'COMMIT_ITEM':
+                case 'COMMIT_ITEM': {
+                    const st = useUIStore.getState();
+                    const pi = st.previewItem;
                     addItem({
                         ...data.payload,
                         id: uuid(),
-                        assetId: useUIStore.getState().selectedId || 'default-furniture',
+                        name: pi?.name || data.payload.name || 'Item',
+                        assetId: pi?.assetId || st.selectedId || data.payload.assetId || 'default-furniture',
+                        asset_urls: pi?.asset_urls || data.payload.asset_urls,
                         properties: {
-                            width: { length: data.payload.width || 1000 },
-                            depth: { length: data.payload.depth || 600 },
-                            height: { length: 800 },
-                            altitude: { length: 0 },
+                            width: { length: pi?.width || data.payload.width || 1000 },
+                            depth: { length: pi?.depth || data.payload.depth || 600 },
+                            height: { length: pi?.height || 800 },
+                            altitude: { length: pi?.altitude || 0 },
                         }
                     });
-                    useUIStore.getState().clearSelection();
-                    useUIStore.getState().setTool('select');
+                    st.clearSelection();
+                    st.setTool('select');
+                    st.setActivePopoverId(null);
                     break;
+                }
 
                 case 'COMMIT_ZOOM':
                     useUIStore.getState().setZoom(data.payload.zoom);
@@ -417,13 +423,59 @@ export const Editor2D: React.FC = () => {
             }
         };
 
+        const handleDragOver = (e: DragEvent) => {
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+            
+            // Emulate pointermove so worker draws ghost precisely under pointer
+            const rect = canvas.getBoundingClientRect();
+            workerRef.current?.postMessage({
+                type: 'DOM_EVENT', 
+                payload: {
+                    type: 'pointermove',
+                    clientX: e.clientX - rect.left,
+                    clientY: e.clientY - rect.top,
+                    button: 0,
+                    shiftKey: e.shiftKey,
+                    ctrlKey: e.ctrlKey,
+                    altKey: e.altKey,
+                }
+            });
+        };
+
+        const handleDrop = (e: DragEvent) => {
+            e.preventDefault();
+            const data = e.dataTransfer?.getData('application/json');
+            if (data) {
+                try {
+                    const model = JSON.parse(data);
+                    const rect = canvas.getBoundingClientRect();
+                    
+                    workerRef.current?.postMessage({
+                        type: 'DROP_ITEM',
+                        payload: {
+                            clientX: e.clientX - rect.left,
+                            clientY: e.clientY - rect.top,
+                            model
+                        }
+                    });
+                } catch (err) {
+                    console.error('Drag drop error', err);
+                }
+            }
+        };
+
         const events = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'mouseleave', 'contextmenu'];
         events.forEach(ev => canvas.addEventListener(ev, proxy as EventListener, { passive: false }));
+        canvas.addEventListener('dragover', handleDragOver);
+        canvas.addEventListener('drop', handleDrop);
         window.addEventListener('keydown', handleKeyDown);
         window.addEventListener('keyup', handleKeyUp);
 
         return () => {
             events.forEach(ev => canvas.removeEventListener(ev, proxy as EventListener));
+            canvas.removeEventListener('dragover', handleDragOver);
+            canvas.removeEventListener('drop', handleDrop);
             window.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('keyup', handleKeyUp);
         };

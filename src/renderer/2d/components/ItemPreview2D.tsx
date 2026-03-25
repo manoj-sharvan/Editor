@@ -1,6 +1,6 @@
-import { Graphics, Text, TextStyle } from 'pixi.js';
+import { Graphics } from 'pixi.js';
 
-interface ItemPreview2DParams {
+export interface ItemPreview2DParams {
     x: number;
     y: number;
     rotation: number;
@@ -10,23 +10,27 @@ interface ItemPreview2DParams {
     mounting_type?: string;
     zoom: number;
     gfx: Graphics;
-    labelContainer?: { text: Text | null };
 }
 
 /**
  * Draws the ghost preview of an item being placed.
- * Modifies the provided Graphics object and optionally updates a Text label.
+ * The gfx object is assumed to be translated to the item's target (x,y) by the caller.
+ * Therefore, draw around the origin (0, 0) if params.x and params.y are meant to be 0
+ * relative to the translation.
  */
 export function drawItemPreview2D(params: ItemPreview2DParams): void {
     const { gfx, width, depth, valid, zoom } = params;
-    const color = valid ? 0x00d4ff : 0xff7675;
+    
+    // Screenshot matches: fill with pale green if valid, red if invalid
+    const color = valid ? 0xa7d7c5 : 0xff7675;
+    const strokeColor = valid ? 0x24866b : 0xff7675;
 
     const hw = width / 2;
     const hd = depth / 2;
 
-    gfx.roundRect(params.x - hw, params.y - hd, width, depth, 6)
-        .fill({ color, alpha: 0.4 })
-        .stroke({ color, width: 2 / zoom, alpha: 0.9 });
+    gfx.roundRect(params.x - hw, params.y - hd, width, depth, 0)
+        .fill({ color, alpha: 0.6 })
+        .stroke({ color: strokeColor, width: 2 / zoom, alpha: 1.0 });
 
     // If invalid, draw a dashed-look X
     if (!valid) {
@@ -37,18 +41,3 @@ export function drawItemPreview2D(params: ItemPreview2DParams): void {
     }
 }
 
-/**
- * Creates or recycles a PixiJS Text for the item preview label.
- */
-export function makeItemPreviewLabel(mounting_type: string | undefined, zoom: number): Text {
-    const label = new Text({
-        text: mounting_type === 'wall_mounted' ? 'Line Mounted' : 'Layer Item',
-        style: new TextStyle({
-            fontSize: 12 / zoom,
-            fill: 0xffffff,
-            fontFamily: 'Inter, sans-serif',
-        }),
-    });
-    label.anchor.set(0.5, 0);
-    return label;
-}

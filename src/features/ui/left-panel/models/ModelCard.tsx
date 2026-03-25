@@ -9,6 +9,7 @@ import {
     useTheme
 } from '@mui/material';
 import type { ModelItem } from '../../../../services/modelService';
+import { useUIStore } from '../../../../store/uiStore';
 
 interface ModelCardProps {
     model: ModelItem;
@@ -45,13 +46,53 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
         <Card 
             elevation={0}
             onClick={() => onClick && onClick(model)}
+            draggable
+            onDragStart={(e) => {
+                useUIStore.getState().setIsDraggingModel(true);
+                // Pass the model data
+                e.dataTransfer.setData('application/json', JSON.stringify(model));
+                e.dataTransfer.effectAllowed = 'copy';
+                
+                // Hide default browser drag image so we only see our green PixiJS ghost!
+                const img = new Image();
+                img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+                e.dataTransfer.setDragImage(img, 0, 0);
+
+                // Initialize the PixiJS preview ghost
+                const asset = model.asset3D as any;
+                const w = asset?.dimension_X || 1000;
+                const d = asset?.dimension_Y || 600;
+                const h = asset?.dimension_Z || 800;
+                const alt = asset?.mounting_type === 'wall_mounted' ? 1200 : 0;
+                
+                useUIStore.getState().setPreviewItem({
+                    x: 0,
+                    y: 0,
+                    rotation: 0,
+                    width: w,
+                    depth: d,
+                    height: h,
+                    altitude: alt,
+                    mounting_type: asset?.mounting_type,
+                    assetId: asset?.asset3D_Id?.toString() || (model as any).categoryId?.toString() || 'default-furniture',
+                    name: asset?.label || model.vendorProductName || 'Item',
+                    valid: true,
+                    asset_urls: asset?.asset_urls,
+                });
+                useUIStore.getState().setTool('item');
+            }}
+            onDragEnd={() => {
+                useUIStore.getState().setIsDraggingModel(false);
+                useUIStore.getState().setPreviewItem(null);
+                useUIStore.getState().setActivePopoverId(null);
+            }}
             sx={{ 
                 height: '100%', 
                 display: 'flex', 
                 flexDirection: 'column', 
                 borderRadius: '8px',
                 border: `1px solid ${theme.palette.divider}`,
-                cursor: onClick ? 'pointer' : 'default',
+                cursor: onClick ? 'pointer' : 'grab',
                 transition: 'all 0.2s ease',
                 '&:hover': onClick ? {
                     boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
