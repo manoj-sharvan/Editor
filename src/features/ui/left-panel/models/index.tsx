@@ -44,7 +44,7 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
         loadModels
     } = useModelStore();
 
-    const { setPreviewItem, setTool } = useUIStore();
+    const { setPreviewItemAndTool } = useUIStore();
 
     // Local state for debounced search
     const [searchValue, setSearchValue] = useState('');
@@ -60,7 +60,7 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
     const handleSearchChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         const value = e.target.value;
         setSearchValue(value);
-        
+
         if (debounceTimerRef.current) {
             clearTimeout(debounceTimerRef.current);
         }
@@ -82,10 +82,10 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
     const totalPages = Math.ceil(totalModels / perPage);
 
     const onModelClick = useCallback((model: ModelItem) => {
-        const { asset3D, vendorProductName } = model;
+        const { asset3D } = model;
         if (!asset3D) return;
 
-        setPreviewItem({
+        setPreviewItemAndTool({
             x: 0,
             y: 0,
             rotation: 0,
@@ -95,7 +95,7 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
             altitude: asset3D.altitude || 0,
             mounting_type: asset3D.mounting_Type,
             assetId: String(asset3D.asset3D_Id),
-            name: asset3D.label || vendorProductName,
+            name: asset3D.label || asset3D.asset3D_Name || model.vendorProductName || model.vendorName || 'Unnamed Model',
             valid: true,
             asset_urls: {
                 SVG_URL: asset3D.svg_Url || null,
@@ -103,18 +103,17 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
             }
         });
 
-        setTool('item');
         if (onClose) {
             onClose();
         }
-    }, [setPreviewItem, setTool, onClose]);
+    }, [setPreviewItemAndTool, onClose]);
 
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', bgcolor: theme.palette.background.paper, borderRadius: 2, overflow: 'hidden' }}>
-            
+
             {/* Top Search Bar */}
             <Box sx={{ p: 2, display: 'flex', alignItems: 'center', borderBottom: `1px solid ${theme.palette.divider}` }}>
-           
+
                 <TextField
                     fullWidth
                     placeholder="Search by entering keywords"
@@ -137,7 +136,7 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                                         <ClearIcon fontSize="small" />
                                     </IconButton>
                                 )}
-                            
+
                             </InputAdornment>
                         )
                     }}
@@ -146,19 +145,19 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
 
             {/* Main Content Area: Left Sidebar (Categories) & Right Area (Models) */}
             <Box sx={{ display: 'flex', flexGrow: 1, overflow: 'hidden' }}>
-                
+
                 {/* Left Category Sidebar component */}
                 <CategorySection />
 
                 {/* Right Panel: Filters and Grid */}
                 <Box sx={{ display: 'flex', flexDirection: 'column', flexGrow: 1, p: 2, overflowY: 'auto', backgroundColor: '#fafafa' }}>
-                    
+
                     {/* Filters Toolbar */}
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
                         <IconButton size="small" sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 1, width: 36, height: 36 }}>
                             <SortIcon fontSize="small" color="action" />
                         </IconButton>
-                        
+
                         <FormControl size="small" sx={{ minWidth: 120, bgcolor: 'white' }}>
                             <Select
                                 value="color"
@@ -203,10 +202,10 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                     ) : (
                         <Box sx={{ flexGrow: 1 }}>
                             {models.length > 0 ? (
-                                <Box sx={{ 
-                                    display: 'grid', 
-                                    gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', 
-                                    gap: 2 
+                                <Box sx={{
+                                    display: 'grid',
+                                    gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))',
+                                    gap: 2
                                 }}>
                                     {models.map(model => (
                                         <ModelCard key={model.assetMappingId} model={model} onClick={onModelClick} />
@@ -223,14 +222,14 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                     {/* Pagination */}
                     {totalPages > 1 && (
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', pt: 3, pb: 1, gap: 2 }}>
-                            <Pagination 
-                                count={totalPages} 
-                                page={currentPage} 
-                                onChange={(_, page) => setPage(page)} 
-                                color="primary" 
+                            <Pagination
+                                count={totalPages}
+                                page={currentPage}
+                                onChange={(_, page) => setPage(page)}
+                                color="primary"
                                 shape="rounded"
                                 variant="outlined"
-                                showFirstButton 
+                                showFirstButton
                                 showLastButton
                                 sx={{
                                     '& .MuiPaginationItem-root': {

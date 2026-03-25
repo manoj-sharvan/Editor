@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import type { DomEventPayload, PatchFloorPayload, PatchUIPayload, DimensionEditRequestPayload, DrawingDimensionUpdatePayload } from '../worker/types';
-import EditorWorker from '../worker/editor.worker.ts?worker';
+import EditorWorker from '../worker/editor.worker.ts?worker&inline';
 import { v4 as uuid } from 'uuid';
 import type { Layer } from '../../../core/models/Scene';
 import { DimensionEditOverlay } from '../components/DimensionEditOverlay';
@@ -62,6 +62,8 @@ function computeFloorDelta(prev: Layer, next: Layer): PatchFloorPayload | null {
 // ─────────────────────────────────────────────────────────────────────────────
 // Editor2D Component
 // ─────────────────────────────────────────────────────────────────────────────
+// CACHE BUSTER EXTENSION: 99428591_REV2
+console.log('[Editor2D] HMR Reloaded 99428591_REV2');
 export const Editor2D: React.FC = () => {
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -120,6 +122,7 @@ export const Editor2D: React.FC = () => {
                 zoom: initUIObj.zoom,
                 panX: initUIObj.panX,
                 panY: initUIObj.panY,
+                editor2DMode: initUIObj.editor2DMode,
             }
         }, [offscreen]);
 
@@ -154,7 +157,8 @@ export const Editor2D: React.FC = () => {
                 defaultWallThickness: initUIObj.defaultWallThickness,
                 defaultWallHeight: initUIObj.defaultWallHeight,
                 defaultWallColor: initUIObj.defaultWallColor,
-                defaultWallAlignment: initUIObj.defaultWallAlignment
+                defaultWallAlignment: initUIObj.defaultWallAlignment,
+                editor2DMode: initUIObj.editor2DMode,
             }
         });
 
@@ -239,6 +243,20 @@ export const Editor2D: React.FC = () => {
                     break;
                 }
 
+                case 'COMMIT_ITEM_MOVE': {
+                    const { id, x, y, rotation, done } = data.payload;
+                    // Optimistic update of the local store state for smooth 3D syncing
+                    useSceneStore.getState().mutate(state => {
+                        const item = state.items[id];
+                        if (item) {
+                            item.x = x;
+                            item.y = y;
+                            item.rotation = rotation;
+                        }
+                    }, done); // saveHistory = done
+                    break;
+                }
+
                 case 'COMMIT_ZOOM':
                     useUIStore.getState().setZoom(data.payload.zoom);
                     useUIStore.getState().setPan(data.payload.panX, data.payload.panY);
@@ -286,6 +304,26 @@ export const Editor2D: React.FC = () => {
                 case 'DRAWING_DIMENSION_CLEAR':
                     setDrawingDimension(null);
                     break;
+
+                case 'LOAD_IMAGE_URL': {
+                    const { id, url } = data.payload;
+                    const img = new Image();
+                    img.crossOrigin = 'anonymous';
+                    img.onload = () => {
+                        createImageBitmap(img).then(bmp => {
+                            worker.postMessage({ type: 'IMAGE_LOADED', payload: { id, bitmap: bmp } }, [bmp]);
+                        }).catch((e) => {
+                            console.error('[Main] createImageBitmap failed', e);
+                            worker.postMessage({ type: 'IMAGE_ERROR', payload: { id } });
+                        });
+                    };
+                    img.onerror = () => {
+                        console.error('[Main] main thread Image() failed to load', url);
+                        worker.postMessage({ type: 'IMAGE_ERROR', payload: { id } });
+                    };
+                    img.src = url;
+                    break;
+                }
             }
         };
 
@@ -344,7 +382,12 @@ export const Editor2D: React.FC = () => {
                 defaultWallThickness: state.defaultWallThickness,
                 defaultWallHeight: state.defaultWallHeight,
                 defaultWallColor: state.defaultWallColor,
-                defaultWallAlignment: state.defaultWallAlignment
+                defaultWallAlignment: state.defaultWallAlignment,
+                editor2DMode: state.editor2DMode,
+                previewItem: state.previewItem ? {
+                    ...state.previewItem,
+                    name: state.previewItem.name || 'UNKNOWN_NAME_CACHE_BUSTED'
+                } : null
             };
             worker.postMessage({ type: 'PATCH_UI', payload: patch });
         });

@@ -12,13 +12,16 @@ export type WorkerMessageType =
     | 'ESCAPE_KEY'
     | 'CONFIRM_DIMENSION_EDIT'   // main → worker: user confirmed new wall dimension
     | 'CONFIRM_DRAWING_LENGTH'
-    | 'DROP_ITEM';  // main → worker: dropped natively on canvas
+    | 'DROP_ITEM'  // main → worker: dropped natively on canvas
+    | 'IMAGE_LOADED'
+    | 'IMAGE_ERROR';
 
 // ─── Outbound (Worker → Main) ─────────────────────────────────────────────────
 export type WorkerOutboundType =
     | 'COMMIT_WALL'         // replaces COMMIT_WALL_SEGMENT — triggered on pointerdown only
     | 'COMMIT_HOLE'
     | 'COMMIT_ITEM'
+    | 'COMMIT_ITEM_MOVE'
     | 'COMMIT_PAN'
     | 'COMMIT_ZOOM'
     | 'COMMIT_VERTEX_MOVE'
@@ -29,7 +32,8 @@ export type WorkerOutboundType =
     | 'END_CHAIN'
     | 'DIMENSION_EDIT_REQUEST'   // user clicked a dimension label
     | 'DRAWING_DIMENSION_UPDATE' // drawing segment info for floating input
-    | 'DRAWING_DIMENSION_CLEAR'; // drawing stopped, clear floating input
+    | 'DRAWING_DIMENSION_CLEAR'  // drawing stopped, clear floating input
+    | 'LOAD_IMAGE_URL';
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 export interface WorkerMessage {
@@ -51,6 +55,7 @@ export interface InitPayload {
     defaultWallHeight?: number;
     defaultWallColor?: string;
     defaultWallAlignment?: 'center' | 'left' | 'right';
+    editor2DMode?: 'draw' | 'presentation';
 }
 
 // ─── DOM Events ───────────────────────────────────────────────────────────────
@@ -134,6 +139,8 @@ export interface PatchUIPayload {
     defaultWallAlignment?: 'center' | 'left' | 'right';
     lineVisibility?: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none';
     areaVisibility?: 'area' | 'length-width';
+    editor2DMode?: 'draw' | 'presentation';
+    previewItem?: any;
 }
 
 // ─── Legacy (kept for type compat — remove after full migration) ──────────────

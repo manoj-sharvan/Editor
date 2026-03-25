@@ -1,5 +1,7 @@
 import './mockDOM';
-import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { Application, Container, Graphics, Text, TextStyle, Sprite, Texture } from 'pixi.js';
+
+import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import RBush from 'rbush';
 import type { InitPayload, PatchFloorPayload, PatchUIPayload, DomEventPayload, WorkerMessage } from './types';
 import type { Line } from '../../../core/models/Scene';
@@ -186,6 +188,33 @@ class EditorWorker {
     // ── Precomputed component centers for O(1) dimension label updates ────
     private componentCenters: Map<string, {cx: number, cy: number}> = new Map();
 
+    private pendingImages = new Map<string, { resolve: (t: Texture) => void; reject: (e?: any) => void }>();
+    private textureCache = new Map<string, Texture | Promise<Texture>>();
+
+    public handleImageLoaded(id: string, bitmap: ImageBitmap) {
+        // Find the original URL from the txId (format: id_url)
+        const url = id.substring(id.indexOf('_') + 1);
+        const p = this.pendingImages.get(id);
+        if (p) {
+            try {
+                const tex = Texture.from(bitmap);
+                this.textureCache.set(url, tex);
+                p.resolve(tex);
+            } catch (e) {
+                p.reject(e);
+            }
+            this.pendingImages.delete(id);
+        }
+    }
+
+    public handleImageError(id: string) {
+        const p = this.pendingImages.get(id);
+        if (p) {
+            p.reject(new Error('Image failed to load on main thread'));
+            this.pendingImages.delete(id);
+        }
+    }
+
     // ── Object Pools to prevent WebGL Context Loss on UI updates ──────────
     private textPool: Text[] = [];
     private textPoolIdx = 0;
@@ -274,6 +303,8 @@ class EditorWorker {
         defaultWallHeight: 3048,
         defaultWallColor: '#b0bec5',
         defaultWallAlignment: 'center',
+        previewItem: null,
+        editor2DMode: 'draw'
     };
 
     private pixiReady = false;
@@ -495,10 +526,19 @@ class EditorWorker {
         const prevLineVis = this.ui.lineVisibility;
         const prevAreaVis = this.ui.areaVisibility;
         const prevUnit = this.ui.unit;
+        const prevMode = this.ui.editor2DMode;
 
         Object.assign(this.ui, patch);
 
         if (!this.pixiReady) return;
+
+        if (prevMode !== this.ui.editor2DMode) {
+            for (const id of Object.keys(this.activeLayer.items)) {
+                this.redrawItem(id);
+            }
+            this.scheduleRender(false);
+            return;
+        }
 
         // If visibility settings change, we need a full redraw of the elements
         if (prevLineVis !== this.ui.lineVisibility || prevAreaVis !== this.ui.areaVisibility) {
@@ -596,15 +636,19 @@ class EditorWorker {
             this.dirtyGrid = true;
         }
 
-        // Tool switch: clear previews
+        // Tool switch: clear previews (unless they were passed in via the patch payload)
         if (prevTool !== this.ui.tool) {
             this.previewHole = null;
-            this.previewItem = null;
+            this.previewItem = patch.previewItem ?? null;
             if (this.ui.tool !== 'wall') {
                 this.drawStartId = undefined;
                 this.drawStartX = undefined;
                 this.drawStartY = undefined;
             }
+        } else if (patch.previewItem !== undefined) {
+            // Keep preview metadata perfectly in sync with UI store even without a tool switch.
+            // When updateItemPreview runs later, it will use this existing metadata.
+            this.previewItem = patch.previewItem ? { ...this.previewItem, ...patch.previewItem } : null;
         }
 
         // During active pan/zoom/drag the worker already rendered the correct frame directly.
@@ -985,6 +1029,40 @@ class EditorWorker {
             this.redrawWallsForVertex(this.dragState.id);
             // Redraw areas that share this vertex so floor polygons track the move
             this.redrawAreasForVertices([this.dragState.id]);
+            this.renderOverlay();
+            this.app.render();
+            return;
+        }
+
+        // Item drag
+        if (this.dragState?.type === 'item') {
+            const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+            let pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
+            
+            const item = this.activeLayer.items[this.dragState.id];
+            const w = item.properties?.width?.length ?? 1000;
+            const d = item.properties?.depth?.length ?? 600;
+            
+            const snapRadius = Math.max(500, d + w);
+            const nearWalls = this.spatialIdx.wallsInBox(
+                pos.x - snapRadius, pos.y - snapRadius,
+                pos.x + snapRadius, pos.y + snapRadius,
+                this.activeLayer
+            );
+            
+            // Re-use computeItemSnapping for magnetic rotation/snapping to walls
+            const snap = computeItemSnapping(
+                pos.x, pos.y, item.rotation || 0, d, this.activeLayer as any, false, nearWalls);
+                
+            this.activeLayer.items[this.dragState.id] = {
+                ...item, x: snap.x, y: snap.y, rotation: snap.rotation
+            };
+            self.postMessage({
+                type: 'COMMIT_ITEM_MOVE',
+                payload: { id: this.dragState.id, x: snap.x, y: snap.y, rotation: snap.rotation, done: false }
+            });
+            this.redrawItem(this.dragState.id);
             this.renderOverlay();
             this.app.render();
             return;
@@ -1465,6 +1543,12 @@ class EditorWorker {
                         prev?.vertices?.forEach((vid: string) => toRedrawVerts.add(vid));
                     } else if (this.ui.selectedType === 'vertex') {
                         toRedrawVerts.add(this.ui.selectedId);
+                    } else if (this.ui.selectedType === 'item') {
+                        // Optimistically re-render item without highlight
+                        const prevItem = this.ui.selectedId;
+                        this.ui.selectedId = null; 
+                        this.redrawItem(prevItem);
+                        this.ui.selectedId = hit.id; // restore
                     } else if (this.ui.selectedType === 'area') {
                         const prevArea = this.activeLayer.areas[this.ui.selectedId];
                         if (prevArea) {
@@ -1499,6 +1583,8 @@ class EditorWorker {
                             }
                         }
                     }
+                } else if (hit.type === 'item') {
+                    this.redrawItem(hit.id);
                 }
 
                 // Redraw affected entities
@@ -1513,6 +1599,13 @@ class EditorWorker {
                         type: 'vertex', id: hit.id,
                         startX: e.clientX, startY: e.clientY,
                         origPos: { x: v.x, y: v.y }
+                    };
+                } else if (hit.type === 'item') {
+                    const item = this.activeLayer.items[hit.id];
+                    this.dragState = {
+                        type: 'item', id: hit.id,
+                        startX: e.clientX, startY: e.clientY,
+                        origPos: { x: item.x, y: item.y }
                     };
                 } else if (hit.type === 'wall') {
                     // Start line drag — store original positions of both vertices
@@ -1544,6 +1637,10 @@ class EditorWorker {
                         prev?.vertices?.forEach((vid: string) => toRedrawVerts.add(vid));
                     } else if (this.ui.selectedType === 'vertex') {
                         toRedrawVerts.add(this.ui.selectedId);
+                    } else if (this.ui.selectedType === 'item') {
+                        const prevItem = this.ui.selectedId;
+                        this.ui.selectedId = null;
+                        this.redrawItem(prevItem);
                     } else if (this.ui.selectedType === 'area') {
                         const prevArea = this.activeLayer.areas[this.ui.selectedId];
                         if (prevArea) {
@@ -1602,6 +1699,17 @@ class EditorWorker {
                     type: 'COMMIT_VERTEX_MOVE',
                     payload: { id: this.dragState.id, x: pos.x, y: pos.y, done: true }
                 });
+            }
+        } else if (this.dragState?.type === 'item') {
+            const item = this.activeLayer.items[this.dragState.id];
+            if (item) {
+                const noChange = item.x === this.dragState.origPos.x && item.y === this.dragState.origPos.y;
+                if (!noChange) {
+                    self.postMessage({
+                        type: 'COMMIT_ITEM_MOVE',
+                        payload: { id: this.dragState.id, x: item.x, y: item.y, rotation: item.rotation, done: true }
+                    });
+                }
             }
         } else if (this.dragState?.type === 'line') {
             // Re-compute final delta with same logic as drag move
@@ -1713,6 +1821,31 @@ class EditorWorker {
             if (v && Math.hypot(v.x - x, v.y - y) < vRadius)
                 return { type: 'vertex', id: vid };
         }
+
+        // Item check: Items have bounding boxes based on width/depth and rotation
+        let bestItemHit = null;
+        for (const [itemId, item] of Object.entries<any>(this.activeLayer.items)) {
+            const ix = item.x || 0;
+            const iy = item.y || 0;
+            const w = item.properties?.width?.length ?? 1000;
+            const d = item.properties?.depth?.length ?? 600;
+            const rot = item.rotation || 0;
+            
+            // translate point to item local space
+            const dx = x - ix;
+            const dy = y - iy;
+            const cos = Math.cos(-rot);
+            const sin = Math.sin(-rot);
+            const lx = dx * cos - dy * sin;
+            const ly = dx * sin + dy * cos;
+            
+            if (Math.abs(lx) <= w / 2 && Math.abs(ly) <= d / 2) {
+                bestItemHit = { type: 'item', id: itemId };
+                break; // could pick the one with highest Z, but any is fine
+            }
+        }
+        if (bestItemHit) return bestItemHit;
+
         // Line check: find the CLOSEST wall to the click point among spatial candidates.
         // We use a liberal search radius for the spatial query to intersect thick walls,
         // then rigorously test against the actual wall thickness.
@@ -1813,29 +1946,50 @@ class EditorWorker {
     }
 
     private updateItemPreview(raw: { x: number; y: number }) {
-        const depth = 600, width = 1000;
+        // Fallback robustly: if local previewItem missed it, grab from the raw UI patch cache
+        const w = this.previewItem?.width || this.ui.previewItem?.width || 1000;
+        const d = this.previewItem?.depth || this.ui.previewItem?.depth || 600;
+        const existingName = this.previewItem?.name || this.ui.previewItem?.name;
+        const existingAssetId = this.previewItem?.assetId || this.ui.previewItem?.assetId;
+        const existingAssetUrls = this.previewItem?.asset_urls || this.ui.previewItem?.asset_urls;
+        const existingMounting = this.previewItem?.mounting_type || this.ui.previewItem?.mounting_type || 'layer';
+        
         // Pre-filter lines via spatial index before passing to O(n) helpers
-        const snapRadius = Math.max(500, depth + width);
+        const snapRadius = Math.max(500, d + w);
         const nearWalls = this.spatialIdx.wallsInBox(
             raw.x - snapRadius, raw.y - snapRadius,
             raw.x + snapRadius, raw.y + snapRadius,
             this.activeLayer
         );
         const snap = computeItemSnapping(
-            raw.x, raw.y, 0, depth, this.activeLayer as any, false, nearWalls);
-        const overlapRadius = width + depth;
+            raw.x, raw.y, 0, d, this.activeLayer as any, false, nearWalls);
+        const overlapRadius = w + d;
         const overlapWalls = this.spatialIdx.wallsInBox(
             snap.x - overlapRadius, snap.y - overlapRadius,
             snap.x + overlapRadius, snap.y + overlapRadius,
             this.activeLayer
         );
         const hasOverlap = checkItemOverlap(
-            snap.x, snap.y, snap.rotation, width, depth,
+            snap.x, snap.y, snap.rotation, w, d,
             this.activeLayer as any, overlapWalls);
-        this.previewItem = {
-            x: snap.x, y: snap.y, rotation: snap.rotation,
-            width, depth, valid: !hasOverlap, mounting_type: 'layer'
-        };
+
+        // Robust mutation without overwriting fields with undefined via spread
+        if (!this.previewItem) { 
+            this.previewItem = { ...this.ui.previewItem } as any; 
+        }
+        
+        if (this.previewItem && typeof this.previewItem === 'object') {
+            this.previewItem.x = snap.x;
+            this.previewItem.y = snap.y;
+            this.previewItem.rotation = snap.rotation;
+            this.previewItem.width = w;
+            this.previewItem.depth = d;
+            this.previewItem.valid = !hasOverlap;
+            this.previewItem.mounting_type = existingMounting;
+            if (existingName) this.previewItem.name = existingName;
+            if (existingAssetId) this.previewItem.assetId = existingAssetId;
+            if (existingAssetUrls) this.previewItem.asset_urls = existingAssetUrls;
+        }
         this.mouse.x = snap.x; this.mouse.y = snap.y;
     }
 
@@ -2221,22 +2375,113 @@ class EditorWorker {
         // Clear children
         while (container.children.length > 0) container.removeChildAt(0);
 
-        const w = item.properties?.width?.length ?? 1000;
-        const d = item.properties?.depth?.length ?? 600;
+        const w = Math.abs(item.properties?.width?.length ?? 1000);
+        const d = Math.abs(item.properties?.depth?.length ?? 600);
         const selected = this.ui.selectedId === id;
 
+        // Presentation mode handling
+        if (this.ui.editor2DMode === 'presentation') {
+            const urls: (string | null | undefined)[] = [
+                (item as any).asset_urls?.SVG_URL,
+                (item as any).asset_urls?.thumbnail_url,
+            ];
+            
+            const rawUrl = urls.find(u => u && typeof u === 'string' && u.trim().length > 0) ?? null;
+            
+            if (rawUrl) {
+                const url = getFullImageUrl(rawUrl);
+                
+                // Keep track of what we are loading so we don't reload endlessly or overwrite
+                (container as any).__loadingUrl = url;
+                
+                // Immediately show fallback geometry while loading
+                const fallbackGfx = new Graphics();
+                fallbackGfx.roundRect(-w / 2, -d / 2, w, d, 8)
+                    .fill({ color: selected ? 0xffffff : 0xe8f4f1, alpha: selected ? 0.9 : 0.8 })
+                    .stroke({ color: selected ? 0x24866b : 0x24866b, width: selected ? 4 : 2, alignment: 0 });
+                container.addChild(fallbackGfx);
+
+                const fallbackLbl = new Text({
+                    text: item.name || item.assetId || 'Item',
+                    style: { fontSize: Math.max(12, w * 0.1), fill: 0x000000, fontFamily: 'Inter, sans-serif' }
+                });
+                fallbackLbl.anchor.set(0.5);
+                container.addChild(fallbackLbl);
+                
+                // Async load via main thread proxy (supports SVGs + caches)
+                let texturePromise: Promise<Texture>;
+                
+                const cached = this.textureCache.get(url);
+                if (cached) {
+                    // It's either a resolved Texture or an inflight Promise
+                    texturePromise = cached instanceof Texture ? Promise.resolve(cached) : cached;
+                } else {
+                    const txId = id + '_' + url;
+                    texturePromise = new Promise<Texture>((resolve, reject) => {
+                        this.pendingImages.set(txId, { resolve, reject });
+                        self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
+                    });
+                    this.textureCache.set(url, texturePromise);
+                }
+
+                texturePromise.then((texture: Texture) => {
+                    // Check if the container is still supposed to show this URL
+                    if ((container as any).__loadingUrl !== url) return;
+                    // Check if we are still in presentation mode
+                    if (this.ui.editor2DMode !== 'presentation') return;
+
+                    // Remove fallback
+                    while(container.children.length > 0) container.removeChildAt(0);
+
+                    // Re-add selected outline if applicable
+                    if (selected) {
+                        const selOutline = new Graphics();
+                        selOutline.roundRect(-w / 2, -d / 2, w, d, 8)
+                            .stroke({ color: 0x24866b, width: 4, alignment: 0 });
+                        container.addChild(selOutline);
+                    }
+
+                    // Add Sprite
+                    const spr = new Sprite(texture);
+                    spr.anchor.set(0.5);
+                    spr.width = w;
+                    spr.height = d;
+                    container.addChild(spr);
+
+                    this.scheduleRender(true);
+                }).catch(() => {
+                    // Load failed; just leave the fallback we already drew above
+                });
+
+                container.position.set(item.x ?? 0, item.y ?? 0);
+                container.rotation = item.rotation ?? 0;
+                return;
+            }
+            // If no url, fall through to draw mode style, or a slightly different presentation fallback
+        }
+
+        // --- DRAW MODE (or fallback if presentation missing url) ---
         const gfx = new Graphics();
         gfx.roundRect(-w / 2, -d / 2, w, d, 8)
-            .fill({ color: selected ? 0xffffff : 0x00d4ff, alpha: selected ? 0.2 : 0.3 })
-            .stroke({ color: selected ? 0xffffff : 0x00d4ff, width: selected ? 3 : 2 });
+            .fill({ 
+                color: selected ? 0xffffff : (this.ui.editor2DMode === 'presentation' ? 0xe8f4f1 : 0xa7d7c5), 
+                alpha: selected ? 0.9 : 0.8 
+            })
+            .stroke({ color: selected ? 0x24866b : 0x24866b, width: selected ? 4 : 2, alignment: 0 });
         container.addChild(gfx);
 
         const label = new Text({
-            text: item.assetId ?? 'Item',
-            style: { fontSize: 10, fill: 0x00d4ff, fontFamily: 'sans-serif' }
+            text: item.name || item.assetId || 'Item',
+            style: { 
+                fontSize: 14, 
+                fill: 0x000000, 
+                fontFamily: 'Inter, sans-serif',
+                wordWrap: true,
+                wordWrapWidth: w - 10,
+                align: 'center'
+            }
         });
-        label.x = -label.width / 2;
-        label.y = -label.height / 2;
+        label.anchor.set(0.5);
         container.addChild(label);
 
         container.position.set(item.x ?? 0, item.y ?? 0);
@@ -2904,8 +3149,16 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
             case 'CONFIRM_DRAWING_LENGTH':
                 editor.handleConfirmDrawingLength(e.data.payload.lengthMm);
                 break;
+            case 'IMAGE_LOADED':
+                editor.handleImageLoaded(e.data.payload.id, e.data.payload.bitmap);
+                break;
+            case 'IMAGE_ERROR':
+                editor.handleImageError(e.data.payload.id);
+                break;
         }
     } catch (err) {
         console.error('[EditorWorker] uncaught error in message handler', e.data.type, err);
     }
 };
+
+// CACHE BUSTER: 99428591

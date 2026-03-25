@@ -1,14 +1,16 @@
-import React, { useRef } from 'react';
+import React, { useRef, useEffect } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { useSceneStore } from '../../store/sceneStore';
-import { Box, Typography, useTheme, Tooltip, IconButton } from '@mui/material';
+import { Box, Typography, useTheme, Tooltip, IconButton, Button } from '@mui/material';
 import { styled } from '@mui/material/styles';
+import { v4 as uuid } from 'uuid';
 import {
     Undo2, Redo2, Save, Download, Upload,
     Settings, Sun, Moon,
     CloudSun, CloudMoon
 } from 'lucide-react';
 import { SettingsModal } from '../../ui/components/SettingsModal';
+import { modelService } from '../../services/modelService';
 
 // --- Custom Components extracted from ZRealty3DEditor ---
 
@@ -83,7 +85,7 @@ const CommonToggleSwitch: React.FC<{ value: string; onChange: (v: string) => voi
 };
 
 export const TopBar: React.FC = () => {
-    const { viewMode, setViewMode, theme: appThemeMode, toggleTheme, lightingMode, toggleLightingMode } = useUIStore();
+    const { viewMode, setViewMode, theme: appThemeMode, toggleTheme, lightingMode, toggleLightingMode, editor2DMode, setEditor2DMode } = useUIStore();
     const { project, undo, redo, importProject } = useSceneStore();
     const theme = useTheme();
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -92,6 +94,13 @@ export const TopBar: React.FC = () => {
     const handleModeChange = (val: string) => {
         setViewMode(val.toLowerCase() as '2d' | '3d');
     };
+
+    // Reset to draw mode whenever user switches to 3D
+    useEffect(() => {
+        if (viewMode === '3d' && editor2DMode !== 'draw') {
+            setEditor2DMode('draw');
+        }
+    }, [viewMode, editor2DMode, setEditor2DMode]);
 
     const handleExportJSON = () => {
         const jsonString = JSON.stringify(project, null, 2);
@@ -160,9 +169,78 @@ export const TopBar: React.FC = () => {
 
             {/* Center-left icon group moved to right — see Right section below */}
 
-            {/* Absolute Centre: 2D / 3D Toggle */}
-            <Box sx={{ position: "absolute", left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 1 }}>
+            {/* Absolute Centre: 2D / 3D Toggle + Draw / Present sub-toggle */}
+            <Box sx={{ position: "absolute", left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 1.5 }}>
                 <CommonToggleSwitch value={viewMode.toUpperCase()} onChange={handleModeChange} labels={["2D", "3D"]} />
+                {viewMode === '2d' && (
+                    <>
+                        <CommonToggleSwitch
+                            value={editor2DMode === 'draw' ? 'Draw' : 'Present'}
+                            onChange={(val) => setEditor2DMode(val === 'Draw' ? 'draw' : 'presentation')}
+                            labels={['Draw', 'Present']}
+                        />
+
+                        {import.meta.env.DEV && (
+                            <Button
+                                variant="outlined"
+                                size="small"
+                                color="secondary"
+                                onClick={async () => {
+                                    try {
+                                        const res = await modelService.fetchModels()
+                                        const items = Array.isArray(res) ? res : [];
+                                        if (!items.length) return alert('No items found');
+
+                                        useSceneStore.getState().mutate(state => {
+                                            let col = 0, row = 0;
+                                            // Take up to 1500 items to stress test
+                                            for (let i = 0; i < items.length; i++) {
+                                                const model = items[i % items.length];
+                                                const asset = model.asset3D;
+                                                if (!asset) continue;
+
+                                                const id = uuid();
+                                                state.items[id] = {
+                                                    id,
+                                                    type: 'item',
+                                                    selected: false,
+                                                    // Spread out in a 40-col grid starting off-center
+                                                    x: col * 1200 - 15000,
+                                                    y: row * 1200 - 15000,
+                                                    rotation: 0,
+                                                    visible: true,
+                                                    flipX: false,
+                                                    flipZ: false,
+                                                    prototype: '',
+                                                    assetId: asset.asset3D_Id?.toString() || 'test',
+                                                    name: asset.label || model.vendorProductName || 'Stress Test Item',
+                                                    properties: {
+                                                        width: { length: asset.width || 1000 },
+                                                        depth: { length: asset.thickness || 1000 },
+                                                        height: { length: asset.height || 1000 },
+                                                        altitude: { length: asset.altitude || 0 }
+                                                    },
+                                                    asset_urls: {
+                                                        SVG_URL: asset.svg_Url,
+                                                        GLB_File_URL: asset.glb_Url,
+                                                        thumbnail_url: asset.thumbnail_Url
+                                                    }
+                                                };
+                                                col++;
+                                                if (col > 40) { col = 0; row++; }
+                                            }
+                                        });
+                                    } catch (e) {
+                                        alert('Failed to load stress test. Check CORS/Network.');
+                                        console.error(e);
+                                    }
+                                }}
+                            >
+                                Stress Test API
+                            </Button>
+                        )}
+                    </>
+                )}
                 {viewMode === '3d' && (
                     <Tooltip title="Toggle Day / Night">
                         <CommonIconButton size="small" sx={{ width: 34, height: 34 }} onClick={toggleLightingMode}>

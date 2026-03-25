@@ -9,6 +9,7 @@ export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
 export type PlacementMode = 'FLOOR' | 'CEILING';
+export type Editor2DMode = 'draw' | 'presentation';
 
 export interface VisibilitySettings {
     floor: boolean;
@@ -78,6 +79,7 @@ interface UIStore {
         asset_urls?: {
             SVG_URL?: string | null;
             GLB_File_URL: string | null;
+            thumbnail_url?: string | null;
         }
     } | null;
 
@@ -89,6 +91,7 @@ interface UIStore {
 
     lineVisibility: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none';
     areaVisibility: 'area' | 'length-width';
+    editor2DMode: Editor2DMode;
 
     // Actions
     setViewMode: (m: '2d' | '3d') => void;
@@ -121,11 +124,13 @@ interface UIStore {
     setActivePopoverId: (id: string | null) => void;
     setIsDraggingModel: (v: boolean) => void;
     setPreviewItem: (p: UIStore['previewItem']) => void;
+    setPreviewItemAndTool: (p: UIStore['previewItem']) => void;
     setAssetLightMetas: (metas: AssetLightMeta[]) => void;
     setLineVisibility: (v: UIStore['lineVisibility']) => void;
     setAreaVisibility: (v: UIStore['areaVisibility']) => void;
     setPlacementMode: (m: PlacementMode) => void;
     toggleVisibility: (key: keyof VisibilitySettings) => void;
+    setEditor2DMode: (m: Editor2DMode) => void;
 }
 
 export const useUIStore = create<UIStore>((set) => ({
@@ -153,6 +158,7 @@ export const useUIStore = create<UIStore>((set) => ({
     },
     lineVisibility: 'both',
     areaVisibility: 'area',
+    editor2DMode: 'draw',
     zoom: BASE_ZOOM,
     panX: 0,
     panY: 0,
@@ -178,7 +184,11 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
     toggleLightingMode: () => set((s) => ({ lightingMode: s.lightingMode === 'day' ? 'night' : 'day' })),
     setUnit: (u) => set({ unit: u }),
-    setTool: (t) => set({ tool: t, previewHole: null, previewItem: null }),
+    setTool: (t) => set((s) => ({ 
+        tool: t, 
+        previewHole: (t === 'door' || t === 'window') ? s.previewHole : null, 
+        previewItem: t === 'item' ? s.previewItem : null 
+    })),
     select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null, ...(id ? { rightPanelOpen: true } : {}) }),
     selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face, ...(id ? { rightPanelOpen: true } : {}) }),
     clearSelection: () => set({ selectedId: null, selectedType: null, selectedFace: null }),
@@ -201,6 +211,7 @@ export const useUIStore = create<UIStore>((set) => ({
     setActivePopoverId: (id) => set({ activePopoverId: id }),
     setIsDraggingModel: (v) => set({ isDraggingModel: v }),
     setPreviewItem: (p) => set({ previewItem: p }),
+    setPreviewItemAndTool: (p) => set({ previewItem: p, tool: 'item', previewHole: null }),
     setAssetLightMetas: (metas) => set({ assetLightMetas: metas }),
     setLineVisibility: (v) => set({ lineVisibility: v }),
     setAreaVisibility: (v) => set({ areaVisibility: v }),
@@ -208,4 +219,5 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleVisibility: (key) => set((s) => ({
         visibilitySettings: { ...s.visibilitySettings, [key]: !s.visibilitySettings[key] }
     })),
+    setEditor2DMode: (m) => set({ editor2DMode: m }),
 }));
