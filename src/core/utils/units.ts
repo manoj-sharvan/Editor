@@ -78,3 +78,26 @@ export function formatDimension(mm: number, unit: Unit): string {
             return `${Math.round(val)} mm`;
     }
 }
+
+/**
+ * Format an area value (in mm²) for display with unit suffix
+ */
+export function formatArea(mm2: number, unit: Unit): string {
+    // 1 m = 1000 mm => 1 m² = 1,000,000 mm²
+    // 1 cm = 10 mm => 1 cm² = 100 mm²
+    // 1 inch = 25.4 mm => 1 sq in = 645.16 mm²
+    // 1 ft = 304.8 mm => 1 sq ft = 92903.04 mm²
+
+    switch (unit) {
+        case 'ft':
+            return `${(mm2 / 92903.04).toFixed(1)} sq ft`;
+        case 'inch':
+            return `${(mm2 / 645.16).toFixed(1)} sq ft`;
+        case 'm':
+            return `${(mm2 / 1_000_000).toFixed(2)} m²`;
+        case 'cm':
+            return `${(mm2 / 100).toFixed(1)} cm²`;
+        default:
+            return `${Math.round(mm2)} mm²`;
+    }
+}

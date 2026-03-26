@@ -1,6 +1,7 @@
 import { Graphics, Text, TextStyle, Container } from 'pixi.js';
 import type { Area, Vertex, Line } from '../../../core/models/Scene';
 import { findPolygonVisualCenter } from '../../../utils/geometry';
+import { formatArea, type Unit } from '../../../core/utils/units';
 
 interface Area2DParams {
     area: Area;
@@ -100,7 +101,8 @@ export function updateAreaLabel(
     labelContainer: Container,
     area: Area,
     vertices: Record<string, Vertex>,
-    areaVis: 'area' | 'length-width'
+    areaVis: 'area' | 'length-width',
+    unit: Unit
 ): void {
     const verts = area.vertices.map((vid) => vertices[vid]).filter(Boolean) as Vertex[];
     if (verts.length < 1) return;
@@ -120,8 +122,8 @@ export function updateAreaLabel(
             rawArea += verts[i].x * verts[j].y;
             rawArea -= verts[j].x * verts[i].y;
         }
-        const areaSqM = Math.abs(rawArea / 2) / 1_000_000;
-        textStr += `${areaSqM.toFixed(2)} m²`;
+        const areaMm2 = Math.abs(rawArea / 2);
+        textStr += formatArea(areaMm2, unit);
     } else if (areaVis === 'length-width') {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         verts.forEach(v => {

@@ -60,8 +60,15 @@ interface UIStore {
         thickness: number;
         angle: number;
         wallLen: number;
+        assetId?: string;
+        name?: string;
+        asset_urls?: {
+            SVG_URL?: string | null;
+            GLB_File_URL: string | null;
+            thumbnail_url?: string | null;
+        };
     } | null;
-    
+
     activePopoverId: string | null;
     isDraggingModel: boolean;
 
@@ -81,7 +88,8 @@ interface UIStore {
             SVG_URL?: string | null;
             GLB_File_URL: string | null;
             thumbnail_url?: string | null;
-        }
+        },
+        slug: string;
     } | null;
 
     // Asset Light metadata (serializable, no THREE objects)
@@ -187,10 +195,10 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
     toggleLightingMode: () => set((s) => ({ lightingMode: s.lightingMode === 'day' ? 'night' : 'day' })),
     setUnit: (u) => set({ unit: u }),
-    setTool: (t) => set((s) => ({ 
-        tool: t, 
-        previewHole: (t === 'door' || t === 'window') ? s.previewHole : null, 
-        previewItem: t === 'item' ? s.previewItem : null 
+    setTool: (t) => set((s) => ({
+        tool: t,
+        previewHole: (t === 'door' || t === 'window') ? s.previewHole : null,
+        previewItem: t === 'item' ? s.previewItem : null
     })),
     select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null, ...(id ? { rightPanelOpen: true } : {}) }),
     selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face, ...(id ? { rightPanelOpen: true } : {}) }),
@@ -215,7 +223,29 @@ export const useUIStore = create<UIStore>((set) => ({
     setActivePopoverId: (id) => set({ activePopoverId: id }),
     setIsDraggingModel: (v) => set({ isDraggingModel: v }),
     setPreviewItem: (p) => set({ previewItem: p }),
-    setPreviewItemAndTool: (p) => set({ previewItem: p, tool: 'item', previewHole: null }),
+    setPreviewItemAndTool: (p) => set(() => {
+        if (p && p.slug === 'hole') {
+            return {
+                previewItem: null,
+                tool: 'door',
+                previewHole: {
+                    wallId: null,
+                    offset: 0,
+                    valid: true,
+                    type: 'door',
+                    width: p.width,
+                    height: p.height,
+                    thickness: p.depth,
+                    angle: 0,
+                    wallLen: 0,
+                    assetId: p.assetId,
+                    name: p.name,
+                    asset_urls: p.asset_urls
+                }
+            };
+        }
+        return { previewItem: p, tool: 'item', previewHole: null };
+    }),
     setAssetLightMetas: (metas) => set({ assetLightMetas: metas }),
     setLineVisibility: (v) => set({ lineVisibility: v }),
     setAreaVisibility: (v) => set({ areaVisibility: v }),

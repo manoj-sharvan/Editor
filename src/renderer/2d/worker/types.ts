@@ -141,6 +141,7 @@ export interface PatchUIPayload {
     areaVisibility?: 'area' | 'length-width';
     editor2DMode?: 'draw' | 'presentation';
     previewItem?: any;
+    previewHole?: any;
 }
 
 // ─── Legacy (kept for type compat — remove after full migration) ──────────────

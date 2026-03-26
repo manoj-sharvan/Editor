@@ -304,6 +304,7 @@ class EditorWorker {
         defaultWallColor: '#b0bec5',
         defaultWallAlignment: 'center',
         previewItem: null,
+        previewHole: null,
         editor2DMode: 'draw'
     };
 
@@ -663,6 +664,7 @@ class EditorWorker {
         );
     }
 
+
     // ─────────────────────────────────────────────────────────────────────
     // RESIZE
     // ─────────────────────────────────────────────────────────────────────
@@ -837,20 +839,26 @@ class EditorWorker {
         }
     }
 
-    // Recompute all wall dimension labels for the current zoom.
-    // Called once after scrolling settles — NOT on every wheel event.
+    // Recompute all wall dimension labels + area labels when unit or zoom changes.
+    // Called once after scrolling settles OR when the unit setting changes.
     private refreshAllLabels() {
-        if (!this.ui.showDimensions) return;
-        for (const [id, entry] of this.wallPool) {
-            const wall = this.activeLayer.lines[id];
-            if (!wall || !entry.label) continue;
-            
-            const compCenter = this.componentCenters.get(wall.id);
-            updateDimensionLabel(
-                entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.lines,
-                this.activeLayer.areas, this.activeJoins, this.ui.zoom, this.ui.unit as any,
-                this.ui.lineVisibility, compCenter
-            );
+        if (this.ui.showDimensions) {
+            for (const [id, entry] of this.wallPool) {
+                const wall = this.activeLayer.lines[id];
+                if (!wall || !entry.label) continue;
+                const compCenter = this.componentCenters.get(wall.id);
+                updateDimensionLabel(
+                    entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.lines,
+                    this.activeLayer.areas, this.activeJoins, this.ui.zoom, this.ui.unit as any,
+                    this.ui.lineVisibility, compCenter
+                );
+            }
+        }
+        // Also update area labels (show area value in the current unit)
+        for (const [id, entry] of this.areaPool) {
+            const area = this.activeLayer.areas[id];
+            if (!area || !entry.label) continue;
+            updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility, this.ui.unit as any);
         }
     }
 
@@ -1852,6 +1860,41 @@ class EditorWorker {
         }
         if (bestItemHit) return bestItemHit;
 
+        // Hole check - before line check
+        const holeRadius = 10 / this.ui.zoom; // interaction padding
+        for (const [_, wall] of Object.entries<any>(this.activeLayer.lines)) {
+            if (!wall.holes || wall.holes.length === 0) continue;
+            
+            const v0 = this.activeLayer.vertices[wall.vertices[0]];
+            const v1 = this.activeLayer.vertices[wall.vertices[1]];
+            if (!v0 || !v1) continue;
+            
+            const dx = v1.x - v0.x;
+            const dy = v1.y - v0.y;
+            const len = Math.hypot(dx, dy);
+            if (len === 0) continue;
+            const nx = dx / len;
+            const ny = dy / len;
+            
+            for (const hid of wall.holes) {
+                const hole = this.activeLayer.holes[hid];
+                if (!hole) continue;
+                
+                const cx = v0.x + nx * hole.offset;
+                const cy = v0.y + ny * hole.offset;
+                
+                const hw = (hole.properties.width?.length ?? 900) / 2;
+                const ht = (hole.properties.thickness?.length ?? 200) / 2;
+                
+                const plx = (x - cx) * nx + (y - cy) * ny;
+                const ply = -(x - cx) * ny + (y - cy) * nx;
+                
+                if (Math.abs(plx) <= hw + holeRadius && Math.abs(ply) <= ht + holeRadius) {
+                    return { type: 'hole', id: hid };
+                }
+            }
+        }
+
         // Line check: find the CLOSEST wall to the click point among spatial candidates.
         // We use a liberal search radius for the spatial query to intersect thick walls,
         // then rigorously test against the actual wall thickness.
@@ -1916,8 +1959,15 @@ class EditorWorker {
                 if (d < minD) { minD = d; bestWall = wall; }
             }
         }
-        const w = this.ui.tool === 'door' ? 900 : 1200;
-        const thicknessDefault = 200; // default wall thickness for floating preview
+        
+        // Preserve existing custom dimensions and metadata if previewHole already exists!
+        const existing = this.ui.previewHole || this.previewHole || {} as any;
+        const w = existing.width || (this.ui.tool === 'door' ? 900 : 1200);
+        const h = existing.height || (this.ui.tool === 'door' ? 2100 : 1100);
+        const t = existing.thickness || 200;
+        const assetId = existing.assetId;
+        const name = existing.name;
+        const asset_urls = existing.asset_urls;
         
         if (bestWall) {
             const snap = snapToWallLine(raw, bestWall, this.activeLayer.vertices)!;
@@ -1925,9 +1975,9 @@ class EditorWorker {
                 snap.wallLen, bestWall.holes, snap.offset, w, this.activeLayer.holes);
             this.previewHole = {
                 wallId: bestWall.id, offset: snap.offset, valid,
-                type: this.ui.tool, width: w,
-                height: this.ui.tool === 'door' ? 2100 : 1100,
-                thickness: bestWall.properties.thickness.length,
+                type: this.ui.tool as any, width: w,
+                height: h,
+                thickness: Math.max(t, bestWall.properties.thickness.length),
                 angle: Math.atan2(
                     this.activeLayer.vertices[bestWall.vertices[1]].y -
                     this.activeLayer.vertices[bestWall.vertices[0]].y,
@@ -1935,17 +1985,19 @@ class EditorWorker {
                     this.activeLayer.vertices[bestWall.vertices[0]].x
                 ),
                 wallLen: snap.wallLen,
+                assetId, name, asset_urls
             };
             this.mouse.x = snap.x; this.mouse.y = snap.y;
         } else {
             // Floating preview (user moving mouse, but not snapped to a wall)
             this.previewHole = {
                 wallId: undefined, offset: 0, valid: false,
-                type: this.ui.tool, width: w,
-                height: this.ui.tool === 'door' ? 2100 : 1100,
-                thickness: thicknessDefault,
+                type: this.ui.tool as any, width: w,
+                height: h,
+                thickness: t,
                 angle: 0, // default horizontal orientation
-                x: raw.x, y: raw.y
+                x: raw.x, y: raw.y,
+                assetId, name, asset_urls
             };
             this.mouse.x = raw.x; this.mouse.y = raw.y;
         }
@@ -2306,7 +2358,7 @@ class EditorWorker {
             this.areasC.addChild(lbl as any);
             entry.label = lbl as unknown as Container;
         }
-        updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility);
+        updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility, this.ui.unit as any);
     }
 
     private destroyArea(id: string) {

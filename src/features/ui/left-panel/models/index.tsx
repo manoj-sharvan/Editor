@@ -102,10 +102,10 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
             x: 0,
             y: 0,
             rotation: 0,
-            width: asset3D.width || 1000,
-            depth: asset3D.thickness || 1000,
-            height: asset3D.height || 1000,
-            altitude: asset3D.altitude || 0,
+            width: (asset3D.width || 100) * 10,
+            depth: (asset3D.thickness || 100) * 10,
+            height: (asset3D.height || 100) * 10,
+            altitude: (asset3D.altitude || 0) * 10,
             mounting_type: asset3D.mounting_Type,
             assetId: String(asset3D.asset3D_Id),
             name: asset3D.label || asset3D.asset3D_Name || model.vendorProductName || model.vendorName || 'Unnamed Model',
@@ -113,7 +113,8 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
             asset_urls: {
                 SVG_URL: asset3D.svg_Url || null,
                 GLB_File_URL: asset3D.glb_Url || asset3D.lowPoly_Glb || null
-            }
+            },
+            slug: asset3D.slug
         });
 
         if (onClose) {
@@ -225,7 +226,7 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                                             <ModelCard key={model.assetMappingId} model={model} onClick={onModelClick} />
                                         ))}
                                     </Box>
-                                    
+
                                     {/* Invisible Sentinel / Loading Spinner for Infinite Scroll */}
                                     {hasMore && (
                                         <Box ref={lastElementRef} sx={{ display: 'flex', justifyContent: 'center', p: 2, mt: 2 }}>

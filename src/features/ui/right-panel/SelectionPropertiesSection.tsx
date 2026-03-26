@@ -8,6 +8,7 @@ import type { ThemeTokens } from './theme';
 import { LinePropertiesSection } from './components/LinePropertiesSection';
 import { AreaPropertiesSection } from './components/AreaPropertiesSection';
 import { ItemPropertiesSection } from './components/ItemPropertiesSection';
+import { HolePropertiesSection } from './components/HolePropertiesSection';
 
 interface SelectionPropertiesSectionProps {
     t: ThemeTokens;
@@ -31,12 +32,17 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
     const deleteWall = useSceneStore(s => s.deleteWall);
     const deleteArea = useSceneStore(s => s.deleteArea);
     const deleteItem = useSceneStore(s => s.deleteItem);
+    const deleteHole = useSceneStore(s => s.deleteHole);
 
     const handleDelete = () => {
         if (!selectedId || !selectedType) return;
         if (['wall', 'face'].includes(selectedType)) deleteWall(selectedId);
         if (selectedType === 'area') deleteArea(selectedId);
         if (selectedType === 'item') deleteItem(selectedId);
+        if (selectedType === 'hole') {
+            const hole = useSceneStore.getState().activeLayer.holes[selectedId];
+            if (hole && hole.line) deleteHole(hole.line, selectedId);
+        }
         useUIStore.getState().clearSelection();
     };
 
@@ -106,6 +112,19 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
 
                     {selectedType === 'item' && (
                         <ItemPropertiesSection
+                            selectedId={selectedId!}
+                            t={t}
+                            rowStyle={rowStyle}
+                            labelStyle={labelStyle}
+                            inputWrapperStyle={inputWrapperStyle}
+                            rangeInputStyle={rangeInputStyle}
+                            valStyle={valStyle}
+                            unit={unit}
+                        />
+                    )}
+
+                    {selectedType === 'hole' && (
+                        <HolePropertiesSection
                             selectedId={selectedId!}
                             t={t}
                             rowStyle={rowStyle}

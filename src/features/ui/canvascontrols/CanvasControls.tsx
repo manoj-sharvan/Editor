@@ -4,13 +4,12 @@ import { useSceneStore } from '../../../store/sceneStore';
 import { ZoomIn, ZoomOut, Eye, ChevronDown, Grid3x3, Layers } from 'lucide-react';
 import { internalToDisplay, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import type { VisibilitySettings, PlacementMode } from '../../../store/uiStore';
+import { formatArea } from '../../../core/utils/units';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 const ACCENT = '#29B0A1';
 const ACCENT_BG = '#e6f7f5';
 const ACCENT_HOVER = 'rgba(41, 176, 161, 0.08)';
-const MM2_PER_SQFT = 92903.04; // 1 sq ft = 92903.04 mm²
-
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const getFloorDisplayName = (name: string): string => {
     if (name.includes('Ground')) return 'GF';
@@ -260,8 +259,9 @@ type TotalAreaDisplayProps = {
 
 export const TotalAreaDisplay: React.FC<TotalAreaDisplayProps> = ({ labelOnly = false }) => {
     const activeLayer = useSceneStore(s => s.activeLayer);
+    const unit = useUIStore(s => s.unit);
 
-    const totalAreaSqft = useMemo(() => {
+    const totalAreaMm2 = useMemo(() => {
         if (!activeLayer) return 0;
 
         const { areas, vertices } = activeLayer;
@@ -287,8 +287,13 @@ export const TotalAreaDisplay: React.FC<TotalAreaDisplayProps> = ({ labelOnly = 
             total += Math.abs(a) / 2;
         });
 
-        return total / MM2_PER_SQFT;
+        return total;
     }, [activeLayer?.areas, activeLayer?.vertices]);
+
+    const formattedArea = formatArea(totalAreaMm2, unit);
+    const spaceIdx = formattedArea.lastIndexOf(' ');
+    const areaValue = spaceIdx !== -1 ? formattedArea.substring(0, spaceIdx) : formattedArea;
+    const areaUnit = spaceIdx !== -1 ? formattedArea.substring(spaceIdx + 1) : '';
 
     if (labelOnly) {
         return (
@@ -298,10 +303,10 @@ export const TotalAreaDisplay: React.FC<TotalAreaDisplayProps> = ({ labelOnly = 
                     Buildup Area : 
                 </span>
                 <span style={{ fontSize: '10px', fontWeight: 600, color: ACCENT }}>
-                    {totalAreaSqft.toFixed(1)}
+                    {areaValue}
                 </span>
                 <span style={{ fontSize: '11px', fontWeight: 500, color: '#6B7280' }}>
-                    sq ft
+                    {' ' + areaUnit}
                 </span>
             </>
         );
@@ -310,10 +315,10 @@ export const TotalAreaDisplay: React.FC<TotalAreaDisplayProps> = ({ labelOnly = 
     return (
         <div style={{ ...pillStyle, padding: '6px 14px', cursor: 'default' }}>
             <span style={{ fontSize: '12px', fontWeight: 600, color: ACCENT }}>
-                {totalAreaSqft.toFixed(1)}
+                {areaValue}
             </span>
             <span style={{ fontSize: '11px', fontWeight: 500, color: '#6B7280' }}>
-                sq ft
+                {' ' + areaUnit}
             </span>
         </div>
     );
