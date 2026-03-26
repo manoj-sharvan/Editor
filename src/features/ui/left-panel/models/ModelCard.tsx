@@ -42,18 +42,18 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
 
                 // Initialize the PixiJS preview ghost
                 const asset = model.asset3D as any;
-                const w = asset?.width || 1000;
-                const d = asset?.thickness || 1000;
-                const h = asset?.height || 1000;
-                const alt = asset?.altitude || (asset?.mounting_type === 'wall_mounted' ? 1200 : 0);
+                const w = (asset?.width || 100) * 10;
+                const d = (asset?.thickness || 100) * 10;
+                const h = (asset?.height || 100) * 10;
+                const alt = (asset?.altitude || (asset?.mounting_type === 'wall_mounted' ? 120 : 0)) * 10;
 
                 useUIStore.getState().setPreviewItemAndTool({
                     x: 0,
                     y: 0,
                     rotation: 0,
-                    width: w * 10,
-                    depth: d * 10,
-                    height: h * 10,
+                    width: w,
+                    depth: d,
+                    height: h,
                     altitude: alt,
                     mounting_type: asset?.mounting_type,
                     assetId: asset?.asset3D_Id?.toString() || (model as any).categoryId?.toString() || 'default-furniture',
@@ -64,6 +64,7 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                         GLB_File_URL: asset?.glb_Url || asset?.lowPoly_Glb || null,
                         thumbnail_url: asset?.thumbnail_Url || null
                     },
+                    slug: asset?.slug
                 });
             }}
             onDragEnd={() => {

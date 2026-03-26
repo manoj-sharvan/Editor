@@ -48,6 +48,7 @@ export interface ModelItem {
     asset3DId: number;
     asset3D: Asset3D;
     isActive: boolean;
+    slug: string;
 }
 
 export const modelService = {

@@ -216,7 +216,10 @@ export const Editor2D: React.FC = () => {
                             height: { length: data.payload.height },
                             altitude: { length: data.payload.type === 'door' ? 0 : 900 },
                             thickness: { length: data.payload.thickness || 200 }
-                        }
+                        },
+                        assetId: data.payload.assetId || undefined,
+                        name: data.payload.name || undefined,
+                        asset_urls: data.payload.asset_urls || undefined
                     });
                     useUIStore.getState().clearSelection();
                     useUIStore.getState().setTool('select');
@@ -388,7 +391,8 @@ export const Editor2D: React.FC = () => {
                 previewItem: state.previewItem ? {
                     ...state.previewItem,
                     name: state.previewItem.name || 'UNKNOWN_NAME_CACHE_BUSTED'
-                } : null
+                } : null,
+                previewHole: state.previewHole ? { ...state.previewHole } : null
             };
             worker.postMessage({ type: 'PATCH_UI', payload: patch });
         });
