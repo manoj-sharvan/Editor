@@ -197,11 +197,11 @@ export const SettingsModal: React.FC<Props> = ({ open, onClose }) => {
               </Typography>
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 2 }}>
                 {[
-                  { id: 'm', label: 'Meters (m)', sub: 'Standard scientific unit' },
+                  { id: 'mm', label: 'Millimeters (mm)', sub: 'High precision unit' },
                   { id: 'cm', label: 'Centimeters (cm)', sub: 'Common for interior design' },
+                  { id: 'm', label: 'Meters (m)', sub: 'Standard scientific unit' },
                   { id: 'ft', label: 'Feet (ft)', sub: 'Imperial system' },
-                  { id: 'ft-in', label: 'Feet + Inches', sub: ' International standard' },
-                  { id: 'in', label: 'Inches (in)', sub: 'Precision wood working' },
+                  { id: 'inch', label: 'Inches (in)', sub: 'Precision woodworking' },
                 ].map((item) => (
                   <SettingCard
                     key={item.id}

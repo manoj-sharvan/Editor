@@ -13,7 +13,7 @@ import { drawHolePreview2D } from '../components/HolePreview2D';
 import { drawItemPreview2D } from '../components/ItemPreview2D';
 import { snapPoint, snapToWallLine } from '../../../core/geometry/snapping';
 import { computeJoins, getFaceAnchors } from '../../../core/geometry/wallGeometry';
-import { formatDimension } from '../../../core/utils/units';
+import { formatDimension, parseDimension } from '../../../core/utils/units';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import {
     computeHolePoints,
@@ -1269,11 +1269,12 @@ class EditorWorker {
                     // Read the DISPLAYED length from the label text (face/miter-adjusted)
                     // e.g. "6788 mm" → 6788,  "10' 2\"" → parsed to mm
                     const labelText = s.label.text as string;
-                    const numericStr = labelText.replace(/[^\d.]/g, '');
-                    const displayedValue = parseFloat(numericStr);
+                    // Parse the displayed string (which is in the active UI unit) back into internal mm
+                    const parsedValue = parseDimension(labelText, this.ui.unit as any);
                     // Use the displayed value (face distance) as currentLengthMm so the
                     // editor shows the same value the user sees on the label.
-                    const currentLengthMm = isNaN(displayedValue) ? Math.hypot(v1.x - v0.x, v1.y - v0.y) : displayedValue;
+                    // Fallback to geometric length if parsing fails
+                    const currentLengthMm = isNaN(parsedValue) || parsedValue <= 0 ? Math.hypot(v1.x - v0.x, v1.y - v0.y) : parsedValue;
 
                     const screenX = labelX * this.ui.zoom + this.ui.panX;
                     const screenY = labelY * this.ui.zoom + this.ui.panY;

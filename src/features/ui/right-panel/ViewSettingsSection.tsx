@@ -36,11 +36,11 @@ export const ViewSettingsSection: React.FC<ViewSettingsSectionProps> = memo(({
                     value={unit}
                     onChange={(e) => setUnit(e.target.value as Unit)}
                 >
-                    <option value="mm">Millimeters</option>
-                    <option value="cm">Centimeters</option>
-                    <option value="m">Meters</option>
-                    <option value="inch">Inches</option>
-                    <option value="ft">Feet</option>
+                    <option value="mm">Millimeters (mm)</option>
+                    <option value="cm">Centimeters (cm)</option>
+                    <option value="m">Meters (m)</option>
+                    <option value="ft">Feet (ft)</option>
+                    <option value="inch">Inches (in)</option>
                 </select>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '10px' }}>
