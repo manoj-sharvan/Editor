@@ -664,6 +664,7 @@ class EditorWorker {
         );
     }
 
+
     // ─────────────────────────────────────────────────────────────────────
     // RESIZE
     // ─────────────────────────────────────────────────────────────────────
@@ -838,20 +839,26 @@ class EditorWorker {
         }
     }
 
-    // Recompute all wall dimension labels for the current zoom.
-    // Called once after scrolling settles — NOT on every wheel event.
+    // Recompute all wall dimension labels + area labels when unit or zoom changes.
+    // Called once after scrolling settles OR when the unit setting changes.
     private refreshAllLabels() {
-        if (!this.ui.showDimensions) return;
-        for (const [id, entry] of this.wallPool) {
-            const wall = this.activeLayer.lines[id];
-            if (!wall || !entry.label) continue;
-            
-            const compCenter = this.componentCenters.get(wall.id);
-            updateDimensionLabel(
-                entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.lines,
-                this.activeLayer.areas, this.activeJoins, this.ui.zoom, this.ui.unit as any,
-                this.ui.lineVisibility, compCenter
-            );
+        if (this.ui.showDimensions) {
+            for (const [id, entry] of this.wallPool) {
+                const wall = this.activeLayer.lines[id];
+                if (!wall || !entry.label) continue;
+                const compCenter = this.componentCenters.get(wall.id);
+                updateDimensionLabel(
+                    entry.label as any, wall, this.activeLayer.vertices, this.activeLayer.lines,
+                    this.activeLayer.areas, this.activeJoins, this.ui.zoom, this.ui.unit as any,
+                    this.ui.lineVisibility, compCenter
+                );
+            }
+        }
+        // Also update area labels (show area value in the current unit)
+        for (const [id, entry] of this.areaPool) {
+            const area = this.activeLayer.areas[id];
+            if (!area || !entry.label) continue;
+            updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility, this.ui.unit as any);
         }
     }
 
@@ -2351,7 +2358,7 @@ class EditorWorker {
             this.areasC.addChild(lbl as any);
             entry.label = lbl as unknown as Container;
         }
-        updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility);
+        updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility, this.ui.unit as any);
     }
 
     private destroyArea(id: string) {
