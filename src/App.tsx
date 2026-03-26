@@ -1,8 +1,9 @@
 import React, { Suspense, lazy, useEffect } from 'react';
 import { useUIStore } from './store/uiStore';
+import { useCameraStore } from './store/cameraStore';
 import { useSceneStore } from './store/sceneStore';
 import { Editor2D } from './renderer/2d/canvas/Editor2D';
-import { ThemeProvider, CssBaseline } from '@mui/material';
+import { ThemeProvider, CssBaseline, useTheme } from '@mui/material';
 import plannerTheme from './theme/plannerTheme';
 import plannerDarkTheme from './theme/plannerDarkTheme';
 
@@ -12,19 +13,174 @@ import { SceneErrorBoundary } from './components/SceneErrorBoundary';
 import { Toolbar } from './features/ui/left-panel/Toolbar';
 import { TopBar } from './features/ui/TopBar';
 import { RightPanel } from './features/ui/right-panel/RightPanel';
-import { CanvasControls } from './features/ui/CanvasControls';
+import { CanvasControls } from './features/ui/canvascontrols/CanvasControls';
 import { StatusBar } from './features/ui/StatusBar';
 
 import { useAutoAreaDetection } from './hooks/useAutoAreaDetection';
 import './styles/global.css';
 import './styles/editor.css';
 
+import { Maximize2, Minimize2 } from 'lucide-react';
+
+const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => void; children: React.ReactNode }> = ({ active, label, onExpand, children }) => {
+    const rightPanelOpen = useUIStore(s => s.rightPanelOpen);
+    const previewExpanded = useUIStore(s => s.previewExpanded);
+    const togglePreviewExpanded = useUIStore(s => s.togglePreviewExpanded);
+    const previewHeight = useUIStore(s => s.previewHeight);
+    const setPreviewHeight = useUIStore(s => s.setPreviewHeight);
+    const appTheme = useUIStore(s => s.theme);
+    const theme = useTheme();
+    
+    const isResizing = React.useRef(false);
+    const resizeStart = React.useRef({ y: 0, h: 0 });
+    if (active) {
+        return (
+            <div
+                className="canvas-layer"
+                style={{
+                    position: 'absolute', inset: 0,
+                    pointerEvents: 'auto',
+                    zIndex: 1
+                }}
+            >
+                {children}
+            </div>
+        );
+    }
+
+    // Inactive mode -> Render as a Docked Preview within the Right Panel's bounds
+    const PANEL_WIDTH = 290;
+    const HEADER_HEIGHT = 56;
+    const dynamicHeight = previewExpanded ? previewHeight : 44;
+    
+    return (
+        <div 
+            style={{ 
+                position: 'fixed', 
+                top: HEADER_HEIGHT, 
+                right: rightPanelOpen ? 0 : -PANEL_WIDTH, 
+                width: PANEL_WIDTH,
+                height: dynamicHeight, 
+                zIndex: 1150, // above RightPanel's base but underneath modal overlays
+                pointerEvents: 'auto',
+                backgroundColor: appTheme === 'dark' ? '#0E1621' : '#FFFFFF',
+                borderBottom: appTheme === 'dark' ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
+                borderLeft: appTheme === 'dark' ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
+                display: 'flex',
+                flexDirection: 'column',
+                transition: isResizing.current ? 'none' : 'right 0.3s cubic-bezier(0.4, 0, 0.2, 1), height 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+            }}
+        >
+            {/* Header / Tabs emulator */}
+            <div 
+                style={{ 
+                    height: 44, 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    justifyContent: 'space-between', 
+                    padding: '0 12px 0 16px',
+                    backgroundColor: appTheme === 'dark' ? '#182533' : '#F9FAFB',
+                    borderBottom: appTheme === 'dark' ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
+                    flexShrink: 0
+                }}
+            >
+                <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
+                    <div style={{ 
+                        fontSize: 13, 
+                        fontWeight: 600, 
+                        color: appTheme === 'dark' ? '#00e5ff' : theme.palette.primary.main,
+                        borderBottom: `2px solid ${appTheme === 'dark' ? '#00e5ff' : theme.palette.primary.main}`,
+                        lineHeight: '44px',
+                        whiteSpace: 'nowrap'
+                    }}>
+                        {label}
+                    </div>
+                   
+                </div>
+                
+                <div style={{ display: 'flex', gap: 4 }}>
+                    <button 
+                        onClick={onExpand}
+                        style={{
+                            background: 'none', border: 'none', cursor: 'pointer', padding: 4,
+                            color: appTheme === 'dark' ? '#8दा0b2' : '#6B7280',
+                            display: 'flex', alignItems: 'center'
+                        }}
+                        title="Open Fullscreen"
+                    >
+                        <Maximize2 size={16} />
+                    </button>
+                    <button 
+                        onClick={togglePreviewExpanded}
+                        style={{
+                            background: 'none', border: 'none', cursor: 'pointer', padding: 4,
+                            color: appTheme === 'dark' ? '#8da0b2' : '#6B7280',
+                            display: 'flex', alignItems: 'center',
+                            transform: previewExpanded ? 'rotate(180deg)' : 'none',
+                            transition: 'transform 0.3s'
+                        }}
+                        title={previewExpanded ? "Collapse" : "Expand"}
+                    >
+                        <Minimize2 size={16} />
+                    </button>
+                </div>
+            </div>
+
+            {/* Canvas Container */}
+            <div style={{ flex: 1, position: 'relative', pointerEvents: 'auto', opacity: previewExpanded ? 1 : 0, transition: 'opacity 0.2s', overflow: 'hidden' }}>
+                {children}
+            </div>
+
+            {/* Resize Handle (Bottom Line / Arrow block) */}
+            {previewExpanded && (
+                <div 
+                    onPointerDown={(e) => {
+                        isResizing.current = true;
+                        resizeStart.current = { y: e.clientY, h: previewHeight };
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                    }}
+                    onPointerMove={(e) => {
+                        if (!isResizing.current) return;
+                        const dy = e.clientY - resizeStart.current.y;
+                        setPreviewHeight(resizeStart.current.h + dy);
+                    }}
+                    onPointerUp={(e) => {
+                        if (isResizing.current) {
+                            isResizing.current = false;
+                            e.currentTarget.releasePointerCapture(e.pointerId);
+                        }
+                    }}
+                    style={{
+                        position: 'absolute',
+                        bottom: 0, left: 0, right: 0,
+                        height: 10,
+                        cursor: 'ns-resize',
+                        zIndex: 10,
+                        display: 'flex',
+                        justifyContent: 'flex-start', // Bottom left handle per screenshot arrow
+                        alignItems: 'flex-end',
+                        background: 'transparent'
+                    }}
+                >
+                    {/* Visual drag grip matching the user screenshot's diagonal lines */}
+                    <svg width="12" height="12" viewBox="0 0 12 12" style={{ pointerEvents: 'none', marginLeft: 2, marginBottom: 2 }}>
+                        <path d="M 0 12 L 12 0" stroke={appTheme === 'dark' ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.3)'} strokeWidth="1" />
+                        <path d="M 0 8 L 8 0" stroke={appTheme === 'dark' ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.3)'} strokeWidth="1" />
+                        <path d="M 0 4 L 4 0" stroke={appTheme === 'dark' ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.3)'} strokeWidth="1" />
+                    </svg>
+                </div>
+            )}
+        </div>
+    );
+};
+
 const App: React.FC = () => {
   const viewMode = useUIStore(s => s.viewMode);
+  const setViewMode = useUIStore(s => s.setViewMode);
   const appTheme = useUIStore(s => s.theme);
   const isDark = appTheme === 'dark';
   const muiTheme = isDark ? plannerDarkTheme : plannerTheme;
-
+  const interactionMode3D = useUIStore((s) => s.interactionMode3D);
   // Auto detection hook
   useAutoAreaDetection();
 
@@ -64,31 +220,23 @@ const App: React.FC = () => {
         <TopBar />
 
         <main className="main-layout">
-          <Toolbar />
+         {(viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) &&  <Toolbar /> }
 
           <div className="viewport">
             {/* 2D Canvas Layer - ALWAYS MOUNTED */}
-            <div
-              className="canvas-layer"
-              style={{
-                position: 'absolute', inset: 0,
-                visibility: viewMode === '2d' ? 'visible' : 'hidden',
-                pointerEvents: viewMode === '2d' ? 'auto' : 'none',
-                zIndex: viewMode === '2d' ? 10 : 1
-              }}
+            <DockedPreview 
+                active={viewMode === '2d'} 
+                label="2D Preview"
+                onExpand={() => setViewMode('2d')}
             >
               <Editor2D />
-            </div>
+            </DockedPreview>
 
             {/* 3D Canvas Layer - ALWAYS MOUNTED */}
-            <div
-              className="canvas-layer"
-              style={{
-                position: 'absolute', inset: 0,
-                visibility: viewMode === '3d' ? 'visible' : 'hidden',
-                pointerEvents: viewMode === '3d' ? 'auto' : 'none',
-                zIndex: viewMode === '3d' ? 10 : 1
-              }}
+            <DockedPreview 
+                active={viewMode === '3d'} 
+                label="3D Preview"
+                onExpand={() => setViewMode('3d')}
             >
               <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', background: 'var(--bg-deep)', color: 'var(--accent)', fontFamily: 'Inter, sans-serif' }}>Initializing 3D Engine...</div>}>
                 <SceneErrorBoundary
@@ -103,11 +251,11 @@ const App: React.FC = () => {
                   <Scene3D />
                 </SceneErrorBoundary>
               </Suspense>
-            </div>
+            </DockedPreview>
           </div>
 
           <CanvasControls />
-          <RightPanel />
+        {(viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) &&  <RightPanel /> }
         </main>
 
         <StatusBar />

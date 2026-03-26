@@ -14,6 +14,7 @@ export const RightPanel: React.FC = () => {
     const appTheme = useUIStore(s => s.theme);
     const rightPanelOpen = useUIStore(s => s.rightPanelOpen);
     const toggleRightPanel = useUIStore(s => s.toggleRightPanel);
+    const previewExpanded = useUIStore(s => s.previewExpanded);
     const wallCount = useSceneStore(s => Object.keys(s.activeLayer.lines).length);
     const roomCount = useSceneStore(s => Object.keys(s.activeLayer.areas).length);
 
@@ -22,6 +23,7 @@ export const RightPanel: React.FC = () => {
     const { rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle } = styles;
 
     const PANEL_WIDTH = 290;
+    const previewHeight = previewExpanded ? 260 : 44;
 
     return (
         <>
@@ -79,7 +81,7 @@ export const RightPanel: React.FC = () => {
                 className="right-panel-aside"
                 style={{
                     position: 'absolute',
-                    top: 56,
+                    top: 56 + previewHeight,
                     right: 0,
                     bottom: 0,
                     width: PANEL_WIDTH,
@@ -87,6 +89,7 @@ export const RightPanel: React.FC = () => {
                     backdropFilter: 'blur(24px) saturate(180%)',
                     WebkitBackdropFilter: 'blur(24px) saturate(180%)',
                     borderLeft: t.sectionBorder,
+                    borderTop: previewHeight > 44 ? t.sectionBorder : 'none',
                     overflow: 'hidden',
                     zIndex: 1100,
                     boxShadow: appTheme === 'dark'
@@ -95,7 +98,7 @@ export const RightPanel: React.FC = () => {
                     display: 'flex',
                     flexDirection: 'column',
                     transform: rightPanelOpen ? 'translateX(0)' : `translateX(${PANEL_WIDTH}px)`,
-                    transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                    transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), top 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
                 }}
             >
                 <div

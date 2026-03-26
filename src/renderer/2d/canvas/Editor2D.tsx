@@ -7,6 +7,7 @@ import { v4 as uuid } from 'uuid';
 import type { Layer } from '../../../core/models/Scene';
 import { DimensionEditOverlay } from '../components/DimensionEditOverlay';
 import { DrawingDimensionInput } from '../components/DrawingDimensionInput';
+import { CameraOverlay2D } from '../components/CameraOverlay2D';
 // import { ZoomControls2D } from '../components/ZoomControls2D';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -628,6 +629,7 @@ export const Editor2D: React.FC = () => {
                 />
             )}
             {/* <ZoomControls2D /> */}
+            <CameraOverlay2D />
         </div>
     );
 };

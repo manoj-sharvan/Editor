@@ -10,6 +10,7 @@ import {
     CloudSun, CloudMoon
 } from 'lucide-react';
 import { SettingsModal } from '../../ui/components/SettingsModal';
+import { ViewModeSelector } from './components/ViewModeSelector';
 import { modelService } from '../../services/modelService';
 
 // --- Custom Components extracted from ZRealty3DEditor ---
@@ -171,14 +172,9 @@ export const TopBar: React.FC = () => {
 
             {/* Absolute Centre: 2D / 3D Toggle + Draw / Present sub-toggle */}
             <Box sx={{ position: "absolute", left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 1.5 }}>
-                <CommonToggleSwitch value={viewMode.toUpperCase()} onChange={handleModeChange} labels={["2D", "3D"]} />
+                <ViewModeSelector />
                 {viewMode === '2d' && (
                     <>
-                        <CommonToggleSwitch
-                            value={editor2DMode === 'draw' ? 'Draw' : 'Present'}
-                            onChange={(val) => setEditor2DMode(val === 'Draw' ? 'draw' : 'presentation')}
-                            labels={['Draw', 'Present']}
-                        />
 
                         {import.meta.env.DEV && (
                             <Button

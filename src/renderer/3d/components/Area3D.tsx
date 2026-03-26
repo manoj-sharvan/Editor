@@ -43,7 +43,7 @@ export const Area3D: React.FC<Area3DProps> = ({ areaId }) => {
         const params: AreaBuildParams = {
             perimeter,
             floorThickness:   area.floor_properties.thickness   || 20,
-            ceilingThickness: area.ceiling_properties.thickness || 152.4,
+            ceilingThickness: area.ceiling_properties.thickness || 20,
             roomHeight:       area.properties.height.length,
         };
 
@@ -104,7 +104,7 @@ export const Area3D: React.FC<Area3DProps> = ({ areaId }) => {
             {/* Ceiling slab */}
             {area.ceiling_properties.isvisible && (
                 <mesh
-                    geometry={hideCeiling ? floorGeoRef.current : ceilGeoRef.current}
+                    geometry={ ceilGeoRef.current}
                     position={[0, areaHeight, 0]}
                     receiveShadow
                     frustumCulled

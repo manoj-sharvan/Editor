@@ -1,9 +1,9 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
-import { useUIStore } from '../../store/uiStore';
-import { useSceneStore } from '../../store/sceneStore';
+import { useUIStore } from '../../../store/uiStore';
+import { useSceneStore } from '../../../store/sceneStore';
 import { ZoomIn, ZoomOut, Eye, ChevronDown, Grid3x3, Layers } from 'lucide-react';
-import { internalToDisplay, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../core/utils/zoomScale';
-import type { VisibilitySettings, PlacementMode } from '../../store/uiStore';
+import { internalToDisplay, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
+import type { VisibilitySettings, PlacementMode } from '../../../store/uiStore';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 const ACCENT = '#29B0A1';
@@ -254,11 +254,16 @@ const VisibilityToggle: React.FC = () => {
     );
 };
 
-/** Dynamic total area display in sq ft */
-const TotalAreaDisplay: React.FC = () => {
+type TotalAreaDisplayProps = {
+    labelOnly?: boolean;
+};
+
+export const TotalAreaDisplay: React.FC<TotalAreaDisplayProps> = ({ labelOnly = false }) => {
     const activeLayer = useSceneStore(s => s.activeLayer);
 
     const totalAreaSqft = useMemo(() => {
+        if (!activeLayer) return 0;
+
         const { areas, vertices } = activeLayer;
         let total = 0;
 
@@ -268,27 +273,48 @@ const TotalAreaDisplay: React.FC = () => {
             const pts = area.vertices
                 .map(vId => vertices[vId])
                 .filter(Boolean);
+
             if (pts.length < 3) return;
 
-            // Shoelace formula (coordinates in mm → result in mm²)
+            // Shoelace formula (mm²)
             let a = 0;
             for (let i = 0; i < pts.length; i++) {
                 const j = (i + 1) % pts.length;
                 a += pts[i].x * pts[j].y;
                 a -= pts[j].x * pts[i].y;
             }
+
             total += Math.abs(a) / 2;
         });
 
         return total / MM2_PER_SQFT;
-    }, [activeLayer.areas, activeLayer.vertices]);
+    }, [activeLayer?.areas, activeLayer?.vertices]);
+
+    if (labelOnly) {
+        return (
+            <>
+
+             <span style={{ fontSize: '11px', fontWeight: 500, color: '#6B7280' }}>
+                    Buildup Area : 
+                </span>
+                <span style={{ fontSize: '10px', fontWeight: 600, color: ACCENT }}>
+                    {totalAreaSqft.toFixed(1)}
+                </span>
+                <span style={{ fontSize: '11px', fontWeight: 500, color: '#6B7280' }}>
+                    sq ft
+                </span>
+            </>
+        );
+    }
 
     return (
         <div style={{ ...pillStyle, padding: '6px 14px', cursor: 'default' }}>
             <span style={{ fontSize: '12px', fontWeight: 600, color: ACCENT }}>
                 {totalAreaSqft.toFixed(1)}
             </span>
-            <span style={{ fontSize: '11px', fontWeight: 500, color: '#6B7280' }}>sq ft</span>
+            <span style={{ fontSize: '11px', fontWeight: 500, color: '#6B7280' }}>
+                sq ft
+            </span>
         </div>
     );
 };
@@ -381,7 +407,7 @@ export const CanvasControls: React.FC = () => {
 
     const zoomContainerStyle: React.CSSProperties = {
         position: 'absolute',
-        bottom: '24px',
+        bottom: '34px',
         right: `${controlRightOffset}px`,
         transition: 'right 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
         display: 'flex',
@@ -410,7 +436,7 @@ export const CanvasControls: React.FC = () => {
     return (
         <>
             {/* ── Bottom Left Controls ── */}
-            <div style={{ position: 'absolute', bottom: '24px', left: '84px', display: 'flex', gap: '8px', zIndex: 1000, pointerEvents: 'none', alignItems: 'center' }}>
+            <div style={{ position: 'absolute', bottom: '34px', left: '84px', display: 'flex', gap: '8px', zIndex: 1000, pointerEvents: 'none', alignItems: 'center' }}>
                 {/* Floor Selector + Visibility Eye */}
                 <div style={{ ...pillStyle, gap: '4px', padding: '4px 6px 4px 4px' }}>
                     <FloorSelector />
@@ -419,46 +445,19 @@ export const CanvasControls: React.FC = () => {
                 </div>
 
                 {/* Total Area */}
-                <TotalAreaDisplay />
+                {/* <TotalAreaDisplay /> */}
 
                 {/* Placement Mode */}
                 <PlacementModeSelector />
             </div>
 
-            {/* ── Compass (Bottom Right, Above Zoom) ── */}
-            <div style={{
-                ...circleButtonStyle,
-                position: 'absolute',
-                bottom: '76px',
-                right: `${controlRightOffset}px`,
-                transition: 'right 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                zIndex: 1000,
-            }}>
-                <svg width="20" height="20" viewBox="0 0 100 120" style={{ transition: 'transform 0.3s ease' }}>
-                    <text x="50" y="25" textAnchor="middle" fontSize="26" fontWeight="bold" fill={ACCENT} style={{ fontFamily: 'Arial, sans-serif' }}>N</text>
-                    <path d="M 50 35 L 20 105 L 50 85 Z" fill="#FFFFFF" stroke={ACCENT} strokeWidth="2" strokeLinejoin="round" />
-                    <path d="M 50 35 L 80 105 L 50 85 Z" fill={ACCENT} stroke={ACCENT} strokeWidth="2" strokeLinejoin="round" />
-                </svg>
-            </div>
 
-            {/* ── Share/Export (Bottom Right Edge) ── */}
-            <div style={{
-                ...circleButtonStyle,
-                position: 'absolute',
-                bottom: '76px',
-                right: '16px',
-            }}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-                    <polyline points="16 6 12 2 8 6" />
-                    <line x1="12" y1="2" x2="12" y2="15" />
-                </svg>
-            </div>
+         
 
             <div style={{
                 ...circleButtonStyle,
                 position: 'absolute',
-                bottom: '24px',
+                bottom: '34px',
                 right: '16px',
             }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
