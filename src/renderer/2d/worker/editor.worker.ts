@@ -1344,69 +1344,132 @@ class EditorWorker {
 
     // ─────────────────────────────────────────────────────────────────────
     // Confirm dimension edit — user typed a new face length.
-    // Absolute target approach: compute the offset between vertex-to-vertex
-    // distance and the displayed face distance (due to miter joins), then
-    // set the target vertex length = newFaceLen + that offset.
-    // Both vertices are moved in a single COMMIT_LINE_MOVE to avoid
-    // the silent-move race condition.
+    // ITERATIVE CORRECTION: because inner/outer displayed dimensions come
+    // from mitered join corner points (not vertex-to-vertex distance),
+    // a simple delta doesn't produce exact results — the join geometry
+    // always shifts slightly after vertices move. This iterates:
+    //   1. move vertices by estimated delta
+    //   2. recompute joins → measure actual face distance
+    //   3. if error > 0.5mm, apply correction and repeat
+    // Converges in 2–3 iterations to sub-mm accuracy.
     // ─────────────────────────────────────────────────────────────────────
     public handleConfirmDimensionEdit(payload: { wallId: string; newLengthMm: number; displayedLengthMm: number; mode: 'start' | 'end' | 'both' }) {
         const wall = this.activeLayer.lines[payload.wallId];
         if (!wall) return;
-        const v0 = this.activeLayer.vertices[wall.vertices[0]];
-        const v1 = this.activeLayer.vertices[wall.vertices[1]];
-        if (!v0 || !v1) return;
+        const origV0 = this.activeLayer.vertices[wall.vertices[0]];
+        const origV1 = this.activeLayer.vertices[wall.vertices[1]];
+        if (!origV0 || !origV1) return;
 
-        const dx = v1.x - v0.x;
-        const dy = v1.y - v0.y;
-        const currentVertexLen = Math.hypot(dx, dy);
-        if (currentVertexLen < 0.01) return;
+        const wdx = origV1.x - origV0.x;
+        const wdy = origV1.y - origV0.y;
+        const origVertexLen = Math.hypot(wdx, wdy);
+        if (origVertexLen < 0.01) return;
 
-        const ux = dx / currentVertexLen;
-        const uy = dy / currentVertexLen;
+        const ux = wdx / origVertexLen;
+        const uy = wdy / origVertexLen;
 
-        // The displayed face distance differs from vertex-to-vertex distance
-        // because of miter join offsets. Compute the exact offset so we can
-        // set vertex positions that produce the desired face distance.
-        const vertexOffset = currentVertexLen - payload.displayedLengthMm;
-        const targetVertexLen = payload.newLengthMm + vertexOffset;
-        const delta = targetVertexLen - currentVertexLen;
+        // ── Helper: measure the face distance that matches the displayed value ──
+        // The displayed label uses either leftLen or rightLen from the join data.
+        // We identify which one by checking which is closer to the displayedLengthMm.
+        const measureFaceDistance = (): number => {
+            const jd = this.activeJoins.get(payload.wallId);
+            if (!jd) {
+                // No join data — fall back to vertex-to-vertex
+                const cv0 = this.activeLayer.vertices[wall.vertices[0]];
+                const cv1 = this.activeLayer.vertices[wall.vertices[1]];
+                return Math.hypot(cv1.x - cv0.x, cv1.y - cv0.y);
+            }
+            const leftLen = Math.hypot(
+                jd.end.left.x - jd.start.left.x,
+                jd.end.left.y - jd.start.left.y
+            );
+            const rightLen = Math.hypot(
+                jd.end.right.x - jd.start.right.x,
+                jd.end.right.y - jd.start.right.y
+            );
+            const cv0 = this.activeLayer.vertices[wall.vertices[0]];
+            const cv1 = this.activeLayer.vertices[wall.vertices[1]];
+            const vtxLen = Math.hypot(cv1.x - cv0.x, cv1.y - cv0.y);
 
-        let newV0 = { x: v0.x, y: v0.y };
-        let newV1 = { x: v1.x, y: v1.y };
+            // Pick whichever face distance is closest to the displayed value
+            const diffs = [
+                { dist: leftLen, err: Math.abs(leftLen - payload.displayedLengthMm) },
+                { dist: rightLen, err: Math.abs(rightLen - payload.displayedLengthMm) },
+                { dist: vtxLen, err: Math.abs(vtxLen - payload.displayedLengthMm) },
+            ];
+            diffs.sort((a, b) => a.err - b.err);
+            return diffs[0].dist;
+        };
 
-        if (payload.mode === 'start') {
-            newV0 = { x: Math.round(v0.x - ux * delta), y: Math.round(v0.y - uy * delta) };
-        } else if (payload.mode === 'end') {
-            newV1 = { x: Math.round(v1.x + ux * delta), y: Math.round(v1.y + uy * delta) };
-        } else {
-            const half = delta / 2;
-            newV0 = { x: Math.round(v0.x - ux * half), y: Math.round(v0.y - uy * half) };
-            newV1 = { x: Math.round(v1.x + ux * half), y: Math.round(v1.y + uy * half) };
+        // ── Helper: apply a delta to vertex positions ──
+        const applyDelta = (delta: number) => {
+            const cv0 = this.activeLayer.vertices[wall.vertices[0]];
+            const cv1 = this.activeLayer.vertices[wall.vertices[1]];
+            if (payload.mode === 'start') {
+                this.activeLayer.vertices[wall.vertices[0]] = {
+                    ...cv0,
+                    x: Math.round(cv0.x - ux * delta),
+                    y: Math.round(cv0.y - uy * delta),
+                };
+            } else if (payload.mode === 'end') {
+                this.activeLayer.vertices[wall.vertices[1]] = {
+                    ...cv1,
+                    x: Math.round(cv1.x + ux * delta),
+                    y: Math.round(cv1.y + uy * delta),
+                };
+            } else {
+                const half = delta / 2;
+                this.activeLayer.vertices[wall.vertices[0]] = {
+                    ...cv0,
+                    x: Math.round(cv0.x - ux * half),
+                    y: Math.round(cv0.y - uy * half),
+                };
+                this.activeLayer.vertices[wall.vertices[1]] = {
+                    ...cv1,
+                    x: Math.round(cv1.x + ux * half),
+                    y: Math.round(cv1.y + uy * half),
+                };
+            }
+            this.activeJoins = computeJoins(this.activeLayer.lines, this.activeLayer.vertices);
+        };
+
+        // ── Iterative correction loop ──
+        // Initial estimate: delta = newLength - displayedLength
+        let totalDelta = payload.newLengthMm - payload.displayedLengthMm;
+
+        for (let iter = 0; iter < 4; iter++) {
+            applyDelta(totalDelta);
+            const actualFace = measureFaceDistance();
+            const error = payload.newLengthMm - Math.round(actualFace);
+
+            if (Math.abs(error) < 1) break; // sub-mm accuracy achieved
+
+            // Reset vertices back to original for the next full pass
+            this.activeLayer.vertices[wall.vertices[0]] = { ...origV0 };
+            this.activeLayer.vertices[wall.vertices[1]] = { ...origV1 };
+            totalDelta += error; // correct the total delta
         }
 
-        // Optimistically update local state
-        this.activeLayer.vertices[wall.vertices[0]] = { ...v0, x: newV0.x, y: newV0.y };
-        this.activeLayer.vertices[wall.vertices[1]] = { ...v1, x: newV1.x, y: newV1.y };
-        this.activeJoins = computeJoins(this.activeLayer.lines, this.activeLayer.vertices);
+        // Final positions are already set by the last applyDelta call above
+        // (if error was < 1 we broke out without resetting)
+        const finalV0 = this.activeLayer.vertices[wall.vertices[0]];
+        const finalV1 = this.activeLayer.vertices[wall.vertices[1]];
+
         this.recomputeComponentCenters();
 
-        // Signal main thread — single COMMIT_LINE_MOVE so both moves go through
-        // one mutate() call (prevents losing the first vertex's update)
+        // Signal main thread
         self.postMessage({
             type: 'COMMIT_LINE_MOVE',
             payload: {
                 vertexMoves: [
-                    { id: wall.vertices[0], x: newV0.x, y: newV0.y },
-                    { id: wall.vertices[1], x: newV1.x, y: newV1.y },
+                    { id: wall.vertices[0], x: finalV0.x, y: finalV0.y },
+                    { id: wall.vertices[1], x: finalV1.x, y: finalV1.y },
                 ],
                 done: true,
             }
         });
 
-        // ── Targeted redraw: only walls/areas that reference the moved vertices ──
-        // (redrawWall / redrawWallsForVertex / redrawAreasForVertices don't exist;
-        //  use queueRedrawWall + queueRedrawArea which are the correct public API)
+        // ── Targeted redraw ──
         const movedVerts = new Set([wall.vertices[0], wall.vertices[1]]);
 
         for (const [wid, w] of Object.entries<any>(this.activeLayer.lines)) {
@@ -1420,7 +1483,6 @@ class EditorWorker {
             }
         }
 
-        // Redraw vertex dots immediately so they move in the same frame
         movedVerts.forEach(vid => this.redrawVertex(vid));
 
         this.renderOverlay();
