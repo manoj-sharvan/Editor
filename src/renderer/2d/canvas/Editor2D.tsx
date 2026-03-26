@@ -542,6 +542,7 @@ export const Editor2D: React.FC = () => {
                 }
                 if (drawingDimension) {
                     setDrawingDimension(null);
+                    workerRef.current?.postMessage({ type: 'ESCAPE_KEY' });
                     return;
                 }
                 workerRef.current?.postMessage({ type: 'ESCAPE_KEY' });
@@ -626,7 +627,10 @@ export const Editor2D: React.FC = () => {
                     unit={unit}
                     initialDigit={drawingDimension.initialDigit}
                     onConfirm={handleDrawingLengthConfirm}
-                    onCancel={() => setDrawingDimension(null)}
+                    onCancel={() => {
+                        setDrawingDimension(null);
+                        workerRef.current?.postMessage({ type: 'ESCAPE_KEY' });
+                    }}
                 />
             )}
             {/* <ZoomControls2D /> */}

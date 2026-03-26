@@ -692,6 +692,11 @@ class EditorWorker {
             this.redrawVertex(prevSnapped);
         }
 
+        if (id === undefined) {
+            // Signal React to unmount the floating drawing dimension input
+            self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
+        }
+
         this.renderOverlay();
     }
 
