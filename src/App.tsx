@@ -40,7 +40,9 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
     const activeStyle: React.CSSProperties = {
         position: 'absolute', inset: 0,
         pointerEvents: 'auto',
-        zIndex: 1
+        zIndex: 1,
+        display: 'flex',
+        flexDirection: 'column'
     };
 
     const inactiveStyle: React.CSSProperties = {

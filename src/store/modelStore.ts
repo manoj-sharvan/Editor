@@ -52,10 +52,11 @@ export const useModelStore = create<ModelStoreState>((set, get) => ({
 
     loadModels: async () => {
         const { selectedCategoryId, searchQuery, currentPage, perPage, sortBy, allModels } = get();
-        set({ isModelsLoading: true });
+        
         try {
             let currentAllModels = allModels;
             if (currentAllModels.length === 0) {
+                set({ isModelsLoading: true });
                 currentAllModels = await modelService.fetchModels();
                 set({ allModels: currentAllModels });
             }
@@ -89,10 +90,10 @@ export const useModelStore = create<ModelStoreState>((set, get) => ({
                 filtered.sort((a, b) => (a.asset3D?.label || '').localeCompare(b.asset3D?.label || ''));
             }
 
-            // Client side pagination
+            // Client side infinite scroll pagination
             const total = filtered.length;
-            const startIndex = (currentPage - 1) * perPage;
-            const paginated = filtered.slice(startIndex, startIndex + perPage);
+            const endIndex = currentPage * perPage;
+            const paginated = filtered.slice(0, endIndex);
 
             set({ models: paginated, totalModels: total, isModelsLoading: false });
         } catch (error) {
