@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
+import { areaEngine } from '../../../core/engine/areaEngine';
 import type { DomEventPayload, PatchFloorPayload, PatchUIPayload, DimensionEditRequestPayload, DrawingDimensionUpdatePayload } from '../worker/types';
 import EditorWorker from '../worker/editor.worker.ts?worker&inline';
 import { v4 as uuid } from 'uuid';
@@ -41,6 +42,13 @@ function computeFloorDelta(prev: Layer, next: Layer): PatchFloorPayload | null {
         if (removedAreas.length) patch.removed = { ...patch.removed, areas: removedAreas };
     }
 
+    if (prev.externalAreas !== next.externalAreas) {
+        const changedExternalAreas = Object.entries(next.externalAreas || {}).filter(([id, a]) => prev.externalAreas?.[id] !== a);
+        if (changedExternalAreas.length) patch.externalAreas = Object.fromEntries(changedExternalAreas);
+        const removedExternalAreas = Object.keys(prev.externalAreas || {}).filter(id => !next.externalAreas?.[id]);
+        if (removedExternalAreas.length) patch.removed = { ...patch.removed, externalAreas: removedExternalAreas };
+    }
+
     if (prev.holes !== next.holes) {
         const changedHoles = Object.entries(next.holes).filter(([id, h]) => prev.holes[id] !== h);
         if (changedHoles.length) patch.holes = Object.fromEntries(changedHoles);
@@ -55,8 +63,8 @@ function computeFloorDelta(prev: Layer, next: Layer): PatchFloorPayload | null {
         if (removedItems.length) patch.removed = { ...patch.removed, items: removedItems };
     }
 
-    const hasChanges = patch.lines || patch.vertices || patch.areas || patch.holes
-        || patch.items || patch.removed;
+    const hasChanges = patch.lines || patch.vertices || patch.areas || patch.externalAreas
+        || patch.holes || patch.items || patch.removed;
     return hasChanges ? patch : null;
 }
 
@@ -81,6 +89,8 @@ export const Editor2D: React.FC = () => {
     const moveVertices = useSceneStore(s => s.moveVertices);
     const addHole = useSceneStore(s => s.addHole);
     const addItem = useSceneStore(s => s.addItem);
+    const addExternalArea = useSceneStore(s => s.addExternalArea);
+    const moveExternalArea = useSceneStore(s => s.moveExternalArea);
 
     // UI store - Granular subscriptions to prevent heavy re-renders
     const tool = useUIStore(s => s.tool);
@@ -133,6 +143,7 @@ export const Editor2D: React.FC = () => {
             lines: { ...initialFloor.lines },
             vertices: { ...initialFloor.vertices },
             areas: { ...initialFloor.areas },
+            externalAreas: { ...initialFloor.externalAreas },
             holes: { ...initialFloor.holes },
             items: { ...initialFloor.items },
         };
@@ -258,6 +269,39 @@ export const Editor2D: React.FC = () => {
                             item.rotation = rotation;
                         }
                     }, done); // saveHistory = done
+                    break;
+                }
+
+                case 'COMMIT_EXTERNAL_AREA': {
+                    const st = useUIStore.getState();
+                    const vertexIds: string[] = [];
+                    useSceneStore.getState().mutate(state => {
+                        for (const p of data.payload.points) {
+                            if (p.id && state.vertices[p.id]) {
+                                vertexIds.push(p.id);
+                            } else {
+                                const newId = uuid();
+                                state.vertices[newId] = { id: newId, x: p.x, y: p.y };
+                                vertexIds.push(newId);
+                            }
+                        }
+                    }, false);
+                    addExternalArea(vertexIds);
+                    st.clearSelection();
+                    st.setTool('select');
+                    break;
+                }
+
+                case 'COMMIT_EXTERNAL_AREA_MOVE': {
+                    const { id, dx, dy, done } = data.payload;
+                    if (done) {
+                        moveExternalArea(id, dx, dy);
+                    } else {
+                        // Optimistic update for smooth drag
+                        useSceneStore.getState().mutate(state => {
+                            areaEngine.moveExternalArea(state, id, dx, dy);
+                        }, false);
+                    }
                     break;
                 }
 
@@ -572,7 +616,7 @@ export const Editor2D: React.FC = () => {
     let cursorStyle = 'default';
     if (tool === 'pan') {
         cursorStyle = 'grab';
-    } else if (['wall', 'area', 'door', 'window', 'item', 'measure'].includes(tool)) {
+    } else if (['wall', 'area', 'door', 'window', 'item', 'measure', 'external_area'].includes(tool)) {
         cursorStyle = `url("data:image/svg+xml,%3Csvg width='64' height='64' viewBox='0 0 64 64' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cline x1='32' y1='0' x2='32' y2='64' stroke='%2329b0a1' stroke-width='1'/%3E%3Cline x1='0' y1='32' x2='64' y2='32' stroke='%2329b0a1' stroke-width='1'/%3E%3C/svg%3E") 32 32, crosshair`;
     }
 

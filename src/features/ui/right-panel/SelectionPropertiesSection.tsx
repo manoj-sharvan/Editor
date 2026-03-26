@@ -9,6 +9,7 @@ import { LinePropertiesSection } from './components/LinePropertiesSection';
 import { AreaPropertiesSection } from './components/AreaPropertiesSection';
 import { ItemPropertiesSection } from './components/ItemPropertiesSection';
 import { HolePropertiesSection } from './components/HolePropertiesSection';
+import { ExternalAreaPropertiesSection } from './components/ExternalAreaPropertiesSection';
 
 interface SelectionPropertiesSectionProps {
     t: ThemeTokens;
@@ -31,6 +32,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
 
     const deleteWall = useSceneStore(s => s.deleteWall);
     const deleteArea = useSceneStore(s => s.deleteArea);
+    const deleteExternalArea = useSceneStore(s => s.deleteExternalArea);
     const deleteItem = useSceneStore(s => s.deleteItem);
     const deleteHole = useSceneStore(s => s.deleteHole);
 
@@ -38,6 +40,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
         if (!selectedId || !selectedType) return;
         if (['wall', 'face'].includes(selectedType)) deleteWall(selectedId);
         if (selectedType === 'area') deleteArea(selectedId);
+        if (selectedType === 'external_area') deleteExternalArea(selectedId);
         if (selectedType === 'item') deleteItem(selectedId);
         if (selectedType === 'hole') {
             const hole = useSceneStore.getState().activeLayer.holes[selectedId];
@@ -99,6 +102,19 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
 
                     {selectedType === 'area' && (
                         <AreaPropertiesSection
+                            selectedId={selectedId!}
+                            t={t}
+                            rowStyle={rowStyle}
+                            labelStyle={labelStyle}
+                            inputWrapperStyle={inputWrapperStyle}
+                            rangeInputStyle={rangeInputStyle}
+                            valStyle={valStyle}
+                            unit={unit}
+                        />
+                    )}
+
+                    {selectedType === 'external_area' && (
+                        <ExternalAreaPropertiesSection
                             selectedId={selectedId!}
                             t={t}
                             rowStyle={rowStyle}

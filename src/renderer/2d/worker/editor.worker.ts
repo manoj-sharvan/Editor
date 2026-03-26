@@ -13,7 +13,8 @@ import { drawHolePreview2D } from '../components/HolePreview2D';
 import { drawItemPreview2D } from '../components/ItemPreview2D';
 import { snapPoint, snapToWallLine } from '../../../core/geometry/snapping';
 import { computeJoins, getFaceAnchors } from '../../../core/geometry/wallGeometry';
-import { formatDimension, parseDimension } from '../../../core/utils/units';
+import { formatDimension, formatArea, parseDimension } from '../../../core/utils/units';
+import type { Unit } from '../../../core/utils/units';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import {
     computeHolePoints,
@@ -173,6 +174,7 @@ class EditorWorker {
     // Scene layers
     private rootC!: Container;
     private gridGfx!: Graphics;
+    private externalAreasC!: Container;
     private areasC!: Container;
     private itemsC!: Container;
     private wallsC!: Container;
@@ -181,7 +183,7 @@ class EditorWorker {
     private vertsC!: Container;
 
     // ── Local layer copy (worker-owned, updated via PATCH_FLOOR) ──────────
-    private activeLayer: any = { lines: {}, vertices: {}, areas: {}, holes: {}, items: {} };
+    private activeLayer: any = { lines: {}, vertices: {}, areas: {}, externalAreas: {}, holes: {}, items: {} };
 
     // ── Joins are computed HERE, never on the main thread ─────────────────
     private activeJoins: Map<string, any> = new Map();
@@ -370,11 +372,15 @@ class EditorWorker {
     // A second Esc/right-click while this is true will fully exit draw mode.
     private justCancelledChain = false;
 
+    // External Area draw state
+    private externalAreaPoints: Array<{x: number; y: number; id?: string}> = [];
+
     // ── Spatial index — persistent, incrementally updated on each PATCH_FLOOR ─
     private spatialIdx = new WorkerSpatialIndex();
 
     // ── Graphics object pools — reuse instead of destroy/create each frame ─
     private wallPool = new Map<string, WallPoolEntry>();
+    private externalAreaPool = new Map<string, AreaPoolEntry>();
     private areaPool = new Map<string, AreaPoolEntry>();
     private vertPool = new Map<string, Graphics>();
     private itemPool = new Map<string, Container>();
@@ -408,6 +414,9 @@ class EditorWorker {
 
         this.gridGfx = new Graphics();
         this.rootC.addChild(this.gridGfx);
+
+        this.externalAreasC = new Container();
+        this.rootC.addChild(this.externalAreasC);
 
         this.areasC = new Container();
         this.rootC.addChild(this.areasC);
@@ -451,6 +460,7 @@ class EditorWorker {
         if (patch.lines) Object.assign(this.activeLayer.lines, patch.lines);
         if (patch.vertices) Object.assign(this.activeLayer.vertices, patch.vertices);
         if (patch.areas) Object.assign(this.activeLayer.areas, patch.areas);
+        if ((patch as any).externalAreas) Object.assign(this.activeLayer.externalAreas, (patch as any).externalAreas);
         if (patch.holes) Object.assign(this.activeLayer.holes, patch.holes);
         if (patch.items) Object.assign(this.activeLayer.items, patch.items);
 
@@ -476,6 +486,7 @@ class EditorWorker {
             patch.removed.lines?.forEach(id => delete this.activeLayer.lines[id]);
             patch.removed.vertices?.forEach(id => delete this.activeLayer.vertices[id]);
             patch.removed.areas?.forEach(id => delete this.activeLayer.areas[id]);
+            (patch.removed as any).externalAreas?.forEach((id: string) => delete this.activeLayer.externalAreas[id]);
             patch.removed.holes?.forEach(id => delete this.activeLayer.holes[id]);
             patch.removed.items?.forEach(id => delete this.activeLayer.items[id]);
         }
@@ -892,29 +903,41 @@ class EditorWorker {
         
         // --- Orthogonal Snap Logic ---
         let orthoGuide: import('../../../core/geometry/snapping').SnapGuide | undefined = undefined;
-        const isDrawingWall = this.ui.tool === 'wall' && this.drawStartX !== undefined && this.drawStartY !== undefined;
-        if (isDrawingWall) {
-             const dx = raw.x - this.drawStartX!;
-             const dy = raw.y - this.drawStartY!;
+        let orthoStartX: number | undefined;
+        let orthoStartY: number | undefined;
+
+        if (this.ui.tool === 'wall') {
+            orthoStartX = this.drawStartX;
+            orthoStartY = this.drawStartY;
+        } else if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) {
+            const lastPt = this.externalAreaPoints[this.externalAreaPoints.length - 1];
+            orthoStartX = lastPt.x;
+            orthoStartY = lastPt.y;
+        }
+
+        const isDrawingOrtho = orthoStartX !== undefined && orthoStartY !== undefined;
+        if (isDrawingOrtho) {
+             const dx = raw.x - orthoStartX!;
+             const dy = raw.y - orthoStartY!;
              const absDx = Math.abs(dx);
              const absDy = Math.abs(dy);
              const ORTHO_TOLERANCE = 15 / this.ui.zoom;
              
              if (e.shiftKey) {
                  if (absDx < absDy) {
-                     raw.x = this.drawStartX!;
-                     orthoGuide = { type: 'extension-x', wallId: '', start: { x: this.drawStartX!, y: this.drawStartY! }, end: { x: this.drawStartX!, y: raw.y }, point: { x: this.drawStartX!, y: raw.y } } as any;
+                     raw.x = orthoStartX!;
+                     orthoGuide = { type: 'extension-x', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: orthoStartX!, y: raw.y }, point: { x: orthoStartX!, y: raw.y } } as any;
                  } else {
-                     raw.y = this.drawStartY!;
-                     orthoGuide = { type: 'extension-y', wallId: '', start: { x: this.drawStartX!, y: this.drawStartY! }, end: { x: raw.x, y: this.drawStartY! }, point: { x: raw.x, y: this.drawStartY! } } as any;
+                     raw.y = orthoStartY!;
+                     orthoGuide = { type: 'extension-y', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: raw.x, y: orthoStartY! }, point: { x: raw.x, y: orthoStartY! } } as any;
                  }
              } else {
                  if (absDx < ORTHO_TOLERANCE) {
-                     raw.x = this.drawStartX!;
-                     orthoGuide = { type: 'extension-x', wallId: '', start: { x: this.drawStartX!, y: this.drawStartY! }, end: { x: this.drawStartX!, y: raw.y }, point: { x: this.drawStartX!, y: raw.y } } as any;
+                     raw.x = orthoStartX!;
+                     orthoGuide = { type: 'extension-x', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: orthoStartX!, y: raw.y }, point: { x: orthoStartX!, y: raw.y } } as any;
                  } else if (absDy < ORTHO_TOLERANCE) {
-                     raw.y = this.drawStartY!;
-                     orthoGuide = { type: 'extension-y', wallId: '', start: { x: this.drawStartX!, y: this.drawStartY! }, end: { x: raw.x, y: this.drawStartY! }, point: { x: raw.x, y: this.drawStartY! } } as any;
+                     raw.y = orthoStartY!;
+                     orthoGuide = { type: 'extension-y', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: raw.x, y: orthoStartY! }, point: { x: raw.x, y: orthoStartY! } } as any;
                  }
              }
         }
@@ -1042,6 +1065,31 @@ class EditorWorker {
             this.redrawWallsForVertex(this.dragState.id);
             // Redraw areas that share this vertex so floor polygons track the move
             this.redrawAreasForVertices([this.dragState.id]);
+            this.renderOverlay();
+            this.app.render();
+            return;
+        }
+
+        // External area drag
+        if (this.dragState?.type === 'external_area') {
+            const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+            const ddx = dx - (this.dragState.lastDx || 0);
+            const ddy = dy - (this.dragState.lastDy || 0);
+            const ea = this.activeLayer.externalAreas[this.dragState.id];
+            if (ea) {
+                for (const vid of ea.vertices as string[]) {
+                    const v = this.activeLayer.vertices[vid];
+                    if (v) this.activeLayer.vertices[vid] = { ...v, x: v.x + ddx, y: v.y + ddy };
+                }
+            }
+            this.dragState.lastDx = dx;
+            this.dragState.lastDy = dy;
+            self.postMessage({
+                type: 'COMMIT_EXTERNAL_AREA_MOVE',
+                payload: { id: this.dragState.id, dx, dy, done: false }
+            });
+            this.redrawExternalArea(this.dragState.id);
             this.renderOverlay();
             this.app.render();
             return;
@@ -1312,13 +1360,65 @@ class EditorWorker {
             }
         }
 
+        // ── External Area Dimension Hit Check ──
+        for (const [eaId, entry] of this.externalAreaPool) {
+            if (!entry.label || !entry.label.visible) continue;
+            const ea = this.activeLayer.externalAreas?.[eaId];
+            if (!ea) continue;
+            
+            for (let i = 1; i < entry.label.children.length; i++) {
+                const s = entry.label.children[i] as import('pixi.js').Text;
+                if (!s || !s.visible) continue;
+                
+                const edgeIndex = i - 1; // 0-based
+                
+                const labelX = s.position.x;
+                const labelY = s.position.y;
+                const hw = Math.max((s.width || 60 / this.ui.zoom) / 2, 20 / this.ui.zoom);
+                const hh = Math.max((s.height || 20 / this.ui.zoom) / 2, 15 / this.ui.zoom);
+                
+                const rot = s.rotation || 0;
+                const dx = x - labelX;
+                const dy = y - labelY;
+                const cos = Math.cos(-rot);
+                const sin = Math.sin(-rot);
+                const localX = dx * cos - dy * sin;
+                const localY = dx * sin + dy * cos;
+                
+                if (Math.abs(localX) <= hw && Math.abs(localY) <= hh) {
+                    const dist = Math.hypot(dx, dy);
+                    if (!bestCandidate || dist < bestCandidate.dist) {
+                        bestCandidate = {
+                            wallId: `ext_${eaId}_${edgeIndex}`,
+                            dist,
+                            labelText: s.text as string,
+                            labelX,
+                            labelY,
+                        };
+                    }
+                }
+            }
+        }
+
         if (!bestCandidate) return false;
 
         // Resolve the winning candidate
-        const wall = this.activeLayer.lines[bestCandidate.wallId];
-        if (!wall) return false;
-        const v0 = this.activeLayer.vertices[wall.vertices[0]];
-        const v1 = this.activeLayer.vertices[wall.vertices[1]];
+        let isExt = bestCandidate.wallId.startsWith('ext_');
+        let v0, v1;
+        if (isExt) {
+            const parts = bestCandidate.wallId.split('_');
+            const ea = this.activeLayer.externalAreas?.[parts[1]];
+            if (!ea) return false;
+            const idx = parseInt(parts[2], 10);
+            v0 = this.activeLayer.vertices[ea.vertices[idx]];
+            v1 = this.activeLayer.vertices[ea.vertices[(idx + 1) % ea.vertices.length]];
+        } else {
+            const wall = this.activeLayer.lines[bestCandidate.wallId];
+            if (!wall) return false;
+            v0 = this.activeLayer.vertices[wall.vertices[0]];
+            v1 = this.activeLayer.vertices[wall.vertices[1]];
+        }
+        
         if (!v0 || !v1) return false;
 
         const parsedValue = parseDimension(bestCandidate.labelText, this.ui.unit as any);
@@ -1334,8 +1434,8 @@ class EditorWorker {
             payload: {
                 wallId: bestCandidate.wallId,
                 currentLengthMm,
-                v0Id: wall.vertices[0],
-                v1Id: wall.vertices[1],
+                v0Id: isExt ? '' : (this.activeLayer.lines[bestCandidate.wallId]?.vertices[0] || ''),
+                v1Id: isExt ? '' : (this.activeLayer.lines[bestCandidate.wallId]?.vertices[1] || ''),
                 screenX, screenY, wallAngle
             }
         });
@@ -1354,6 +1454,10 @@ class EditorWorker {
     // Converges in 2–3 iterations to sub-mm accuracy.
     // ─────────────────────────────────────────────────────────────────────
     public handleConfirmDimensionEdit(payload: { wallId: string; newLengthMm: number; displayedLengthMm: number; mode: 'start' | 'end' | 'both' }) {
+        if (payload.wallId.startsWith('ext_')) {
+            return this.handleConfirmExternalAreaDimensionEdit(payload);
+        }
+        
         const wall = this.activeLayer.lines[payload.wallId];
         if (!wall) return;
         const origV0 = this.activeLayer.vertices[wall.vertices[0]];
@@ -1489,6 +1593,49 @@ class EditorWorker {
         this.scheduleProcessQueue();
     }
 
+    private handleConfirmExternalAreaDimensionEdit(payload: { wallId: string; newLengthMm: number; displayedLengthMm: number; mode: 'start' | 'end' | 'both' }) {
+        const parts = payload.wallId.split('_'); // 'ext', eaId, edgeIndex
+        if (parts.length < 3) return;
+        const eaId = parts[1];
+        const edgeIndex = parseInt(parts[2], 10);
+        
+        const ea = this.activeLayer.externalAreas?.[eaId];
+        if (!ea) return;
+        const verts = ea.vertices as string[];
+        const v0Id = verts[edgeIndex];
+        const v1Id = verts[(edgeIndex + 1) % verts.length];
+        
+        const origV0 = this.activeLayer.vertices[v0Id];
+        const origV1 = this.activeLayer.vertices[v1Id];
+        if (!origV0 || !origV1) return;
+
+        const dx = origV1.x - origV0.x;
+        const dy = origV1.y - origV0.y;
+        const currentLen = Math.hypot(dx, dy);
+        if (currentLen < 0.01) return;
+
+        const diffLocal = payload.newLengthMm - currentLen;
+        const ux = dx / currentLen;
+        const uy = dy / currentLen;
+
+        const moves: { id: string; x: number; y: number }[] = [];
+        
+        if (payload.mode === 'end') {
+            moves.push({ id: v1Id, x: origV1.x + ux * diffLocal, y: origV1.y + uy * diffLocal });
+        } else if (payload.mode === 'start') {
+            moves.push({ id: v0Id, x: origV0.x - ux * diffLocal, y: origV0.y - uy * diffLocal });
+        } else {
+            const half = diffLocal / 2;
+            moves.push({ id: v0Id, x: origV0.x - ux * half, y: origV0.y - uy * half });
+            moves.push({ id: v1Id, x: origV1.x + ux * half, y: origV1.y + uy * half });
+        }
+
+        self.postMessage({
+            type: 'COMMIT_LINE_MOVE', // leverages Editor2D message mapping perfectly
+            payload: { vertexMoves: moves, done: true }
+        });
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // Confirm drawing length — place endpoint at exact distance
     // ─────────────────────────────────────────────────────────────────────
@@ -1562,6 +1709,12 @@ class EditorWorker {
             this.previewItem = null;
             this.renderOverlay();
             self.postMessage({ type: 'CANCEL_DRAW' });
+        } else if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) {
+            // Cancel in-progress external area drawing
+            this.externalAreaPoints = [];
+            self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
+            this.renderOverlay();
+            self.postMessage({ type: 'CANCEL_DRAW' });
         } else {
             // No active chain and no recent cancel: exit immediately (Scenario 1).
             this.justCancelledChain = false;
@@ -1576,6 +1729,7 @@ class EditorWorker {
                 this.mouse = { ...this.mouse, snappedVertexId: undefined };
                 this.redrawVertex(prevSnapped);
             }
+            self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
             this.renderOverlay();
             self.postMessage({ type: 'CANCEL_DRAW' });
         }
@@ -1635,6 +1789,33 @@ class EditorWorker {
 
         if (this.ui.tool === 'item' && this.previewItem?.valid) {
             self.postMessage({ type: 'COMMIT_ITEM', payload: this.previewItem });
+            return;
+        }
+
+        if (this.ui.tool === 'external_area') {
+            const CLOSE_RADIUS = 20 / this.ui.zoom;
+            const mx = this.mouse.x;
+            const my = this.mouse.y;
+
+            if (this.externalAreaPoints.length >= 3) {
+                const first = this.externalAreaPoints[0];
+                const distToFirst = Math.hypot(mx - first.x, my - first.y);
+                if (distToFirst < CLOSE_RADIUS) {
+                    // Close the polygon
+                    self.postMessage({
+                        type: 'COMMIT_EXTERNAL_AREA',
+                        payload: { points: this.externalAreaPoints }
+                    });
+                    this.externalAreaPoints = [];
+                    self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
+                    this.renderOverlay();
+                    return;
+                }
+            }
+
+            // Add point
+            this.externalAreaPoints.push({ x: mx, y: my });
+            this.renderOverlay();
             return;
         }
 
@@ -1716,6 +1897,8 @@ class EditorWorker {
                     }
                 } else if (hit.type === 'item') {
                     this.redrawItem(hit.id);
+                } else if (hit.type === 'external_area') {
+                    this.redrawExternalArea(hit.id);
                 }
 
                 // Redraw affected entities
@@ -1754,6 +1937,15 @@ class EditorWorker {
                             origPositions
                         };
                     }
+                } else if (hit.type === 'external_area') {
+                    const ea = this.activeLayer.externalAreas[hit.id];
+                    if (ea) {
+                        this.dragState = {
+                            type: 'external_area', id: hit.id,
+                            startX: e.clientX, startY: e.clientY,
+                            lastDx: 0, lastDy: 0,
+                        };
+                    }
                 }
             } else {
                 self.postMessage({ type: 'CLEAR_SELECTION' });
@@ -1782,6 +1974,8 @@ class EditorWorker {
                                 }
                             }
                         }
+                    } else if (this.ui.selectedType === 'external_area') {
+                        this.redrawExternalArea(this.ui.selectedId);
                     }
                 }
                 this.ui.selectedId = null;
@@ -1914,6 +2108,16 @@ class EditorWorker {
                 self.postMessage({
                     type: 'COMMIT_LINE_MOVE',
                     payload: { vertexMoves, done: true }
+                });
+            }
+        } else if (this.dragState?.type === 'external_area') {
+            const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+            const noChange = Math.hypot(dx, dy) < 1;
+            if (!noChange) {
+                self.postMessage({
+                    type: 'COMMIT_EXTERNAL_AREA_MOVE',
+                    payload: { id: this.dragState.id, dx, dy, done: true }
                 });
             }
         }
@@ -2056,6 +2260,23 @@ class EditorWorker {
                 }
             }
             if (inside) return { type: 'area', id: aid };
+        }
+
+        // External area check — runs last (lowest z-index)
+        for (const [eaId, ea] of Object.entries<any>(this.activeLayer.externalAreas || {})) {
+            const verts = (ea.vertices as string[])
+                .map((vid: string) => this.activeLayer.vertices[vid])
+                .filter(Boolean);
+            if (verts.length < 3) continue;
+            let inside = false;
+            for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+                const xi = verts[i].x, yi = verts[i].y;
+                const xj = verts[j].x, yj = verts[j].y;
+                if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) {
+                    inside = !inside;
+                }
+            }
+            if (inside) return { type: 'external_area', id: eaId };
         }
 
         return null;
@@ -2274,6 +2495,10 @@ class EditorWorker {
         });
         patch.removed?.areas?.forEach(id => this.destroyArea(id));
 
+        // External Areas
+        Object.keys((patch as any).externalAreas ?? {}).forEach(id => this.redrawExternalArea(id));
+        (patch.removed as any)?.externalAreas?.forEach((id: string) => this.destroyExternalArea(id));
+
         // Redraw walls that used to belong to removed areas so their isInSelectedArea
         // flag is re-evaluated (now false, since the area no longer exists in activeLayer)
         // and the green selection highlight is cleared.
@@ -2304,6 +2529,7 @@ class EditorWorker {
         // Sync pool with full layer state
         this.syncWallPool();
         this.syncAreaPool();
+        this.syncExternalAreaPool();
         this.syncVertPool();
         this.syncItemPool();
 
@@ -2323,6 +2549,12 @@ class EditorWorker {
         }
         // Add/update
         liveIds.forEach(id => this.queueRedrawWall(id));
+    }
+
+        private syncExternalAreaPool() {
+        const liveIds = new Set(Object.keys(this.activeLayer.externalAreas || {}));
+        for (const id of this.externalAreaPool.keys()) { if (!liveIds.has(id)) this.destroyExternalArea(id); }
+        liveIds.forEach(id => this.redrawExternalArea(id));
     }
 
     private syncAreaPool() {
@@ -2450,6 +2682,184 @@ class EditorWorker {
         entry.gfx.destroy();
         entry.label?.destroy();
         this.wallPool.delete(id);
+    }
+
+    private redrawExternalArea(id: string) {
+        const ea = this.activeLayer.externalAreas?.[id];
+        if (!ea) return;
+        let entry = this.externalAreaPool.get(id);
+        if (!entry) {
+            const gfx = new Graphics();
+            this.externalAreasC.addChild(gfx);
+            entry = { gfx, label: null };
+            this.externalAreaPool.set(id, entry);
+        }
+        entry.gfx.clear();
+        const verts = (ea.vertices as string[]).map((vid: string) => this.activeLayer.vertices[vid]).filter(Boolean);
+        if (verts.length < 3) return;
+        const isSelected = this.ui.selectedId === id;
+        const colorHex = (ea.material?.color as string) || '#8B9A46';
+        const color = parseInt(colorHex.replace('#', ''), 16);
+        const z = this.ui.zoom;
+
+        // ── Fill polygon ──
+        entry.gfx.beginPath();
+        entry.gfx.moveTo(verts[0].x, verts[0].y);
+        for (let i = 1; i < verts.length; i++) entry.gfx.lineTo(verts[i].x, verts[i].y);
+        entry.gfx.closePath();
+        entry.gfx.fill({ color, alpha: isSelected ? 0.55 : 0.4 });
+        entry.gfx.stroke({ color: isSelected ? 0x4CAF50 : 0x6A7A3A, width: (isSelected ? 3 : 2) / z });
+        // Corner dots
+        for (const v of verts) {
+            entry.gfx.circle(v.x, v.y, 5 / z).fill({ color: isSelected ? 0x4CAF50 : 0x8B9A46 });
+        }
+
+        // ── Edge dimension labels (offset outward with leader lines) ──
+        // Compute centroid for "outward" direction
+        let cx = 0, cy = 0;
+        for (const v of verts) { cx += v.x; cy += v.y; }
+        cx /= verts.length; cy /= verts.length;
+
+        const OFFSET = 300; // Fixed scene-space offset matching wall gap + half-thickness
+        const dimGfx = entry.gfx; // draw dimensions onto the same Graphics
+
+        for (let i = 0; i < verts.length; i++) {
+            const p1 = verts[i];
+            const p2 = verts[(i + 1) % verts.length];
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            const distance = Math.hypot(dx, dy);
+            if (distance < 1) continue;
+
+            // Perpendicular outward direction (away from centroid)
+            const midX = (p1.x + p2.x) / 2;
+            const midY = (p1.y + p2.y) / 2;
+            const perpX = dy / distance;
+            const perpY = -dx / distance;
+            // Check if this perpendicular points outward (away from centroid)
+            const toCenterX = cx - midX;
+            const toCenterY = cy - midY;
+            const dot = perpX * toCenterX + perpY * toCenterY;
+            const sign = dot > 0 ? -1 : 1; // flip if pointing toward center
+
+            const offX = perpX * OFFSET * sign;
+            const offY = perpY * OFFSET * sign;
+
+            // Leader lines (dashed) from edge vertices to offset dimension line
+            const dim1X = p1.x + offX, dim1Y = p1.y + offY;
+            const dim2X = p2.x + offX, dim2Y = p2.y + offY;
+
+            // Dashed leader lines (drawn inline)
+            const dashLen = 4 / z;
+            const gapLen = 4 / z;
+            for (const [ax, ay, bx, by] of [[p1.x, p1.y, dim1X, dim1Y], [p2.x, p2.y, dim2X, dim2Y]]) {
+                const ldx = bx - ax, ldy = by - ay;
+                const len = Math.hypot(ldx, ldy);
+                if (len < 0.1) continue;
+                const nx = ldx / len, ny = ldy / len;
+                let t = 0;
+                let draw = true;
+                while (t < len) {
+                    const step = draw ? dashLen : gapLen;
+                    const end = Math.min(t + step, len);
+                    if (draw) {
+                        dimGfx.moveTo(ax + nx * t, ay + ny * t).lineTo(ax + nx * end, ay + ny * end)
+                            .stroke({ color: 0x6B8E23, width: 0.8 / z, alpha: 0.6 });
+                    }
+                    t = end;
+                    draw = !draw;
+                }
+            }
+            dimGfx.moveTo(dim1X, dim1Y).lineTo(dim2X, dim2Y).stroke({ color: 0x333333, width: 1.2 / z, alpha: 0.9 });
+        }
+
+        // ── Center label: name + area value ──
+        if (!entry.label) {
+            const lbl = new Container();
+            const txt = new Text({
+                text: '',
+                style: new TextStyle({
+                    fontSize: 14 / z,
+                    fill: 0xFFFFFF,
+                    fontFamily: 'Inter, sans-serif',
+                    align: 'center',
+                    fontWeight: 'bold',
+                }),
+            });
+            txt.alpha = 0.9;
+            lbl.addChild(txt);
+            this.externalAreasC.addChild(lbl);
+            entry.label = lbl;
+        }
+
+        // Compute area via Shoelace
+        let rawArea = 0;
+        for (let i = 0; i < verts.length; i++) {
+            const j = (i + 1) % verts.length;
+            rawArea += verts[i].x * verts[j].y;
+            rawArea -= verts[j].x * verts[i].y;
+        }
+        const areaMm2 = Math.abs(rawArea / 2);
+        const areaLabel = ea.properties?.label || 'External Area';
+        const areaText = formatArea(areaMm2, this.ui.unit as Unit);
+        const nameLabel = entry.label.children[0] as Text;
+        nameLabel.text = `${areaLabel}\n${areaText}`;
+        nameLabel.position.set(cx, cy);
+        nameLabel.anchor.set(0.5);
+
+        // ── Per-edge dimension text labels ──
+        // Draw these as separate Text objects parented to the label container
+        // First, remove old edge labels (children after index 0)
+        while (entry.label.children.length > 1) {
+            entry.label.children[entry.label.children.length - 1].destroy();
+        }
+        for (let i = 0; i < verts.length; i++) {
+            const p1 = verts[i];
+            const p2 = verts[(i + 1) % verts.length];
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            const distance = Math.hypot(dx, dy);
+            if (distance < 1) continue;
+
+            const midX = (p1.x + p2.x) / 2;
+            const midY = (p1.y + p2.y) / 2;
+            const perpX = dy / distance;
+            const perpY = -dx / distance;
+            const toCenterX = cx - midX;
+            const toCenterY = cy - midY;
+            const dot = perpX * toCenterX + perpY * toCenterY;
+            const sign = dot > 0 ? -1 : 1;
+            const offX = perpX * OFFSET * sign;
+            const offY = perpY * OFFSET * sign;
+            const textX = midX + offX;
+            const textY = midY + offY;
+
+            const dimLabel = formatDimension(distance, this.ui.unit as any);
+            const edgeTxt = new Text({
+                text: dimLabel,
+                style: new TextStyle({
+                    fontSize: 11 / z,
+                    fill: 0x333333,
+                    fontFamily: 'Inter, sans-serif',
+                    align: 'center',
+                }),
+            });
+            edgeTxt.anchor.set(0.5);
+            edgeTxt.position.set(textX, textY);
+            // Rotate text to align with edge
+            let angle = Math.atan2(dy, dx);
+            if (angle > Math.PI / 2 || angle < -Math.PI / 2) angle += Math.PI;
+            edgeTxt.rotation = angle;
+            entry.label.addChild(edgeTxt);
+        }
+    }
+
+    private destroyExternalArea(id: string) {
+        const entry = this.externalAreaPool.get(id);
+        if (!entry) return;
+        entry.gfx.destroy();
+        entry.label?.destroy();
+        this.externalAreaPool.delete(id);
     }
 
     private redrawArea(id: string) {
@@ -2822,23 +3232,25 @@ class EditorWorker {
                 }
 
                 // Ortho Drawing Tooltip
-                const tooltipText = "Press shift key to enable Orthodrawing";
-                const tooltipDims = this.getOverlayText({
-                    text: tooltipText,
-                    targetSize: 11 / this.ui.zoom,
-                    fill: 0xffffff,
-                    fontFamily: 'Nunito, sans-serif',
-                    fontWeight: 'bold'
-                });
-                
-                // Adjust position due to anchor.set(0.5) in pooled text
-                tooltipDims.position.set(
-                    this.mouse.x + 20 / this.ui.zoom + (tooltipDims.width || 0) / 2, 
-                    this.mouse.y + 45 / this.ui.zoom + (tooltipDims.height || 0) / 2
-                );
-                
-                this.overlayGfx.roundRect(this.mouse.x + 15 / this.ui.zoom, this.mouse.y + 40 / this.ui.zoom, tooltipDims.width + 10 / this.ui.zoom, tooltipDims.height + 10 / this.ui.zoom, 3 / this.ui.zoom)
-                    .fill({ color: 0x4A90E2, alpha: 0.95 });
+                if (!this.lastPointerEvent?.shiftKey) {
+                    const tooltipText = "Press shift key to enable Orthodrawing";
+                    const tooltipDims = this.getOverlayText({
+                        text: tooltipText,
+                        targetSize: 11 / this.ui.zoom,
+                        fill: 0xffffff,
+                        fontFamily: 'Nunito, sans-serif',
+                        fontWeight: 'bold'
+                    });
+                    
+                    // Adjust position due to anchor.set(0.5) in pooled text
+                    tooltipDims.position.set(
+                        this.mouse.x + 20 / this.ui.zoom + (tooltipDims.width || 0) / 2, 
+                        this.mouse.y + 45 / this.ui.zoom + (tooltipDims.height || 0) / 2
+                    );
+                    
+                    this.overlayGfx.roundRect(this.mouse.x + 15 / this.ui.zoom, this.mouse.y + 40 / this.ui.zoom, tooltipDims.width + 10 / this.ui.zoom, tooltipDims.height + 10 / this.ui.zoom, 3 / this.ui.zoom)
+                        .fill({ color: 0x4A90E2, alpha: 0.95 });
+                }
 
                 // Render angle if extending from an existing wall
                 if (sv) {
@@ -3153,6 +3565,73 @@ class EditorWorker {
                 txt.position.set(tx, ty);
                 this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / this.ui.zoom)
                     .fill({ color: 0x334155, alpha: 0.95 });
+            }
+        }
+
+        // External Area drawing preview (in-progress polygon)
+        if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) {
+            const pts = this.externalAreaPoints;
+            const z = this.ui.zoom;
+            this.overlayGfx.beginPath();
+            this.overlayGfx.moveTo(pts[0].x, pts[0].y);
+            for (let i = 1; i < pts.length; i++) this.overlayGfx.lineTo(pts[i].x, pts[i].y);
+            this.overlayGfx.lineTo(this.mouse.x, this.mouse.y);
+            this.overlayGfx.stroke({ color: 0x4CAF50, width: 2 / z });
+            // Vertex dots
+            for (const p of pts) {
+                this.overlayGfx.circle(p.x, p.y, 5 / z).fill({ color: 0x4CAF50 });
+            }
+            // Highlight first point as close target if >= 3 pts
+            if (pts.length >= 3) {
+                const firstDist = Math.hypot(this.mouse.x - pts[0].x, this.mouse.y - pts[0].y);
+                const CLOSE_RADIUS = 20 / z;
+                this.overlayGfx.circle(pts[0].x, pts[0].y, CLOSE_RADIUS)
+                    .stroke({ color: firstDist < CLOSE_RADIUS ? 0xFFD700 : 0x4CAF50, width: 2 / z });
+            }
+
+            // Live dimension label for the active segment being drawn
+            const lastPt = pts[pts.length - 1];
+            const dx = this.mouse.x - lastPt.x;
+            const dy = this.mouse.y - lastPt.y;
+            const dist = Math.hypot(dx, dy);
+            
+            const sceneMidX = (lastPt.x + this.mouse.x) / 2;
+            const sceneMidY = (lastPt.y + this.mouse.y) / 2;
+            const screenMidX = sceneMidX * z + this.ui.panX;
+            const screenMidY = sceneMidY * z + this.ui.panY;
+            const wallAngle = Math.atan2(dy, dx) * (180 / Math.PI);
+
+            // Important: do not show if the line is basically zero length
+            if (dist > 1) {
+                self.postMessage({
+                    type: 'DRAWING_DIMENSION_UPDATE',
+                    payload: {
+                        lengthMm: dist,
+                        screenMidX, screenMidY, wallAngle,
+                        drawStartX: lastPt.x, drawStartY: lastPt.y,
+                        drawEndX: this.mouse.x, drawEndY: this.mouse.y,
+                    }
+                });
+            }
+
+            // Ortho Drawing Tooltip for External Areas
+            if (!this.lastPointerEvent?.shiftKey) {
+                const tooltipText = "Press shift key to enable Orthodrawing";
+                const tooltipDims = this.getOverlayText({
+                    text: tooltipText,
+                    targetSize: 11 / z,
+                    fill: 0xffffff,
+                    fontFamily: 'Nunito, sans-serif',
+                    fontWeight: 'bold'
+                });
+                
+                tooltipDims.position.set(
+                    this.mouse.x + 20 / z + (tooltipDims.width || 0) / 2, 
+                    this.mouse.y + 45 / z + (tooltipDims.height || 0) / 2
+                );
+                
+                this.overlayGfx.roundRect(this.mouse.x + 15 / z, this.mouse.y + 40 / z, tooltipDims.width + 10 / z, tooltipDims.height + 10 / z, 3 / z)
+                    .fill({ color: 0x4A90E2, alpha: 0.95 });
             }
         }
 

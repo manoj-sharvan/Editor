@@ -30,6 +30,11 @@ export const DrawWallsSection: React.FC<DrawWallsSectionProps> = ({ onClose }) =
                     label="Square Room"
                     onClick={() => { setTool('area'); onClose(); }}
                 />
+                <PopoverItem
+                    icon={<DrawWallIcon />}
+                    label="Draw External Area"
+                    onClick={() => { setTool('external_area'); onClose(); }}
+                />
             </PopoverGrid>
         </PopoverSection>
     );

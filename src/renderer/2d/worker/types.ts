@@ -1,4 +1,4 @@
-import type { Line, Vertex, Area, Hole, Item } from '../../../core/models/Scene';
+import type { Line, Vertex, Area, Hole, Item, ExternalArea } from '../../../core/models/Scene';
 
 // ─── Inbound (Main → Worker) ──────────────────────────────────────────────────
 export type WorkerMessageType =
@@ -33,7 +33,9 @@ export type WorkerOutboundType =
     | 'DIMENSION_EDIT_REQUEST'   // user clicked a dimension label
     | 'DRAWING_DIMENSION_UPDATE' // drawing segment info for floating input
     | 'DRAWING_DIMENSION_CLEAR'  // drawing stopped, clear floating input
-    | 'LOAD_IMAGE_URL';
+    | 'LOAD_IMAGE_URL'
+    | 'COMMIT_EXTERNAL_AREA'
+    | 'COMMIT_EXTERNAL_AREA_MOVE';
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 export interface WorkerMessage {
@@ -104,6 +106,7 @@ export interface PatchFloorPayload {
     lines?: Record<string, Line>;
     vertices?: Record<string, Vertex>;
     areas?: Record<string, Area>;
+    externalAreas?: Record<string, ExternalArea>;
     holes?: Record<string, Hole>;
     items?: Record<string, Item>;
     /** IDs of entities that were deleted in this mutation */
@@ -111,6 +114,7 @@ export interface PatchFloorPayload {
         lines?: string[];
         vertices?: string[];
         areas?: string[];
+        externalAreas?: string[];
         holes?: string[];
         items?: string[];
     };

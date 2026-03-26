@@ -3,8 +3,8 @@ import { type Unit } from '../core/utils/units';
 import type { AssetLightMeta } from '../renderer/3d/components/LightingManager';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/zoomScale';
 
-export type Tool2D = 'select' | 'wall' | 'area' | 'door' | 'window' | 'item' | 'measure' | 'pan' | 'erase';
-export type SelectionType = 'vertex' | 'wall' | 'area' | 'item' | 'face' | 'hole' | null;
+export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'measure' | 'pan' | 'erase';
+export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'face' | 'hole' | null;
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';

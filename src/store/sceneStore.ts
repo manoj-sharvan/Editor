@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Project, Layer, Line, Area, Item, Hole } from '../core/models/Scene';
+import type { Project, Layer, Line, Area, Item, Hole, ExternalArea } from '../core/models/Scene';
 import type { MaterialConfig } from '../core/models/Item';
 import { wallEngine } from '../core/engine/wallEngine';
 import { areaEngine } from '../core/engine/areaEngine';
@@ -39,6 +39,11 @@ interface SceneStore {
     updateArea: (id: string, updates: Partial<Area>) => void;
     deleteArea: (id: string) => void;
     recomputeAreas: () => void;
+
+    addExternalArea: (vertexIds: string[], properties?: Partial<ExternalArea['properties']>) => void;
+    updateExternalArea: (id: string, updates: Partial<ExternalArea>) => void;
+    deleteExternalArea: (id: string) => void;
+    moveExternalArea: (id: string, dx: number, dy: number) => void;
 
     addHole: (wallId: string, hole: Omit<Hole, 'id'>) => void;
     updateHole: (id: string, updates: Partial<Hole>) => void;
@@ -109,6 +114,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 vertices: { ...prevFloor.vertices },
                 lines: { ...prevFloor.lines },
                 areas: { ...prevFloor.areas },
+                externalAreas: { ...(prevFloor.externalAreas || {}) },
                 items: { ...prevFloor.items },
                 holes: { ...prevFloor.holes },
             };
@@ -204,6 +210,11 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     updateArea: (id, updates) => get().mutate((f) => areaEngine.updateArea(f, id, updates)),
     deleteArea: (id) => get().mutate((f) => areaEngine.deleteArea(f, id)),
     recomputeAreas: () => get().mutate((f) => areaEngine.recomputeAreas(f), false),
+
+    addExternalArea: (vids, props) => get().mutate((f) => areaEngine.addExternalArea(f, vids, props)),
+    updateExternalArea: (id, updates) => get().mutate((f) => areaEngine.updateExternalArea(f, id, updates)),
+    deleteExternalArea: (id) => get().mutate((f) => areaEngine.deleteExternalArea(f, id)),
+    moveExternalArea: (id, dx, dy) => get().mutate((f) => areaEngine.moveExternalArea(f, id, dx, dy)),
 
     addHole: (wid, hole) => get().mutate((f) => holeEngine.addHole(f, wid, hole)),
     updateHole: (id, updates) => get().mutate((f) => holeEngine.updateHole(f, id, updates)),
