@@ -622,6 +622,7 @@ export const Editor2D: React.FC = () => {
                     lengthMm={drawingDimension.lengthMm}
                     screenX={drawingDimension.screenMidX}
                     screenY={drawingDimension.screenMidY}
+                    wallAngle={drawingDimension.wallAngle}
                     unit={unit}
                     initialDigit={drawingDimension.initialDigit}
                     onConfirm={handleDrawingLengthConfirm}

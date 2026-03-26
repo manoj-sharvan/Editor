@@ -5,6 +5,7 @@ interface DrawingDimensionInputProps {
     lengthMm: number;
     screenX: number;
     screenY: number;
+    wallAngle?: number;
     unit: Unit;
     initialDigit?: string;    // first digit typed by user
     onConfirm: (lengthMm: number) => void;
@@ -16,7 +17,7 @@ const UNIT_LABELS: Record<Unit, string> = {
 };
 
 export const DrawingDimensionInput: React.FC<DrawingDimensionInputProps> = ({
-    lengthMm, screenX, screenY, unit, initialDigit, onConfirm, onCancel
+    lengthMm, screenX, screenY, wallAngle = 0, unit, initialDigit, onConfirm, onCancel
 }) => {
     const displayVal = unit === 'ft'
         ? formatDimension(lengthMm, unit)
@@ -69,24 +70,37 @@ export const DrawingDimensionInput: React.FC<DrawingDimensionInputProps> = ({
         setValue(e.target.value.replace(/[^0-9.'"\- ′″]/g, ''));
     };
 
+    const isHorizontal = Math.abs(Math.cos(wallAngle * Math.PI / 180)) > Math.abs(Math.sin(wallAngle * Math.PI / 180));
+    
+    const transform = 'translate(-50%, -50%)';
+    let labelLeft = screenX;
+    let labelTop = screenY;
+
+    if (isHorizontal) {
+        labelTop -= 25; // Above the line
+    } else {
+        labelLeft -= 45; // Left of the line
+    }
+
     return (
         <div
             style={{
                 position: 'absolute',
-                left: screenX, top: screenY,
-                transform: 'translate(-50%, -120%)',
+                left: labelLeft, top: labelTop,
+                transform,
                 zIndex: 5000, pointerEvents: 'auto',
             }}
             onMouseDown={e => e.stopPropagation()}
             onClick={e => e.stopPropagation()}
         >
             <div style={{
-                background: 'rgba(15,23,42,0.92)',
+                background: '#1a2a3a',
                 border: '1px solid #2DD4BF',
-                borderRadius: 8,
-                padding: '4px 6px',
+                borderRadius: 4,
+                padding: '0 4px',
                 display: 'flex', alignItems: 'center', gap: 4,
-                boxShadow: '0 6px 20px rgba(0,0,0,0.25)',
+                boxShadow: '0 4px 6px rgba(0,0,0,0.2)',
+                height: 22,
             }}>
                 <input
                     ref={inputRef}
@@ -94,29 +108,17 @@ export const DrawingDimensionInput: React.FC<DrawingDimensionInputProps> = ({
                     onChange={handleChange}
                     onKeyDown={handleKeyDown}
                     style={{
-                        width: 80, height: 26, border: '1px solid #334155', borderRadius: 4,
-                        padding: '0 24px 0 6px', fontSize: 13, fontWeight: 600,
-                        outline: 'none', background: '#1e293b', color: '#f1f5f9',
+                        width: 50, height: 18, border: 'none', borderRadius: 2,
+                        padding: '0', fontSize: 11, fontWeight: 700,
+                        outline: 'none', background: 'transparent', color: '#f1f5f9',
                         fontFamily: 'Inter, system-ui, sans-serif',
+                        textAlign: 'center'
                     }}
-                    onFocus={e => e.target.style.borderColor = '#2DD4BF'}
-                    onBlur={e => e.target.style.borderColor = '#334155'}
                 />
                 <span style={{
-                    position: 'absolute', left: 72, top: '50%', transform: 'translateY(-50%)',
                     fontSize: 9, fontWeight: 700, color: '#64748b', textTransform: 'uppercase',
-                    pointerEvents: 'none',
+                    pointerEvents: 'none', marginRight: 2
                 }}>{UNIT_LABELS[unit]}</span>
-                <button
-                    onClick={handleConfirm}
-                    title="Confirm (Enter)"
-                    style={{
-                        width: 24, height: 24, border: 'none', borderRadius: 4,
-                        background: '#2DD4BF', color: '#0f172a', fontSize: 13,
-                        cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        fontWeight: 700,
-                    }}
-                >↵</button>
             </div>
         </div>
     );
