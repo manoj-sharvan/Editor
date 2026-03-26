@@ -41,9 +41,9 @@ const _itemPos  = new THREE.Vector3();
 
 // Distance thresholds for culling (in metres)
 const CULL_FAR_WALK  = 80;
-const CULL_FAR_EDIT  = 200;
+const CULL_FAR_EDIT  = 80;
 const CULL_BACK_WALK = 20;
-const CULL_BACK_EDIT = 80;
+const CULL_BACK_EDIT = 40;
 
 export class Renderer3D {
     private scene:         THREE.Scene;
