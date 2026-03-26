@@ -5,7 +5,7 @@ import {
     InputAdornment,
     IconButton,
     Typography,
-    Pagination,
+    CircularProgress,
     Select,
     MenuItem,
     FormControl,
@@ -78,8 +78,21 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
         }
     }, [setSearchQuery]);
 
-    // Calculate total pages for Pagination component
-    const totalPages = Math.ceil(totalModels / perPage);
+    const observer = useRef<IntersectionObserver | null>(null);
+    const hasMore = models.length < totalModels;
+
+    const lastElementRef = useCallback((node: HTMLDivElement | null) => {
+        if (isModelsLoading) return;
+        if (observer.current) observer.current.disconnect();
+
+        observer.current = new IntersectionObserver(entries => {
+            if (entries[0].isIntersecting && hasMore) {
+                setPage(currentPage + 1);
+            }
+        });
+
+        if (node) observer.current.observe(node);
+    }, [isModelsLoading, hasMore, currentPage, setPage]);
 
     const onModelClick = useCallback((model: ModelItem) => {
         const { asset3D } = model;
@@ -197,50 +210,34 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                     </Box>
 
                     {/* Loading State or Models Grid */}
-                    {isModelsLoading ? (
+                    {isModelsLoading && models.length === 0 ? (
                         <InnerSectionLoader />
                     ) : (
                         <Box sx={{ flexGrow: 1 }}>
                             {models.length > 0 ? (
-                                <Box sx={{
-                                    display: 'grid',
-                                    gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))',
-                                    gap: 2
-                                }}>
-                                    {models.map(model => (
-                                        <ModelCard key={model.assetMappingId} model={model} onClick={onModelClick} />
-                                    ))}
+                                <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                                    <Box sx={{
+                                        display: 'grid',
+                                        gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))',
+                                        gap: 2
+                                    }}>
+                                        {models.map(model => (
+                                            <ModelCard key={model.assetMappingId} model={model} onClick={onModelClick} />
+                                        ))}
+                                    </Box>
+                                    
+                                    {/* Invisible Sentinel / Loading Spinner for Infinite Scroll */}
+                                    {hasMore && (
+                                        <Box ref={lastElementRef} sx={{ display: 'flex', justifyContent: 'center', p: 2, mt: 2 }}>
+                                            <CircularProgress size={24} />
+                                        </Box>
+                                    )}
                                 </Box>
                             ) : (
                                 <Box sx={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center' }}>
                                     <Typography color="text.secondary">No models found</Typography>
                                 </Box>
                             )}
-                        </Box>
-                    )}
-
-                    {/* Pagination */}
-                    {totalPages > 1 && (
-                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', pt: 3, pb: 1, gap: 2 }}>
-                            <Pagination
-                                count={totalPages}
-                                page={currentPage}
-                                onChange={(_, page) => setPage(page)}
-                                color="primary"
-                                shape="rounded"
-                                variant="outlined"
-                                showFirstButton
-                                showLastButton
-                                sx={{
-                                    '& .MuiPaginationItem-root': {
-                                        border: `1px solid ${theme.palette.divider}`,
-                                        bgcolor: 'white'
-                                    }
-                                }}
-                            />
-                            <Typography variant="body2" color="text.secondary">
-                                / {totalModels}
-                            </Typography>
                         </Box>
                     )}
                 </Box>
