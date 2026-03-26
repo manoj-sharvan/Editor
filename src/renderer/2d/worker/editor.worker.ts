@@ -492,12 +492,6 @@ class EditorWorker {
             !!(patch.lines || patch.vertices ||
                 patch.removed?.lines || patch.removed?.vertices);
 
-        // If Pixi hasn't finished its async initialization, don't attempt to render yet.
-        // The init() method will call renderAll() naturally when it finishes.
-        if (!this.pixiReady) {
-            return;
-        }
-
         if (structureChanged) {
             this.activeJoins = computeJoins(
                 this.activeLayer.lines,
@@ -506,6 +500,12 @@ class EditorWorker {
             this.recomputeComponentCenters();
             // Mark adjacent lines dirty when joins change (they affect mitre geometry)
             this.markAdjacentWallsDirtyFromPatch(patch);
+        }
+
+        // If Pixi hasn't finished its async initialization, don't attempt to render yet.
+        // The init() method will call renderAll() naturally when it finishes.
+        if (!this.pixiReady) {
+            return;
         }
 
         this.renderChangedEntities(patch);
@@ -690,6 +690,11 @@ class EditorWorker {
             const prevSnapped = this.mouse.snappedVertexId;
             this.mouse = { ...this.mouse, snappedVertexId: undefined };
             this.redrawVertex(prevSnapped);
+        }
+
+        if (id === undefined) {
+            // Signal React to unmount the floating drawing dimension input
+            self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
         }
 
         this.renderOverlay();
@@ -2643,65 +2648,7 @@ class EditorWorker {
                     this.overlayGfx.fill({ color: wallColor, alpha: 0.6 });
                     this.overlayGfx.stroke({ color: 0x00d4ff, width: 2 / this.ui.zoom, alpha: 0.8 });
 
-                    // Live dimension label above the wall midpoint.
-                    // Suppress it when an extension snap guide is active — the guide already
-                    // renders its own label for the same measurement, so only one is needed.
-                    const hasExtensionGuide = !!(this.mouse.guides?.some(
-                        (g: any) => g.type === 'extension-x' || g.type === 'extension-y'
-                    ) || (this.mouse.guide?.type === 'extension-x' || this.mouse.guide?.type === 'extension-y'));
-
-                    if (!hasExtensionGuide) {
-                        const midX = (sx + this.mouse.x) / 2;
-                        const midY = (sy + this.mouse.y) / 2;
-                        const wallAngle = Math.atan2(dy, dx);
-                        let labelAngle = wallAngle;
-                        if (labelAngle > Math.PI / 2 || labelAngle < -Math.PI / 2) labelAngle += Math.PI;
-
-                        const perpNx = -dy / len;
-                        const perpNy = dx / len;
-                        // Choose side that goes "up" on screen (negative screen-y)
-                        const perpSign = perpNy < 0 ? 1 : -1;
-
-                        // Perpendicular offset dynamically clearing the wall edge on the chosen side
-                        const perpOffsetDist = (offset * perpSign) + thick / 2 + 30 / this.ui.zoom;
-                        const lx = midX + perpNx * perpOffsetDist * perpSign;
-                        const ly = midY + perpNy * perpOffsetDist * perpSign;
-
-                        const dimStr = formatDimension(len, this.ui.unit as any);
-                        const dimText = this.getOverlayText({
-                            text: dimStr,
-                            targetSize: 13 / this.ui.zoom,
-                            fill: 0x00d4ff,
-                            fontFamily: 'Nunito, sans-serif',
-                            fontWeight: '600'
-                        });
-
-                        dimText.position.set(lx, ly);
-                        dimText.rotation = labelAngle;
-
-                        // Background pill
-                        const pillW = dimText.width + 8 / this.ui.zoom;
-                        const pillH = 16 / this.ui.zoom;
-                        const cosA = Math.cos(labelAngle);
-                        const sinA = Math.sin(labelAngle);
-                        const rw = pillW / 2;
-                        const rh = pillH / 2;
-                        const pillPts = [
-                            { x: -rw, y: -rh }, { x: rw, y: -rh },
-                            { x: rw, y: rh }, { x: -rw, y: rh }
-                        ].map((p: { x: number; y: number }) => ({
-                            x: lx + (p.x * cosA - p.y * sinA),
-                            y: ly + (p.x * sinA + p.y * cosA)
-                        }));
-                        this.overlayGfx.beginPath();
-                        this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
-                            .lineTo(pillPts[1].x, pillPts[1].y)
-                            .lineTo(pillPts[2].x, pillPts[2].y)
-                            .lineTo(pillPts[3].x, pillPts[3].y)
-                            .closePath()
-                            .fill({ color: 0x1a2a3a, alpha: 0.92 });
-                        // text was added to overlayGfx automatically via pool
-                    }
+                    // Live dimension label is now handled by DrawingDimensionInput over HTML.
                 }
 
                 // Ortho Drawing Tooltip
@@ -2908,49 +2855,57 @@ class EditorWorker {
                 const midX = (guide.start.x + guide.end.x) / 2;
                 const midY = (guide.start.y + guide.end.y) / 2;
 
-                const fDim = formatDimension(dist, this.ui.unit as any);
-                const text = this.getOverlayText({
-                    text: fDim,
-                    targetSize: 12 / this.ui.zoom,
-                    fill: 0xffffff,
-                    fontFamily: 'sans-serif'
-                });
-                text.position.set(midX, midY);
-                // Rotate to match line
-                text.rotation = Math.atan2(dy, dx);
-                if (text.rotation > Math.PI / 2 || text.rotation < -Math.PI / 2) {
-                    text.rotation += Math.PI; // Keeps text upright
-                }
+                // Hide this label if it matches the current wall being drawn, 
+                // because DrawingDimensionInput already shows it.
+                const isWallGuide = isDrawing && 
+                    Math.abs(guide.start.x - this.drawStartX!) < 1 && 
+                    Math.abs(guide.start.y - this.drawStartY!) < 1;
 
-                // Rotated background pill — must rotate with the text so vertical labels display correctly.
-                // A plain roundRect is always axis-aligned and clips rotated text.
-                const tw = text.width + 10 / this.ui.zoom;
-                const th = text.height + 4 / this.ui.zoom;
-                const cosA = Math.cos(text.rotation);
-                const sinA = Math.sin(text.rotation);
-                const rw = tw / 2;
-                const rh = th / 2;
-                const pillPts = [
-                    { x: -rw, y: -rh }, { x: rw, y: -rh },
-                    { x: rw, y: rh },  { x: -rw, y: rh }
-                ].map((p: { x: number; y: number }) => ({
-                    x: midX + (p.x * cosA - p.y * sinA),
-                    y: midY + (p.x * sinA + p.y * cosA)
-                }));
-                this.overlayGfx.beginPath();
-                this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
-                    .lineTo(pillPts[1].x, pillPts[1].y)
-                    .lineTo(pillPts[2].x, pillPts[2].y)
-                    .lineTo(pillPts[3].x, pillPts[3].y)
-                    .closePath()
-                    .fill({ color: 0x222222, alpha: 0.9 });
-                this.overlayGfx.beginPath();
-                this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
-                    .lineTo(pillPts[1].x, pillPts[1].y)
-                    .lineTo(pillPts[2].x, pillPts[2].y)
-                    .lineTo(pillPts[3].x, pillPts[3].y)
-                    .closePath()
-                    .stroke({ color: gc, width: 1 / this.ui.zoom });
+                if (!isWallGuide) {
+                    const fDim = formatDimension(dist, this.ui.unit as any);
+                    const text = this.getOverlayText({
+                        text: fDim,
+                        targetSize: 12 / this.ui.zoom,
+                        fill: 0xffffff,
+                        fontFamily: 'sans-serif'
+                    });
+                    text.position.set(midX, midY);
+                    // Rotate to match line
+                    text.rotation = Math.atan2(dy, dx);
+                    if (text.rotation > Math.PI / 2 || text.rotation < -Math.PI / 2) {
+                        text.rotation += Math.PI; // Keeps text upright
+                    }
+
+                    // Rotated background pill — must rotate with the text so vertical labels display correctly.
+                    // A plain roundRect is always axis-aligned and clips rotated text.
+                    const tw = text.width + 10 / this.ui.zoom;
+                    const th = text.height + 4 / this.ui.zoom;
+                    const cosA = Math.cos(text.rotation);
+                    const sinA = Math.sin(text.rotation);
+                    const rw = tw / 2;
+                    const rh = th / 2;
+                    const pillPts = [
+                        { x: -rw, y: -rh }, { x: rw, y: -rh },
+                        { x: rw, y: rh },  { x: -rw, y: rh }
+                    ].map((p: { x: number; y: number }) => ({
+                        x: midX + (p.x * cosA - p.y * sinA),
+                        y: midY + (p.x * sinA + p.y * cosA)
+                    }));
+                    this.overlayGfx.beginPath();
+                    this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
+                        .lineTo(pillPts[1].x, pillPts[1].y)
+                        .lineTo(pillPts[2].x, pillPts[2].y)
+                        .lineTo(pillPts[3].x, pillPts[3].y)
+                        .closePath()
+                        .fill({ color: 0x222222, alpha: 0.9 });
+                    this.overlayGfx.beginPath();
+                    this.overlayGfx.moveTo(pillPts[0].x, pillPts[0].y)
+                        .lineTo(pillPts[1].x, pillPts[1].y)
+                        .lineTo(pillPts[2].x, pillPts[2].y)
+                        .lineTo(pillPts[3].x, pillPts[3].y)
+                        .closePath()
+                        .stroke({ color: gc, width: 1 / this.ui.zoom });
+                }
 
             } else {
                 // Use guide.point (authoritative snapped scene coord) always
