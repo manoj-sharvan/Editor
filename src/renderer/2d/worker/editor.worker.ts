@@ -492,12 +492,6 @@ class EditorWorker {
             !!(patch.lines || patch.vertices ||
                 patch.removed?.lines || patch.removed?.vertices);
 
-        // If Pixi hasn't finished its async initialization, don't attempt to render yet.
-        // The init() method will call renderAll() naturally when it finishes.
-        if (!this.pixiReady) {
-            return;
-        }
-
         if (structureChanged) {
             this.activeJoins = computeJoins(
                 this.activeLayer.lines,
@@ -506,6 +500,12 @@ class EditorWorker {
             this.recomputeComponentCenters();
             // Mark adjacent lines dirty when joins change (they affect mitre geometry)
             this.markAdjacentWallsDirtyFromPatch(patch);
+        }
+
+        // If Pixi hasn't finished its async initialization, don't attempt to render yet.
+        // The init() method will call renderAll() naturally when it finishes.
+        if (!this.pixiReady) {
+            return;
         }
 
         this.renderChangedEntities(patch);
