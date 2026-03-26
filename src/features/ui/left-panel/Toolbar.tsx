@@ -33,7 +33,8 @@ export const Toolbar: React.FC = () => {
     const isDark = useUIStore((s) => s.theme) === 'dark';
 
     const [isToolbarOpen, setIsToolbarOpen] = useState(true);
-    const [activePopoverId, setActivePopoverId] = useState<string | null>(null);
+    const activePopoverId = useUIStore((s) => s.activePopoverId);
+    const setActivePopoverId = useUIStore((s) => s.setActivePopoverId);
 
     const handleToolClick = (toolId: string) => {
         if (activePopoverId === toolId) {
@@ -43,7 +44,7 @@ export const Toolbar: React.FC = () => {
             setActivePopoverId(toolId);
             if (toolId === 'build') setTool('select');
             if (toolId === 'layer-plan') setTool('measure');
-            if (toolId === 'models') setTool('item');
+            if (toolId === 'models') setTool('select');
         }
     };
 
@@ -364,7 +365,7 @@ export const Toolbar: React.FC = () => {
             >
                 {/* Dynamically render content based on activePopoverId */}
                 {activePopoverId === 'build' && <BuildToolsContent onClose={() => setActivePopoverId(null)} />}
-                {activePopoverId === 'models' && <ModelsPanel />}
+                {activePopoverId === 'models' && <ModelsPanel onClose={() => setActivePopoverId(null)} />}
                 {activePopoverId === 'layer-plan' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Manage your layer plans here.</Typography></Box>}
                 {activePopoverId === 'ai-inspiration' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">AI Inspiration coming soon!</Typography></Box>}
                 {activePopoverId === 'render' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Render options coming soon!</Typography></Box>}

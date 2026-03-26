@@ -156,6 +156,18 @@ export const SceneAdapter: React.FC = () => {
 
     // ── Per-frame: frustum cull + LOD ─────────────────────────────────────────
 
+    // When NOT in EDIT mode, make ALL chunk walls unconditionally visible.
+    // The frustum cull (updateFrame) only runs in EDIT mode, but if a wall was
+    // marked .visible=false by the culling while in EDIT, it stays hidden even
+    // after switching to Walk/Panorama/Render. This effect resets that.
+    useEffect(() => {
+        if (interactionMode !== 'EDIT') {
+            // Show ALL chunks so walk/panorama/render can see every wall
+            // (frustum cull only runs in EDIT mode — walls hidden by it must be revealed)
+            SceneManager.showAllChunks();
+        }
+    }, [interactionMode]);
+
     useFrame(() => {
         if (interactionMode === 'EDIT') {
             SceneManager.updateFrame(camera);

@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import type { DomEventPayload, PatchFloorPayload, PatchUIPayload, DimensionEditRequestPayload, DrawingDimensionUpdatePayload } from '../worker/types';
-import EditorWorker from '../worker/editor.worker.ts?worker';
+import EditorWorker from '../worker/editor.worker.ts?worker&inline';
 import { v4 as uuid } from 'uuid';
 import type { Layer } from '../../../core/models/Scene';
 import { DimensionEditOverlay } from '../components/DimensionEditOverlay';
@@ -63,6 +63,8 @@ function computeFloorDelta(prev: Layer, next: Layer): PatchFloorPayload | null {
 // ─────────────────────────────────────────────────────────────────────────────
 // Editor2D Component
 // ─────────────────────────────────────────────────────────────────────────────
+// CACHE BUSTER EXTENSION: 99428591_REV2
+console.log('[Editor2D] HMR Reloaded 99428591_REV2');
 export const Editor2D: React.FC = () => {
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -121,6 +123,7 @@ export const Editor2D: React.FC = () => {
                 zoom: initUIObj.zoom,
                 panX: initUIObj.panX,
                 panY: initUIObj.panY,
+                editor2DMode: initUIObj.editor2DMode,
             }
         }, [offscreen]);
 
@@ -155,7 +158,8 @@ export const Editor2D: React.FC = () => {
                 defaultWallThickness: initUIObj.defaultWallThickness,
                 defaultWallHeight: initUIObj.defaultWallHeight,
                 defaultWallColor: initUIObj.defaultWallColor,
-                defaultWallAlignment: initUIObj.defaultWallAlignment
+                defaultWallAlignment: initUIObj.defaultWallAlignment,
+                editor2DMode: initUIObj.editor2DMode,
             }
         });
 
@@ -202,24 +206,57 @@ export const Editor2D: React.FC = () => {
 
 
                 case 'COMMIT_HOLE':
-                    addHole(data.payload.wallId, { ...data.payload, id: uuid() });
-                    break;
-
-                case 'COMMIT_ITEM':
-                    addItem({
-                        ...data.payload,
-                        id: uuid(),
-                        assetId: useUIStore.getState().selectedId || 'default-furniture',
+                    addHole(data.payload.wallId, {
+                        ...data.payload, 
+                        line: data.payload.wallId,
+                        flipX: false,
+                        flipZ: false,
                         properties: {
-                            width: { length: data.payload.width || 1000 },
-                            depth: { length: data.payload.depth || 600 },
-                            height: { length: 800 },
-                            altitude: { length: 0 },
+                            width: { length: data.payload.width },
+                            height: { length: data.payload.height },
+                            altitude: { length: data.payload.type === 'door' ? 0 : 900 },
+                            thickness: { length: data.payload.thickness || 200 }
                         }
                     });
                     useUIStore.getState().clearSelection();
                     useUIStore.getState().setTool('select');
                     break;
+
+                case 'COMMIT_ITEM': {
+                    const st = useUIStore.getState();
+                    const pi = st.previewItem;
+                    addItem({
+                        ...data.payload,
+                        id: uuid(),
+                        name: pi?.name || data.payload.name || 'Item',
+                        assetId: pi?.assetId || st.selectedId || data.payload.assetId || 'default-furniture',
+                        asset_urls: pi?.asset_urls || data.payload.asset_urls,
+                        properties: {
+                            width: { length: pi?.width || data.payload.width || 1000 },
+                            depth: { length: pi?.depth || data.payload.depth || 600 },
+                            height: { length: pi?.height || 800 },
+                            altitude: { length: pi?.altitude || 0 },
+                        }
+                    });
+                    st.clearSelection();
+                    st.setTool('select');
+                    st.setActivePopoverId(null);
+                    break;
+                }
+
+                case 'COMMIT_ITEM_MOVE': {
+                    const { id, x, y, rotation, done } = data.payload;
+                    // Optimistic update of the local store state for smooth 3D syncing
+                    useSceneStore.getState().mutate(state => {
+                        const item = state.items[id];
+                        if (item) {
+                            item.x = x;
+                            item.y = y;
+                            item.rotation = rotation;
+                        }
+                    }, done); // saveHistory = done
+                    break;
+                }
 
                 case 'COMMIT_ZOOM':
                     useUIStore.getState().setZoom(data.payload.zoom);
@@ -268,6 +305,26 @@ export const Editor2D: React.FC = () => {
                 case 'DRAWING_DIMENSION_CLEAR':
                     setDrawingDimension(null);
                     break;
+
+                case 'LOAD_IMAGE_URL': {
+                    const { id, url } = data.payload;
+                    const img = new Image();
+                    img.crossOrigin = 'anonymous';
+                    img.onload = () => {
+                        createImageBitmap(img).then(bmp => {
+                            worker.postMessage({ type: 'IMAGE_LOADED', payload: { id, bitmap: bmp } }, [bmp]);
+                        }).catch((e) => {
+                            console.error('[Main] createImageBitmap failed', e);
+                            worker.postMessage({ type: 'IMAGE_ERROR', payload: { id } });
+                        });
+                    };
+                    img.onerror = () => {
+                        console.error('[Main] main thread Image() failed to load', url);
+                        worker.postMessage({ type: 'IMAGE_ERROR', payload: { id } });
+                    };
+                    img.src = url;
+                    break;
+                }
             }
         };
 
@@ -326,7 +383,12 @@ export const Editor2D: React.FC = () => {
                 defaultWallThickness: state.defaultWallThickness,
                 defaultWallHeight: state.defaultWallHeight,
                 defaultWallColor: state.defaultWallColor,
-                defaultWallAlignment: state.defaultWallAlignment
+                defaultWallAlignment: state.defaultWallAlignment,
+                editor2DMode: state.editor2DMode,
+                previewItem: state.previewItem ? {
+                    ...state.previewItem,
+                    name: state.previewItem.name || 'UNKNOWN_NAME_CACHE_BUSTED'
+                } : null
             };
             worker.postMessage({ type: 'PATCH_UI', payload: patch });
         });
@@ -405,13 +467,59 @@ export const Editor2D: React.FC = () => {
             }
         };
 
+        const handleDragOver = (e: DragEvent) => {
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+            
+            // Emulate pointermove so worker draws ghost precisely under pointer
+            const rect = canvas.getBoundingClientRect();
+            workerRef.current?.postMessage({
+                type: 'DOM_EVENT', 
+                payload: {
+                    type: 'pointermove',
+                    clientX: e.clientX - rect.left,
+                    clientY: e.clientY - rect.top,
+                    button: 0,
+                    shiftKey: e.shiftKey,
+                    ctrlKey: e.ctrlKey,
+                    altKey: e.altKey,
+                }
+            });
+        };
+
+        const handleDrop = (e: DragEvent) => {
+            e.preventDefault();
+            const data = e.dataTransfer?.getData('application/json');
+            if (data) {
+                try {
+                    const model = JSON.parse(data);
+                    const rect = canvas.getBoundingClientRect();
+                    
+                    workerRef.current?.postMessage({
+                        type: 'DROP_ITEM',
+                        payload: {
+                            clientX: e.clientX - rect.left,
+                            clientY: e.clientY - rect.top,
+                            model
+                        }
+                    });
+                } catch (err) {
+                    console.error('Drag drop error', err);
+                }
+            }
+        };
+
         const events = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'mouseleave', 'contextmenu'];
         events.forEach(ev => canvas.addEventListener(ev, proxy as EventListener, { passive: false }));
+        canvas.addEventListener('dragover', handleDragOver);
+        canvas.addEventListener('drop', handleDrop);
         window.addEventListener('keydown', handleKeyDown);
         window.addEventListener('keyup', handleKeyUp);
 
         return () => {
             events.forEach(ev => canvas.removeEventListener(ev, proxy as EventListener));
+            canvas.removeEventListener('dragover', handleDragOver);
+            canvas.removeEventListener('drop', handleDrop);
             window.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('keyup', handleKeyUp);
         };

@@ -41,6 +41,7 @@ export interface Item extends BaseElement {
         assetId_3D?: number;
         SVG_URL?: string | null;
         GLB_File_URL: string | null;
+        thumbnail_url?: string | null;
     };
     materials?: Materials;
 }

@@ -65,18 +65,18 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                 <span style={{ fontSize: '10px', fontWeight: 700, color: t.labelColor, letterSpacing: '0.5px' }}>FLOOR</span>
                 <button
-                    onClick={() => updateArea(selectedId, { floor_properties: { isvisible: !selection.floor_properties.isvisible } } as any)}
-                    className={`zlendo-btn ${selection.floor_properties.isvisible ? 'active' : ''}`}
+                    onClick={() => updateArea(selectedId, { floor_properties: { isvisible: !selection.floor_properties?.isvisible } } as any)}
+                    className={`zlendo-btn ${selection.floor_properties?.isvisible ? 'active' : ''}`}
                     style={{ padding: '3px 8px', fontSize: '9px', borderRadius: '12px' }}
                 >
-                    {selection.floor_properties.isvisible ? 'VISIBLE' : 'HIDDEN'}
+                    {selection.floor_properties?.isvisible ? 'VISIBLE' : 'HIDDEN'}
                 </button>
             </div>
             <div style={rowStyle}>
                 <label style={labelStyle}>Color</label>
                 <input
                     type="color"
-                    value={selection.floor_properties.material.color || '#ffffff'}
+                    value={selection.floor_properties?.material?.color || '#ffffff'}
                     onChange={(e) => updateArea(selectedId, { floor_properties: { material: { color: e.target.value } } } as any)}
                     style={{ width: '36px', height: '24px', border: `1px solid ${t.colorSwatchBorder}`, borderRadius: '4px', padding: '0', cursor: 'pointer', background: 'none' }}
                 />
@@ -86,12 +86,12 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                 <div style={inputWrapperStyle}>
                     <input
                         type="range" min="0" max="500" step="5"
-                        value={selection.floor_properties.thickness}
+                        value={selection.floor_properties?.thickness ?? 0}
                         onChange={(e) => updateArea(selectedId, { floor_properties: { thickness: Number(e.target.value) } } as any)}
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{Math.round(selection.floor_properties.thickness)}mm</span>
+                <span style={valStyle}>{Math.round(selection.floor_properties?.thickness ?? 0)}mm</span>
             </div>
 
             <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />
@@ -99,18 +99,18 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                 <span style={{ fontSize: '10px', fontWeight: 700, color: t.labelColor, letterSpacing: '0.5px' }}>CEILING</span>
                 <button
-                    onClick={() => updateArea(selectedId, { ceiling_properties: { isvisible: !selection.ceiling_properties.isvisible } } as any)}
-                    className={`zlendo-btn ${selection.ceiling_properties.isvisible ? 'active' : ''}`}
+                    onClick={() => updateArea(selectedId, { ceiling_properties: { isvisible: !selection.ceiling_properties?.isvisible } } as any)}
+                    className={`zlendo-btn ${selection.ceiling_properties?.isvisible ? 'active' : ''}`}
                     style={{ padding: '3px 8px', fontSize: '9px', borderRadius: '12px' }}
                 >
-                    {selection.ceiling_properties.isvisible ? 'VISIBLE' : 'HIDDEN'}
+                    {selection.ceiling_properties?.isvisible ? 'VISIBLE' : 'HIDDEN'}
                 </button>
             </div>
             <div style={rowStyle}>
                 <label style={labelStyle}>Color</label>
                 <input
                     type="color"
-                    value={selection.ceiling_properties.material.color || '#ffffff'}
+                    value={selection.ceiling_properties?.material?.color || '#ffffff'}
                     onChange={(e) => updateArea(selectedId, { ceiling_properties: { material: { color: e.target.value } } } as any)}
                     style={{ width: '36px', height: '24px', border: `1px solid ${t.colorSwatchBorder}`, borderRadius: '4px', padding: '0', cursor: 'pointer', background: 'none' }}
                 />
@@ -120,12 +120,12 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                 <div style={inputWrapperStyle}>
                     <input
                         type="range" min="0" max="500" step="5"
-                        value={selection.ceiling_properties.thickness}
+                        value={selection.ceiling_properties?.thickness ?? 0}
                         onChange={(e) => updateArea(selectedId, { ceiling_properties: { thickness: Number(e.target.value) } } as any)}
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{Math.round(selection.ceiling_properties.thickness)}mm</span>
+                <span style={valStyle}>{Math.round(selection.ceiling_properties?.thickness ?? 0)}mm</span>
             </div>
         </>
     );

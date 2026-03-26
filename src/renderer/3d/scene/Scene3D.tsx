@@ -62,7 +62,7 @@ const FrameGate: React.FC<{ mode: string }> = ({ mode }) => {
     return null;
 };
 
-const CameraSync: React.FC<{ orbitRef: React.RefObject<any>; isAutoTracking: boolean }> = ({ orbitRef, isAutoTracking }) => {
+const CameraSync: React.FC<{ orbitRef: React.RefObject<any>; interactionMode: string }> = ({ orbitRef, interactionMode }) => {
     const { camera } = useThree();
     const setCameraState = useCameraStore(s => s.setCameraState);
     const isTracking = useCameraStore(s => s.isTracking);
@@ -70,29 +70,52 @@ const CameraSync: React.FC<{ orbitRef: React.RefObject<any>; isAutoTracking: boo
     const tgt = useCameraStore(s => s.target);
     const prevTime = useRef(0);
 
-    // Apply external tracking immediately (e.g. from 2D view drag)
+    const isOrbitMode = interactionMode === 'EDIT' || interactionMode === 'RENDER';
+    const isWalkMode = interactionMode === 'WALK' || interactionMode === 'PANORAMA';
+
+    // Apply external store → 3D camera (driven by 2D overlay drag)
     useEffect(() => {
-        if (isTracking && orbitRef.current) {
+        if (!isTracking) return;
+        
+        if (isOrbitMode && orbitRef.current) {
+            // Orbit: set both camera position and orbit target
             camera.position.set(pos[0], pos[1], pos[2]);
             orbitRef.current.target.set(tgt[0], tgt[1], tgt[2]);
             orbitRef.current.update();
+        } else if (isWalkMode) {
+            // Walk/Panorama: teleport the camera but keep its current look direction
+            camera.position.set(pos[0], pos[1], pos[2]);
         }
-    }, [isTracking, pos, tgt, camera, orbitRef]);
+    }, [isTracking, pos, tgt, camera, orbitRef, isOrbitMode, isWalkMode]);
 
     useFrame((state) => {
-        if (isTracking || !isAutoTracking) return;
+        if (isTracking) return;
         
         // Sync to store at roughly 15fps to avoid massive re-renders
         if (state.clock.elapsedTime - prevTime.current > 0.06) {
-            let trg = new THREE.Vector3();
-            if (orbitRef.current) trg.copy(orbitRef.current.target);
+            const camPos: [number, number, number] = [camera.position.x, camera.position.y, camera.position.z];
 
-            const dir = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);
+            let target: [number, number, number];
+            if (isOrbitMode && orbitRef.current) {
+                // Orbit: use the actual orbit target
+                const trg = orbitRef.current.target as THREE.Vector3;
+                target = [trg.x, trg.y, trg.z];
+            } else {
+                // Walk/Panorama: compute synthetic target 2m ahead along camera look direction
+                const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+                target = [
+                    camera.position.x + dir.x * 2,
+                    camera.position.y + dir.y * 2,
+                    camera.position.z + dir.z * 2,
+                ];
+            }
+
+            const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
             const yaw = Math.atan2(dir.x, dir.z);
 
             setCameraState(
-                [camera.position.x, camera.position.y, camera.position.z],
-                [trg.x, trg.y, trg.z],
+                camPos,
+                target,
                 (camera as THREE.PerspectiveCamera).fov,
                 yaw
             );
@@ -280,7 +303,7 @@ export const Scene3D: React.FC = () => {
                 }}
             >
                 <Prewarm />
-                <CameraSync orbitRef={orbitRef} isAutoTracking={true} />
+                <CameraSync orbitRef={orbitRef} interactionMode={interactionMode3D} />
                 {/* {import.meta.env.DEV && <Stats className="fps-stats" />} */}
                 <FrameGate mode={interactionMode3D} />
                 <BgTransition dayColor={dayBg} nightColor={nightBg} lightingMode={lightingMode} />
@@ -409,10 +432,10 @@ export const Scene3D: React.FC = () => {
                 </div>
             )}
             {/* Wall face-selection tooltip — DOM overlay outside Canvas */}
-            <WallFaceTooltip />
+           { (viewMode === '3d' && interactionMode3D === 'EDIT')  &&  <WallFaceTooltip /> }
             
             {/* Selection context action menu - Fixed DOM overlay */}
-            {interactionMode3D === 'EDIT' && <SelectionContextMenu />}
+            { (viewMode === '3d' && interactionMode3D === 'EDIT')  && <SelectionContextMenu />}
         </div>
     );
 };

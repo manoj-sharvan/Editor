@@ -55,10 +55,8 @@ class _SceneManager {
     // Directional light ref for shadow update
     private sunLight: THREE.DirectionalLight | null = null;
 
-    // Frustum helpers (pre-allocated, no GC)
-    private _frustum = new THREE.Frustum();
-    private _projMat = new THREE.Matrix4();
-    private _chunkBox = new THREE.Box3();
+    // Frustum helpers removed — we no longer manually frustum-cull chunks.
+    // Three.js depth testing + mesh.frustumCulled=false handles visibility correctly.
 
     private _unsub: (() => void) | null = null;
 
@@ -152,27 +150,16 @@ class _SceneManager {
     updateFrame(camera: THREE.Camera): void {
         if (!this.scene) return;
 
-        this._projMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-        this._frustum.setFromProjectionMatrix(this._projMat);
-
         for (const chunk of this.chunkManager.getAllChunks()) {
-            const box = this.chunkManager.getBox3(chunk.id, this._chunkBox);
-            if (!box) continue;
+            if (!chunk.wallMesh) continue;  // Not built yet, skip
 
-            // Frustum cull
-            const visible = this._frustum.intersectsBox(box);
-            if (chunk.wallMesh) chunk.wallMesh.visible = visible;
-
-            if (!visible) continue;
-
-            // LOD — measure from chunk centre
+            // LOD — measure from chunk centre (metres)
             const cx = (chunk.bounds.minX + chunk.bounds.maxX) / 2 / 1000;
             const cz = (chunk.bounds.minZ + chunk.bounds.maxZ) / 2 / 1000;
             const dist = camera.position.distanceTo(new THREE.Vector3(cx, 0, cz));
             const lodChanged = this.chunkManager.updateLOD(chunk.id, dist);
 
             if (lodChanged) {
-                // Re-queue this chunk at NORMAL priority
                 this._requestChunkBuild(chunk.id, 'NORMAL');
             }
         }
@@ -193,6 +180,16 @@ class _SceneManager {
         }
     }
 
+    /**
+     * Force-show all chunk wall meshes.
+     * Called when switching OUT of EDIT mode so frustum-hidden walls
+     * become visible again in Walk / Panorama / Render.
+     */
+    showAllChunks(): void {
+        for (const chunk of this.chunkManager.getAllChunks()) {
+            if (chunk.wallMesh) chunk.wallMesh.visible = true;
+        }
+    }
 
     // ── Apply chunk geometry (called from worker result) ──────────────────
 
@@ -207,35 +204,34 @@ class _SceneManager {
         if (data.wallIdx.length > 0) {
             let mesh = chunk.wallMesh;
 
-            if (!mesh) {
-                mesh = new THREE.Mesh(
-                    new THREE.BufferGeometry(),
-                    MaterialRegistry.getWallMaterials(),
-                );
-                mesh.castShadow = true;
-                mesh.receiveShadow = true;
-                mesh.frustumCulled = false; // We do manual frustum culling above
-                mesh.name = `chunk-wall-${chunkId}`;
-
-                this.scene.add(mesh);
-                this.chunkManager.setWallMesh(chunkId, mesh);
-                chunk = this.chunkManager.getChunk(chunkId)!;
-            }
-
-            const geo = mesh.geometry;
-
-            // Swap geometry buffers — ZERO new allocations on the main thread
+            // Always create a completely fresh geometry for WebGL stability (Zero hot-swapping issue)
+            const geo = new THREE.BufferGeometry();
             geo.setAttribute('position', new THREE.BufferAttribute(data.wallPos, 3));
             geo.setAttribute('normal', new THREE.BufferAttribute(data.wallNorm, 3));
             geo.setAttribute('uv', new THREE.BufferAttribute(data.wallUV, 2));
             geo.setIndex(new THREE.BufferAttribute(data.wallIdx, 1));
 
-            geo.clearGroups();
             for (let i = 0; i < data.wallGroups.length; i += 3) {
                 geo.addGroup(data.wallGroups[i], data.wallGroups[i + 1], data.wallGroups[i + 2]);
             }
 
             geo.computeBoundingSphere();
+            geo.computeBoundingBox();
+
+            if (!mesh) {
+                mesh = new THREE.Mesh(geo, MaterialRegistry.getWallMaterials());
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                mesh.frustumCulled = false;
+                mesh.name = `chunk-wall-${chunkId}`;
+
+                this.scene.add(mesh);
+                this.chunkManager.setWallMesh(chunkId, mesh);
+                chunk = this.chunkManager.getChunk(chunkId)!;
+            } else {
+                mesh.geometry.dispose();
+                mesh.geometry = geo;
+            }
 
             // Trigger shadow map refresh only on geometry change
             if (this.sunLight) {
@@ -281,7 +277,7 @@ class _SceneManager {
 
         for (const wallId of chunk.wallIds) {
             const wall = this.wallsSnap[wallId];
-            if (!wall || wall.visible === false) continue;
+            if (!wall || wall.visible === false || wall.properties?.visible === false) continue;
 
             const v0 = this.vertsSnap[wall.vertices[0]];
             const v1 = this.vertsSnap[wall.vertices[1]];

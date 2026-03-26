@@ -8,6 +8,16 @@ export type SelectionType = 'vertex' | 'wall' | 'area' | 'item' | 'face' | 'hole
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
+export type PlacementMode = 'FLOOR' | 'CEILING';
+export type Editor2DMode = 'draw' | 'presentation';
+
+export interface VisibilitySettings {
+    floor: boolean;
+    ceiling: boolean;
+    wall: boolean;
+    furniture: boolean;
+    dimensions: boolean;
+}
 
 interface UIStore {
     viewMode: '2d' | '3d';
@@ -36,7 +46,6 @@ interface UIStore {
     wallTransparency: boolean;
     hideCeilingFromAbove: boolean;
     showFloorList: boolean;
-    showFurnitureCatalog: boolean;
     rightPanelOpen: boolean;
     previewExpanded: boolean;
     previewHeight: number;
@@ -52,6 +61,9 @@ interface UIStore {
         angle: number;
         wallLen: number;
     } | null;
+    
+    activePopoverId: string | null;
+    isDraggingModel: boolean;
 
     previewItem: {
         x: number;
@@ -63,18 +75,24 @@ interface UIStore {
         altitude: number;
         mounting_type?: string;
         assetId?: string;
+        name?: string;
         valid: boolean;
         asset_urls?: {
             SVG_URL?: string | null;
             GLB_File_URL: string | null;
+            thumbnail_url?: string | null;
         }
     } | null;
 
     // Asset Light metadata (serializable, no THREE objects)
     assetLightMetas: AssetLightMeta[];
 
+    placementMode: PlacementMode;
+    visibilitySettings: VisibilitySettings;
+
     lineVisibility: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none';
     areaVisibility: 'area' | 'length-width';
+    editor2DMode: Editor2DMode;
 
     // Actions
     setViewMode: (m: '2d' | '3d') => void;
@@ -95,7 +113,6 @@ interface UIStore {
     toggleWallTransparency: () => void;
     toggleCeilingHideFromAbove: () => void;
     toggleFloorList: () => void;
-    toggleFurnitureCatalog: () => void;
     toggleRightPanel: () => void;
     togglePreviewExpanded: () => void;
     setPreviewHeight: (h: number) => void;
@@ -106,10 +123,16 @@ interface UIStore {
     setDefaultWallColor: (v: string) => void;
     setDefaultWallAlignment: (v: 'center' | 'left' | 'right') => void;
     setPreviewHole: (p: UIStore['previewHole']) => void;
+    setActivePopoverId: (id: string | null) => void;
+    setIsDraggingModel: (v: boolean) => void;
     setPreviewItem: (p: UIStore['previewItem']) => void;
+    setPreviewItemAndTool: (p: UIStore['previewItem']) => void;
     setAssetLightMetas: (metas: AssetLightMeta[]) => void;
     setLineVisibility: (v: UIStore['lineVisibility']) => void;
     setAreaVisibility: (v: UIStore['areaVisibility']) => void;
+    setPlacementMode: (m: PlacementMode) => void;
+    toggleVisibility: (key: keyof VisibilitySettings) => void;
+    setEditor2DMode: (m: Editor2DMode) => void;
 }
 
 export const useUIStore = create<UIStore>((set) => ({
@@ -127,8 +150,17 @@ export const useUIStore = create<UIStore>((set) => ({
     snapToGrid: true,
     snapToVertex: true,
     showDimensions: true,
+    placementMode: 'FLOOR',
+    visibilitySettings: {
+        floor: true,
+        ceiling: true,
+        wall: true,
+        furniture: true,
+        dimensions: true,
+    },
     lineVisibility: 'both',
     areaVisibility: 'area',
+    editor2DMode: 'draw',
     zoom: BASE_ZOOM,
     panX: 0,
     panY: 0,
@@ -139,12 +171,13 @@ export const useUIStore = create<UIStore>((set) => ({
     wallTransparency: false,
     hideCeilingFromAbove: true,
     showFloorList: true,
-    showFurnitureCatalog: true,
     rightPanelOpen: false,
     previewExpanded: true,
     previewHeight: 260,
     previewHole: null,
     previewItem: null,
+    activePopoverId: null,
+    isDraggingModel: false,
     assetLightMetas: [],
 
     setViewMode: (m) => set({ viewMode: m }),
@@ -154,7 +187,11 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
     toggleLightingMode: () => set((s) => ({ lightingMode: s.lightingMode === 'day' ? 'night' : 'day' })),
     setUnit: (u) => set({ unit: u }),
-    setTool: (t) => set({ tool: t, previewHole: null, previewItem: null }),
+    setTool: (t) => set((s) => ({ 
+        tool: t, 
+        previewHole: (t === 'door' || t === 'window') ? s.previewHole : null, 
+        previewItem: t === 'item' ? s.previewItem : null 
+    })),
     select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null, ...(id ? { rightPanelOpen: true } : {}) }),
     selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face, ...(id ? { rightPanelOpen: true } : {}) }),
     clearSelection: () => set({ selectedId: null, selectedType: null, selectedFace: null }),
@@ -165,7 +202,6 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleWallTransparency: () => set((s) => ({ wallTransparency: !s.wallTransparency })),
     toggleCeilingHideFromAbove: () => set((s) => ({ hideCeilingFromAbove: !s.hideCeilingFromAbove })),
     toggleFloorList: () => set((s) => ({ showFloorList: !s.showFloorList })),
-    toggleFurnitureCatalog: () => set((s) => ({ showFurnitureCatalog: !s.showFurnitureCatalog })),
     toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
     togglePreviewExpanded: () => set((s) => ({ previewExpanded: !s.previewExpanded })),
     setPreviewHeight: (h) => set({ previewHeight: Math.max(100, Math.min(800, h)) }),
@@ -176,8 +212,16 @@ export const useUIStore = create<UIStore>((set) => ({
     setDefaultWallColor: (v) => set({ defaultWallColor: v }),
     setDefaultWallAlignment: (v) => set({ defaultWallAlignment: v }),
     setPreviewHole: (p) => set({ previewHole: p }),
+    setActivePopoverId: (id) => set({ activePopoverId: id }),
+    setIsDraggingModel: (v) => set({ isDraggingModel: v }),
     setPreviewItem: (p) => set({ previewItem: p }),
+    setPreviewItemAndTool: (p) => set({ previewItem: p, tool: 'item', previewHole: null }),
     setAssetLightMetas: (metas) => set({ assetLightMetas: metas }),
     setLineVisibility: (v) => set({ lineVisibility: v }),
     setAreaVisibility: (v) => set({ areaVisibility: v }),
+    setPlacementMode: (m) => set({ placementMode: m }),
+    toggleVisibility: (key) => set((s) => ({
+        visibilitySettings: { ...s.visibilitySettings, [key]: !s.visibilitySettings[key] }
+    })),
+    setEditor2DMode: (m) => set({ editor2DMode: m }),
 }));

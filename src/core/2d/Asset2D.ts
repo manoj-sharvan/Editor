@@ -20,13 +20,17 @@ export class Asset2D {
 
         this.body = new Graphics();
         this.label = new Text({
-            text: item.assetId ?? 'Item',
+            text: item.name ?? (item.mounting_type === 'wall_mounted' ? 'Line Mounted' : 'Layer Item'),
             style: new TextStyle({
-                fontSize: 10,
-                fill: 0x00d4ff,
+                fontSize: 14,
+                fill: 0x000000,
                 fontFamily: 'Inter, sans-serif',
+                wordWrap: true,
+                wordWrapWidth: (item.properties?.width?.length ?? 1000) - 10,
+                align: 'center'
             }),
         });
+        this.label.anchor.set(0.5);
 
         this.container.addChild(this.body);
         this.container.addChild(this.label);
@@ -42,13 +46,13 @@ export class Asset2D {
 
         this.body.clear();
         this.body
-            .roundRect(-w / 2, -d / 2, w, d, 8)
-            .fill({ color: 0x00d4ff, alpha: 0.3 })
-            .stroke({ color: 0x00d4ff, width: 2 });
+            .roundRect(-w / 2, -d / 2, w, d, 2)
+            .fill({ color: 0xa7d7c5, alpha: 0.8 })
+            .stroke({ color: 0x24866b, width: 2 });
 
-        // Label positioning
-        this.label.x = -this.label.width / 2;
-        this.label.y = -this.label.height / 2;
+        // Label positioning - since anchor is 0.5, we just set it to 0,0 locally
+        this.label.x = 0;
+        this.label.y = 0;
     }
 
     public setSelected(selected: boolean) {
@@ -58,9 +62,9 @@ export class Asset2D {
         const d = props?.depth?.length ?? 600;
 
         this.body
-            .roundRect(-w / 2, -d / 2, w, d, 8)
-            .fill({ color: selected ? 0xffffff : 0x00d4ff, alpha: selected ? 0.2 : 0.3 })
-            .stroke({ color: selected ? 0xffffff : 0x00d4ff, width: selected ? 3 : 2 });
+            .roundRect(-w / 2, -d / 2, w, d, 2)
+            .fill({ color: selected ? 0xffffff : 0xa7d7c5, alpha: selected ? 0.9 : 0.8 })
+            .stroke({ color: selected ? 0x24866b : 0x24866b, width: selected ? 4 : 2 });
     }
 
     public updateTransform() {

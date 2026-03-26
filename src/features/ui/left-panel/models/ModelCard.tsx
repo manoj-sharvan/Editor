@@ -1,40 +1,23 @@
 import React, { useState } from 'react';
-import { 
-    Card, 
-    CardMedia, 
-    CardContent, 
-    Typography, 
-    Skeleton, 
-    Box, 
+import {
+    Card,
+    CardMedia,
+    CardContent,
+    Typography,
+    Skeleton,
+    Box,
     useTheme
 } from '@mui/material';
 import type { ModelItem } from '../../../../services/modelService';
+import { useUIStore } from '../../../../store/uiStore';
+import { getFullImageUrl } from '../../../../core/utils/imageUtils';
 
 interface ModelCardProps {
     model: ModelItem;
     onClick?: (model: ModelItem) => void;
 }
 
-export const getFullImageUrl = (thumbnailPath?: string) => {
-    if (!thumbnailPath) return 'https://via.placeholder.com/200?text=No+Image';
-    
-    if (thumbnailPath.startsWith('blob:') || thumbnailPath.startsWith('data:')) {
-        return thumbnailPath;
-    }
-    
-    const apiKey = import.meta.env.VITE_BLOB_KEY || '';
-    
-    if (thumbnailPath.startsWith('http')) {
-        return `${thumbnailPath}${apiKey}`;
-    }
-    
-    const basePath = import.meta.env.VITE_BLOB_BASE_URL || 'https://zrealtystoragedev.blob.core.windows.net/';
-    
-    const base = basePath.endsWith('/') ? basePath : `${basePath}/`;
-    const relUrl = thumbnailPath.startsWith('/') ? thumbnailPath.substring(1) : thumbnailPath;
-    
-    return `${base}${relUrl}${apiKey}`;
-};
+
 
 export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
     const theme = useTheme();
@@ -42,16 +25,61 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
     const [imageError, setImageError] = useState(false);
 
     return (
-        <Card 
+        <Card
             elevation={0}
             onClick={() => onClick && onClick(model)}
-            sx={{ 
-                height: '100%', 
-                display: 'flex', 
-                flexDirection: 'column', 
+            draggable
+            onDragStart={(e) => {
+                useUIStore.getState().setIsDraggingModel(true);
+                // Pass the model data
+                e.dataTransfer.setData('application/json', JSON.stringify(model));
+                e.dataTransfer.effectAllowed = 'copy';
+
+                // Hide default browser drag image so we only see our green PixiJS ghost!
+                const img = new Image();
+                img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+                e.dataTransfer.setDragImage(img, 0, 0);
+
+                // Initialize the PixiJS preview ghost
+                const asset = model.asset3D as any;
+                const w = asset?.width || 1000;
+                const d = asset?.thickness || 1000;
+                const h = asset?.height || 1000;
+                const alt = asset?.altitude || (asset?.mounting_type === 'wall_mounted' ? 1200 : 0);
+
+                useUIStore.getState().setPreviewItemAndTool({
+                    x: 0,
+                    y: 0,
+                    rotation: 0,
+                    width: w * 10,
+                    depth: d * 10,
+                    height: h * 10,
+                    altitude: alt,
+                    mounting_type: asset?.mounting_type,
+                    assetId: asset?.asset3D_Id?.toString() || (model as any).categoryId?.toString() || 'default-furniture',
+                    name: asset?.label || asset?.asset3D_Name || model.vendorProductName || model.vendorName || 'Unnamed Model',
+                    valid: true,
+                    asset_urls: {
+                        SVG_URL: asset?.svg_Url || null,
+                        GLB_File_URL: asset?.glb_Url || asset?.lowPoly_Glb || null,
+                        thumbnail_url: asset?.thumbnail_Url || null
+                    },
+                });
+            }}
+            onDragEnd={() => {
+                useUIStore.getState().setIsDraggingModel(false);
+                useUIStore.getState().setActivePopoverId(null);
+                // Deliberately NOT clearing previewItem here, because HTML5 dragEnd fires 
+                // prematurely on this component, but the user continues to drag the item 
+                // over the canvas using Editor2D's proxy pointermove events.
+            }}
+            sx={{
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
                 borderRadius: '8px',
                 border: `1px solid ${theme.palette.divider}`,
-                cursor: onClick ? 'pointer' : 'default',
+                cursor: onClick ? 'pointer' : 'grab',
                 transition: 'all 0.2s ease',
                 '&:hover': onClick ? {
                     boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
@@ -62,19 +90,19 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
         >
             <Box sx={{ position: 'relative', pt: '100%', backgroundColor: theme.palette.background.default }}>
                 {!imageLoaded && !imageError && (
-                    <Skeleton 
-                        variant="rectangular" 
+                    <Skeleton
+                        variant="rectangular"
                         animation="wave"
-                        sx={{ 
-                            position: 'absolute', 
-                            top: 0, 
-                            left: 0, 
-                            width: '100%', 
-                            height: '100%' 
-                        }} 
+                        sx={{
+                            position: 'absolute',
+                            top: 0,
+                            left: 0,
+                            width: '100%',
+                            height: '100%'
+                        }}
                     />
                 )}
-                
+
                 <CardMedia
                     component="img"
                     image={imageError ? 'https://via.placeholder.com/200?text=No+Image' : getFullImageUrl(model.asset3D?.thumbnail_Url)}
@@ -84,12 +112,12 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                         setImageError(true);
                         setImageLoaded(true);
                     }}
-                    sx={{ 
-                        position: 'absolute', 
-                        top: 0, 
-                        left: 0, 
-                        width: '100%', 
-                        height: '100%', 
+                    sx={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: '100%',
                         objectFit: 'contain',
                         opacity: imageLoaded ? 1 : 0,
                         transition: 'opacity 0.3s ease',
@@ -98,11 +126,11 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                 />
             </Box>
             <CardContent sx={{ p: 1.5, flexGrow: 1, '&:last-child': { pb: 1.5 } }}>
-                <Typography 
-                    variant="caption" 
-                    component="div" 
-                    sx={{ 
-                        fontWeight: 500, 
+                <Typography
+                    variant="caption"
+                    component="div"
+                    sx={{
+                        fontWeight: 500,
                         lineHeight: 1.2,
                         color: theme.palette.text.primary,
                         overflow: 'hidden',
@@ -112,7 +140,7 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                         WebkitBoxOrient: 'vertical',
                     }}
                 >
-                    {model.asset3D?.label || model.vendorProductName || 'Unnamed Model'}
+                    {model.asset3D?.label || model.asset3D?.asset3D_Name || model.vendorProductName || model.vendorName || 'Unnamed Model'}
                 </Typography>
             </CardContent>
         </Card>

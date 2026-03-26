@@ -1,6 +1,5 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { PointerLockControls } from '@react-three/drei';
 import * as THREE from 'three';
 
 // ⚡ Module-level vectors — zero GC in render loop
@@ -15,17 +14,21 @@ interface Player3DProps {
 }
 
 export const Player3D: React.FC<Player3DProps> = ({ enabled = false, isStatic = false }) => {
-    const { camera } = useThree();
+    const { camera, gl } = useThree();
     const moveSpeed = 12;
     const playerHeight = 1.6;
 
     // ⚡ Use ref for movement state — no re-renders on keypress
     const moveRef = useRef({ forward: false, backward: false, left: false, right: false });
+    const isDragging = useRef(false);
+    const euler = useMemo(() => new THREE.Euler(0, 0, 0, 'YXZ'), []);
 
     useEffect(() => {
-        if (!enabled || isStatic) return;
+        if (!enabled) return;
 
+        // ── Keyboard WASD Handlers ──
         const handleKeyDown = (e: KeyboardEvent) => {
+            if (isStatic) return;
             const m = moveRef.current;
             switch (e.code) {
                 case 'KeyW': m.forward = true; break;
@@ -35,6 +38,7 @@ export const Player3D: React.FC<Player3DProps> = ({ enabled = false, isStatic = 
             }
         };
         const handleKeyUp = (e: KeyboardEvent) => {
+            if (isStatic) return;
             const m = moveRef.current;
             switch (e.code) {
                 case 'KeyW': m.forward = false; break;
@@ -43,15 +47,62 @@ export const Player3D: React.FC<Player3DProps> = ({ enabled = false, isStatic = 
                 case 'KeyD': m.right = false; break;
             }
         };
+
+        // ── Mouse Look Handlers ──
+        const handlePointerDown = (e: PointerEvent) => {
+            if (e.button !== 0 && e.button !== 2) return;
+            isDragging.current = true;
+            gl.domElement.setPointerCapture(e.pointerId);
+        };
+
+        const handlePointerMove = (e: PointerEvent) => {
+            if (!isDragging.current) return;
+
+            const sensitivity = 0.003;
+            euler.setFromQuaternion(camera.quaternion);
+
+            // Yaw
+            euler.y -= e.movementX * sensitivity;
+            // Pitch
+            euler.x -= e.movementY * sensitivity;
+            // Clamp pitch to straight up/down max
+            euler.x = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, euler.x));
+
+            camera.quaternion.setFromEuler(euler);
+        };
+
+        const handlePointerUp = (e: PointerEvent) => {
+            isDragging.current = false;
+            gl.domElement.releasePointerCapture(e.pointerId);
+        };
+
         window.addEventListener('keydown', handleKeyDown);
         window.addEventListener('keyup', handleKeyUp);
+        
+        gl.domElement.addEventListener('pointerdown', handlePointerDown);
+        gl.domElement.addEventListener('pointermove', handlePointerMove);
+        gl.domElement.addEventListener('pointerup', handlePointerUp);
+        gl.domElement.addEventListener('pointercancel', handlePointerUp);
+
+        // Required to prevent right click menu constantly triggering while trying to look around with right click
+        const handleContextMenu = (e: Event) => e.preventDefault();
+        gl.domElement.addEventListener('contextmenu', handleContextMenu);
+
         return () => {
             window.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('keyup', handleKeyUp);
-            // Reset on unmount
+            
+            gl.domElement.removeEventListener('pointerdown', handlePointerDown);
+            gl.domElement.removeEventListener('pointermove', handlePointerMove);
+            gl.domElement.removeEventListener('pointerup', handlePointerUp);
+            gl.domElement.removeEventListener('pointercancel', handlePointerUp);
+            gl.domElement.removeEventListener('contextmenu', handleContextMenu);
+            
+            // Reset state on unmount
             moveRef.current = { forward: false, backward: false, left: false, right: false };
+            isDragging.current = false;
         };
-    }, [enabled, isStatic]);
+    }, [enabled, isStatic, camera, gl.domElement, euler]);
 
     useFrame((state, delta) => {
         if (!enabled || isStatic) return;
@@ -72,10 +123,9 @@ export const Player3D: React.FC<Player3DProps> = ({ enabled = false, isStatic = 
 
         _targetPos.y = playerHeight + bobAmount;
 
+        // Smooth translation
         camera.position.lerp(_targetPos, 0.2);
     });
 
-    if (!enabled) return null;
-
-    return <PointerLockControls />;
+    return null;
 };

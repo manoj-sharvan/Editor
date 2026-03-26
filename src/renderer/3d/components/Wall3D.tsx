@@ -66,6 +66,7 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
     const selectedId      = useUIStore((s) => s.selectedId);
     const selectedType    = useUIStore((s) => s.selectedType);
     const interactionMode = useUIStore((s) => s.interactionMode3D);
+    const viewMode        = useUIStore((s) => s.viewMode);
     const wallTransparency = useUIStore((s) => s.wallTransparency);
     const tool            = useUIStore((s) => s.tool);
     const previewHole     = useUIStore((s) => s.previewHole);
@@ -175,12 +176,12 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
     return (
         <group
             onClick={(e) => {
-                if (interactionMode !== 'EDIT') return;
+                if (viewMode === '2d' || interactionMode !== 'EDIT') return;
                 e.stopPropagation();
                 if (tool === 'item' && previewItem?.valid) {
                     const addItem = useSceneStore.getState().addItem;
                     const id = uuid();
-                    addItem({ id, type: 'item', x: previewItem.x, y: previewItem.y, rotation: previewItem.rotation, mounting_type: previewItem.mounting_type, assetId: previewItem.assetId ?? 'chair_01', flipX: false, flipZ: false, properties: { width: { length: previewItem.width }, depth: { length: previewItem.depth }, height: { length: previewItem.height }, altitude: { length: previewItem.altitude } }, visible: true, prototype: 'item', selected: false } as any);
+                    addItem({ id, type: 'item', x: previewItem.x, y: previewItem.y, rotation: previewItem.rotation, mounting_type: previewItem.mounting_type, assetId: previewItem.assetId ?? 'chair_01', name: previewItem.name || 'Item', asset_urls: previewItem.asset_urls, flipX: false, flipZ: false, properties: { width: { length: previewItem.width }, depth: { length: previewItem.depth }, height: { length: previewItem.height }, altitude: { length: previewItem.altitude } }, visible: true, prototype: 'item', selected: false } as any);
                     setPreviewItem(null); select('item', id);
                 } else if ((tool === 'door' || tool === 'window') && previewHole?.valid && previewHole.wallId === wallId) {
                     addHole(wallId, { type: previewHole.type, offset: previewHole.offset, flipX: false, flipZ: false, line: wallId, visible: true, selected: false, prototype: 'hole', asset_urls: { GLB_File_URL: '/glb-assets/Door/Doors/green_Door_LP.glb' }, properties: { width: { length: previewHole.width }, height: { length: previewHole.height }, altitude: { length: previewHole.type === 'door' ? 0 : 900 }, thickness: { length: wall.properties.thickness.length } } } as any);
@@ -189,7 +190,7 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
                 }
             }}
             onPointerMove={(e) => {
-                if (interactionMode !== 'EDIT') return;
+                if (viewMode === '2d' || interactionMode !== 'EDIT') return;
                 e.stopPropagation();
                 const pt2d = { x: e.point.x * 1000, y: e.point.z * 1000 };
                 if (tool === 'door' || tool === 'window') {
@@ -200,14 +201,16 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
                         setPreviewHole({ wallId, offset: snap.offset, valid, type: tool as 'door' | 'window', width, height: tool === 'door' ? 2100 : 1100, thickness: wall.properties.thickness.length, angle: Math.atan2(connectedVertices.v1.y - connectedVertices.v0.y, connectedVertices.v1.x - connectedVertices.v0.x), wallLen: snap.wallLen });
                     }
                 } else if (tool === 'item') {
-                    const width = 1000, depth = 600, height = 800, altitude = 0;
+                    const pi = useUIStore.getState().previewItem;
+                    const width = pi?.width || 1000, depth = pi?.depth || 600, height = pi?.height || 800, altitude = pi?.altitude || 0;
                     const targetFloor = useSceneStore.getState().activeLayer;
                     const snap = computeItemSnapping(pt2d.x, pt2d.y, 0, depth, targetFloor, false);
                     const hasOverlap = checkItemOverlap(snap.x, snap.y, snap.rotation, width, depth, targetFloor);
-                    setPreviewItem({ x: snap.x, y: snap.y, rotation: snap.rotation, width, depth, height, altitude, mounting_type: 'layer', assetId: 'chair_01', valid: !hasOverlap, asset_urls: { SVG_URL: null, GLB_File_URL: null } });
+                    setPreviewItem({ ...pi, x: snap.x, y: snap.y, rotation: snap.rotation, width, depth, height, altitude, mounting_type: pi?.mounting_type || 'layer', assetId: pi?.assetId || 'default-furniture', name: pi?.name || 'Item', valid: !hasOverlap, asset_urls: pi?.asset_urls || { SVG_URL: null, GLB_File_URL: null } });
                 }
             }}
             onPointerOut={() => {
+                if (viewMode === '2d') return;
                 if (tool === 'door' || tool === 'window') setPreviewHole(null);
                 else if (tool === 'item') setPreviewItem(null);
             }}

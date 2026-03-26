@@ -3,7 +3,7 @@ import { useUIStore } from './store/uiStore';
 import { useCameraStore } from './store/cameraStore';
 import { useSceneStore } from './store/sceneStore';
 import { Editor2D } from './renderer/2d/canvas/Editor2D';
-import { ThemeProvider, CssBaseline } from '@mui/material';
+import { ThemeProvider, CssBaseline, useTheme } from '@mui/material';
 import plannerTheme from './theme/plannerTheme';
 import plannerDarkTheme from './theme/plannerDarkTheme';
 
@@ -13,7 +13,7 @@ import { SceneErrorBoundary } from './components/SceneErrorBoundary';
 import { Toolbar } from './features/ui/left-panel/Toolbar';
 import { TopBar } from './features/ui/TopBar';
 import { RightPanel } from './features/ui/right-panel/RightPanel';
-import { CanvasControls } from './features/ui/CanvasControls';
+import { CanvasControls } from './features/ui/canvascontrols/CanvasControls';
 import { StatusBar } from './features/ui/StatusBar';
 
 import { useAutoAreaDetection } from './hooks/useAutoAreaDetection';
@@ -29,9 +29,7 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
     const previewHeight = useUIStore(s => s.previewHeight);
     const setPreviewHeight = useUIStore(s => s.setPreviewHeight);
     const appTheme = useUIStore(s => s.theme);
-    
-    const camPos = useCameraStore(s => s.position);
-    const camTarget = useCameraStore(s => s.target);
+    const theme = useTheme();
     
     const isResizing = React.useRef(false);
     const resizeStart = React.useRef({ y: 0, h: 0 });
@@ -90,19 +88,14 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
                     <div style={{ 
                         fontSize: 13, 
                         fontWeight: 600, 
-                        color: appTheme === 'dark' ? '#00e5ff' : '#2563EB',
-                        borderBottom: `2px solid ${appTheme === 'dark' ? '#00e5ff' : '#2563EB'}`,
+                        color: appTheme === 'dark' ? '#00e5ff' : theme.palette.primary.main,
+                        borderBottom: `2px solid ${appTheme === 'dark' ? '#00e5ff' : theme.palette.primary.main}`,
                         lineHeight: '44px',
                         whiteSpace: 'nowrap'
                     }}>
                         {label}
                     </div>
-                    {previewExpanded && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: appTheme === 'dark' ? '#8da0b2' : '#9CA3AF', whiteSpace: 'nowrap' }}>
-                            <div>Pos: {Math.round(camPos[0] * 1000)}, {Math.round(camPos[1] * 1000)}, {Math.round(camPos[2] * 1000)}</div>
-                            <div>Trg: {Math.round(camTarget[0] * 1000)}, {Math.round(camTarget[1] * 1000)}, {Math.round(camTarget[2] * 1000)}</div>
-                        </div>
-                    )}
+                   
                 </div>
                 
                 <div style={{ display: 'flex', gap: 4 }}>
@@ -187,7 +180,7 @@ const App: React.FC = () => {
   const appTheme = useUIStore(s => s.theme);
   const isDark = appTheme === 'dark';
   const muiTheme = isDark ? plannerDarkTheme : plannerTheme;
-
+  const interactionMode3D = useUIStore((s) => s.interactionMode3D);
   // Auto detection hook
   useAutoAreaDetection();
 
@@ -227,7 +220,7 @@ const App: React.FC = () => {
         <TopBar />
 
         <main className="main-layout">
-          <Toolbar />
+         {(viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) &&  <Toolbar /> }
 
           <div className="viewport">
             {/* 2D Canvas Layer - ALWAYS MOUNTED */}
@@ -262,7 +255,7 @@ const App: React.FC = () => {
           </div>
 
           <CanvasControls />
-          <RightPanel />
+        {(viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) &&  <RightPanel /> }
         </main>
 
         <StatusBar />
