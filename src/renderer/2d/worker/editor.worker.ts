@@ -754,7 +754,7 @@ class EditorWorker {
         if (!this.ui.showDimensions) return;
         const MIN_THRESHOLD_AT_LOW_ZOOM = 550;
         const threshold = Math.max(0, MIN_THRESHOLD_AT_LOW_ZOOM * (1 - this.ui.zoom));
-        const isZoomTooSmall = this.ui.zoom < 0.15;
+        const isZoomTooSmall = this.ui.zoom < 0.02;
         
         for (const [, entry] of this.wallPool) {
             if (entry.label && (entry.label as any).wallLength !== undefined) {
@@ -1253,9 +1253,21 @@ class EditorWorker {
     // Dimension label hit-test — checks if click is near a wall dimension label
     // Labels are positioned with perpendicular offsets from the wall center
     // by drawDimensionLayer(), so we read the actual PixiJS label positions.
+    // TWO-PASS GLOBAL SEARCH: scan ALL walls/labels first, then pick the
+    // single closest match to avoid corner-proximity confusion.
     // ─────────────────────────────────────────────────────────────────────
     private dimensionLabelHitTest(x: number, y: number): boolean {
-        const hitRadius = 40 / this.ui.zoom;
+        // Candidate structure for global best-match
+        interface LabelCandidate {
+            wallId: string;
+            dist: number;
+            labelText: string;
+            labelX: number;
+            labelY: number;
+        }
+
+        let bestCandidate: LabelCandidate | null = null;
+
         for (const [wallId, entry] of this.wallPool) {
             if (!entry.label || !entry.label.visible) continue;
             const wall = this.activeLayer.lines[wallId];
@@ -1264,50 +1276,77 @@ class EditorWorker {
             const v1 = this.activeLayer.vertices[wall.vertices[1]];
             if (!v0 || !v1) continue;
 
-            // The label container has set1 and set2, each may have a .label (Text)
-            // with its actual scene-space position set by drawDimensionLayer()
             const labelContainer = entry.label as any;
             const sets = [labelContainer.set1, labelContainer.set2];
+
             for (const s of sets) {
                 if (!s?.label || !s.label.visible) continue;
                 const labelX = s.label.position.x;
                 const labelY = s.label.position.y;
-                const dist = Math.hypot(x - labelX, y - labelY);
-                if (dist < hitRadius) {
-                    // Read the DISPLAYED length from the label text (face/miter-adjusted)
-                    // e.g. "6788 mm" → 6788,  "10' 2\"" → parsed to mm
-                    const labelText = s.label.text as string;
-                    // Parse the displayed string (which is in the active UI unit) back into internal mm
-                    const parsedValue = parseDimension(labelText, this.ui.unit as any);
-                    // Use the displayed value (face distance) as currentLengthMm so the
-                    // editor shows the same value the user sees on the label.
-                    // Fallback to geometric length if parsing fails
-                    const currentLengthMm = isNaN(parsedValue) || parsedValue <= 0 ? Math.hypot(v1.x - v0.x, v1.y - v0.y) : parsedValue;
 
-                    const screenX = labelX * this.ui.zoom + this.ui.panX;
-                    const screenY = labelY * this.ui.zoom + this.ui.panY;
-                    const wallAngle = Math.atan2(v1.y - v0.y, v1.x - v0.x) * (180 / Math.PI);
-                    self.postMessage({
-                        type: 'DIMENSION_EDIT_REQUEST',
-                        payload: {
+                // Use the label's actual rendered dimensions as a hit box
+                const hw = Math.max((s.label.width || 60 / this.ui.zoom) / 2, 20 / this.ui.zoom);
+                const hh = Math.max((s.label.height || 20 / this.ui.zoom) / 2, 15 / this.ui.zoom);
+
+                // Transform click point into label's rotated local space
+                const rot = s.label.rotation || 0;
+                const dx = x - labelX;
+                const dy = y - labelY;
+                const cos = Math.cos(-rot);
+                const sin = Math.sin(-rot);
+                const localX = dx * cos - dy * sin;
+                const localY = dx * sin + dy * cos;
+
+                if (Math.abs(localX) <= hw && Math.abs(localY) <= hh) {
+                    const dist = Math.hypot(dx, dy);
+                    if (!bestCandidate || dist < bestCandidate.dist) {
+                        bestCandidate = {
                             wallId,
-                            currentLengthMm,
-                            v0Id: wall.vertices[0],
-                            v1Id: wall.vertices[1],
-                            screenX, screenY, wallAngle
-                        }
-                    });
-                    return true;
+                            dist,
+                            labelText: s.label.text as string,
+                            labelX,
+                            labelY,
+                        };
+                    }
                 }
             }
         }
-        return false;
+
+        if (!bestCandidate) return false;
+
+        // Resolve the winning candidate
+        const wall = this.activeLayer.lines[bestCandidate.wallId];
+        if (!wall) return false;
+        const v0 = this.activeLayer.vertices[wall.vertices[0]];
+        const v1 = this.activeLayer.vertices[wall.vertices[1]];
+        if (!v0 || !v1) return false;
+
+        const parsedValue = parseDimension(bestCandidate.labelText, this.ui.unit as any);
+        const currentLengthMm = isNaN(parsedValue) || parsedValue <= 0
+            ? Math.hypot(v1.x - v0.x, v1.y - v0.y)
+            : parsedValue;
+
+        const screenX = bestCandidate.labelX * this.ui.zoom + this.ui.panX;
+        const screenY = bestCandidate.labelY * this.ui.zoom + this.ui.panY;
+        const wallAngle = Math.atan2(v1.y - v0.y, v1.x - v0.x) * (180 / Math.PI);
+        self.postMessage({
+            type: 'DIMENSION_EDIT_REQUEST',
+            payload: {
+                wallId: bestCandidate.wallId,
+                currentLengthMm,
+                v0Id: wall.vertices[0],
+                v1Id: wall.vertices[1],
+                screenX, screenY, wallAngle
+            }
+        });
+        return true;
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // Confirm dimension edit — user typed a new length in the overlay
-    // Uses delta approach: computes (newLength - displayedLength) and
-    // applies that delta to the vertex-to-vertex center distance.
+    // Confirm dimension edit — user typed a new face length.
+    // Absolute target approach: compute the offset between vertex-to-vertex
+    // distance and the displayed face distance (due to miter joins), then
+    // set the target vertex length = newFaceLen + that offset.
     // Both vertices are moved in a single COMMIT_LINE_MOVE to avoid
     // the silent-move race condition.
     // ─────────────────────────────────────────────────────────────────────
@@ -1325,21 +1364,25 @@ class EditorWorker {
 
         const ux = dx / currentVertexLen;
         const uy = dy / currentVertexLen;
-        // Delta is the change in displayed face distance.
-        // Apply this same delta to vertex positions.
-        const delta = payload.newLengthMm - payload.displayedLengthMm;
+
+        // The displayed face distance differs from vertex-to-vertex distance
+        // because of miter join offsets. Compute the exact offset so we can
+        // set vertex positions that produce the desired face distance.
+        const vertexOffset = currentVertexLen - payload.displayedLengthMm;
+        const targetVertexLen = payload.newLengthMm + vertexOffset;
+        const delta = targetVertexLen - currentVertexLen;
 
         let newV0 = { x: v0.x, y: v0.y };
         let newV1 = { x: v1.x, y: v1.y };
 
         if (payload.mode === 'start') {
-            newV0 = { x: v0.x - ux * delta, y: v0.y - uy * delta };
+            newV0 = { x: Math.round(v0.x - ux * delta), y: Math.round(v0.y - uy * delta) };
         } else if (payload.mode === 'end') {
-            newV1 = { x: v1.x + ux * delta, y: v1.y + uy * delta };
+            newV1 = { x: Math.round(v1.x + ux * delta), y: Math.round(v1.y + uy * delta) };
         } else {
             const half = delta / 2;
-            newV0 = { x: v0.x - ux * half, y: v0.y - uy * half };
-            newV1 = { x: v1.x + ux * half, y: v1.y + uy * half };
+            newV0 = { x: Math.round(v0.x - ux * half), y: Math.round(v0.y - uy * half) };
+            newV1 = { x: Math.round(v1.x + ux * half), y: Math.round(v1.y + uy * half) };
         }
 
         // Optimistically update local state
@@ -1361,15 +1404,27 @@ class EditorWorker {
             }
         });
 
-        // Redraw affected elements
-        this.redrawWall(payload.wallId);
-        this.redrawVertex(wall.vertices[0]);
-        this.redrawVertex(wall.vertices[1]);
-        this.redrawWallsForVertex(wall.vertices[0]);
-        this.redrawWallsForVertex(wall.vertices[1]);
-        this.redrawAreasForVertices([wall.vertices[0], wall.vertices[1]]);
+        // ── Targeted redraw: only walls/areas that reference the moved vertices ──
+        // (redrawWall / redrawWallsForVertex / redrawAreasForVertices don't exist;
+        //  use queueRedrawWall + queueRedrawArea which are the correct public API)
+        const movedVerts = new Set([wall.vertices[0], wall.vertices[1]]);
+
+        for (const [wid, w] of Object.entries<any>(this.activeLayer.lines)) {
+            if (w.vertices?.some((vid: string) => movedVerts.has(vid))) {
+                this.queueRedrawWall(wid);
+            }
+        }
+        for (const [areaId, area] of Object.entries<any>(this.activeLayer.areas)) {
+            if (area.vertices?.some((vid: string) => movedVerts.has(vid))) {
+                this.queueRedrawArea(areaId);
+            }
+        }
+
+        // Redraw vertex dots immediately so they move in the same frame
+        movedVerts.forEach(vid => this.redrawVertex(vid));
+
         this.renderOverlay();
-        this.app.render();
+        this.scheduleProcessQueue();
     }
 
     // ─────────────────────────────────────────────────────────────────────

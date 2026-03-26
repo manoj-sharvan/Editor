@@ -260,10 +260,10 @@ export function updateDimensionLabel(
         // Using consistent sets ensures 'both' shows two distinct labels on opposite sides
         // of the wall — not duplicates stacked on the same side.
         if (lineVis === 'both' || lineVis === 'outline-only') {
-            drawDimensionLayer(set1, outerStart, outerEnd, outerDist, ddx, ddy, zoom, unit, 40 * -innerSign, dimensionLineColor, dimensionLabelColor, false);
+            drawDimensionLayer(set1, outerStart, outerEnd, outerDist, ddx, ddy, zoom, unit, 160 * -innerSign, dimensionLineColor, dimensionLabelColor, false);
         }
         if (lineVis === 'both' || lineVis === 'inline-only') {
-            drawDimensionLayer(set2, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 40 * innerSign, dimensionLineColor, dimensionLabelColor, false);
+            drawDimensionLayer(set2, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 160 * innerSign, dimensionLineColor, dimensionLabelColor, false);
         }
     }
 
@@ -325,18 +325,18 @@ export function updateDimensionLabel(
         // The normal vector (ddx, ddy) points left of the line's travel direction.
         // If it points toward the scene's center of mass, the 'outside' of the structure is on the right.
         const dot = vcx * ddx + vcy * ddy;
-        const offsetDist = dot > 0 ? -(rOff(wall) + 60) : (lOff(wall) + 60);
+        const offsetDist = dot > 0 ? -(rOff(wall) + 200) : (lOff(wall) + 200);
 
         // Fallback for lines without valid areas (no inner/outer logic), draw single outer label
-        // drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, halfThick + 60, dimensionLineColor, dimensionLabelColor, false);
+        // drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, halfThick + 200, dimensionLineColor, dimensionLabelColor, false);
         drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, offsetDist, dimensionLineColor, dimensionLabelColor, true);
     }
 
     (container as any).wallLength = len;
     const MIN_THRESHOLD_AT_LOW_ZOOM = 550;
 
-    // Hide all labels if zoom is too small to prevent extreme clutter and WebGL crashes
-    const isZoomTooSmall = zoom < 0.15;
+    // BASE_ZOOM = 0.05 (= 100% UI zoom). Hide only when truly zoomed way out.
+    const isZoomTooSmall = zoom < 0.02;
     container.visible = !isZoomTooSmall && len >= Math.max(0, MIN_THRESHOLD_AT_LOW_ZOOM * (1 - zoom));
 }
 
@@ -380,7 +380,7 @@ function drawDimensionLayer(
 
     // Use ZRealty3DEditor scalable threshold to hide small measurements when zoomed out
     const MIN_THRESHOLD_AT_LOW_ZOOM = 550; // pixels
-    const hideLabel = zoom < 0.15 || distance < Math.max(0, MIN_THRESHOLD_AT_LOW_ZOOM * (1 - zoom));
+    const hideLabel = zoom < 0.02 || distance < Math.max(0, MIN_THRESHOLD_AT_LOW_ZOOM * (1 - zoom));
 
     // Lazy instantiate Text to save VRAM and load time
     if (!hideLabel && !drawSet.label) {
@@ -396,7 +396,7 @@ function drawDimensionLayer(
         drawSet.label.text = distanceStr;
         drawSet.label.style.fill = textColor;
         // Transform the 64px font rather than reallocating textures every zoom tick
-        const targetSize = Math.min(150, 13 / zoom);
+        const targetSize = Math.min(500, 13 / zoom);
         drawSet.label.scale.set(targetSize / 64);
         drawSet.label.position.set(midX, midY);
         drawSet.label.rotation = angle;
@@ -424,7 +424,7 @@ function drawDimensionLayer(
     lines.stroke({ color: lineColor, width: 1.2 / zoom, alpha: 0.95 });
 
     // Witness (extension) lines: DASHED from wall vertex corner to the dimension line
-    const extGap = 4 / zoom;   // small gap before the witness line starts
+    const extGap = 8 / zoom;   // small gap before the witness line starts
     const extLen = Math.abs(offsetDist) - extGap;
     if (extLen > 0) {
         const dashLen = 4 / zoom;

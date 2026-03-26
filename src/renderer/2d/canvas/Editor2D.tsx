@@ -610,6 +610,7 @@ export const Editor2D: React.FC = () => {
             {/* ── Dimension Edit Overlay (click label to edit) ── */}
             {dimensionEdit && (
                 <DimensionEditOverlay
+                    key={`${dimensionEdit.wallId}_${dimensionEdit.currentLengthMm}`}
                     wallId={dimensionEdit.wallId}
                     currentLengthMm={dimensionEdit.currentLengthMm}
                     wallAngle={dimensionEdit.wallAngle}
