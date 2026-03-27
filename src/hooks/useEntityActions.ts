@@ -1,0 +1,167 @@
+import { useCallback, useMemo } from 'react';
+import { useSceneStore } from '../store/sceneStore';
+import { useUIStore } from '../store/uiStore';
+
+export type EntityType = 'wall' | 'floor' | 'area' | 'item' | 'hole' | 'external_area';
+
+export interface EntityAction {
+    handler: () => void;
+    label: string;
+    disabled?: boolean;
+}
+
+export type EntityActionMap = Record<string, EntityAction>;
+
+/**
+ * Shared hook for entity actions consumed by both 2D FloatingToolbar and 3D SelectionContextMenu.
+ * Uses granular Zustand selectors to avoid re-renders.
+ */
+export function useEntityActions(entityType: EntityType | null, entityId: string | null): EntityActionMap {
+    // Scene store actions (stable function references from Zustand)
+    const deleteWall = useSceneStore(s => s.deleteWall);
+    const splitWall = useSceneStore(s => s.splitWall);
+    const toggleWallVisibility = useSceneStore(s => s.toggleWallVisibility);
+    const deleteArea = useSceneStore(s => s.deleteArea);
+    const copyArea = useSceneStore(s => s.copyArea);
+    const deleteItem = useSceneStore(s => s.deleteItem);
+    const copyItem = useSceneStore(s => s.copyItem);
+    const mirrorItem = useSceneStore(s => s.mirrorItem);
+    const flipItemHorizontal = useSceneStore(s => s.flipItemHorizontal);
+    const flipItemVertical = useSceneStore(s => s.flipItemVertical);
+    const lockItem = useSceneStore(s => s.lockItem);
+    const deleteHole = useSceneStore(s => s.deleteHole);
+    const copyHole = useSceneStore(s => s.copyHole);
+    const flipHoleHorizontal = useSceneStore(s => s.flipHoleHorizontal);
+    const flipHoleVertical = useSceneStore(s => s.flipHoleVertical);
+    const centerHole = useSceneStore(s => s.centerHole);
+    const copyExternalArea = useSceneStore(s => s.copyExternalArea);
+    const lockExternalArea = useSceneStore(s => s.lockExternalArea);
+    const deleteExternalArea = useSceneStore(s => s.deleteExternalArea);
+
+    const clearSelection = useUIStore(s => s.clearSelection);
+    const hideFloatingToolbar = useUIStore(s => s.hideFloatingToolbar);
+    const openEditorDialog = useUIStore(s => s.openEditorDialog);
+
+    // Reactive entity data for conditional logic (lock/visibility state)
+    const layer = useSceneStore(s => s.activeLayer);
+
+    const entityData = useMemo(() => {
+        if (!entityId || !entityType) return null;
+        if (entityType === 'wall') return layer.lines[entityId] ?? null;
+        if (entityType === 'floor' || entityType === 'area') return layer.areas[entityId] ?? null;
+        if (entityType === 'item') return layer.items[entityId] ?? null;
+        if (entityType === 'hole') return layer.holes[entityId] ?? null;
+        if (entityType === 'external_area') return layer.externalAreas?.[entityId] ?? null;
+        return null;
+    }, [entityId, entityType, layer]);
+
+    const dismiss = useCallback(() => {
+        clearSelection();
+        hideFloatingToolbar();
+    }, [clearSelection, hideFloatingToolbar]);
+
+    return useMemo(() => {
+        if (!entityId || !entityType) return {};
+
+        const actions: EntityActionMap = {};
+
+        // ── Wall actions ────────────────────────────────────────────────
+        if (entityType === 'wall') {
+            const wall = entityData as any;
+            actions.split = {
+                handler: () => { splitWall(entityId); dismiss(); },
+                label: 'Split Wall',
+            };
+            actions.toggleVisibility = {
+                handler: () => toggleWallVisibility(entityId),
+                label: wall?.visible === false ? 'Unhide' : 'Hide',
+            };
+            actions.delete = {
+                handler: () => { deleteWall(entityId); dismiss(); },
+                label: 'Delete',
+            };
+            actions.wallEditor = {
+                handler: () => openEditorDialog('wall_editor', entityId),
+                label: 'Wall Editor',
+            };
+        }
+
+        // ── Area/Floor actions ──────────────────────────────────────────
+        if (entityType === 'floor' || entityType === 'area') {
+            actions.copy = {
+                handler: () => copyArea(entityId),
+                label: 'Copy',
+            };
+            actions.delete = {
+                handler: () => { deleteArea(entityId); dismiss(); },
+                label: 'Delete',
+            };
+            actions.floorEditor = {
+                handler: () => openEditorDialog('floor_editor', entityId),
+                label: 'Floor Editor',
+            };
+            actions.ceilingEditor = {
+                handler: () => openEditorDialog('ceiling_editor', entityId),
+                label: 'Ceiling Editor',
+            };
+        }
+
+        // ── Item actions ────────────────────────────────────────────────
+        if (entityType === 'item') {
+            const item = entityData as any;
+            const locked = item?.isLock ?? false;
+            actions.copy = { handler: () => copyItem(entityId), label: 'Copy' };
+            actions.mirror = { handler: () => mirrorItem(entityId), label: 'Mirror', disabled: locked };
+            actions.flipH = { handler: () => flipItemHorizontal(entityId), label: 'Flip Horizontal', disabled: locked };
+            actions.flipV = { handler: () => flipItemVertical(entityId), label: 'Flip Vertical', disabled: locked };
+            actions.lock = { handler: () => lockItem(entityId), label: locked ? 'Unlock' : 'Lock' };
+            actions.delete = { handler: () => { deleteItem(entityId); dismiss(); }, label: 'Delete', disabled: locked };
+            actions.materialEditor = {
+                handler: () => openEditorDialog('material_editor', entityId),
+                label: 'Material Editor',
+                disabled: locked,
+            };
+        }
+
+        // ── Hole actions ────────────────────────────────────────────────
+        if (entityType === 'hole') {
+            const hole = entityData as any;
+            actions.replaceModel = {
+                handler: () => openEditorDialog('replace_model', entityId),
+                label: 'Replace',
+            };
+            actions.center = { handler: () => centerHole(entityId), label: 'Center' };
+            actions.copy = { handler: () => copyHole(entityId), label: 'Copy' };
+            actions.flipH = { handler: () => flipHoleHorizontal(entityId), label: 'Flip Horizontal' };
+            actions.flipV = { handler: () => flipHoleVertical(entityId), label: 'Flip Vertical' };
+            actions.delete = {
+                handler: () => {
+                    if (hole) deleteHole(hole.line, entityId);
+                    dismiss();
+                },
+                label: 'Delete',
+            };
+            actions.materialEditor = {
+                handler: () => openEditorDialog('material_editor', entityId),
+                label: 'Material Editor',
+            };
+        }
+
+        // ── External Area actions ───────────────────────────────────────
+        if (entityType === 'external_area') {
+            const ea = entityData as any;
+            const locked = ea?.isLock ?? false;
+            actions.copy = { handler: () => copyExternalArea(entityId), label: 'Duplicate', disabled: locked };
+            actions.lock = { handler: () => lockExternalArea(entityId), label: locked ? 'Unlock' : 'Lock' };
+            actions.delete = { handler: () => { deleteExternalArea(entityId); dismiss(); }, label: 'Delete', disabled: locked };
+        }
+
+        return actions;
+    }, [entityId, entityType, entityData, dismiss,
+        splitWall, toggleWallVisibility, deleteWall,
+        deleteArea, copyArea, deleteItem, copyItem, mirrorItem,
+        flipItemHorizontal, flipItemVertical, lockItem,
+        deleteHole, copyHole, flipHoleHorizontal, flipHoleVertical, centerHole,
+        copyExternalArea, lockExternalArea, deleteExternalArea,
+        openEditorDialog]);
+}

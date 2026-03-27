@@ -27,6 +27,7 @@ export type WorkerOutboundType =
     | 'COMMIT_VERTEX_MOVE'
     | 'COMMIT_LINE_MOVE'    // line/wall drag — moves both vertices together
     | 'SELECT_ENTITY'
+    | 'SHOW_FLOATING_TOOLBAR'
     | 'CLEAR_SELECTION'
     | 'CANCEL_DRAW'         // right-click cancel signal to main thread
     | 'END_CHAIN'

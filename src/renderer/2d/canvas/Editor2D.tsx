@@ -319,8 +319,17 @@ export const Editor2D: React.FC = () => {
                     useUIStore.getState().select(data.payload.type, data.payload.id);
                     break;
 
+                case 'SHOW_FLOATING_TOOLBAR':
+                    useUIStore.getState().showFloatingToolbar(
+                        data.payload.entityType,
+                        data.payload.entityId,
+                        { x: data.payload.screenX, y: data.payload.screenY }
+                    );
+                    break;
+
                 case 'CLEAR_SELECTION':
                     useUIStore.getState().clearSelection();
+                    useUIStore.getState().hideFloatingToolbar();
                     break;
 
                 case 'COMMIT_VERTEX_MOVE':

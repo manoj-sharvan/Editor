@@ -27,7 +27,7 @@ import LightingManager from '../components/LightingManager';
 import { SceneErrorBoundary } from '../../../components/SceneErrorBoundary';
 import { SceneAdapter } from './SceneAdapter';
 import { WallFaceTooltip } from './WallFaceTooltip';
-import { SelectionContextMenu } from '../../../features/ui/context-menu/SelectionContextMenu';
+import { SelectionContextMenu } from '../../../features/ui/EntityToolbar';
 
 /**
  * 🔥 CHUNK RENDERER FLAG

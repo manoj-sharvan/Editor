@@ -1876,6 +1876,19 @@ class EditorWorker {
 
                 self.postMessage({ type: 'SELECT_ENTITY', payload: { type: hit.type, id: hit.id } });
 
+                // Trigger floating toolbar with cursor position
+                if (hit.type !== 'vertex') {
+                    self.postMessage({
+                        type: 'SHOW_FLOATING_TOOLBAR',
+                        payload: {
+                            entityType: hit.type,
+                            entityId: hit.id,
+                            screenX: e.clientX,
+                            screenY: e.clientY,
+                        }
+                    });
+                }
+
                 // ── Optimistic local highlight — no round-trip needed ──────────────────
                 const toRedrawVerts = new Set<string>();
                 const toRedrawWalls = new Set<string>();

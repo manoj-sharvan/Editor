@@ -34,25 +34,39 @@ interface SceneStore {
     updateWall: (id: string, updates: Partial<Line>) => void;
     changeWallAlignment: (id: string, alignment: 'center' | 'left' | 'right') => void;
     deleteWall: (id: string) => void;
+    splitWall: (id: string) => void;
+    toggleWallVisibility: (id: string) => void;
 
     addArea: (vertexIds: string[], type: Area['properties']['type'], label?: string) => void;
     updateArea: (id: string, updates: Partial<Area>) => void;
     deleteArea: (id: string) => void;
+    copyArea: (id: string) => void;
     recomputeAreas: () => void;
 
     addExternalArea: (vertexIds: string[], properties?: Partial<ExternalArea['properties']>) => void;
     updateExternalArea: (id: string, updates: Partial<ExternalArea>) => void;
     deleteExternalArea: (id: string) => void;
     moveExternalArea: (id: string, dx: number, dy: number) => void;
+    copyExternalArea: (id: string) => void;
+    lockExternalArea: (id: string) => void;
 
     addHole: (wallId: string, hole: Omit<Hole, 'id'>) => void;
     updateHole: (id: string, updates: Partial<Hole>) => void;
     deleteHole: (wallId: string, holeId: string) => void;
+    copyHole: (id: string) => void;
+    flipHoleHorizontal: (id: string) => void;
+    flipHoleVertical: (id: string) => void;
+    centerHole: (id: string) => void;
 
     addItem: (item: Omit<Item, 'id'>) => void;
     updateItem: (id: string, updates: Partial<Item>) => void;
     deleteItem: (id: string) => void;
     updateMaterialOverride: (itemId: string, meshName: string, config: Partial<MaterialConfig>) => void;
+    copyItem: (id: string) => void;
+    mirrorItem: (id: string) => void;
+    flipItemHorizontal: (id: string) => void;
+    flipItemVertical: (id: string) => void;
+    lockItem: (id: string) => void;
 
     moveVertex: (id: string, x: number, y: number, silent?: boolean) => void;
     moveVertices: (moves: Array<{ id: string; x: number; y: number }>, silent?: boolean) => void;
@@ -205,26 +219,72 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     updateWall: (id, updates) => get().mutate((f) => wallEngine.updateWall(f, id, updates)),
     changeWallAlignment: (id, alignment) => get().mutate((f) => wallEngine.changeAlignment(f, id, alignment)),
     deleteWall: (id) => get().mutate((f) => wallEngine.deleteWall(f, id)),
+    splitWall: (id) => get().mutate((f) => wallEngine.splitWall(f, id)),
+    toggleWallVisibility: (id) => get().mutate((f) => {
+        const wall = f.lines[id];
+        if (wall) wallEngine.updateWall(f, id, { visible: !wall.visible });
+    }),
 
     addArea: (vids, type, label) => get().mutate((f) => areaEngine.addArea(f, vids, type, label)),
     updateArea: (id, updates) => get().mutate((f) => areaEngine.updateArea(f, id, updates)),
     deleteArea: (id) => get().mutate((f) => areaEngine.deleteArea(f, id)),
+    copyArea: (id) => get().mutate((f) => areaEngine.copyArea(f, id)),
     recomputeAreas: () => get().mutate((f) => areaEngine.recomputeAreas(f), false),
 
     addExternalArea: (vids, props) => get().mutate((f) => areaEngine.addExternalArea(f, vids, props)),
     updateExternalArea: (id, updates) => get().mutate((f) => areaEngine.updateExternalArea(f, id, updates)),
     deleteExternalArea: (id) => get().mutate((f) => areaEngine.deleteExternalArea(f, id)),
     moveExternalArea: (id, dx, dy) => get().mutate((f) => areaEngine.moveExternalArea(f, id, dx, dy)),
+    copyExternalArea: (id) => get().mutate((f) => areaEngine.copyExternalArea(f, id)),
+    lockExternalArea: (id) => get().mutate((f) => {
+        if (!f.externalAreas) return;
+        const area = f.externalAreas[id];
+        if (area) areaEngine.updateExternalArea(f, id, { isLock: !area.isLock });
+    }),
 
     addHole: (wid, hole) => get().mutate((f) => holeEngine.addHole(f, wid, hole)),
     updateHole: (id, updates) => get().mutate((f) => holeEngine.updateHole(f, id, updates)),
     deleteHole: (wid, hid) => get().mutate((f) => holeEngine.deleteHole(f, wid, hid)),
+    copyHole: (id) => get().mutate((f) => holeEngine.copyHole(f, id)),
+    flipHoleHorizontal: (id) => get().mutate((f) => {
+        const hole = f.holes[id];
+        if (hole) holeEngine.updateHole(f, id, { flipX: !hole.flipX });
+    }),
+    flipHoleVertical: (id) => get().mutate((f) => {
+        const hole = f.holes[id];
+        if (hole) holeEngine.updateHole(f, id, { flipZ: !hole.flipZ });
+    }),
+    centerHole: (id) => get().mutate((f) => {
+        const hole = f.holes[id];
+        if (!hole) return;
+        const wall = f.lines[hole.line];
+        if (!wall) return;
+        const va = f.vertices[wall.vertices[0]];
+        const vb = f.vertices[wall.vertices[1]];
+        if (!va || !vb) return;
+        const wallLen = Math.sqrt((vb.x - va.x) ** 2 + (vb.y - va.y) ** 2);
+        holeEngine.updateHole(f, id, { offset: wallLen / 2 });
+    }),
 
     addItem: (item) => get().mutate((f) => itemEngine.addItem(f, item)),
     updateItem: (id, updates) => get().mutate((f) => itemEngine.updateItem(f, id, updates)),
     deleteItem: (id) => get().mutate((f) => itemEngine.deleteItem(f, id)),
     updateMaterialOverride: (itemId, meshName, config) =>
         get().mutate((f) => itemEngine.updateMaterialOverride(f, itemId, meshName, config)),
+    copyItem: (id) => get().mutate((f) => itemEngine.copyItem(f, id)),
+    mirrorItem: (id) => get().mutate((f) => itemEngine.mirrorItem(f, id)),
+    flipItemHorizontal: (id) => get().mutate((f) => {
+        const item = f.items[id];
+        if (item) itemEngine.updateItem(f, id, { flipX: !item.flipX });
+    }),
+    flipItemVertical: (id) => get().mutate((f) => {
+        const item = f.items[id];
+        if (item) itemEngine.updateItem(f, id, { flipZ: !item.flipZ });
+    }),
+    lockItem: (id) => get().mutate((f) => {
+        const item = f.items[id];
+        if (item) itemEngine.updateItem(f, id, { isLock: !item.isLock });
+    }),
 
     moveVertex: (id, x, y, silent = false) => {
         if (silent) {
