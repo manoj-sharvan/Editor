@@ -260,10 +260,10 @@ export function updateDimensionLabel(
         // Using consistent sets ensures 'both' shows two distinct labels on opposite sides
         // of the wall — not duplicates stacked on the same side.
         if (lineVis === 'both' || lineVis === 'outline-only') {
-            drawDimensionLayer(set1, outerStart, outerEnd, outerDist, ddx, ddy, zoom, unit, 160 * -innerSign, dimensionLineColor, dimensionLabelColor, false);
+            drawDimensionLayer(set1, outerStart, outerEnd, outerDist, ddx, ddy, zoom, unit, 300 * -innerSign, dimensionLineColor, dimensionLabelColor, false);
         }
         if (lineVis === 'both' || lineVis === 'inline-only') {
-            drawDimensionLayer(set2, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 160 * innerSign, dimensionLineColor, dimensionLabelColor, false);
+            drawDimensionLayer(set2, innerStart, innerEnd, innerDist, ddx, ddy, zoom, unit, 300 * innerSign, dimensionLineColor, dimensionLabelColor, false);
         }
     }
 
@@ -325,7 +325,7 @@ export function updateDimensionLabel(
         // The normal vector (ddx, ddy) points left of the line's travel direction.
         // If it points toward the scene's center of mass, the 'outside' of the structure is on the right.
         const dot = vcx * ddx + vcy * ddy;
-        const offsetDist = dot > 0 ? -(rOff(wall) + 200) : (lOff(wall) + 200);
+        const offsetDist = dot > 0 ? -(rOff(wall) + 300) : (lOff(wall) + 300);
 
         // Fallback for lines without valid areas (no inner/outer logic), draw single outer label
         // drawDimensionLayer(set1, v0, v1, len, ddx, ddy, zoom, unit, halfThick + 200, dimensionLineColor, dimensionLabelColor, false);

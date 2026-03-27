@@ -91,6 +91,7 @@ export const Editor2D: React.FC = () => {
     const addItem = useSceneStore(s => s.addItem);
     const addExternalArea = useSceneStore(s => s.addExternalArea);
     const moveExternalArea = useSceneStore(s => s.moveExternalArea);
+    const viewMode = useUIStore(s => s.viewMode);
 
     // UI store - Granular subscriptions to prevent heavy re-renders
     const tool = useUIStore(s => s.tool);
@@ -218,7 +219,7 @@ export const Editor2D: React.FC = () => {
 
                 case 'COMMIT_HOLE':
                     addHole(data.payload.wallId, {
-                        ...data.payload, 
+                        ...data.payload,
                         line: data.payload.wallId,
                         flipX: false,
                         flipZ: false,
@@ -518,11 +519,11 @@ export const Editor2D: React.FC = () => {
         const handleDragOver = (e: DragEvent) => {
             e.preventDefault();
             if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-            
+
             // Emulate pointermove so worker draws ghost precisely under pointer
             const rect = canvas.getBoundingClientRect();
             workerRef.current?.postMessage({
-                type: 'DOM_EVENT', 
+                type: 'DOM_EVENT',
                 payload: {
                     type: 'pointermove',
                     clientX: e.clientX - rect.left,
@@ -542,7 +543,7 @@ export const Editor2D: React.FC = () => {
                 try {
                     const model = JSON.parse(data);
                     const rect = canvas.getBoundingClientRect();
-                    
+
                     workerRef.current?.postMessage({
                         type: 'DROP_ITEM',
                         payload: {
@@ -683,7 +684,7 @@ export const Editor2D: React.FC = () => {
                 />
             )}
             {/* <ZoomControls2D /> */}
-            <CameraOverlay2D />
+            {viewMode === '3d' && <CameraOverlay2D />}
         </div>
     );
 };

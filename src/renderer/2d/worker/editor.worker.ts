@@ -414,30 +414,39 @@ class EditorWorker {
         });
 
         this.rootC = new Container();
+        this.rootC.sortableChildren = true;
         this.app.stage.addChild(this.rootC);
 
         this.gridGfx = new Graphics();
+        this.gridGfx.zIndex = 0;
         this.rootC.addChild(this.gridGfx);
 
         this.externalAreasC = new Container();
+        this.externalAreasC.zIndex = 1;
         this.rootC.addChild(this.externalAreasC);
 
         this.areasC = new Container();
+        this.areasC.zIndex = 2;
         this.rootC.addChild(this.areasC);
 
         this.itemsC = new Container();
+        this.itemsC.zIndex = 3;
         this.rootC.addChild(this.itemsC);
 
         this.wallsC = new Container();
+        this.wallsC.zIndex = 4;
         this.rootC.addChild(this.wallsC);
 
         this.dimLabelsC = new Container();
+        this.dimLabelsC.zIndex = 5;
         this.rootC.addChild(this.dimLabelsC);
 
         this.overlayGfx = new Graphics();
+        this.overlayGfx.zIndex = 6;
         this.rootC.addChild(this.overlayGfx);
 
         this.vertsC = new Container();
+        this.vertsC.zIndex = 7;
         this.rootC.addChild(this.vertsC);
 
         this.pixiReady = true;
@@ -890,12 +899,13 @@ class EditorWorker {
         if (!this.pixiReady) return;
 
         if (e.type === 'keydown' || e.type === 'keyup') {
-            // When Shift is pressed during an active drawing session, permanently
-            // suppress the "Press shift key" ortho tooltip for this session.
+            // When Shift is pressed while wall or external_area tool is active,
+            // permanently suppress the ortho tooltip for the rest of this session.
             if (e.type === 'keydown' && e.shiftKey) {
-                const isWallDrawing = this.ui.tool === 'wall' && this.drawStartId !== undefined;
-                const isEADrawing  = this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0;
-                if (isWallDrawing || isEADrawing) {
+                const isWallTool = this.ui.tool === 'wall';
+                const isEATool  = this.ui.tool === 'external_area';
+                if (isWallTool || isEATool) {
+                    // Set flag BEFORE re-evaluating pointer so the tooltip is hidden immediately
                     this._orthoShiftUsedOnce = true;
                 }
             }
@@ -905,6 +915,11 @@ class EditorWorker {
                 this.handleEvent(this.lastPointerEvent);
             }
             return;
+        }
+
+        // Belt-and-suspenders: also detect Shift held during any pointer event while drawing
+        if (e.shiftKey && (this.ui.tool === 'wall' || this.ui.tool === 'external_area')) {
+            this._orthoShiftUsedOnce = true;
         }
 
         if (e.type === 'pointermove' || e.type === 'pointerdown' || e.type === 'pointerup') {
@@ -2736,10 +2751,11 @@ class EditorWorker {
         for (let i = 1; i < verts.length; i++) entry.gfx.lineTo(verts[i].x, verts[i].y);
         entry.gfx.closePath();
         entry.gfx.fill({ color, alpha: isSelected ? 0.55 : 0.4 });
-        entry.gfx.stroke({ color: isSelected ? 0x4CAF50 : 0x6A7A3A, width: (isSelected ? 3 : 2) / z });
+        entry.gfx.stroke({ color: isSelected ? 0x4CAF50 : 0x5F8A8B, width: (isSelected ? 3 : 1.5) / z });
         // Corner dots
         for (const v of verts) {
-            entry.gfx.circle(v.x, v.y, 5 / z).fill({ color: isSelected ? 0x4CAF50 : 0x8B9A46 });
+            entry.gfx.circle(v.x, v.y, 4 / z).fill({ color: isSelected ? 0x4CAF50 : 0xFFFFFF });
+            entry.gfx.circle(v.x, v.y, 4 / z).stroke({ color: isSelected ? 0x4CAF50 : 0x666666, width: 1.5 / z });
         }
 
         // ── Edge dimension labels (offset outward with leader lines) ──
@@ -2811,8 +2827,8 @@ class EditorWorker {
             const midDimX = (dim1X + dim2X) / 2;
             const midDimY = (dim1Y + dim2Y) / 2;
             
-            dimGfx.moveTo(dim1X, dim1Y).lineTo(midDimX - gapX, midDimY - gapY).stroke({ color: 0x333333, width: 1.2 / z, alpha: 0.9 });
-            dimGfx.moveTo(midDimX + gapX, midDimY + gapY).lineTo(dim2X, dim2Y).stroke({ color: 0x333333, width: 1.2 / z, alpha: 0.9 });
+            dimGfx.moveTo(dim1X, dim1Y).lineTo(midDimX - gapX, midDimY - gapY).stroke({ color: 0x999999, width: 1.2 / z, alpha: 0.9 });
+            dimGfx.moveTo(midDimX + gapX, midDimY + gapY).lineTo(dim2X, dim2Y).stroke({ color: 0x999999, width: 1.2 / z, alpha: 0.9 });
         }
 
         // ── Center label: name + area value ──
@@ -2881,7 +2897,7 @@ class EditorWorker {
                 text: dimLabel,
                 style: new TextStyle({
                     fontSize: 11 / z,
-                    fill: 0x333333,
+                    fill: 0x999999,
                     fontFamily: 'Inter, sans-serif',
                     align: 'center',
                 }),
@@ -3199,26 +3215,17 @@ class EditorWorker {
                           : anchors.refEnd;
 
                 const z = this.ui.zoom;
-                const dashLen = 8 / z, gapLen = 5 / z;
                 const dx = ptB.x - ptA.x, dy = ptB.y - ptA.y;
                 const total = Math.hypot(dx, dy);
+
                 if (total > 1) {
-                    const ux = dx / total, uy = dy / total;
-                    let drawn = 0, isLine = true;
-                    this.overlayGfx.beginPath();
-                    while (drawn < total) {
-                        const segLen = Math.min(isLine ? dashLen : gapLen, total - drawn);
-                        const x0 = ptA.x + ux * drawn,      y0 = ptA.y + uy * drawn;
-                        const x1 = ptA.x + ux * (drawn + segLen), y1 = ptA.y + uy * (drawn + segLen);
-                        if (isLine) { this.overlayGfx.moveTo(x0, y0); this.overlayGfx.lineTo(x1, y1); }
-                        drawn += segLen;
-                        isLine = !isLine;
-                    }
-                    this.overlayGfx.stroke({ color: 0xffd700, width: 1.5 / z, alpha: 0.9 });
+                    this.overlayGfx.moveTo(ptA.x, ptA.y);
+                    this.overlayGfx.lineTo(ptB.x, ptB.y);
+                    this.overlayGfx.stroke({ color: 0x00d4ff, width: 1.5 / z, alpha: 0.9 });
                     // Anchor squares
                     const sq = 5 / z;
-                    this.overlayGfx.rect(ptA.x - sq / 2, ptA.y - sq / 2, sq, sq).fill({ color: 0xffd700 });
-                    this.overlayGfx.rect(ptB.x - sq / 2, ptB.y - sq / 2, sq, sq).fill({ color: 0xffd700 });
+                    this.overlayGfx.rect(ptA.x - sq / 2, ptA.y - sq / 2, sq, sq).fill({ color: 0x00d4ff });
+                    this.overlayGfx.rect(ptB.x - sq / 2, ptB.y - sq / 2, sq, sq).fill({ color: 0x00d4ff });
                 }
             }
         }
@@ -3675,83 +3682,86 @@ class EditorWorker {
                 const ALIGN_THRESHOLD = 80 / z; // scene-space threshold (≈80px at zoom 1)
                 const mx = this.mouse.x;
                 const my = this.mouse.y;
-                // Viewport bounds in scene space (to know how far to extend the lines)
+                // Viewport bounds in scene space
                 const viewW = this.app.renderer.width / z;
                 const viewH = this.app.renderer.height / z;
-                const viewLeft = -this.ui.panX / z;
-                const viewTop  = -this.ui.panY / z;
+                const viewLeft   = -this.ui.panX / z;
+                const viewTop    = -this.ui.panY / z;
                 const viewRight  = viewLeft + viewW;
                 const viewBottom = viewTop  + viewH;
 
                 const allVerts = [
                     ...(Object.values(this.activeLayer.vertices) as any[]),
-                    // Also include the already-placed points of the current drawing
-                    // so guides fire from the polygon's own vertices too
                     ...this.externalAreaPoints.map((p, i) => ({ id: `__ea_draft_${i}`, x: p.x, y: p.y }))
                 ];
+
+                // ── Pick at most ONE vertex per axis (the closest one within threshold) ──
+                let vertSnap:  { v: any; dx: number } | null = null; // drives vertical guide (same x)
+                let horizSnap: { v: any; dy: number } | null = null; // drives horizontal guide (same y)
+
                 for (const v of allVerts) {
                     const dxToV = Math.abs(mx - v.x);
                     const dyToV = Math.abs(my - v.y);
                     const distToV = Math.hypot(dxToV, dyToV);
-                    // Don't show guide line if cursor is exactly at the vertex (it would snap)
                     if (distToV < 5 / z) continue;
 
-                    // ── Vertical alignment: cursor is near horizontally to the vertex ──
+                    // Vertical guide candidate: cursor horizontally close to vertex
                     if (dxToV < ALIGN_THRESHOLD && dyToV > 5 / z) {
-                        // Draw a dashed vertical line at x = v.x across the full viewport
-                        const dashLen = 6 / z;
-                        const gapLen = 4 / z;
-                        let yy = viewTop;
-                        while (yy < viewBottom) {
-                            if (yy + dashLen > viewBottom) {
-                                this.overlayGfx.moveTo(v.x, yy).lineTo(v.x, Math.min(yy + dashLen, viewBottom));
-                            } else {
-                                this.overlayGfx.moveTo(v.x, yy).lineTo(v.x, yy + dashLen);
-                            }
-                            yy += dashLen + gapLen;
+                        if (!vertSnap || dxToV < vertSnap.dx) {
+                            vertSnap = { v, dx: dxToV };
                         }
-                        this.overlayGfx.stroke({ color: 0x14B8A6, width: 1 / z, alpha: 0.7 });
-                        // Small circle on the source vertex
-                        this.overlayGfx.circle(v.x, v.y, 5 / z).stroke({ color: 0x14B8A6, width: 1.5 / z });
-                        // Distance label (vertical distance)
-                        const distLabel = formatDimension(Math.abs(my - v.y), this.ui.unit as any);
-                        const txt = this.getOverlayText({ text: distLabel, targetSize: 11 / z, fill: 0xffffff, fontFamily: 'Nunito, sans-serif' });
-                        txt.rotation = -Math.PI / 2;
-                        const lx = v.x - 16 / z;
-                        const ly = (my + v.y) / 2;
-                        txt.position.set(lx, ly);
-                        const tw = (txt.height || 14 / z) + 8 / z;
-                        const th = (txt.width || 30 / z) + 4 / z;
-                        this.overlayGfx.roundRect(lx - tw / 2, ly - th / 2, tw, th, 3 / z).fill({ color: 0x0f766e, alpha: 0.9 });
                     }
-
-                    // ── Horizontal alignment: cursor is near vertically to the vertex ──
+                    // Horizontal guide candidate: cursor vertically close to vertex
                     if (dyToV < ALIGN_THRESHOLD && dxToV > 5 / z) {
-                        // Draw a dashed horizontal line at y = v.y across the full viewport
-                        const dashLen = 6 / z;
-                        const gapLen = 4 / z;
-                        let xx = viewLeft;
-                        while (xx < viewRight) {
-                            if (xx + dashLen > viewRight) {
-                                this.overlayGfx.moveTo(xx, v.y).lineTo(Math.min(xx + dashLen, viewRight), v.y);
-                            } else {
-                                this.overlayGfx.moveTo(xx, v.y).lineTo(xx + dashLen, v.y);
-                            }
-                            xx += dashLen + gapLen;
+                        if (!horizSnap || dyToV < horizSnap.dy) {
+                            horizSnap = { v, dy: dyToV };
                         }
-                        this.overlayGfx.stroke({ color: 0x14B8A6, width: 1 / z, alpha: 0.7 });
-                        // Small circle on the source vertex
-                        this.overlayGfx.circle(v.x, v.y, 5 / z).stroke({ color: 0x14B8A6, width: 1.5 / z });
-                        // Distance label (horizontal distance)
-                        const distLabel = formatDimension(Math.abs(mx - v.x), this.ui.unit as any);
-                        const txt = this.getOverlayText({ text: distLabel, targetSize: 11 / z, fill: 0xffffff, fontFamily: 'Nunito, sans-serif' });
-                        const lx = (mx + v.x) / 2;
-                        const ly = v.y - 16 / z;
-                        txt.position.set(lx, ly);
-                        const tw = (txt.width || 30 / z) + 8 / z;
-                        const th = (txt.height || 14 / z) + 4 / z;
-                        this.overlayGfx.roundRect(lx - tw / 2, ly - th / 2, tw, th, 3 / z).fill({ color: 0x0f766e, alpha: 0.9 });
                     }
+                }
+
+                // ── Draw vertical guide (one line, at most) ──
+                if (vertSnap) {
+                    const v = vertSnap.v;
+                    const dashLen = 6 / z;
+                    const gapLen  = 4 / z;
+                    let yy = viewTop;
+                    while (yy < viewBottom) {
+                        this.overlayGfx.moveTo(v.x, yy).lineTo(v.x, Math.min(yy + dashLen, viewBottom));
+                        yy += dashLen + gapLen;
+                    }
+                    this.overlayGfx.stroke({ color: 0x14B8A6, width: 1 / z, alpha: 0.7 });
+                    this.overlayGfx.circle(v.x, v.y, 5 / z).stroke({ color: 0x14B8A6, width: 1.5 / z });
+                    const distLabel = formatDimension(Math.abs(my - v.y), this.ui.unit as any);
+                    const txt = this.getOverlayText({ text: distLabel, targetSize: 11 / z, fill: 0xffffff, fontFamily: 'Nunito, sans-serif' });
+                    txt.rotation = -Math.PI / 2;
+                    const lx = v.x - 16 / z;
+                    const ly = (my + v.y) / 2;
+                    txt.position.set(lx, ly);
+                    const tw = (txt.height || 14 / z) + 8 / z;
+                    const th = (txt.width  || 30 / z) + 4 / z;
+                    this.overlayGfx.roundRect(lx - tw / 2, ly - th / 2, tw, th, 3 / z).fill({ color: 0x0f766e, alpha: 0.9 });
+                }
+
+                // ── Draw horizontal guide (one line, at most) ──
+                if (horizSnap) {
+                    const v = horizSnap.v;
+                    const dashLen = 6 / z;
+                    const gapLen  = 4 / z;
+                    let xx = viewLeft;
+                    while (xx < viewRight) {
+                        this.overlayGfx.moveTo(xx, v.y).lineTo(Math.min(xx + dashLen, viewRight), v.y);
+                        xx += dashLen + gapLen;
+                    }
+                    this.overlayGfx.stroke({ color: 0x14B8A6, width: 1 / z, alpha: 0.7 });
+                    this.overlayGfx.circle(v.x, v.y, 5 / z).stroke({ color: 0x14B8A6, width: 1.5 / z });
+                    const distLabel = formatDimension(Math.abs(mx - v.x), this.ui.unit as any);
+                    const txt = this.getOverlayText({ text: distLabel, targetSize: 11 / z, fill: 0xffffff, fontFamily: 'Nunito, sans-serif' });
+                    const lx = (mx + v.x) / 2;
+                    const ly = v.y - 16 / z;
+                    txt.position.set(lx, ly);
+                    const tw = (txt.width  || 30 / z) + 8 / z;
+                    const th = (txt.height || 14 / z) + 4 / z;
+                    this.overlayGfx.roundRect(lx - tw / 2, ly - th / 2, tw, th, 3 / z).fill({ color: 0x0f766e, alpha: 0.9 });
                 }
             }
             // End alignment crosshair guides
