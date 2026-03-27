@@ -375,6 +375,10 @@ class EditorWorker {
     // External Area draw state
     private externalAreaPoints: Array<{x: number; y: number; id?: string}> = [];
 
+    // Ortho tooltip suppression — once the user presses Shift during a drawing session,
+    // hide the "Press shift key" tooltip for the rest of that session.
+    private _orthoShiftUsedOnce = false;
+
     // ── Spatial index — persistent, incrementally updated on each PATCH_FLOOR ─
     private spatialIdx = new WorkerSpatialIndex();
 
@@ -695,6 +699,10 @@ class EditorWorker {
         this.drawStartY = y;
         // Starting a new chain clears the "just cancelled" armed state
         if (id !== undefined) this.justCancelledChain = false;
+        // Reset ortho-tooltip suppression for the new/cleared drawing session
+        if (id === undefined) {
+            this._orthoShiftUsedOnce = false;
+        }
 
         // When the chain ends (room completed or cancelled), clear the stale
         // snappedVertexId so the closing vertex is no longer drawn as a snap target
@@ -882,6 +890,15 @@ class EditorWorker {
         if (!this.pixiReady) return;
 
         if (e.type === 'keydown' || e.type === 'keyup') {
+            // When Shift is pressed during an active drawing session, permanently
+            // suppress the "Press shift key" ortho tooltip for this session.
+            if (e.type === 'keydown' && e.shiftKey) {
+                const isWallDrawing = this.ui.tool === 'wall' && this.drawStartId !== undefined;
+                const isEADrawing  = this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0;
+                if (isWallDrawing || isEADrawing) {
+                    this._orthoShiftUsedOnce = true;
+                }
+            }
             if (this.lastPointerEvent) {
                 // Instantly re-evaluate the last pointer position with the new modifier key state
                 this.lastPointerEvent.shiftKey = e.shiftKey;
@@ -1712,6 +1729,7 @@ class EditorWorker {
         } else if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) {
             // Cancel in-progress external area drawing
             this.externalAreaPoints = [];
+            this._orthoShiftUsedOnce = false;
             self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
             this.renderOverlay();
             self.postMessage({ type: 'CANCEL_DRAW' });
@@ -3206,6 +3224,30 @@ class EditorWorker {
         }
 
 
+        // ── Pre-draw tooltip: wall tool active, no drawing started yet ──
+        if (this.ui.tool === 'wall' && this.drawStartId === undefined) {
+            const z = this.ui.zoom;
+            const tipText = 'Click left to Start Draw( Esc or Right click to End)';
+            const tipTxt = this.getOverlayText({
+                text: tipText,
+                targetSize: 11 / z,
+                fill: 0xffffff,
+                fontFamily: 'Nunito, sans-serif',
+                fontWeight: 'bold',
+            });
+            const padX = 8 / z;
+            const padY = 5 / z;
+            const tw = tipTxt.width + padX * 2;
+            const th = tipTxt.height + padY * 2;
+            const tx = this.mouse.x + 20 / z + tw / 2;
+            const ty = this.mouse.y + 30 / z + th / 2;
+            tipTxt.position.set(tx, ty);
+            this.overlayGfx
+                .roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / z)
+                .fill({ color: 0x1a1a2e, alpha: 0.92 })
+                .stroke({ color: 0x4A90E2, width: 1 / z, alpha: 0.8 });
+        }
+
         // Live wall preview line (pure local — zero round-trips)
         if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {
             let sx = this.drawStartX;
@@ -3255,8 +3297,8 @@ class EditorWorker {
                     // Live dimension label is now handled by DrawingDimensionInput over HTML.
                 }
 
-                // Ortho Drawing Tooltip
-                if (!this.lastPointerEvent?.shiftKey) {
+                // Ortho Drawing Tooltip — hide once Shift has been used this session
+                if (!this._orthoShiftUsedOnce) {
                     const tooltipText = "Press shift key to enable Orthodrawing";
                     const tooltipDims = this.getOverlayText({
                         text: tooltipText,
@@ -3596,6 +3638,30 @@ class EditorWorker {
             }
         }
 
+        // ── Pre-draw tooltip: external_area tool active, no points placed yet ──
+        if (this.ui.tool === 'external_area' && this.externalAreaPoints.length === 0) {
+            const z = this.ui.zoom;
+            const tipText = 'Click left to Start Draw( Esc or Right click to End)';
+            const tipTxt = this.getOverlayText({
+                text: tipText,
+                targetSize: 11 / z,
+                fill: 0xffffff,
+                fontFamily: 'Nunito, sans-serif',
+                fontWeight: 'bold',
+            });
+            const padX = 8 / z;
+            const padY = 5 / z;
+            const tw = tipTxt.width + padX * 2;
+            const th = tipTxt.height + padY * 2;
+            const tx = this.mouse.x + 20 / z + tw / 2;
+            const ty = this.mouse.y + 30 / z + th / 2;
+            tipTxt.position.set(tx, ty);
+            this.overlayGfx
+                .roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / z)
+                .fill({ color: 0x1a1a2e, alpha: 0.92 })
+                .stroke({ color: 0x4A90E2, width: 1 / z, alpha: 0.8 });
+        }
+
         // External Area drawing preview (in-progress polygon)
         if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) {
             const pts = this.externalAreaPoints;
@@ -3733,8 +3799,8 @@ class EditorWorker {
                 });
             }
 
-            // Ortho Drawing Tooltip for External Areas
-            if (!this.lastPointerEvent?.shiftKey) {
+            // Ortho Drawing Tooltip for External Areas — hide once Shift has been used this session
+            if (!this._orthoShiftUsedOnce) {
                 const tooltipText = "Press shift key to enable Orthodrawing";
                 const tooltipDims = this.getOverlayText({
                     text: tooltipText,
