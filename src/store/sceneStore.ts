@@ -237,8 +237,8 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         } else {
             get().mutate((f) => {
                 if (f.vertices[id]) {
-                    f.vertices[id].x = x;
-                    f.vertices[id].y = y;
+                    // Replace the object (not mutate) so computeFloorDelta sees a new reference
+                    f.vertices[id] = { ...f.vertices[id], x, y };
                 }
             });
         }
@@ -257,8 +257,8 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             get().mutate((f) => {
                 for (const m of moves) {
                     if (f.vertices[m.id]) {
-                        f.vertices[m.id].x = m.x;
-                        f.vertices[m.id].y = m.y;
+                        // Replace the object (not mutate) so computeFloorDelta sees a new reference
+                        f.vertices[m.id] = { ...f.vertices[m.id], x: m.x, y: m.y };
                     }
                 }
             });

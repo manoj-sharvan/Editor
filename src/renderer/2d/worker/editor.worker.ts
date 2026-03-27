@@ -1631,7 +1631,7 @@ class EditorWorker {
         }
 
         self.postMessage({
-            type: 'COMMIT_LINE_MOVE', // leverages Editor2D message mapping perfectly
+            type: 'COMMIT_LINE_MOVE',
             payload: { vertexMoves: moves, done: true }
         });
     }
@@ -2499,6 +2499,16 @@ class EditorWorker {
         Object.keys((patch as any).externalAreas ?? {}).forEach(id => this.redrawExternalArea(id));
         (patch.removed as any)?.externalAreas?.forEach((id: string) => this.destroyExternalArea(id));
 
+        // When vertices move, redraw external areas whose polygons reference those vertices
+        if (patch.vertices) {
+            const changedVertIds = new Set(Object.keys(patch.vertices));
+            for (const [eaId, ea] of Object.entries<any>(this.activeLayer.externalAreas || {})) {
+                if (ea.vertices?.some((vid: string) => changedVertIds.has(vid))) {
+                    this.redrawExternalArea(eaId);
+                }
+            }
+        }
+
         // Redraw walls that used to belong to removed areas so their isInSelectedArea
         // flag is re-evaluated (now false, since the area no longer exists in activeLayer)
         // and the green selection highlight is cleared.
@@ -2770,7 +2780,21 @@ class EditorWorker {
                     draw = !draw;
                 }
             }
-            dimGfx.moveTo(dim1X, dim1Y).lineTo(dim2X, dim2Y).stroke({ color: 0x333333, width: 1.2 / z, alpha: 0.9 });
+
+            // Dimension line with gap for label to prevent overlap
+            const dimLabel = formatDimension(distance, this.ui.unit as any);
+            const textWidth = dimLabel.length * 5.5 / z; // rough estimate for font size 11
+            const halfGap = (textWidth + 8 / z) / 2;
+            const lnx = dx / distance;
+            const lny = dy / distance;
+            const gapX = lnx * halfGap;
+            const gapY = lny * halfGap;
+            
+            const midDimX = (dim1X + dim2X) / 2;
+            const midDimY = (dim1Y + dim2Y) / 2;
+            
+            dimGfx.moveTo(dim1X, dim1Y).lineTo(midDimX - gapX, midDimY - gapY).stroke({ color: 0x333333, width: 1.2 / z, alpha: 0.9 });
+            dimGfx.moveTo(midDimX + gapX, midDimY + gapY).lineTo(dim2X, dim2Y).stroke({ color: 0x333333, width: 1.2 / z, alpha: 0.9 });
         }
 
         // ── Center label: name + area value ──
