@@ -68,16 +68,26 @@ export const DimensionEditOverlay: React.FC<DimensionEditOverlayProps> = ({
     );
 
     return (
-        <div
-            style={{
-                position: 'absolute',
-                left: screenX, top: screenY,
-                transform: 'translate(-50%, -120%)',
-                zIndex: 5000, pointerEvents: 'auto',
-            }}
-            onMouseDown={e => e.stopPropagation()}
-            onClick={e => e.stopPropagation()}
-        >
+        <>
+            {/* Full-screen backdrop — click anywhere outside popup to close */}
+            <div
+                style={{
+                    position: 'fixed',
+                    inset: 0,
+                    zIndex: 4999,
+                }}
+                onMouseDown={(e) => { e.stopPropagation(); onCancel(); }}
+            />
+            <div
+                style={{
+                    position: 'absolute',
+                    left: screenX, top: screenY,
+                    transform: 'translate(-50%, -120%)',
+                    zIndex: 5000, pointerEvents: 'auto',
+                }}
+                onMouseDown={e => e.stopPropagation()}
+                onClick={e => e.stopPropagation()}
+            >
             <div style={{
                 background: 'rgba(255,255,255,0.98)',
                 border: '1px solid #14B8A6',
@@ -139,5 +149,6 @@ export const DimensionEditOverlay: React.FC<DimensionEditOverlayProps> = ({
                 </div>
             </div>
         </div>
+        </>
     );
 };

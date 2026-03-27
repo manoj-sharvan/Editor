@@ -17,6 +17,7 @@ import { disposeGeometryWorker } from '../worker/SceneManager3D';
 
 import { Wall3D } from '../components/Wall3D';
 import { Area3D } from '../components/Area3D';
+import { ExternalArea3D } from '../components/ExternalArea3D';
 import { Player3D } from '../components/Player3D';
 import { GizmoHUD } from '../components/gizmoControls/GizmoHUD';
 import { Items3D } from '../components/Items3D';
@@ -168,7 +169,8 @@ const BgTransition: React.FC<{ dayColor: string; nightColor: string; lightingMod
 const MemoizedStaticGroup = React.memo<{
     wallIds: string[];
     areaIds: string[];
-}>(({ wallIds, areaIds }) => {
+    externalAreaIds: string[];
+}>(({ wallIds, areaIds, externalAreaIds }) => {
 
     // ⚡ Progressive Background Mounting:
     // Mounting 5,000 React-Three-Fiber nodes at once blocks the main thread for 15+ seconds.
@@ -178,13 +180,13 @@ const MemoizedStaticGroup = React.memo<{
     // Reset render limit if the scene changes drastically (e.g. loading a new project)
     // but don't reset for small edits where the lengths are roughly the same.
     useEffect(() => {
-        if (wallIds.length + areaIds.length < renderLimit) {
+        if (wallIds.length + areaIds.length + externalAreaIds.length < renderLimit) {
             setRenderLimit(50);
         }
-    }, [wallIds.length, areaIds.length]);
+    }, [wallIds.length, areaIds.length, externalAreaIds.length]);
 
     useEffect(() => {
-        const totalElements = wallIds.length + areaIds.length;
+        const totalElements = wallIds.length + areaIds.length + externalAreaIds.length;
         if (renderLimit < totalElements) {
             const timer = setTimeout(() => {
                 // Mount 25 more elements every 50ms in the background to ensure 60fps in the Main Thread Event Loop
@@ -192,17 +194,27 @@ const MemoizedStaticGroup = React.memo<{
             }, 50);
             return () => clearTimeout(timer);
         }
-    }, [renderLimit, wallIds.length, areaIds.length]);
+    }, [renderLimit, wallIds.length, areaIds.length, externalAreaIds.length]);
 
-    // Prioritize drawing areas first, then walls
-    const visibleAreas = areaIds.slice(0, renderLimit);
-    const visibleWalls = wallIds.slice(0, Math.max(0, renderLimit - areaIds.length));
+    // Prioritize drawing areas first, then external areas, then walls
+    let rem = renderLimit;
+    const visibleAreas = areaIds.slice(0, rem);
+    rem = Math.max(0, rem - visibleAreas.length);
+    const visibleExternalAreas = externalAreaIds.slice(0, rem);
+    rem = Math.max(0, rem - visibleExternalAreas.length);
+    const visibleWalls = wallIds.slice(0, rem);
 
     return (
         <group name="static">
             {visibleAreas.map((id) => (
                 <SceneErrorBoundary key={id} name={`Area-${id}`}>
                     <Area3D areaId={id} />
+                </SceneErrorBoundary>
+            ))}
+
+            {visibleExternalAreas.map((id) => (
+                <SceneErrorBoundary key={id} name={`ExternalArea-${id}`}>
+                    <ExternalArea3D areaId={id} />
                 </SceneErrorBoundary>
             ))}
 
@@ -220,6 +232,7 @@ export const Scene3D: React.FC = () => {
     // Only needed for legacy fallback renderer. SceneAdapter subscribes internally.
     const wallIds = useSceneStore(useShallow((s) => Object.keys(s.activeLayer.lines)));
     const areaIds = useSceneStore(useShallow((s) => Object.keys(s.activeLayer.areas)));
+    const externalAreaIds = useSceneStore(useShallow((s) => Object.keys(s.activeLayer.externalAreas)));
 
     // UI Selectors (Individual fields)
     const clearSelection = useUIStore((s) => s.clearSelection);
@@ -354,10 +367,15 @@ export const Scene3D: React.FC = () => {
                                 <Area3D areaId={id} />
                             </SceneErrorBoundary>
                         ))}
+                        {externalAreaIds.map((id) => (
+                            <SceneErrorBoundary key={id} name={`ExternalArea-${id}`}>
+                                <ExternalArea3D areaId={id} />
+                            </SceneErrorBoundary>
+                        ))}
                     </>
                 ) : (
                     // 🔙 LEGACY: One React component per wall (keep as rollback)
-                    <MemoizedStaticGroup wallIds={wallIds} areaIds={areaIds} />
+                    <MemoizedStaticGroup wallIds={wallIds} areaIds={areaIds} externalAreaIds={externalAreaIds} />
                 )}
 
                 <group name="dynamic">

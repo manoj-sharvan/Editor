@@ -6,7 +6,7 @@ import type { Hole } from './Hole';
 import type { ExternalArea } from './ExternalArea';
 import type { Structure } from './Structure';
 
-export type { Vertex, Line, Area, Item, Hole };
+export type { Vertex, Line, Area, Item, Hole, ExternalArea, Structure };
 
 export type Units = 'mm' | 'cm' | 'm' | 'ft' | 'in';
 
