@@ -6,6 +6,7 @@ export type WorkerMessageType =
     | 'DOM_EVENT'
     | 'PATCH_FLOOR'    // replaces STATE_SYNC — delta only
     | 'PATCH_UI'       // tool / zoom / pan / theme updates (separate from layer)
+    | 'PATCH_REFERENCE_FLOOR' // previous floor outline for reference rendering
     | 'RESIZE'
     | 'DRAW_START'
     | 'CANCEL_DRAW'
@@ -119,7 +120,21 @@ export interface PatchFloorPayload {
         holes?: string[];
         items?: string[];
     };
+    /** Previous floor's walls for grey reference outline rendering */
+    referenceFloor?: {
+        lines: Record<string, Line>;
+        vertices: Record<string, Vertex>;
+    } | null;
 }
+
+/**
+ * ReferenceFloorPayload: the previous floor's lines + vertices
+ * for grey outline reference rendering. null clears the reference.
+ */
+export type ReferenceFloorPayload = {
+    lines: Record<string, Line>;
+    vertices: Record<string, Vertex>;
+} | null;
 
 /**
  * PatchUIPayload: lightweight tool/settings update.

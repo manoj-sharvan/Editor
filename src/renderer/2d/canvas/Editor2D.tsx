@@ -140,6 +140,10 @@ export const Editor2D: React.FC = () => {
 
         // Send initial full layer state as a "patch" (first time, everything is new)
         const initialFloor = useSceneStore.getState().activeLayer;
+        const initState = useSceneStore.getState();
+        const initSorted = Object.values(initState.project.layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        const initActiveIdx = initSorted.findIndex(l => l.id === initState.project.selectedLayer);
+        const initPrevFloor = initActiveIdx > 0 ? initSorted[initActiveIdx - 1] : null;
         const initPatch: PatchFloorPayload = {
             lines: { ...initialFloor.lines },
             vertices: { ...initialFloor.vertices },
@@ -147,6 +151,7 @@ export const Editor2D: React.FC = () => {
             externalAreas: { ...initialFloor.externalAreas },
             holes: { ...initialFloor.holes },
             items: { ...initialFloor.items },
+            referenceFloor: initPrevFloor ? { lines: initPrevFloor.lines, vertices: initPrevFloor.vertices } : null,
         };
         worker.postMessage({ type: 'PATCH_FLOOR', payload: initPatch });
 
@@ -402,6 +407,7 @@ export const Editor2D: React.FC = () => {
         // We track the previous layer in a ref so we can compute a precise diff
         // without going through React's render cycle.
         const prevFloorRef = { current: useSceneStore.getState().activeLayer };
+        const prevSelectedRef = { current: useSceneStore.getState().project.selectedLayer };
 
         const unsubFloor = useSceneStore.subscribe((state) => {
             const newFloor: Layer = state.activeLayer;
@@ -411,7 +417,21 @@ export const Editor2D: React.FC = () => {
             const worker = workerRef.current;
             if (!worker) return;
             const patch = computeFloorDelta(prevFloor, newFloor);
-            if (patch) worker.postMessage({ type: 'PATCH_FLOOR', payload: patch });
+            if (!patch) return;
+
+            // When the selected layer changes, attach reference floor data to the patch
+            const newSelected = state.project.selectedLayer;
+            if (newSelected !== prevSelectedRef.current) {
+                prevSelectedRef.current = newSelected;
+                const sorted = Object.values(state.project.layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+                const activeIdx = sorted.findIndex(l => l.id === newSelected);
+                const prevLayer = activeIdx > 0 ? sorted[activeIdx - 1] : null;
+                patch.referenceFloor = prevLayer
+                    ? { lines: { ...prevLayer.lines }, vertices: { ...prevLayer.vertices } }
+                    : null;
+            }
+
+            worker.postMessage({ type: 'PATCH_FLOOR', payload: patch });
         });
         return () => unsubFloor();
     }, []);

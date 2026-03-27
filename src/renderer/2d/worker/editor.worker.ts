@@ -174,6 +174,7 @@ class EditorWorker {
     // Scene layers
     private rootC!: Container;
     private gridGfx!: Graphics;
+    private floorOutlineC!: Container;   // Reference outlines from previous floor
     private externalAreasC!: Container;
     private areasC!: Container;
     private itemsC!: Container;
@@ -184,6 +185,10 @@ class EditorWorker {
 
     // ── Local layer copy (worker-owned, updated via PATCH_FLOOR) ──────────
     private activeLayer: any = { lines: {}, vertices: {}, areas: {}, externalAreas: {}, holes: {}, items: {} };
+
+    // ── Reference floor (previous floor, rendered as grey outlines) ──────
+    private referenceLayer: { lines: Record<string, any>; vertices: Record<string, any> } | null = null;
+    private floorOutlineGfx!: Graphics; // Single graphics for all reference outlines
 
     // ── Joins are computed HERE, never on the main thread ─────────────────
     private activeJoins: Map<string, any> = new Map();
@@ -421,6 +426,13 @@ class EditorWorker {
         this.gridGfx.zIndex = 0;
         this.rootC.addChild(this.gridGfx);
 
+        this.floorOutlineC = new Container();
+        this.floorOutlineC.zIndex = 0.5;
+        this.rootC.addChild(this.floorOutlineC);
+
+        this.floorOutlineGfx = new Graphics();
+        this.floorOutlineC.addChild(this.floorOutlineGfx);
+
         this.externalAreasC = new Container();
         this.externalAreasC.zIndex = 1;
         this.rootC.addChild(this.externalAreasC);
@@ -527,13 +539,57 @@ class EditorWorker {
             this.markAdjacentWallsDirtyFromPatch(patch);
         }
 
+        // Handle reference floor data if present in the patch
+        if ('referenceFloor' in patch) {
+            this.referenceLayer = patch.referenceFloor ?? null;
+        }
+
         // If Pixi hasn't finished its async initialization, don't attempt to render yet.
         // The init() method will call renderAll() naturally when it finishes.
         if (!this.pixiReady) {
             return;
         }
 
+        // Redraw reference floor outlines if reference data changed
+        if ('referenceFloor' in patch) {
+            this.drawReferenceFloor();
+        }
+
         this.renderChangedEntities(patch);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // PATCH_REFERENCE_FLOOR — render previous floor as grey outlines
+    // ─────────────────────────────────────────────────────────────────────
+    public applyReferenceFloor(payload: any) {
+        this.referenceLayer = payload;
+        if (!this.pixiReady) return;
+        this.drawReferenceFloor();
+        this.app.render();
+    }
+
+    private drawReferenceFloor() {
+        if (!this.floorOutlineGfx) return;
+        this.floorOutlineGfx.clear();
+
+        if (!this.referenceLayer) return;
+
+        const { lines, vertices } = this.referenceLayer;
+        const STROKE_COLOR = 0xA0A6AD; // Light grey
+        // Zoom-independent width so outlines stay visible at any zoom level
+        const strokeWidth = 3 / (this.ui.zoom || 1);
+
+        for (const line of Object.values(lines) as any[]) {
+            if (!line.vertices || line.vertices.length < 2) continue;
+            const v0 = vertices[line.vertices[0]];
+            const v1 = vertices[line.vertices[1]];
+            if (!v0 || !v1) continue;
+
+            this.floorOutlineGfx
+                .moveTo(v0.x, v0.y)
+                .lineTo(v1.x, v1.y)
+                .stroke({ width: strokeWidth, color: STROKE_COLOR, alpha: 0.5 });
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -765,7 +821,11 @@ class EditorWorker {
     // Used for pan/zoom/tool changes where geometry hasn't changed.
     private renderFrame() {
         if (!this.pixiReady) return;
-        if (this.dirtyGrid) { this.drawGrid(); this.dirtyGrid = false; }
+        if (this.dirtyGrid) {
+            this.drawGrid();
+            this.drawReferenceFloor(); // Redraw reference outlines (stroke width is zoom-dependent)
+            this.dirtyGrid = false;
+        }
         // Re-render dimension labels when zoom changes, but DEBOUNCED:
         // During active scrolling, labels are hidden (cheap). They are fully
         // recomputed 150 ms after the last wheel tick — O(N) runs once, not 60×/sec.
@@ -2604,6 +2664,7 @@ class EditorWorker {
 
         this.drawGrid();
         this.dirtyGrid = false;
+        this.drawReferenceFloor();
 
         // Sync pool with full layer state
         this.syncWallPool();
@@ -3955,6 +4016,9 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
                 break;
             case 'PATCH_FLOOR':
                 editor.applyPatch(e.data.payload as PatchFloorPayload);
+                break;
+            case 'PATCH_REFERENCE_FLOOR':
+                editor.applyReferenceFloor(e.data.payload);
                 break;
             case 'PATCH_UI':
                 editor.applyUIpatch(e.data.payload as PatchUIPayload);

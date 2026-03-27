@@ -28,6 +28,11 @@ interface SceneStore {
 
     setActiveLayer: (id: string) => void;
     addLayer: (name?: string) => void;
+    deleteLayer: (id: string) => void;
+    duplicateLayer: (id: string) => void;
+    updateLayer: (id: string, updates: Partial<Pick<Layer, 'name' | 'altitude' | 'visible' | 'locked' | 'color' | 'opacity'>>) => void;
+    updateLayerOrder: (layerId: string, newOrder: number) => void;
+    toggleShowAllFloors: () => void;
 
     addWall: (startId: string, endId: string, opts?: Partial<Line>) => void;
     addWallSmart: (startId: string, endId: string, opts?: Partial<Line>) => void;
@@ -81,7 +86,7 @@ let adjacencyCache: { wallsRef: Record<string, Line>, map: Map<string, Record<st
 
 const createInitialFloor = (): Layer => ({
     id: uuid(),
-    name: 'Ground Layer',
+    name: 'Ground Floor',
     altitude: 0,
     visible: true,
     locked: false,
@@ -185,33 +190,204 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
 
     addLayer: (name) => {
         const id = uuid();
+        const layerCount = Object.keys(get().project.layers).length;
+
         const newFloor: Layer = {
             id,
-            name: name ?? `Layer ${Object.keys(get().project.layers).length + 1}`,
-            altitude: Object.keys(get().project.layers).length * 300,
+            name: name ?? `Floor ${layerCount + 1}`,
+            altitude: layerCount * 300,
             visible: true,
             locked: false,
-            color: '#ffd93d',
+            color: layerCount === 1 ? '#ffd93d' : layerCount === 2 ? '#ff6b6b' : '#a78bfa',
             vertices: {},
             lines: {},
             areas: {},
             items: {},
             holes: {},
-            order: 0,
+            order: layerCount,
             opacity: 1,
             externalAreas: {},
             structures: {},
         };
-        set((state) => {
-            const p = { ...state.project, layers: { ...state.project.layers, [id]: newFloor } };
+
+        set((s) => {
+            const p = { ...s.project, layers: { ...s.project.layers, [id]: newFloor } };
             p.selectedLayer = id;
             return {
                 project: p,
                 activeLayer: newFloor,
+                past: historyStore.push(s.past, s.project),
+                future: [],
+            };
+        });
+    },
+
+    deleteLayer: (id) => {
+        set((state) => {
+            const layerIds = Object.keys(state.project.layers);
+            if (layerIds.length <= 1) return state; // prevent deleting last layer
+
+            const nextLayers = { ...state.project.layers };
+            delete nextLayers[id];
+
+            // Reorder remaining layers sequentially and recalc altitudes
+            const sorted = Object.values(nextLayers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+            sorted.forEach((l, i) => {
+                nextLayers[l.id] = { ...l, order: i, altitude: i * 300 };
+            });
+
+            const nextSelected = id === state.project.selectedLayer
+                ? sorted[0].id
+                : state.project.selectedLayer;
+
+            const nextProject = { ...state.project, layers: nextLayers, selectedLayer: nextSelected };
+            return {
+                project: nextProject,
+                activeLayer: nextProject.layers[nextSelected],
                 past: historyStore.push(state.past, state.project),
                 future: [],
             };
         });
+    },
+
+    duplicateLayer: (id) => {
+        set((state) => {
+            const source = state.project.layers[id];
+            if (!source) return state;
+
+            const newId = uuid();
+            // Deep clone and remap all IDs
+            const cloned: Layer = JSON.parse(JSON.stringify(source));
+            cloned.id = newId;
+            cloned.name = `${source.name} Copy`;
+
+            const maxOrder = Math.max(...Object.values(state.project.layers).map(l => l.order ?? 0));
+            cloned.order = maxOrder + 1;
+            cloned.altitude = cloned.order * 300;
+
+            // Generate new IDs for all sub-entities to prevent collisions
+            const remapRecord = <T extends { id: string }>(rec: Record<string, T>): Record<string, T> => {
+                const result: Record<string, T> = {};
+                const idMap: Record<string, string> = {};
+                for (const [oldId, entity] of Object.entries(rec)) {
+                    const nid = uuid();
+                    idMap[oldId] = nid;
+                    result[nid] = { ...entity, id: nid };
+                }
+                return result;
+            };
+
+            cloned.vertices = remapRecord(cloned.vertices);
+            // Build vertex ID map for wall vertex references
+            const vertexIdMap: Record<string, string> = {};
+            const srcVertexIds = Object.keys(source.vertices);
+            const clonedVertexIds = Object.keys(cloned.vertices);
+            srcVertexIds.forEach((oldId, i) => { vertexIdMap[oldId] = clonedVertexIds[i]; });
+
+            // Remap lines with updated vertex references
+            const newLines: Record<string, Line> = {};
+            for (const [, line] of Object.entries(source.lines)) {
+                const nid = uuid();
+                newLines[nid] = {
+                    ...JSON.parse(JSON.stringify(line)),
+                    id: nid,
+                    vertices: line.vertices.map(v => vertexIdMap[v] || v),
+                };
+            }
+            cloned.lines = newLines;
+
+            // Build line ID map
+            const lineIdMap: Record<string, string> = {};
+            const srcLineIds = Object.keys(source.lines);
+            const clonedLineIds = Object.keys(cloned.lines);
+            srcLineIds.forEach((oldId, i) => { lineIdMap[oldId] = clonedLineIds[i]; });
+
+            // Remap holes with updated line references
+            const newHoles: Record<string, Hole> = {};
+            for (const [, hole] of Object.entries(source.holes)) {
+                const nid = uuid();
+                newHoles[nid] = {
+                    ...JSON.parse(JSON.stringify(hole)),
+                    id: nid,
+                    line: lineIdMap[hole.line] || hole.line,
+                };
+            }
+            cloned.holes = newHoles;
+
+            // Remap areas with updated vertex references
+            const newAreas: Record<string, Area> = {};
+            for (const [, area] of Object.entries(source.areas)) {
+                const nid = uuid();
+                newAreas[nid] = {
+                    ...JSON.parse(JSON.stringify(area)),
+                    id: nid,
+                    vertices: area.vertices.map(v => vertexIdMap[v] || v),
+                };
+            }
+            cloned.areas = newAreas;
+
+            cloned.items = remapRecord(cloned.items);
+
+            const nextProject = {
+                ...state.project,
+                layers: { ...state.project.layers, [newId]: cloned },
+                selectedLayer: newId,
+            };
+
+            return {
+                project: nextProject,
+                activeLayer: cloned,
+                past: historyStore.push(state.past, state.project),
+                future: [],
+            };
+        });
+    },
+
+    updateLayer: (id, updates) => {
+        set((state) => {
+            const layer = state.project.layers[id];
+            if (!layer) return state;
+            const updated = { ...layer, ...updates };
+            const nextLayers = { ...state.project.layers, [id]: updated };
+            const nextProject = { ...state.project, layers: nextLayers };
+            return {
+                project: nextProject,
+                activeLayer: id === state.project.selectedLayer ? updated : state.activeLayer,
+                past: historyStore.push(state.past, state.project),
+                future: [],
+            };
+        });
+    },
+
+    updateLayerOrder: (layerId, newOrder) => {
+        set((state) => {
+            const sorted = Object.values(state.project.layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+            const oldIndex = sorted.findIndex(l => l.id === layerId);
+            if (oldIndex === -1 || newOrder === oldIndex) return state;
+
+            const reordered = [...sorted];
+            const [moved] = reordered.splice(oldIndex, 1);
+            reordered.splice(newOrder, 0, moved);
+
+            const nextLayers: Record<string, Layer> = {};
+            reordered.forEach((l, i) => {
+                nextLayers[l.id] = { ...l, order: i, altitude: i * 300 };
+            });
+
+            const nextProject = { ...state.project, layers: nextLayers };
+            return {
+                project: nextProject,
+                activeLayer: nextProject.layers[state.project.selectedLayer],
+                past: historyStore.push(state.past, state.project),
+                future: [],
+            };
+        });
+    },
+
+    toggleShowAllFloors: () => {
+        set((state) => ({
+            project: { ...state.project, showAllFloors: !state.project.showAllFloors },
+        }));
     },
 
     addWall: (sid, eid, opts) => get().mutate((f) => wallEngine.addWall(f, sid, eid, opts)),

@@ -5,21 +5,13 @@ import { ZoomIn, ZoomOut, Eye, ChevronDown, Grid3x3, Layers } from 'lucide-react
 import { internalToDisplay, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import type { VisibilitySettings, PlacementMode } from '../../../store/uiStore';
 import { formatArea } from '../../../core/utils/units';
+import { FloorPlanManager } from '../floor-panel';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 const ACCENT = '#29B0A1';
 const ACCENT_BG = '#e6f7f5';
-const ACCENT_HOVER = 'rgba(41, 176, 161, 0.08)';
+// const ACCENT_HOVER = 'rgba(41, 176, 161, 0.08)';
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-const getFloorDisplayName = (name: string): string => {
-    if (name.includes('Ground')) return 'GF';
-    if (name.includes('First')) return '1F';
-    if (name.includes('Second')) return '2F';
-    if (name.includes('Third')) return '3F';
-    const match = name.match(/(\d+)/);
-    if (match) return `${match[1]}F`;
-    return name.substring(0, 2).toUpperCase();
-};
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
 const pillStyle: React.CSSProperties = {
@@ -52,117 +44,6 @@ const circleButtonStyle: React.CSSProperties = {
 };
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
-
-/** Floor selector popup with layer list & add buttons */
-const FloorSelector: React.FC = () => {
-    const [open, setOpen] = useState(false);
-    const ref = useRef<HTMLDivElement>(null);
-    const project = useSceneStore(s => s.project);
-    const setActiveLayer = useSceneStore(s => s.setActiveLayer);
-    const addLayer = useSceneStore(s => s.addLayer);
-    const activeLayer = useSceneStore(s => s.activeLayer);
-
-    const floorLabel = getFloorDisplayName(activeLayer.name);
-
-    const layers = useMemo(() =>
-        Object.values(project.layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
-        [project.layers]
-    );
-
-    useEffect(() => {
-        if (!open) return;
-        const handler = (e: MouseEvent) => {
-            if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-        };
-        document.addEventListener('mousedown', handler);
-        return () => document.removeEventListener('mousedown', handler);
-    }, [open]);
-
-    const handleAdd = () => {
-        if (Object.keys(project.layers).length >= 3) {
-            alert('Maximum of 3 floors allowed.');
-            return;
-        }
-        addLayer();
-        setOpen(false);
-    };
-
-    return (
-        <div ref={ref} style={{ position: 'relative' }}>
-            <div
-                style={{
-                    ...pillStyle,
-                    padding: '6px 12px',
-                    gap: '6px',
-                    background: open ? ACCENT_HOVER : '#fff',
-                }}
-                onClick={() => setOpen(!open)}
-            >
-                <span style={{ fontSize: '12px', fontWeight: 700, color: ACCENT }}>{floorLabel}</span>
-            </div>
-
-            {open && (
-                <div style={{
-                    position: 'absolute',
-                    bottom: 'calc(100% + 12px)',
-                    left: 0,
-                    width: '200px',
-                    background: '#fff',
-                    borderRadius: '12px',
-                    boxShadow: '0 8px 32px rgba(0,0,0,0.12)',
-                    border: '1px solid rgba(0,0,0,0.06)',
-                    zIndex: 2000,
-                    padding: '12px',
-                }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                        Floors
-                    </div>
-                    {layers.map(layer => (
-                        <div
-                            key={layer.id}
-                            onClick={() => { setActiveLayer(layer.id); setOpen(false); }}
-                            style={{
-                                padding: '8px 12px',
-                                borderRadius: '8px',
-                                cursor: 'pointer',
-                                fontSize: '13px',
-                                fontWeight: layer.id === project.selectedLayer ? 700 : 500,
-                                color: layer.id === project.selectedLayer ? ACCENT : '#374151',
-                                background: layer.id === project.selectedLayer ? ACCENT_BG : 'transparent',
-                                transition: 'background 0.15s',
-                                marginBottom: '2px',
-                            }}
-                            onMouseEnter={e => { if (layer.id !== project.selectedLayer) (e.target as HTMLElement).style.background = '#f9fafb'; }}
-                            onMouseLeave={e => { if (layer.id !== project.selectedLayer) (e.target as HTMLElement).style.background = 'transparent'; }}
-                        >
-                            {getFloorDisplayName(layer.name)} — {layer.name}
-                        </div>
-                    ))}
-                    <div style={{ borderTop: '1px solid #f3f4f6', marginTop: '8px', paddingTop: '8px' }}>
-                        <button
-                            onClick={handleAdd}
-                            disabled={Object.keys(project.layers).length >= 3}
-                            style={{
-                                width: '100%',
-                                padding: '8px 12px',
-                                borderRadius: '8px',
-                                border: 'none',
-                                background: ACCENT_BG,
-                                color: ACCENT,
-                                fontSize: '12px',
-                                fontWeight: 600,
-                                cursor: Object.keys(project.layers).length >= 3 ? 'not-allowed' : 'pointer',
-                                opacity: Object.keys(project.layers).length >= 3 ? 0.5 : 1,
-                            }}
-                        >
-                            + Add Floor
-                        </button>
-                    </div>
-                </div>
-            )}
-        </div>
-    );
-};
 
 /** Eye icon — Visibility popover */
 const VisibilityToggle: React.FC = () => {
@@ -299,8 +180,8 @@ export const TotalAreaDisplay: React.FC<TotalAreaDisplayProps> = ({ labelOnly = 
         return (
             <>
 
-             <span style={{ fontSize: '11px', fontWeight: 500, color: '#6B7280' }}>
-                    Buildup Area : 
+                <span style={{ fontSize: '11px', fontWeight: 500, color: '#6B7280' }}>
+                    Buildup Area :
                 </span>
                 <span style={{ fontSize: '10px', fontWeight: 600, color: ACCENT }}>
                     {areaValue}
@@ -444,7 +325,7 @@ export const CanvasControls: React.FC = () => {
             <div style={{ position: 'absolute', bottom: '34px', left: '84px', display: 'flex', gap: '8px', zIndex: 1000, pointerEvents: 'none', alignItems: 'center' }}>
                 {/* Floor Selector + Visibility Eye */}
                 <div style={{ ...pillStyle, gap: '4px', padding: '4px 6px 4px 4px' }}>
-                    <FloorSelector />
+                    <FloorPlanManager variant="bottom" />
                     <div style={{ width: '1px', height: '18px', background: '#e5e7eb' }} />
                     <VisibilityToggle />
                 </div>
@@ -457,7 +338,7 @@ export const CanvasControls: React.FC = () => {
             </div>
 
 
-         
+
 
             <div style={{
                 ...circleButtonStyle,
