@@ -1,5 +1,6 @@
 import React, { useMemo, useCallback } from 'react';
 import * as THREE from 'three';
+import earcut from 'earcut';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -25,30 +26,92 @@ export const ExternalArea3D: React.FC<ExternalArea3DProps> = ({ areaId }) => {
     const isSelected = selectedId === areaId && selectedType === 'external_area';
 
     // ── Generate Geometry Sync ────────────────────────────────────────────────
-    // Since external areas are simple flat ground polygons and usually not too complex,
-    // we can generate the ShapeBuffer synchronously without the worker overhead,
-    // or just generate the geometry directly here using THREE.ShapeGeometry.
+    // We build a 3D slab manually to ensure 1:1 coordinate match with Area3D worker.
+    // thickness is in mm, converts to metres for 3D.
     const geometry = useMemo(() => {
         if (!area || perimeterVertices.length < 3) return null;
 
-        const shape = new THREE.Shape();
-        shape.moveTo(sc(perimeterVertices[0].x), sc(perimeterVertices[0].y));
-        for (let i = 1; i < perimeterVertices.length; i++) {
-            shape.lineTo(sc(perimeterVertices[i].x), sc(perimeterVertices[i].y));
-        }
-        shape.closePath();
+        const thick = sc(area.properties.thickness?.length ?? 0);
+        const n = perimeterVertices.length;
+        const xs = new Float32Array(n);
+        const zs = new Float32Array(n);
+        const flat2D: number[] = [];
 
-        // Create flat geometry instead of extruding
-        const geo = new THREE.ShapeGeometry(shape);
-        // Ensure UVs are correctly scaled (1 unit = 1 meter)
-        const posAttribute = geo.attributes.position;
-        const uvAttribute = geo.attributes.uv;
-        for (let i = 0; i < posAttribute.count; i++) {
-            uvAttribute.setXY(i, posAttribute.getX(i), posAttribute.getY(i));
+        for (let i = 0; i < n; i++) {
+            const vx = sc(perimeterVertices[i].x);
+            const vz = sc(perimeterVertices[i].y);
+            xs[i] = vx;
+            zs[i] = vz;
+            flat2D.push(vx, vz);
         }
-        geo.computeVertexNormals();
 
-        // ShapeGeometry is drawn on XY plane. We rotate the mesh to lie on XZ floor.
+        // Triangulate the flat polygon (used for top and bot faces)
+        const triIdx = earcut(flat2D, undefined, 2);
+        if (triIdx.length === 0) return null;
+
+        const verts: number[] = [];
+        const norms: number[] = [];
+        const uvs: number[] = [];
+        const indices: number[] = [];
+
+        // ── 1. Top Face (y = thick) ──────────────────────────────────────────
+        const topStart = 0;
+        for (let i = 0; i < n; i++) {
+            verts.push(xs[i], thick, zs[i]);
+            norms.push(0, 1, 0);
+            uvs.push(xs[i], zs[i]);
+        }
+        for (const t of triIdx) indices.push(topStart + t);
+
+        // ── 2. Side Walls & Bottom (if thickness > 0) ────────────────────────
+        if (thick > 0.001) {
+            // Bottom face (y = 0)
+            const botStart = verts.length / 3;
+            for (let i = 0; i < n; i++) {
+                verts.push(xs[i], 0, zs[i]);
+                norms.push(0, -1, 0);
+                uvs.push(xs[i], zs[i]);
+            }
+            // Wind reverse for bottom
+            for (let i = 0; i < triIdx.length; i += 3) {
+                indices.push(botStart + triIdx[i], botStart + triIdx[i + 2], botStart + triIdx[i + 1]);
+            }
+
+            // Side faces
+            for (let i = 0; i < n; i++) {
+                const j = (i + 1) % n;
+                const s = verts.length / 3;
+
+                // Vertices for this quad (side)
+                verts.push(xs[i], 0,     zs[i]); // 0
+                verts.push(xs[j], 0,     zs[j]); // 1
+                verts.push(xs[j], thick, zs[j]); // 2
+                verts.push(xs[i], thick, zs[i]); // 3
+
+                // Normal calculation for side
+                const dx = xs[j] - xs[i];
+                const dz = zs[j] - zs[i];
+                const len = Math.sqrt(dx * dx + dz * dz) || 1;
+                const nx = dz / len;
+                const nz = -dx / len;
+
+                norms.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+                
+                // UVs for side (simple tiling)
+                const wallLen = len;
+                uvs.push(0, 0, wallLen, 0, wallLen, thick, 0, thick);
+
+                indices.push(s, s + 1, s + 2, s, s + 2, s + 3);
+            }
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(norms, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeBoundingSphere();
+
         return geo;
     }, [area, perimeterVertices]);
 
@@ -89,12 +152,11 @@ export const ExternalArea3D: React.FC<ExternalArea3DProps> = ({ areaId }) => {
 
     return (
         <group>
-            {/* Ground Plane (ShapeGeometry drawn in XY, rotated to XZ) */}
+            {/* Ground Plane (Identity rotation: X -> X, Y -> Z) */}
             <mesh
                 geometry={geometry}
                 material={material}
-                rotation={[-Math.PI / 2, 0, 0]}
-                position={[0, 0.005, 0]} // Just slightly above 0 to prevent z-fighting with the main grid
+                position={[0, 0.005, 0]} 
                 receiveShadow
                 onClick={handleClick}
             />
@@ -104,8 +166,7 @@ export const ExternalArea3D: React.FC<ExternalArea3DProps> = ({ areaId }) => {
                 <mesh
                     geometry={geometry}
                     material={highlightMaterial}
-                    rotation={[-Math.PI / 2, 0, 0]}
-                    position={[0, 0.02, 0]} // slightly above the area itself
+                    position={[0, 0.02, 0]} 
                 />
             )}
         </group>

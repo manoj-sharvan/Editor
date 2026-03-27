@@ -149,7 +149,7 @@ export const useUIStore = create<UIStore>((set) => ({
     performanceMode: 'BALANCED',
     theme: 'light',
     lightingMode: 'day',
-    unit: 'mm',
+    unit: 'ft',
     tool: 'select',
     selectedId: null,
     selectedType: null,
