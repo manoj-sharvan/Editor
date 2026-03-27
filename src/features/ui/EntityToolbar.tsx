@@ -30,7 +30,13 @@ const MenuButton: React.FC<{
     danger?: boolean;
     disabled?: boolean;
 }> = ({ icon, label, onClick, danger, disabled }) => (
-    <Tooltip title={label} placement="top" arrow disableInteractive>
+    <Tooltip
+        title={label}
+        placement="top"
+        arrow
+        disableInteractive
+        slotProps={{ popper: { style: { zIndex: 10001 } } }}
+    >
         <span>
             <IconButton
                 onClick={disabled ? undefined : onClick}
@@ -93,14 +99,14 @@ function buildWallMenu(actions: ReturnType<typeof useEntityActions>, wallSelectM
         editorLabel: 'Wall Editor',
         editorAction: actions.wallEditor,
         buttons: isFaceMode ? [] : [
-            <MenuButton key="split" icon={<SplitIcon />} label="Split Wall" onClick={actions.split?.handler ?? (() => { })} />,
+            <MenuButton key="split" icon={<SplitIcon />} label="Split Wall" onClick={actions.split?.handler ?? (() => {})} />,
             <MenuButton
                 key="view"
                 icon={actions.toggleVisibility?.label === 'Unhide' ? <ViewIcon /> : <ViewOffIcon />}
                 label={actions.toggleVisibility?.label ?? 'Hide'}
-                onClick={actions.toggleVisibility?.handler ?? (() => { })}
+                onClick={actions.toggleVisibility?.handler ?? (() => {})}
             />,
-            <MenuButton key="del" icon={<DeleteIcon />} label="Delete Wall" danger onClick={actions.delete?.handler ?? (() => { })} />,
+            <MenuButton key="del" icon={<DeleteIcon />} label="Delete Wall" danger onClick={actions.delete?.handler ?? (() => {})} />,
         ],
     };
 }
@@ -112,8 +118,8 @@ function buildFloorMenu(actions: ReturnType<typeof useEntityActions>, placementM
         editorLabel: isFloor ? 'Floor Editor' : 'Ceiling Editor',
         editorAction: isFloor ? actions.floorEditor : actions.ceilingEditor,
         buttons: [
-            <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => { })} />,
-            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => { })} />,
+            <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => {})} />,
+            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => {})} />,
         ],
     };
 }
@@ -125,17 +131,17 @@ function buildItemMenu(actions: ReturnType<typeof useEntityActions>): MenuConfig
         editorLabel: 'Material Editor',
         editorAction: actions.materialEditor,
         buttons: [
-            <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => { })} />,
-            <MenuButton key="mirror" icon={<MirrorIcon />} label="Mirror" onClick={actions.mirror?.handler ?? (() => { })} disabled={actions.mirror?.disabled} />,
-            <MenuButton key="flipH" icon={<FlipHIcon />} label="Flip Horizontal" onClick={actions.flipH?.handler ?? (() => { })} disabled={actions.flipH?.disabled} />,
-            <MenuButton key="flipV" icon={<FlipVIcon />} label="Flip Vertical" onClick={actions.flipV?.handler ?? (() => { })} disabled={actions.flipV?.disabled} />,
+            <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => {})} />,
+            <MenuButton key="mirror" icon={<MirrorIcon />} label="Mirror" onClick={actions.mirror?.handler ?? (() => {})} disabled={actions.mirror?.disabled} />,
+            <MenuButton key="flipH" icon={<FlipHIcon />} label="Flip Horizontal" onClick={actions.flipH?.handler ?? (() => {})} disabled={actions.flipH?.disabled} />,
+            <MenuButton key="flipV" icon={<FlipVIcon />} label="Flip Vertical" onClick={actions.flipV?.handler ?? (() => {})} disabled={actions.flipV?.disabled} />,
             <MenuButton
                 key="lock"
                 icon={locked ? <LockLockedIcon /> : <LockOpenIcon />}
                 label={actions.lock?.label ?? 'Lock'}
-                onClick={actions.lock?.handler ?? (() => { })}
+                onClick={actions.lock?.handler ?? (() => {})}
             />,
-            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => { })} disabled={actions.delete?.disabled} />,
+            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => {})} disabled={actions.delete?.disabled} />,
         ],
     };
 }
@@ -146,12 +152,12 @@ function buildHoleMenu(actions: ReturnType<typeof useEntityActions>): MenuConfig
         editorLabel: 'Material Editor',
         editorAction: actions.materialEditor,
         buttons: [
-            <MenuButton key="replace" icon={<ReplaceIcon />} label="Replace" onClick={actions.replaceModel?.handler ?? (() => { })} />,
-            <MenuButton key="center" icon={<CenterIcon />} label="Center" onClick={actions.center?.handler ?? (() => { })} />,
-            <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => { })} />,
-            <MenuButton key="flipH" icon={<FlipHIcon />} label="Flip Horizontal" onClick={actions.flipH?.handler ?? (() => { })} />,
-            <MenuButton key="flipV" icon={<FlipVIcon />} label="Flip Vertical" onClick={actions.flipV?.handler ?? (() => { })} />,
-            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => { })} />,
+            <MenuButton key="replace" icon={<ReplaceIcon />} label="Replace" onClick={actions.replaceModel?.handler ?? (() => {})} />,
+            <MenuButton key="center" icon={<CenterIcon />} label="Center" onClick={actions.center?.handler ?? (() => {})} />,
+            <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => {})} />,
+            <MenuButton key="flipH" icon={<FlipHIcon />} label="Flip Horizontal" onClick={actions.flipH?.handler ?? (() => {})} />,
+            <MenuButton key="flipV" icon={<FlipVIcon />} label="Flip Vertical" onClick={actions.flipV?.handler ?? (() => {})} />,
+            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => {})} />,
         ],
     };
 }
@@ -162,14 +168,14 @@ function buildExternalAreaMenu(actions: ReturnType<typeof useEntityActions>): Me
         title: 'External Area',
         editorLabel: '',
         buttons: [
-            <MenuButton key="copy" icon={<DuplicateIcon />} label="Duplicate" onClick={actions.copy?.handler ?? (() => { })} disabled={actions.copy?.disabled} />,
+            <MenuButton key="copy" icon={<DuplicateIcon />} label="Duplicate" onClick={actions.copy?.handler ?? (() => {})} disabled={actions.copy?.disabled} />,
             <MenuButton
                 key="lock"
                 icon={locked ? <LockLockedIcon /> : <LockOpenIcon />}
                 label={actions.lock?.label ?? 'Lock'}
-                onClick={actions.lock?.handler ?? (() => { })}
+                onClick={actions.lock?.handler ?? (() => {})}
             />,
-            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => { })} disabled={actions.delete?.disabled} />,
+            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => {})} disabled={actions.delete?.disabled} />,
         ],
     };
 }
@@ -254,13 +260,13 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
     // ── Build menu config ────────────────────────────────────────────────────
     let config: MenuConfig;
     switch (type) {
-        case 'wall': config = buildWallMenu(actions, wallSelectMode); break;
+        case 'wall':           config = buildWallMenu(actions, wallSelectMode); break;
         case 'floor':
-        case 'area': config = buildFloorMenu(actions, placementMode); break;
-        case 'item': config = buildItemMenu(actions); break;
-        case 'hole': config = buildHoleMenu(actions); break;
-        case 'external_area': config = buildExternalAreaMenu(actions); break;
-        default: return null;
+        case 'area':           config = buildFloorMenu(actions, placementMode); break;
+        case 'item':           config = buildItemMenu(actions); break;
+        case 'hole':           config = buildHoleMenu(actions); break;
+        case 'external_area':  config = buildExternalAreaMenu(actions); break;
+        default:               return null;
     }
 
     const { title, editorLabel, editorAction, buttons } = config;
@@ -290,7 +296,6 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
         >
             {/* Title / Editor Pill */}
             <Box
-                // {...dragHandleProps}
                 sx={{
                     display: 'flex',
                     alignItems: 'center',
@@ -301,10 +306,14 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
                     px: 1.5,
                     py: 0.6,
                     boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
-                    cursor: isDragging.current ? 'grabbing' : 'grab',
                 }}
             >
-                <DragIcon sx={{ color: 'rgba(255,255,255,0.4)', fontSize: '1.2rem', ml: -0.5 }} />
+                <Box
+                    {...dragHandleProps}
+                    sx={{ display: 'flex', alignItems: 'center', cursor: isDragging.current ? 'grabbing' : 'grab', ml: -0.5 }}
+                >
+                    <DragIcon sx={{ color: 'rgba(255,255,255,0.4)', fontSize: '1.2rem' }} />
+                </Box>
                 {editorAction ? (
                     <EditorPillButton
                         label={editorLabel || `${title} Editor`}
@@ -391,11 +400,11 @@ const SelectionContextMenuInner: React.FC = () => {
 
     const entityType: EntityType | null =
         selectedType === 'wall' ? 'wall' :
-            selectedType === 'area' ? 'floor' :
-                selectedType === 'item' ? 'item' :
-                    selectedType === 'hole' ? 'hole' :
-                        selectedType === 'external_area' ? 'external_area' :
-                            null;
+        selectedType === 'area' ? 'floor' :
+        selectedType === 'item' ? 'item' :
+        selectedType === 'hole' ? 'hole' :
+        selectedType === 'external_area' ? 'external_area' :
+        null;
 
     if (!entityType) return null;
 

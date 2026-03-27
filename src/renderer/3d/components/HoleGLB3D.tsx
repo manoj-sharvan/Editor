@@ -98,19 +98,21 @@ export const HoleGLB3D: React.FC<HoleGLB3DProps> = ({ hole, x, z, rotation }) =>
             const scaleY = size.y > 0 ? h / size.y : 1;
             const scaleZ = size.z > 0 ? d / size.z : 1;
 
-            // Keep the exact same center alignment for X, Y, and Z
-            // Multiply the offsets by the scale to compensate for the geometric expansion
-            model.scale.set(scaleX, scaleY, scaleZ);
+            // Apply flipX/flipZ by negating scale on the appropriate axis
+            const fx = hole.flipX ? -1 : 1;
+            const fz = hole.flipZ ? -1 : 1;
+
+            model.scale.set(scaleX * fx, scaleY, scaleZ * fz);
 
             // To center perfectly:
             // Shift the geometry against its new geometrically expanded boundaries
-            model.position.set(-origin.x * scaleX, -origin.y * scaleY, -origin.z * scaleZ);
+            model.position.set(-origin.x * scaleX * fx, -origin.y * scaleY, -origin.z * scaleZ * fz);
 
             model.updateMatrixWorld(true);
         }
 
         return model;
-    }, [model, w, h, d]);
+    }, [model, w, h, d, hole.flipX, hole.flipZ]);
 
     // ⚡ Fast Frustum & Distance Culling (LOD pseudo-optimization)
     useFrame(() => {

@@ -401,6 +401,16 @@ class EditorWorker {
     private lastLabelZoom = 1;        // track last zoom used for label layout
     private labelRefreshTimer: any = null; // debounce timer for post-zoom label refresh
 
+    // ── Hole dimension label positions (populated by renderOverlay, used for click detection) ──
+    private holeDimLabels: Array<{
+        holeId: string;
+        wallId: string;
+        segType: 'start' | 'width' | 'end';
+        x: number; y: number;
+        hw: number; hh: number;
+        value: number;
+    }> = [];
+    private hiddenWallLabelId: string | null = null; // wall whose dim label is hidden for hole selection
     // ─────────────────────────────────────────────────────────────────────
     // INIT
     // ─────────────────────────────────────────────────────────────────────
@@ -843,10 +853,21 @@ class EditorWorker {
         const MIN_THRESHOLD_AT_LOW_ZOOM = 550;
         const threshold = Math.max(0, MIN_THRESHOLD_AT_LOW_ZOOM * (1 - this.ui.zoom));
         const isZoomTooSmall = this.ui.zoom < 0.02;
-        
+
         for (const [, entry] of this.wallPool) {
             if (entry.label && (entry.label as any).wallLength !== undefined) {
                 entry.label.visible = !isZoomTooSmall && (entry.label as any).wallLength >= threshold;
+            }
+        }
+
+        // Also update external area edge dimension label visibility
+        for (const [, entry] of this.externalAreaPool) {
+            if (!entry.label) continue;
+            for (let i = 1; i < entry.label.children.length; i++) {
+                const child = entry.label.children[i] as any;
+                if (child && child.edgeLength !== undefined) {
+                    child.visible = !isZoomTooSmall && child.edgeLength >= threshold;
+                }
             }
         }
     }
@@ -947,6 +968,10 @@ class EditorWorker {
             const area = this.activeLayer.areas[id];
             if (!area || !entry.label) continue;
             updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility, this.ui.unit as any);
+        }
+        // Refresh external area labels (redraw to update font sizes and visibility)
+        for (const [id] of this.externalAreaPool) {
+            this.redrawExternalArea(id);
         }
     }
 
@@ -1219,6 +1244,75 @@ class EditorWorker {
             this.redrawItem(this.dragState.id);
             this.renderOverlay();
             this.app.render();
+            return;
+        }
+
+        // Hole drag — constrain to wall direction, avoid overlapping other holes
+        if (this.dragState?.type === 'hole') {
+            const hole = this.activeLayer.holes[this.dragState.id];
+            const wall = hole ? this.activeLayer.lines[hole.line] : null;
+            if (hole && wall) {
+                const v0 = this.activeLayer.vertices[wall.vertices[0]];
+                const v1 = this.activeLayer.vertices[wall.vertices[1]];
+                if (v0 && v1) {
+                    const wallDx = v1.x - v0.x;
+                    const wallDy = v1.y - v0.y;
+                    const wallLen = Math.hypot(wallDx, wallDy);
+                    if (wallLen > 1) {
+                        const ux = wallDx / wallLen;
+                        const uy = wallDy / wallLen;
+
+                        // Convert pointer to scene coords
+                        const raw = {
+                            x: (e.clientX - this.ui.panX) / this.ui.zoom,
+                            y: (e.clientY - this.ui.panY) / this.ui.zoom,
+                        };
+                        // Project onto wall line
+                        const pvx = raw.x - v0.x;
+                        const pvy = raw.y - v0.y;
+                        let projection = pvx * ux + pvy * uy;
+
+                        // Clamp: hole center must stay within wall, half-width from each edge
+                        const holeHW = (hole.properties.width?.length ?? 900) / 2;
+                        projection = Math.max(holeHW, Math.min(wallLen - holeHW, projection));
+
+                        // Avoid overlapping other holes on this wall
+                        const otherHoles = (wall.holes as string[])
+                            .map((hid: string) => this.activeLayer.holes[hid])
+                            .filter((h: any) => h && h.id !== hole.id);
+                        for (const other of otherHoles) {
+                            const otherHW = (other.properties.width?.length ?? 900) / 2;
+                            const otherCenter = other.offset;
+                            const minDist = holeHW + otherHW;
+                            const gap = projection - otherCenter;
+                            if (Math.abs(gap) < minDist) {
+                                // Snap to nearest non-overlapping edge
+                                projection = gap >= 0
+                                    ? otherCenter + minDist
+                                    : otherCenter - minDist;
+                            }
+                        }
+
+                        // Re-clamp after collision avoidance
+                        projection = Math.max(holeHW, Math.min(wallLen - holeHW, projection));
+
+                        // Update local state for immediate visual feedback
+                        this.activeLayer.holes[this.dragState.id] = {
+                            ...hole, offset: projection
+                        };
+
+                        self.postMessage({
+                            type: 'COMMIT_HOLE_MOVE',
+                            payload: { id: this.dragState.id, offset: projection, done: false }
+                        });
+
+                        // Redraw the parent wall (which includes the hole rendering)
+                        this.redrawWall(hole.line);
+                        this.renderOverlay();
+                        this.app.render();
+                    }
+                }
+            }
             return;
         }
 
@@ -1936,6 +2030,35 @@ class EditorWorker {
             }
 
             // ── Dimension label click detection ──────────────────────────────
+            // First check hole dimension labels (if a hole is selected)
+            if (e.button === 0 && this.ui.selectedType === 'hole' && this.holeDimLabels.length > 0) {
+                for (const hl of this.holeDimLabels) {
+                    const dx = raw.x - hl.x;
+                    const dy = raw.y - hl.y;
+                    if (Math.abs(dx) <= hl.hw + 5 / this.ui.zoom && Math.abs(dy) <= hl.hh + 5 / this.ui.zoom) {
+                        const hole = this.activeLayer.holes[hl.holeId];
+                        const wall = hole ? this.activeLayer.lines[hole.line] : null;
+                        if (wall) {
+                            const v0 = this.activeLayer.vertices[wall.vertices[0]];
+                            const v1 = this.activeLayer.vertices[wall.vertices[1]];
+                            const wallAngle = (v0 && v1) ? Math.atan2(v1.y - v0.y, v1.x - v0.x) * (180 / Math.PI) : 0;
+                            self.postMessage({
+                                type: 'HOLE_DIMENSION_EDIT_REQUEST',
+                                payload: {
+                                    holeId: hl.holeId,
+                                    segmentType: hl.segType,
+                                    currentLengthMm: hl.value,
+                                    wallId: hl.wallId,
+                                    wallAngle,
+                                    screenX: hl.x * this.ui.zoom + this.ui.panX,
+                                    screenY: hl.y * this.ui.zoom + this.ui.panY,
+                                }
+                            });
+                            return;
+                        }
+                    }
+                }
+            }
             if (e.button === 0 && this.ui.showDimensions) {
                 const dimHit = this.dimensionLabelHitTest(raw.x, raw.y);
                 if (dimHit) return; // already posted DIMENSION_EDIT_REQUEST
@@ -2062,6 +2185,16 @@ class EditorWorker {
                             type: 'external_area', id: hit.id,
                             startX: e.clientX, startY: e.clientY,
                             lastDx: 0, lastDy: 0,
+                        };
+                    }
+                } else if (hit.type === 'hole') {
+                    const hole = this.activeLayer.holes[hit.id];
+                    if (hole) {
+                        this.dragState = {
+                            type: 'hole', id: hit.id,
+                            wallId: hole.line,
+                            startX: e.clientX, startY: e.clientY,
+                            origOffset: hole.offset,
                         };
                     }
                 }
@@ -2248,6 +2381,17 @@ class EditorWorker {
                     type: 'COMMIT_EXTERNAL_AREA_MOVE',
                     payload: { id: this.dragState.id, dx, dy, done: true }
                 });
+            }
+        } else if (this.dragState?.type === 'hole') {
+            const hole = this.activeLayer.holes[this.dragState.id];
+            if (hole) {
+                const noChange = hole.offset === this.dragState.origOffset;
+                if (!noChange) {
+                    self.postMessage({
+                        type: 'COMMIT_HOLE_MOVE',
+                        payload: { id: this.dragState.id, offset: hole.offset, done: true }
+                    });
+                }
             }
         }
         this.dragState = null;
@@ -2864,6 +3008,12 @@ class EditorWorker {
         const OFFSET = 300; // Fixed scene-space offset matching wall gap + half-thickness
         const dimGfx = entry.gfx; // draw dimensions onto the same Graphics
 
+        // Zoom-based dimension hiding — same logic as walls
+        const MIN_THRESHOLD_AT_LOW_ZOOM = 550;
+        const isZoomTooSmall = z < 0.02;
+        const dimThreshold = Math.max(0, MIN_THRESHOLD_AT_LOW_ZOOM * (1 - z));
+        const showEdgeDimensions = this.ui.showDimensions && !isZoomTooSmall;
+
         for (let i = 0; i < verts.length; i++) {
             const p1 = verts[i];
             const p2 = verts[(i + 1) % verts.length];
@@ -2871,6 +3021,9 @@ class EditorWorker {
             const dy = p2.y - p1.y;
             const distance = Math.hypot(dx, dy);
             if (distance < 1) continue;
+
+            // Skip this edge's dimension graphics if zoom too small or edge too short
+            if (!showEdgeDimensions || distance < dimThreshold) continue;
 
             // Perpendicular outward direction (away from centroid)
             const midX = (p1.x + p2.x) / 2;
@@ -2920,10 +3073,10 @@ class EditorWorker {
             const lny = dy / distance;
             const gapX = lnx * halfGap;
             const gapY = lny * halfGap;
-            
+
             const midDimX = (dim1X + dim2X) / 2;
             const midDimY = (dim1Y + dim2Y) / 2;
-            
+
             dimGfx.moveTo(dim1X, dim1Y).lineTo(midDimX - gapX, midDimY - gapY).stroke({ color: 0x999999, width: 1.2 / z, alpha: 0.9 });
             dimGfx.moveTo(midDimX + gapX, midDimY + gapY).lineTo(dim2X, dim2Y).stroke({ color: 0x999999, width: 1.2 / z, alpha: 0.9 });
         }
@@ -2968,44 +3121,48 @@ class EditorWorker {
         while (entry.label.children.length > 1) {
             entry.label.children[entry.label.children.length - 1].destroy();
         }
-        for (let i = 0; i < verts.length; i++) {
-            const p1 = verts[i];
-            const p2 = verts[(i + 1) % verts.length];
-            const dx = p2.x - p1.x;
-            const dy = p2.y - p1.y;
-            const distance = Math.hypot(dx, dy);
-            if (distance < 1) continue;
+        if (showEdgeDimensions) {
+            for (let i = 0; i < verts.length; i++) {
+                const p1 = verts[i];
+                const p2 = verts[(i + 1) % verts.length];
+                const dx = p2.x - p1.x;
+                const dy = p2.y - p1.y;
+                const distance = Math.hypot(dx, dy);
+                if (distance < 1 || distance < dimThreshold) continue;
 
-            const midX = (p1.x + p2.x) / 2;
-            const midY = (p1.y + p2.y) / 2;
-            const perpX = dy / distance;
-            const perpY = -dx / distance;
-            const toCenterX = cx - midX;
-            const toCenterY = cy - midY;
-            const dot = perpX * toCenterX + perpY * toCenterY;
-            const sign = dot > 0 ? -1 : 1;
-            const offX = perpX * OFFSET * sign;
-            const offY = perpY * OFFSET * sign;
-            const textX = midX + offX;
-            const textY = midY + offY;
+                const midX = (p1.x + p2.x) / 2;
+                const midY = (p1.y + p2.y) / 2;
+                const perpX = dy / distance;
+                const perpY = -dx / distance;
+                const toCenterX = cx - midX;
+                const toCenterY = cy - midY;
+                const dot = perpX * toCenterX + perpY * toCenterY;
+                const sign = dot > 0 ? -1 : 1;
+                const offX = perpX * OFFSET * sign;
+                const offY = perpY * OFFSET * sign;
+                const textX = midX + offX;
+                const textY = midY + offY;
 
-            const dimLabel = formatDimension(distance, this.ui.unit as any);
-            const edgeTxt = new Text({
-                text: dimLabel,
-                style: new TextStyle({
-                    fontSize: 11 / z,
-                    fill: 0x999999,
-                    fontFamily: 'Inter, sans-serif',
-                    align: 'center',
-                }),
-            });
-            edgeTxt.anchor.set(0.5);
-            edgeTxt.position.set(textX, textY);
-            // Rotate text to align with edge
-            let angle = Math.atan2(dy, dx);
-            if (angle > Math.PI / 2 || angle < -Math.PI / 2) angle += Math.PI;
-            edgeTxt.rotation = angle;
-            entry.label.addChild(edgeTxt);
+                const dimLabel = formatDimension(distance, this.ui.unit as any);
+                const edgeTxt = new Text({
+                    text: dimLabel,
+                    style: new TextStyle({
+                        fontSize: 11 / z,
+                        fill: 0x999999,
+                        fontFamily: 'Inter, sans-serif',
+                        align: 'center',
+                    }),
+                });
+                edgeTxt.anchor.set(0.5);
+                edgeTxt.position.set(textX, textY);
+                // Rotate text to align with edge
+                let angle = Math.atan2(dy, dx);
+                if (angle > Math.PI / 2 || angle < -Math.PI / 2) angle += Math.PI;
+                edgeTxt.rotation = angle;
+                // Store edge length for zoom-based visibility threshold checks
+                (edgeTxt as any).edgeLength = distance;
+                entry.label.addChild(edgeTxt);
+            }
         }
     }
 
@@ -3195,6 +3352,7 @@ class EditorWorker {
 
                 container.position.set(item.x ?? 0, item.y ?? 0);
                 container.rotation = item.rotation ?? 0;
+                container.scale.set(item.flipX ? -1 : 1, item.flipZ ? -1 : 1);
                 return;
             }
             // If no url, fall through to draw mode style, or a slightly different presentation fallback
@@ -3226,6 +3384,7 @@ class EditorWorker {
 
         container.position.set(item.x ?? 0, item.y ?? 0);
         container.rotation = item.rotation ?? 0;
+        container.scale.set(item.flipX ? -1 : 1, item.flipZ ? -1 : 1);
     }
 
     private destroyItem(id: string) {
@@ -3327,6 +3486,442 @@ class EditorWorker {
             }
         }
 
+
+        // ── Hide wall dimension labels when a hole is selected (match existing project) ──
+        // Wall dims & hole dims overlap; hide the parent wall's label to keep hole dims readable.
+        {
+            let wallToHide: string | null = null;
+            if (this.ui.selectedType === 'hole' && this.ui.selectedId) {
+                const selHole = this.activeLayer.holes[this.ui.selectedId];
+                if (selHole) wallToHide = selHole.line;
+            }
+            // Restore previously hidden wall label if selection changed
+            if (this.hiddenWallLabelId && this.hiddenWallLabelId !== wallToHide) {
+                const prevEntry = this.wallPool.get(this.hiddenWallLabelId);
+                if (prevEntry?.label) (prevEntry.label as Container).visible = true;
+                this.hiddenWallLabelId = null;
+            }
+            // Hide the current wall's label
+            if (wallToHide) {
+                const wallEntry = this.wallPool.get(wallToHide);
+                if (wallEntry?.label) (wallEntry.label as Container).visible = false;
+                this.hiddenWallLabelId = wallToHide;
+            }
+        }
+
+        // ── Hole dimension display when selected ─────────────────────────────
+        // Shows three segments: wall-start to hole-start, hole width, hole-end to wall-end
+        // with diagonal tick marks and clickable labels (editable via HOLE_DIMENSION_EDIT)
+        this.holeDimLabels = [];
+        if (this.ui.selectedType === 'hole' && this.ui.selectedId) {
+            const hole = this.activeLayer.holes[this.ui.selectedId];
+            if (hole) {
+                const wall = this.activeLayer.lines[hole.line];
+                if (wall) {
+                    const v0 = this.activeLayer.vertices[wall.vertices[0]];
+                    const v1 = this.activeLayer.vertices[wall.vertices[1]];
+                    if (v0 && v1) {
+                        const z = this.ui.zoom;
+                        const wallDx = v1.x - v0.x;
+                        const wallDy = v1.y - v0.y;
+                        const wallLen = Math.hypot(wallDx, wallDy);
+                        if (wallLen > 1) {
+                            const cos = wallDx / wallLen;
+                            const sin = wallDy / wallLen;
+                            const holeWidth = hole.properties?.width?.length ?? 900;
+                            const holeOffset = hole.offset ?? 0; // distance from v0 along wall to hole center
+
+                            // Compute three segment positions along the wall
+                            const holeStartDist = holeOffset - holeWidth / 2;
+                            const holeEndDist = wallLen - (holeOffset + holeWidth / 2);
+
+                            // Perpendicular normal — point OUTSIDE rooms
+                            let nx = sin;
+                            let ny = -cos;
+                            // Test if the normal points inside any room; if so, flip it
+                            const testDist = 50;
+                            const testPt = {
+                                x: (v0.x + v1.x) / 2 + nx * testDist,
+                                y: (v0.y + v1.y) / 2 + ny * testDist,
+                            };
+                            let insideRoom = false;
+                            for (const [, area] of Object.entries<any>(this.activeLayer.areas)) {
+                                const aVerts = (area.vertices as string[])
+                                    .map((vid: string) => this.activeLayer.vertices[vid]).filter(Boolean);
+                                if (aVerts.length < 3) continue;
+                                let inside = false;
+                                for (let i = 0, j = aVerts.length - 1; i < aVerts.length; j = i++) {
+                                    const xi = aVerts[i].x, yi = aVerts[i].y;
+                                    const xj = aVerts[j].x, yj = aVerts[j].y;
+                                    if (((yi > testPt.y) !== (yj > testPt.y)) &&
+                                        (testPt.x < (xj - xi) * (testPt.y - yi) / (yj - yi) + xi)) {
+                                        inside = !inside;
+                                    }
+                                }
+                                if (inside) { insideRoom = true; break; }
+                            }
+                            if (insideRoom) { nx = -sin; ny = cos; }
+
+                            // Offset dimension line from wall face. Wall's own dim labels are hidden
+                            // when a hole is selected, so this just needs clearance from the wall body.
+                            const wallThick = wall.properties?.thickness?.length ?? 200;
+                            const halfThick = wallThick / 2;
+                            const dimGap = 300; // comfortable gap from wall face for clear readability
+                            const offsetDist = halfThick + dimGap;
+                            // Four key points along the offset dimension line
+                            const p1 = { x: v0.x + nx * offsetDist, y: v0.y + ny * offsetDist };
+                            const p2 = { x: v0.x + cos * holeStartDist + nx * offsetDist, y: v0.y + sin * holeStartDist + ny * offsetDist };
+                            const p3 = { x: v0.x + cos * (holeStartDist + holeWidth) + nx * offsetDist, y: v0.y + sin * (holeStartDist + holeWidth) + ny * offsetDist };
+                            const p4 = { x: v1.x + nx * offsetDist, y: v1.y + ny * offsetDist };
+
+                            const HOLE_DIM_COLOR = 0x29B0A1;
+                            const HOLE_DIM_MUTED = 0xBBBBBB;
+                            const tickSize = 12 / z;
+
+                            // Helper to draw a dimension segment
+                            const drawHoleDimSegment = (start: {x: number; y: number}, end: {x: number; y: number}, value: number, segType: 'start' | 'width' | 'end') => {
+                                const segColor = segType === 'width' ? HOLE_DIM_COLOR : HOLE_DIM_MUTED;
+
+                                // Dimension line
+                                this.overlayGfx.moveTo(start.x, start.y).lineTo(end.x, end.y)
+                                    .stroke({ color: segColor, width: (segType === 'width' ? 2 : 1) / z });
+
+                                // Diagonal tick marks at both ends
+                                const tickDx = (cos - nx) * tickSize / 2;
+                                const tickDy = (sin - ny) * tickSize / 2;
+                                this.overlayGfx.moveTo(start.x - tickDx, start.y - tickDy)
+                                    .lineTo(start.x + tickDx, start.y + tickDy)
+                                    .stroke({ color: segColor, width: 1.5 / z });
+                                this.overlayGfx.moveTo(end.x - tickDx, end.y - tickDy)
+                                    .lineTo(end.x + tickDx, end.y + tickDy)
+                                    .stroke({ color: segColor, width: 1.5 / z });
+
+                                // Label at midpoint — rotated to align with wall
+                                if (value > 0.5) {
+                                    const midX = (start.x + end.x) / 2;
+                                    const midY = (start.y + end.y) / 2;
+                                    const dimStr = formatDimension(value, this.ui.unit as any);
+                                    const lbl = this.getOverlayText({
+                                        text: dimStr,
+                                        targetSize: 11 / z,
+                                        fill: segType === 'width' ? 0xFFFFFF : 0x333333,
+                                        fontFamily: 'Inter, sans-serif',
+                                        fontWeight: segType === 'width' ? 'bold' : 'normal',
+                                    });
+
+                                    // Rotate text to align with wall; flip if upside-down
+                                    let textAngle = Math.atan2(wallDy, wallDx);
+                                    if (textAngle > Math.PI / 2 || textAngle < -Math.PI / 2) textAngle += Math.PI;
+                                    lbl.rotation = textAngle;
+                                    lbl.position.set(midX, midY);
+
+                                    // Rotated background rect — draw as polygon along wall direction
+                                    // cos/sin of textAngle give the local X/Y axes of the label
+                                    const ca = Math.cos(textAngle);
+                                    const sa = Math.sin(textAngle);
+                                    const padX = 5 / z;
+                                    const padY = 3 / z;
+                                    // lbl.width/height are scaled visual size; get half-extents
+                                    const halfW = lbl.width / 2 + padX;
+                                    const halfH = lbl.height / 2 + padY;
+                                    // Four corners in world space, centered on midX/midY
+                                    const bgCorners = [
+                                        { x: midX - ca * halfW - sa * halfH, y: midY - sa * halfW + ca * halfH }, // bottom-left
+                                        { x: midX + ca * halfW - sa * halfH, y: midY + sa * halfW + ca * halfH }, // bottom-right
+                                        { x: midX + ca * halfW + sa * halfH, y: midY + sa * halfW - ca * halfH }, // top-right
+                                        { x: midX - ca * halfW + sa * halfH, y: midY - sa * halfW - ca * halfH }, // top-left
+                                    ];
+                                    const bgColor = segType === 'width' ? HOLE_DIM_COLOR : 0xFFFFFF;
+                                    const bgStroke = segType === 'width' ? HOLE_DIM_COLOR : 0xDDDDDD;
+                                    this.overlayGfx.beginPath();
+                                    this.overlayGfx.moveTo(bgCorners[0].x, bgCorners[0].y);
+                                    this.overlayGfx.lineTo(bgCorners[1].x, bgCorners[1].y);
+                                    this.overlayGfx.lineTo(bgCorners[2].x, bgCorners[2].y);
+                                    this.overlayGfx.lineTo(bgCorners[3].x, bgCorners[3].y);
+                                    this.overlayGfx.closePath();
+                                    this.overlayGfx.fill({ color: bgColor, alpha: segType === 'width' ? 1 : 0.95 });
+                                    this.overlayGfx.stroke({ color: bgStroke, width: 0.8 / z });
+
+                                    // Record for click detection
+                                    this.holeDimLabels.push({
+                                        holeId: hole.id,
+                                        wallId: wall.id,
+                                        segType,
+                                        x: midX, y: midY,
+                                        hw: halfW, hh: halfH,
+                                        value,
+                                    });
+                                }
+                            };
+
+                            // Draw the three segments
+                            if (holeStartDist > 0.5) drawHoleDimSegment(p1, p2, holeStartDist, 'start');
+                            drawHoleDimSegment(p2, p3, holeWidth, 'width');
+                            if (holeEndDist > 0.5) drawHoleDimSegment(p3, p4, holeEndDist, 'end');
+
+                            // Leader lines from wall face to dimension line
+                            // Start from wall face (halfThick along normal) and extend to the dim line
+                            const faceOff = halfThick; // wall face position along normal
+                            const leaderPoints: [number, number, number, number][] = [
+                                // Wall start vertex → p1
+                                [v0.x + nx * faceOff, v0.y + ny * faceOff, p1.x, p1.y],
+                                // Hole left edge → p2
+                                [v0.x + cos * holeStartDist + nx * faceOff, v0.y + sin * holeStartDist + ny * faceOff, p2.x, p2.y],
+                                // Hole right edge → p3
+                                [v0.x + cos * (holeStartDist + holeWidth) + nx * faceOff, v0.y + sin * (holeStartDist + holeWidth) + ny * faceOff, p3.x, p3.y],
+                                // Wall end vertex → p4
+                                [v1.x + nx * faceOff, v1.y + ny * faceOff, p4.x, p4.y],
+                            ];
+                            for (const [ax, ay, bx, by] of leaderPoints) {
+                                this.overlayGfx.moveTo(ax, ay).lineTo(bx, by)
+                                    .stroke({ color: 0xBBBBBB, width: 0.8 / z, alpha: 0.5 });
+                            }
+
+                            // Selection highlight on hole body
+                            const hcx = v0.x + cos * holeOffset;
+                            const hcy = v0.y + sin * holeOffset;
+                            const hw = holeWidth / 2;
+                            const ht = (hole.properties?.thickness?.length ?? 200) / 2;
+                            // Draw rotated selection rect
+                            const selCorners = [
+                                { x: hcx + cos * (-hw) + nx * ht, y: hcy + sin * (-hw) + ny * ht }, // topLeft
+                                { x: hcx + cos * hw + nx * ht, y: hcy + sin * hw + ny * ht },       // topRight
+                                { x: hcx + cos * hw - nx * ht, y: hcy + sin * hw - ny * ht },       // botRight
+                                { x: hcx + cos * (-hw) - nx * ht, y: hcy + sin * (-hw) - ny * ht }, // botLeft
+                            ];
+                            this.overlayGfx.moveTo(selCorners[0].x, selCorners[0].y);
+                            for (let ci = 1; ci < selCorners.length; ci++) {
+                                this.overlayGfx.lineTo(selCorners[ci].x, selCorners[ci].y);
+                            }
+                            this.overlayGfx.closePath()
+                                .stroke({ color: HOLE_DIM_COLOR, width: 2 / z });
+
+                            // Resize handles (small circles on left and right edges)
+                            const resizeRadius = 4 / z;
+                            const leftHandle = { x: hcx + cos * (-hw), y: hcy + sin * (-hw) };
+                            const rightHandle = { x: hcx + cos * hw, y: hcy + sin * hw };
+                            this.overlayGfx.circle(leftHandle.x, leftHandle.y, resizeRadius)
+                                .fill({ color: 0xFFFFFF })
+                                .stroke({ color: HOLE_DIM_COLOR, width: 1.5 / z });
+                            this.overlayGfx.circle(rightHandle.x, rightHandle.y, resizeRadius)
+                                .fill({ color: 0xFFFFFF })
+                                .stroke({ color: HOLE_DIM_COLOR, width: 1.5 / z });
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Item dimension display when selected ─────────────────────────────
+        // Shows distance arrows from item edges to nearest walls in 4 directions
+        if (this.ui.selectedType === 'item' && this.ui.selectedId) {
+            const item = this.activeLayer.items[this.ui.selectedId];
+            if (item) {
+                const z = this.ui.zoom;
+                const w = Math.abs(item.properties?.width?.length ?? 1000);
+                const d = Math.abs(item.properties?.depth?.length ?? 600);
+                const ix = item.x ?? 0;
+                const iy = item.y ?? 0;
+                const rot = item.rotation ?? 0;
+                const cosR = Math.cos(rot);
+                const sinR = Math.sin(rot);
+
+                const ITEM_COLOR = 0x0BEC59;       // bright green (matches existing project)
+                const ITEM_LABEL_BG = 0x154626;    // dark green pill background
+                const RAY_LENGTH = 50000;
+
+                // Four edge centers in world space (accounting for rotation)
+                const edges = [
+                    { name: 'left', lx: -w / 2, ly: 0, dirX: -cosR, dirY: -sinR },
+                    { name: 'right', lx: w / 2, ly: 0, dirX: cosR, dirY: sinR },
+                    { name: 'top', lx: 0, ly: -d / 2, dirX: sinR, dirY: -cosR },
+                    { name: 'bottom', lx: 0, ly: d / 2, dirX: -sinR, dirY: cosR },
+                ];
+
+                for (const edge of edges) {
+                    // Transform edge center to world space
+                    const ecX = ix + edge.lx * cosR - edge.ly * sinR;
+                    const ecY = iy + edge.lx * sinR + edge.ly * cosR;
+
+                    // Cast ray in the edge's outward direction
+                    const rayEndX = ecX + edge.dirX * RAY_LENGTH;
+                    const rayEndY = ecY + edge.dirY * RAY_LENGTH;
+
+                    // Find nearest wall intersection
+                    let minDist = Infinity;
+                    let hitPt: { x: number; y: number } | null = null;
+
+                    for (const [, wall] of Object.entries<any>(this.activeLayer.lines)) {
+                        const va = this.activeLayer.vertices[wall.vertices[0]];
+                        const vb = this.activeLayer.vertices[wall.vertices[1]];
+                        if (!va || !vb) continue;
+
+                        const thick = (wall.properties?.thickness?.length ?? 200) / 2;
+                        const wdx = vb.x - va.x;
+                        const wdy = vb.y - va.y;
+                        const wlen = Math.hypot(wdx, wdy);
+                        if (wlen < 1) continue;
+                        const wnx = -wdy / wlen;
+                        const wny = wdx / wlen;
+
+                        // Test both wall faces (offset inward by half thickness)
+                        for (const sign of [1, -1]) {
+                            const faceA = { x: va.x + wnx * thick * sign, y: va.y + wny * thick * sign };
+                            const faceB = { x: vb.x + wnx * thick * sign, y: vb.y + wny * thick * sign };
+
+                            // Line-segment intersection
+                            const dx1 = rayEndX - ecX, dy1 = rayEndY - ecY;
+                            const dx2 = faceB.x - faceA.x, dy2 = faceB.y - faceA.y;
+                            const denom = dx1 * dy2 - dy1 * dx2;
+                            if (Math.abs(denom) < 0.001) continue;
+
+                            const t = ((faceA.x - ecX) * dy2 - (faceA.y - ecY) * dx2) / denom;
+                            const u = ((faceA.x - ecX) * dy1 - (faceA.y - ecY) * dx1) / denom;
+
+                            if (t > 0.001 && t < 1 && u >= 0 && u <= 1) {
+                                const intersectX = ecX + dx1 * t;
+                                const intersectY = ecY + dy1 * t;
+                                const dist = Math.hypot(intersectX - ecX, intersectY - ecY);
+                                if (dist < minDist) {
+                                    minDist = dist;
+                                    hitPt = { x: intersectX, y: intersectY };
+                                }
+                            }
+                        }
+                    }
+
+                    // Also check other items
+                    for (const [otherItemId, otherItem] of Object.entries<any>(this.activeLayer.items)) {
+                        if (otherItemId === this.ui.selectedId) continue;
+                        const ow = Math.abs(otherItem.properties?.width?.length ?? 1000);
+                        const od = Math.abs(otherItem.properties?.depth?.length ?? 600);
+                        const ox = otherItem.x ?? 0;
+                        const oy = otherItem.y ?? 0;
+                        const orot = otherItem.rotation ?? 0;
+                        const ocosR = Math.cos(orot);
+                        const osinR = Math.sin(orot);
+
+                        // Four edges of the other item
+                        const oEdges = [
+                            [{ lx: -ow / 2, ly: -od / 2 }, { lx: ow / 2, ly: -od / 2 }],
+                            [{ lx: ow / 2, ly: -od / 2 }, { lx: ow / 2, ly: od / 2 }],
+                            [{ lx: ow / 2, ly: od / 2 }, { lx: -ow / 2, ly: od / 2 }],
+                            [{ lx: -ow / 2, ly: od / 2 }, { lx: -ow / 2, ly: -od / 2 }],
+                        ];
+
+                        for (const [startLocal, endLocal] of oEdges) {
+                            const faceA = {
+                                x: ox + startLocal.lx * ocosR - startLocal.ly * osinR,
+                                y: oy + startLocal.lx * osinR + startLocal.ly * ocosR,
+                            };
+                            const faceB = {
+                                x: ox + endLocal.lx * ocosR - endLocal.ly * osinR,
+                                y: oy + endLocal.lx * osinR + endLocal.ly * ocosR,
+                            };
+
+                            const dx1 = rayEndX - ecX, dy1 = rayEndY - ecY;
+                            const dx2 = faceB.x - faceA.x, dy2 = faceB.y - faceA.y;
+                            const denom = dx1 * dy2 - dy1 * dx2;
+                            if (Math.abs(denom) < 0.001) continue;
+
+                            const t = ((faceA.x - ecX) * dy2 - (faceA.y - ecY) * dx2) / denom;
+                            const u = ((faceA.x - ecX) * dy1 - (faceA.y - ecY) * dx1) / denom;
+
+                            if (t > 0.001 && t < 1 && u >= 0 && u <= 1) {
+                                const intX = ecX + dx1 * t;
+                                const intY = ecY + dy1 * t;
+                                const dist = Math.hypot(intX - ecX, intY - ecY);
+                                if (dist < minDist) {
+                                    minDist = dist;
+                                    hitPt = { x: intX, y: intY };
+                                }
+                            }
+                        }
+                    }
+
+                    if (hitPt && minDist < RAY_LENGTH && minDist > 1) {
+                        // Arrow line from item edge to intersection
+                        const arrowLen = 4 / z;
+                        const arrowWidth = 2 / z;
+
+                        // Draw arrow line
+                        this.overlayGfx.moveTo(ecX, ecY).lineTo(hitPt.x, hitPt.y)
+                            .stroke({ color: ITEM_COLOR, width: 1 / z });
+
+                        // Arrowhead at the hit point
+                        const adx = ecX - hitPt.x;
+                        const ady = ecY - hitPt.y;
+                        const alen = Math.hypot(adx, ady);
+                        if (alen > 0) {
+                            const anx = adx / alen;
+                            const any_ = ady / alen;
+                            this.overlayGfx.beginPath();
+                            this.overlayGfx.moveTo(hitPt.x, hitPt.y);
+                            this.overlayGfx.lineTo(hitPt.x + anx * arrowLen + any_ * arrowWidth, hitPt.y + any_ * arrowLen - anx * arrowWidth);
+                            this.overlayGfx.lineTo(hitPt.x + anx * arrowLen - any_ * arrowWidth, hitPt.y + any_ * arrowLen + anx * arrowWidth);
+                            this.overlayGfx.closePath().fill({ color: ITEM_COLOR });
+                        }
+
+                        // Arrowhead at the edge center (pointing outward)
+                        const adx2 = hitPt.x - ecX;
+                        const ady2 = hitPt.y - ecY;
+                        const alen2 = Math.hypot(adx2, ady2);
+                        if (alen2 > 0) {
+                            const anx2 = adx2 / alen2;
+                            const any2 = ady2 / alen2;
+                            this.overlayGfx.beginPath();
+                            this.overlayGfx.moveTo(ecX, ecY);
+                            this.overlayGfx.lineTo(ecX + anx2 * arrowLen + any2 * arrowWidth, ecY + any2 * arrowLen - anx2 * arrowWidth);
+                            this.overlayGfx.lineTo(ecX + anx2 * arrowLen - any2 * arrowWidth, ecY + any2 * arrowLen + anx2 * arrowWidth);
+                            this.overlayGfx.closePath().fill({ color: ITEM_COLOR });
+                        }
+
+                        // Distance label at midpoint
+                        const midPtX = (ecX + hitPt.x) / 2;
+                        const midPtY = (ecY + hitPt.y) / 2;
+                        const distStr = formatDimension(minDist, this.ui.unit as any);
+                        const fontSize = Math.min(500, 13 / z);
+                        const distLbl = this.getOverlayText({
+                            text: distStr,
+                            targetSize: fontSize,
+                            fill: 0xFFFFFF,
+                            fontFamily: 'Nunito, sans-serif',
+                            fontWeight: '600',
+                        });
+                        distLbl.position.set(midPtX, midPtY);
+
+                        // Pill-shaped label background — use character-count formula for
+                        // consistent sizing (avoids stale PixiJS text pool .width values)
+                        const charW = fontSize * 0.55;
+                        const lblPadX = 4 / z;
+                        const lblPadY = 1.5 / z;
+                        const lblW = distStr.length * charW + lblPadX * 2;
+                        const lblH = fontSize * 1.25 + lblPadY * 2;
+                        this.overlayGfx
+                            .roundRect(midPtX - lblW / 2, midPtY - lblH / 2, lblW, lblH, lblH / 2)
+                            .fill({ color: ITEM_LABEL_BG, alpha: 0.95 });
+                    }
+                }
+
+                // Selection indicator — border around item with width/depth label
+                const selColor = ITEM_COLOR;
+                // Draw rotated selection rectangle
+                const corners = [
+                    { lx: -w / 2, ly: -d / 2 }, { lx: w / 2, ly: -d / 2 },
+                    { lx: w / 2, ly: d / 2 }, { lx: -w / 2, ly: d / 2 },
+                ];
+                const worldCorners = corners.map(c => ({
+                    x: ix + c.lx * cosR - c.ly * sinR,
+                    y: iy + c.lx * sinR + c.ly * cosR,
+                }));
+                this.overlayGfx.moveTo(worldCorners[0].x, worldCorners[0].y);
+                for (let ci = 1; ci <= worldCorners.length; ci++) {
+                    const c = worldCorners[ci % worldCorners.length];
+                    this.overlayGfx.lineTo(c.x, c.y);
+                }
+                this.overlayGfx.stroke({ color: selColor, width: 2 / z });
+            }
+        }
 
         // ── Pre-draw tooltip: wall tool active, no drawing started yet ──
         if (this.ui.tool === 'wall' && this.drawStartId === undefined) {

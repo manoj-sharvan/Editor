@@ -2,11 +2,12 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import { areaEngine } from '../../../core/engine/areaEngine';
-import type { DomEventPayload, PatchFloorPayload, PatchUIPayload, DimensionEditRequestPayload, DrawingDimensionUpdatePayload } from '../worker/types';
+import type { DomEventPayload, PatchFloorPayload, PatchUIPayload, DimensionEditRequestPayload, DrawingDimensionUpdatePayload, HoleDimensionEditRequestPayload } from '../worker/types';
 import EditorWorker from '../worker/editor.worker.ts?worker&inline';
 import { v4 as uuid } from 'uuid';
 import type { Layer } from '../../../core/models/Scene';
 import { DimensionEditOverlay } from '../components/DimensionEditOverlay';
+import { HoleDimensionEditOverlay } from '../components/HoleDimensionEditOverlay';
 import { DrawingDimensionInput } from '../components/DrawingDimensionInput';
 import { CameraOverlay2D } from '../components/CameraOverlay2D';
 // import { ZoomControls2D } from '../components/ZoomControls2D';
@@ -81,6 +82,7 @@ export const Editor2D: React.FC = () => {
     // ── Dimension edit overlay state ─────────────────────────────────────────
     const [dimensionEdit, setDimensionEdit] = useState<DimensionEditRequestPayload | null>(null);
     const [drawingDimension, setDrawingDimension] = useState<(DrawingDimensionUpdatePayload & { initialDigit?: string }) | null>(null);
+    const [holeDimEdit, setHoleDimEdit] = useState<HoleDimensionEditRequestPayload | null>(null);
 
     // Scene store — subscribe directly (no activeJoins subscription)
     const addWallSmart = useSceneStore(s => s.addWallSmart);
@@ -311,6 +313,20 @@ export const Editor2D: React.FC = () => {
                     break;
                 }
 
+                case 'COMMIT_HOLE_MOVE': {
+                    const { id, offset, done } = data.payload;
+                    if (done) {
+                        useSceneStore.getState().updateHole(id, { offset });
+                    } else {
+                        // Optimistic update for smooth drag preview
+                        useSceneStore.getState().mutate(state => {
+                            const hole = state.holes[id];
+                            if (hole) state.holes[id] = { ...hole, offset };
+                        }, false);
+                    }
+                    break;
+                }
+
                 case 'COMMIT_ZOOM':
                     useUIStore.getState().setZoom(data.payload.zoom);
                     useUIStore.getState().setPan(data.payload.panX, data.payload.panY);
@@ -354,6 +370,10 @@ export const Editor2D: React.FC = () => {
 
                 case 'DIMENSION_EDIT_REQUEST':
                     setDimensionEdit(data.payload as DimensionEditRequestPayload);
+                    break;
+
+                case 'HOLE_DIMENSION_EDIT_REQUEST':
+                    setHoleDimEdit(data.payload as HoleDimensionEditRequestPayload);
                     break;
 
                 case 'DRAWING_DIMENSION_UPDATE':
@@ -679,6 +699,43 @@ export const Editor2D: React.FC = () => {
         setDrawingDimension(null);
     }, []);
 
+    const handleHoleDimEditConfirm = useCallback((newLengthMm: number, segmentType: 'start' | 'width' | 'end', mode: 'start' | 'end' | 'both') => {
+        if (!holeDimEdit) return;
+        const { holeId, wallId } = holeDimEdit;
+        const sceneState = useSceneStore.getState();
+        const layer = sceneState.activeLayer;
+        const hole = layer.holes[holeId];
+        const wall = layer.lines[wallId];
+        if (!hole || !wall) { setHoleDimEdit(null); return; }
+
+        const v0 = layer.vertices[wall.vertices[0]];
+        const v1 = layer.vertices[wall.vertices[1]];
+        if (!v0 || !v1) { setHoleDimEdit(null); return; }
+
+        const wallLen = Math.hypot(v1.x - v0.x, v1.y - v0.y);
+        const holeWidth = hole.properties?.width?.length ?? 900;
+        const currentOffset = hole.offset ?? 0;
+
+        if (segmentType === 'width') {
+            // Update hole width
+            sceneState.updateHole(holeId, {
+                properties: {
+                    ...hole.properties,
+                    width: { ...hole.properties.width, length: newLengthMm },
+                }
+            });
+        } else if (segmentType === 'start') {
+            // Move hole so the start distance equals newLengthMm
+            const newOffset = newLengthMm + holeWidth / 2;
+            sceneState.updateHole(holeId, { offset: newOffset });
+        } else if (segmentType === 'end') {
+            // Move hole so the end distance equals newLengthMm
+            const newOffset = wallLen - newLengthMm - holeWidth / 2;
+            sceneState.updateHole(holeId, { offset: newOffset });
+        }
+        setHoleDimEdit(null);
+    }, [holeDimEdit]);
+
     const unit = useUIStore(s => s.unit);
 
     return (
@@ -699,6 +756,22 @@ export const Editor2D: React.FC = () => {
                     unit={unit}
                     onConfirm={handleDimensionEditConfirm}
                     onCancel={() => setDimensionEdit(null)}
+                />
+            )}
+
+            {/* ── Hole Dimension Edit Overlay ── */}
+            {holeDimEdit && (
+                <HoleDimensionEditOverlay
+                    key={`hole_${holeDimEdit.holeId}_${holeDimEdit.segmentType}`}
+                    holeId={holeDimEdit.holeId}
+                    segmentType={holeDimEdit.segmentType}
+                    currentLengthMm={holeDimEdit.currentLengthMm}
+                    wallAngle={holeDimEdit.wallAngle}
+                    screenX={holeDimEdit.screenX}
+                    screenY={holeDimEdit.screenY}
+                    unit={unit}
+                    onConfirm={handleHoleDimEditConfirm}
+                    onCancel={() => setHoleDimEdit(null)}
                 />
             )}
 
