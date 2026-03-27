@@ -1,0 +1,238 @@
+/**
+ * protocol.ts
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Shared message types for the OffscreenCanvas render worker.
+ *
+ * ALL communication between main thread and render worker MUST go through
+ * these types. Nothing else is allowed across the boundary.
+ *
+ * Main → Worker messages: WorkerInMessage
+ * Worker → Main messages: WorkerOutMessage
+ */
+
+// ── Base envelope ─────────────────────────────────────────────────────────────
+
+export interface WorkerMessage<T = unknown> {
+    type: string;
+    requestId?: string;
+    payload: T;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// MAIN → WORKER  (inputs)
+// ═════════════════════════════════════════════════════════════════════════════
+
+// ── INIT ─────────────────────────────────────────────────────────────────────
+
+export interface InitPayload {
+    canvas: OffscreenCanvas;
+    dpr: number;
+    size: { width: number; height: number };
+    antialias: boolean;
+}
+
+// ── SCENE UPDATE ──────────────────────────────────────────────────────────────
+
+export type SceneEntityType = 'wall' | 'item' | 'area' | 'externalArea';
+
+/** Material config sent to the worker (serializable snapshot) */
+export interface WireMatConfig {
+    color?: string;
+    roughness?: number;
+    metalness?: number;
+    opacity?: number;
+    transparent?: boolean;
+    textureUrl?: string;
+}
+
+/** Hole data for wall openings */
+export interface WireHole {
+    id: string;
+    offset: number;    // mm along centre-line
+    width: number;     // mm
+    height: number;    // mm
+    altitude: number;  // mm
+    type: 'door' | 'window';
+    glbUrl?: string | null;
+}
+
+/** Wall entity sent to the worker */
+export interface WireWall {
+    id: string;
+    type: 'wall';
+    /** 8-element flat footprint [p0x,p0y, p1x,p1y, p2x,p2y, p3x,p3y] in mm */
+    footprint: number[];
+    height: number;    // mm
+    thickness: number; // mm
+    holes: WireHole[];
+    materialOuter?: WireMatConfig;
+    materialInner?: WireMatConfig;
+    visible: boolean;
+    transparent?: boolean;
+}
+
+/** Item (furniture / fixture) entity */
+export interface WireItem {
+    id: string;
+    type: 'item';
+    glbUrl: string | null;
+    position: [number, number, number]; // metres
+    rotation: [number, number, number]; // radians
+    scale: [number, number, number];
+    visible: boolean;
+}
+
+/** Area (floor/ceiling slab) entity */
+export interface WireArea {
+    id: string;
+    type: 'area' | 'externalArea';
+    /** Perimeter vertices in mm [x0,y0, x1,y1 …] */
+    perimeter: number[];
+    floorThickness: number;     // mm
+    ceilingThickness: number;   // mm
+    roomHeight: number;         // mm
+    visible: boolean;
+}
+
+/** Partial update — only the changed fields */
+export interface WireEntityUpdate {
+    id: string;
+    changes: Partial<WireWall> | Partial<WireItem> | Partial<WireArea>;
+}
+
+export interface SceneUpdatePayload {
+    adds?: Array<WireWall | WireItem | WireArea>;
+    updates?: WireEntityUpdate[];
+    removes?: string[];   // ids
+    /** Whole-scene transparency toggle */
+    wallTransparency?: boolean;
+}
+
+// ── CAMERA UPDATE ─────────────────────────────────────────────────────────────
+
+export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
+
+export interface CameraUpdatePayload {
+    position: [number, number, number];
+    target: [number, number, number];
+    fov?: number;
+    mode?: InteractionMode3D;
+}
+
+// ── LIGHTING UPDATE ───────────────────────────────────────────────────────────
+
+export interface AssetLightMetaWire {
+    id: string;
+    x: number;
+    y: number;
+    z: number;
+}
+
+export interface LightingUpdatePayload {
+    mode?: InteractionMode3D;
+    lightingMode?: 'day' | 'night';
+    quality?: 'LOW' | 'HIGH';
+    performanceMode?: 'LOW' | 'BALANCED' | 'HIGH';
+    assetLightMetas?: AssetLightMetaWire[];
+}
+
+// ── ASSET LOAD ────────────────────────────────────────────────────────────────
+
+export interface AssetLoadPayload {
+    id: string;
+    url: string;
+    draco?: boolean;
+}
+
+// ── RENDER CONTROL ────────────────────────────────────────────────────────────
+
+export interface RenderControlPayload {
+    action: 'start' | 'stop' | 'resize';
+    size?: { width: number; height: number };
+    dpr?: number;
+}
+
+// ── INPUT EVENTS ──────────────────────────────────────────────────────────────
+
+export type InputEventType =
+    | 'POINTER_MOVE'
+    | 'POINTER_DOWN'
+    | 'POINTER_UP'
+    | 'CLICK'
+    | 'CONTEXT_MENU'
+    | 'WHEEL'
+    | 'KEY_DOWN'
+    | 'KEY_UP';
+
+export interface InputEventPayload {
+    eventType: InputEventType;
+    x?: number;           // clientX
+    y?: number;           // clientY
+    button?: number;      // which button triggered the event (unreliable on MOVE)
+    buttons?: number;     // bitmask of ALL currently pressed buttons (1=left, 2=right, 4=middle)
+    ctrlKey?: boolean;
+    metaKey?: boolean;
+    shiftKey?: boolean;
+    deltaY?: number;      // wheel
+    key?: string;
+    canvasWidth?: number;
+    canvasHeight?: number;
+    canvasLeft?: number;
+    canvasTop?: number;
+}
+
+// ── DISCRIMINATED UNION (Main → Worker) ──────────────────────────────────────
+
+export type WorkerInMessage =
+    | { type: 'INIT';           payload: InitPayload }
+    | { type: 'SCENE_UPDATE';   payload: SceneUpdatePayload }
+    | { type: 'CAMERA_UPDATE';  payload: CameraUpdatePayload }
+    | { type: 'LIGHTING_UPDATE'; payload: LightingUpdatePayload }
+    | { type: 'ASSET_LOAD';     payload: AssetLoadPayload }
+    | { type: 'RENDER_CONTROL'; payload: RenderControlPayload }
+    | { type: 'INPUT_EVENT';    payload: InputEventPayload };
+
+// ═════════════════════════════════════════════════════════════════════════════
+// WORKER → MAIN  (outputs)
+// ═════════════════════════════════════════════════════════════════════════════
+
+export interface ReadyPayload {
+    version: string;
+}
+
+export interface RaycastHitPayload {
+    wallId: string | null;
+    itemId: string | null;
+    point: [number, number, number];
+    faceNormal: [number, number, number] | null;
+    screenX: number;
+    screenY: number;
+    ctrlKey: boolean;
+    isClick: boolean;
+    /** Wall face identification for tooltip */
+    wallFaceCenter?: [number, number]; // screen coords
+}
+
+export interface CameraSyncPayload {
+    position: [number, number, number];
+    target: [number, number, number];
+    fov: number;
+    rotationY: number;
+}
+
+export interface ErrorPayload {
+    message: string;
+    context?: string;
+}
+
+export interface AssetLoadedPayload {
+    id: string;
+    url: string;
+}
+
+export type WorkerOutMessage =
+    | { type: 'READY';          payload: ReadyPayload }
+    | { type: 'RAYCAST_HIT';    payload: RaycastHitPayload }
+    | { type: 'CAMERA_SYNC';    payload: CameraSyncPayload }
+    | { type: 'ASSET_LOADED';   payload: AssetLoadedPayload }
+    | { type: 'ERROR';          payload: ErrorPayload };

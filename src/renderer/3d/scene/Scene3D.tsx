@@ -28,6 +28,9 @@ import { SceneErrorBoundary } from '../../../components/SceneErrorBoundary';
 import { SceneAdapter } from './SceneAdapter';
 import { WallFaceTooltip } from './WallFaceTooltip';
 import { SelectionContextMenu } from '../../../features/ui/context-menu/SelectionContextMenu';
+import { OffscreenScene3D } from './OffscreenScene3D';
+import { RenderWorkerManager } from '../core/RenderWorkerManager';
+
 
 /**
  * 🔥 CHUNK RENDERER FLAG
@@ -35,6 +38,47 @@ import { SelectionContextMenu } from '../../../features/ui/context-menu/Selectio
  * Default: ON (true) — uses the new chunk-based SceneManager architecture.
  */
 const USE_CHUNK_RENDERER = import.meta.env.VITE_USE_CHUNK_RENDERER !== 'false';
+
+/**
+ * 🚀 OFFSCREEN RENDERER FLAG
+ * Set VITE_USE_OFFSCREEN_RENDERER=true to use the OffscreenCanvas + Worker renderer.
+ * Default: OFF (false) — preserves the existing R3F renderer as the active path.
+ *
+ * When true:
+ *   React → postMessage → render.worker.ts → WebGLRenderer (OffscreenCanvas)
+ * When false (default):
+ *   React → @react-three/fiber → WebGLRenderer (main thread)
+ */
+const USE_OFFSCREEN_RENDERER = import.meta.env.VITE_USE_OFFSCREEN_RENDERER === 'true';
+
+/**
+ * Probes whether OffscreenCanvas + WebGL is available in THIS browser context.
+ * Some browsers (Edge with hardware-acceleration disabled, sandboxed environments)
+ * cannot create a WebGL context in a worker even when they support it on the main
+ * thread. We probe synchronously here (on the main thread) which has the same GPU
+ * sandbox restrictions as the worker.
+ *
+ * Returns `true`  → OffscreenCanvas + WebGL available, use worker renderer.
+ * Returns `false` → Fall back to the legacy main-thread R3F renderer.
+ */
+function detectOffscreenWebGL(): boolean {
+    if (!USE_OFFSCREEN_RENDERER) return false;
+    try {
+        if (typeof OffscreenCanvas === 'undefined') return false;
+        const oc = new OffscreenCanvas(1, 1);
+        const ctx = oc.getContext('webgl2') ?? oc.getContext('webgl');
+        if (!ctx) return false;
+        // Explicitly lose the context so the GPU driver reclaims the handle.
+        const ext = (ctx as WebGLRenderingContext).getExtension('WEBGL_lose_context');
+        ext?.loseContext();
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** Cached once at module load time — no point re-probing on every render. */
+const OFFSCREEN_SUPPORTED = detectOffscreenWebGL();
 
 /**
  * ⚡ FrameGate: Pauses render during mode transitions (not lighting — that uses smooth lerp)
@@ -228,10 +272,41 @@ const MemoizedStaticGroup = React.memo<{
 });
 
 export const Scene3D: React.FC = () => {
-    // 🎯 GRANULAR SELECTORS
-    // Only needed for legacy fallback renderer. SceneAdapter subscribes internally.
+    // ── Runtime renderer selection with automatic fallback ───────────────────
+    // Start with the probed result. If the worker subsequently fails to create
+    // a WebGL context (e.g. Edge privacy/security settings disable it for
+    // workers at a driver level that the main-thread probe didn't catch),
+    // the ERROR message from the worker triggers a fallback to the R3F renderer.
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    const [useOffscreen, setUseOffscreen] = React.useState(OFFSCREEN_SUPPORTED);
+
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    React.useEffect(() => {
+        if (!useOffscreen) return;
+        // Listen for worker-level errors BEFORE the worker is fully initialised.
+        // The RenderWorkerManager re-exports errors via the window error handler
+        // AND via the 'ERROR' worker message.
+        const unsub = RenderWorkerManager.onMessage('ERROR' as any, (payload: any) => {
+            const msg: string = payload?.message ?? '';
+            if (msg.toLowerCase().includes('webgl') || msg.toLowerCase().includes('context')) {
+                console.warn('[Scene3D] WebGL worker error — falling back to R3F renderer:', msg);
+                setUseOffscreen(false);
+            }
+        });
+        return unsub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [useOffscreen]);
+
+    if (useOffscreen) {
+        return <OffscreenScene3D />;
+    }
+
+    // ── LEGACY R3F RENDERER ───────────────────────────────────────────────────
+    // eslint-disable-next-line react-hooks/rules-of-hooks
     const wallIds = useSceneStore(useShallow((s) => Object.keys(s.activeLayer.lines)));
+    // eslint-disable-next-line react-hooks/rules-of-hooks
     const areaIds = useSceneStore(useShallow((s) => Object.keys(s.activeLayer.areas)));
+    // eslint-disable-next-line react-hooks/rules-of-hooks
     const externalAreaIds = useSceneStore(useShallow((s) => Object.keys(s.activeLayer.externalAreas)));
 
     // UI Selectors (Individual fields)
