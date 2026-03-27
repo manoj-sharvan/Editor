@@ -958,11 +958,11 @@ class EditorWorker {
             .filter(Boolean);
 
         // Always update snapped mouse before any handler runs
-        const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex';
+        const isDrawingExternalArea = this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0;
+        const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex' || isDrawingExternalArea;
         const snapped = snapPoint(raw, this.activeLayer, 100,
             this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic, snapMagnetic ? undefined : nearVerts);
 
-            
         // If we ortho-snapped, combine it with the returned guide to form an intersection if applicable
         if (orthoGuide) {
             if (!snapped.guide && (!snapped.guides || snapped.guides.length === 0)) {
@@ -3415,19 +3415,21 @@ class EditorWorker {
         // ---------------------------------------------------------------------
         // Render Snap Guides and Intersections (Top Layer)
         // ---------------------------------------------------------------------
-        // Snap guide — render when wall tool is active or vertex drag
+        // Snap guide — render when wall tool is active, vertex drag, or external area drawing
         const isWallTool = this.ui.tool === 'wall';
-        const isDrawing = isWallTool && this.drawStartId !== undefined;
+        const isDrawingEA = this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0;
+        const isDrawing = (isWallTool && this.drawStartId !== undefined) || isDrawingEA;
         const isDraggingVertex = this.dragState?.type === 'vertex';
         const guidesToRender: any[] = [];
         if (this.mouse.guides) guidesToRender.push(...this.mouse.guides);
         if (this.mouse.guide) guidesToRender.push(this.mouse.guide);
         for (const guide of guidesToRender) {
-            // Snap guides show when wall tool is active OR during vertex drag
-            if (!isWallTool && !isDraggingVertex) continue;
+            // Snap guides show when wall tool is active, external area drawing, OR during vertex drag
+            if (!isWallTool && !isDraggingVertex && !isDrawingEA) continue;
             
             // Intersection cross hairs should ONLY show when actively drawing to join lines
             if (guide.type.startsWith('edge-') && !isDrawing) continue;
+
             if (guide.type === 'extension-x' || guide.type === 'extension-y') {
                 // Magnetic extension specific drawing (dotted green line + dimension label)
                 const gc = 0x2196F3; // Blue matching MeasurementGuide.tsx color in reference
@@ -3463,11 +3465,12 @@ class EditorWorker {
 
                 // Hide this label if it matches the current wall being drawn, 
                 // because DrawingDimensionInput already shows it.
+                // Also hide for external area drawing since DrawingDimensionInput handles it too.
                 const isWallGuide = isDrawing && 
                     Math.abs(guide.start.x - this.drawStartX!) < 1 && 
                     Math.abs(guide.start.y - this.drawStartY!) < 1;
 
-                if (!isWallGuide) {
+                if (!isWallGuide && !isDrawingEA) {
                     const fDim = formatDimension(dist, this.ui.unit as any);
                     const text = this.getOverlayText({
                         text: fDim,
@@ -3564,6 +3567,7 @@ class EditorWorker {
         }
 
         // ── Vertex snap = Endpoint: purple filled square + "Endpoint" label
+        // Shows during wall drawing OR external area drawing when snapping to an existing vertex
         if (this.mouse.snappedVertexId && isDrawing) {
             const v = this.activeLayer.vertices[this.mouse.snappedVertexId];
             if (v) {
@@ -3596,6 +3600,96 @@ class EditorWorker {
         if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) {
             const pts = this.externalAreaPoints;
             const z = this.ui.zoom;
+
+            // ── Alignment crosshair guides from nearby scene vertices ──
+            // When the cursor is axis-aligned with any existing vertex, draw
+            // full viewport-spanning dashed lines (horizontal and/or vertical)
+            // through that vertex to guide placement (matching old project behavior).
+            if (this.ui.snapToVertex) {
+                const ALIGN_THRESHOLD = 80 / z; // scene-space threshold (≈80px at zoom 1)
+                const mx = this.mouse.x;
+                const my = this.mouse.y;
+                // Viewport bounds in scene space (to know how far to extend the lines)
+                const viewW = this.app.renderer.width / z;
+                const viewH = this.app.renderer.height / z;
+                const viewLeft = -this.ui.panX / z;
+                const viewTop  = -this.ui.panY / z;
+                const viewRight  = viewLeft + viewW;
+                const viewBottom = viewTop  + viewH;
+
+                const allVerts = [
+                    ...(Object.values(this.activeLayer.vertices) as any[]),
+                    // Also include the already-placed points of the current drawing
+                    // so guides fire from the polygon's own vertices too
+                    ...this.externalAreaPoints.map((p, i) => ({ id: `__ea_draft_${i}`, x: p.x, y: p.y }))
+                ];
+                for (const v of allVerts) {
+                    const dxToV = Math.abs(mx - v.x);
+                    const dyToV = Math.abs(my - v.y);
+                    const distToV = Math.hypot(dxToV, dyToV);
+                    // Don't show guide line if cursor is exactly at the vertex (it would snap)
+                    if (distToV < 5 / z) continue;
+
+                    // ── Vertical alignment: cursor is near horizontally to the vertex ──
+                    if (dxToV < ALIGN_THRESHOLD && dyToV > 5 / z) {
+                        // Draw a dashed vertical line at x = v.x across the full viewport
+                        const dashLen = 6 / z;
+                        const gapLen = 4 / z;
+                        let yy = viewTop;
+                        while (yy < viewBottom) {
+                            if (yy + dashLen > viewBottom) {
+                                this.overlayGfx.moveTo(v.x, yy).lineTo(v.x, Math.min(yy + dashLen, viewBottom));
+                            } else {
+                                this.overlayGfx.moveTo(v.x, yy).lineTo(v.x, yy + dashLen);
+                            }
+                            yy += dashLen + gapLen;
+                        }
+                        this.overlayGfx.stroke({ color: 0x14B8A6, width: 1 / z, alpha: 0.7 });
+                        // Small circle on the source vertex
+                        this.overlayGfx.circle(v.x, v.y, 5 / z).stroke({ color: 0x14B8A6, width: 1.5 / z });
+                        // Distance label (vertical distance)
+                        const distLabel = formatDimension(Math.abs(my - v.y), this.ui.unit as any);
+                        const txt = this.getOverlayText({ text: distLabel, targetSize: 11 / z, fill: 0xffffff, fontFamily: 'Nunito, sans-serif' });
+                        txt.rotation = -Math.PI / 2;
+                        const lx = v.x - 16 / z;
+                        const ly = (my + v.y) / 2;
+                        txt.position.set(lx, ly);
+                        const tw = (txt.height || 14 / z) + 8 / z;
+                        const th = (txt.width || 30 / z) + 4 / z;
+                        this.overlayGfx.roundRect(lx - tw / 2, ly - th / 2, tw, th, 3 / z).fill({ color: 0x0f766e, alpha: 0.9 });
+                    }
+
+                    // ── Horizontal alignment: cursor is near vertically to the vertex ──
+                    if (dyToV < ALIGN_THRESHOLD && dxToV > 5 / z) {
+                        // Draw a dashed horizontal line at y = v.y across the full viewport
+                        const dashLen = 6 / z;
+                        const gapLen = 4 / z;
+                        let xx = viewLeft;
+                        while (xx < viewRight) {
+                            if (xx + dashLen > viewRight) {
+                                this.overlayGfx.moveTo(xx, v.y).lineTo(Math.min(xx + dashLen, viewRight), v.y);
+                            } else {
+                                this.overlayGfx.moveTo(xx, v.y).lineTo(xx + dashLen, v.y);
+                            }
+                            xx += dashLen + gapLen;
+                        }
+                        this.overlayGfx.stroke({ color: 0x14B8A6, width: 1 / z, alpha: 0.7 });
+                        // Small circle on the source vertex
+                        this.overlayGfx.circle(v.x, v.y, 5 / z).stroke({ color: 0x14B8A6, width: 1.5 / z });
+                        // Distance label (horizontal distance)
+                        const distLabel = formatDimension(Math.abs(mx - v.x), this.ui.unit as any);
+                        const txt = this.getOverlayText({ text: distLabel, targetSize: 11 / z, fill: 0xffffff, fontFamily: 'Nunito, sans-serif' });
+                        const lx = (mx + v.x) / 2;
+                        const ly = v.y - 16 / z;
+                        txt.position.set(lx, ly);
+                        const tw = (txt.width || 30 / z) + 8 / z;
+                        const th = (txt.height || 14 / z) + 4 / z;
+                        this.overlayGfx.roundRect(lx - tw / 2, ly - th / 2, tw, th, 3 / z).fill({ color: 0x0f766e, alpha: 0.9 });
+                    }
+                }
+            }
+            // End alignment crosshair guides
+
             this.overlayGfx.beginPath();
             this.overlayGfx.moveTo(pts[0].x, pts[0].y);
             for (let i = 1; i < pts.length; i++) this.overlayGfx.lineTo(pts[i].x, pts[i].y);
@@ -3615,6 +3709,7 @@ class EditorWorker {
 
             // Live dimension label for the active segment being drawn
             const lastPt = pts[pts.length - 1];
+
             const dx = this.mouse.x - lastPt.x;
             const dy = this.mouse.y - lastPt.y;
             const dist = Math.hypot(dx, dy);
