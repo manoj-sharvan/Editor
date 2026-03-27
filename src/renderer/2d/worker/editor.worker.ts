@@ -1023,6 +1023,7 @@ class EditorWorker {
             case 'pointermove': this.handlePointerMove(e, raw); break;
             case 'pointerdown': this.handlePointerDown(e, raw); break;
             case 'pointerup': this.handlePointerUp(e); break;
+            case 'pointercancel': this.handlePointerUp(e); break;
             case 'wheel': this.handleWheel(e); break;
             case 'mouseleave':
                 this.previewHole = null;
@@ -1226,6 +1227,17 @@ class EditorWorker {
                             const SNAP_THRESHOLD = 20;
                             if (angle < SNAP_THRESHOLD) dy = 0;
                             else if (angle > 90 - SNAP_THRESHOLD) dx = 0;
+                        }
+                    }
+
+                    // ── Grid snap: round to grid only on unconstrained axes ──
+                    if (snappedDx === null && snappedDy === null && this.ui.snapToGrid) {
+                        const refId = this.dragState.vertexIds[0];
+                        const refOrig = this.dragState.origPositions.get(refId);
+                        if (refOrig) {
+                            const gridSize = 100;
+                            if (dx !== 0) dx = Math.round((refOrig.x + dx) / gridSize) * gridSize - refOrig.x;
+                            if (dy !== 0) dy = Math.round((refOrig.y + dy) / gridSize) * gridSize - refOrig.y;
                         }
                     }
                 }
@@ -2138,6 +2150,17 @@ class EditorWorker {
                         const SNAP_THRESHOLD = 20;
                         if (angle < SNAP_THRESHOLD) dy = 0;
                         else if (angle > 90 - SNAP_THRESHOLD) dx = 0;
+                    }
+                }
+
+                // ── Grid snap: round to grid only on unconstrained axes ──
+                if (snappedDx === null && snappedDy === null && this.ui.snapToGrid) {
+                    const refId = this.dragState.vertexIds[0];
+                    const refOrig = this.dragState.origPositions.get(refId);
+                    if (refOrig) {
+                        const gridSize = 100;
+                        if (dx !== 0) dx = Math.round((refOrig.x + dx) / gridSize) * gridSize - refOrig.x;
+                        if (dy !== 0) dy = Math.round((refOrig.y + dy) / gridSize) * gridSize - refOrig.y;
                     }
                 }
             }

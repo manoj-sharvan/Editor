@@ -493,6 +493,12 @@ export const Editor2D: React.FC = () => {
             }
             const me = e as PointerEvent & WheelEvent;
 
+            // Capture the pointer on pointerdown so that pointerup is always
+            // delivered to this element even if the cursor leaves the canvas.
+            if (e.type === 'pointerdown' && me.pointerId !== undefined) {
+                try { canvas.setPointerCapture(me.pointerId); } catch (_) { /* ignore */ }
+            }
+
             if (e.type === 'pointermove') {
                 if (pendingMove) return;
                 pendingMove = true;

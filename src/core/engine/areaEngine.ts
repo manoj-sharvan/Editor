@@ -147,7 +147,7 @@ export const areaEngine = {
 
         // Step 3: Copy holes on copied walls
         const newHoleIds: string[] = [];
-        for (const [hid, hole] of Object.entries(layer.holes)) {
+        for (const [, hole] of Object.entries(layer.holes)) {
             const newLineId = lineMapping[hole.line];
             if (!newLineId) continue;
             const newHid = uuid();
@@ -234,7 +234,7 @@ export const areaEngine = {
             const v = layer.vertices[vid];
             if (!v) continue;
             const newVid = uuid();
-            layer.vertices[newVid] = { ...v, id: newVid, x: v.x + offsetX, y: v.y + offsetY, selected: false };
+            layer.vertices[newVid] = { ...v, id: newVid, x: v.x + offsetX, y: v.y + offsetY };
             newVertexIds.push(newVid);
         }
 
