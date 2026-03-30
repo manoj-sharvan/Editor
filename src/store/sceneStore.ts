@@ -1,10 +1,11 @@
 import { create } from 'zustand';
-import type { Project, Layer, Line, Area, Item, Hole, ExternalArea } from '../core/models/Scene';
+import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure } from '../core/models/Scene';
 import type { MaterialConfig } from '../core/models/Item';
 import { wallEngine } from '../core/engine/wallEngine';
 import { areaEngine } from '../core/engine/areaEngine';
 import { holeEngine } from '../core/engine/holeEngine';
 import { itemEngine } from '../core/engine/itemEngine';
+import { structureEngine } from '../core/engine/structureEngine';
 import { historyStore } from './historyStore';
 import { v4 as uuid } from 'uuid';
 import { generateStressTestFloor } from '../core/utils/stressTest';
@@ -73,6 +74,14 @@ interface SceneStore {
     flipItemVertical: (id: string) => void;
     lockItem: (id: string) => void;
 
+    addStructure: (structure: Omit<Structure, 'id'>) => void;
+    updateStructure: (id: string, updates: Partial<Structure>) => void;
+    deleteStructure: (id: string) => void;
+    copyStructure: (id: string) => void;
+    flipStructureHorizontal: (id: string) => void;
+    flipStructureVertical: (id: string) => void;
+    lockStructure: (id: string) => void;
+
     moveVertex: (id: string, x: number, y: number, silent?: boolean) => void;
     moveVertices: (moves: Array<{ id: string; x: number; y: number }>, silent?: boolean) => void;
     importProject: (project: Project) => void;
@@ -136,6 +145,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 externalAreas: { ...(prevFloor.externalAreas || {}) },
                 items: { ...prevFloor.items },
                 holes: { ...prevFloor.holes },
+                structures: { ...(prevFloor.structures || {}) },
             };
 
             fn(layer);
@@ -460,6 +470,23 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     lockItem: (id) => get().mutate((f) => {
         const item = f.items[id];
         if (item) itemEngine.updateItem(f, id, { isLock: !item.isLock });
+    }),
+
+    addStructure: (structure) => get().mutate((f) => structureEngine.addStructure(f, structure)),
+    updateStructure: (id, updates) => get().mutate((f) => structureEngine.updateStructure(f, id, updates)),
+    deleteStructure: (id) => get().mutate((f) => structureEngine.deleteStructure(f, id)),
+    copyStructure: (id) => get().mutate((f) => structureEngine.copyStructure(f, id)),
+    flipStructureHorizontal: (id) => get().mutate((f) => {
+        const s = f.structures[id];
+        if (s) structureEngine.updateStructure(f, id, { flipX: !s.flipX });
+    }),
+    flipStructureVertical: (id) => get().mutate((f) => {
+        const s = f.structures[id];
+        if (s) structureEngine.updateStructure(f, id, { flipZ: !s.flipZ });
+    }),
+    lockStructure: (id) => get().mutate((f) => {
+        const s = f.structures[id];
+        if (s) structureEngine.updateStructure(f, id, { isLock: !s.isLock });
     }),
 
     moveVertex: (id, x, y, silent = false) => {

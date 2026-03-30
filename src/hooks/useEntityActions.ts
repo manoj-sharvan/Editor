@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useSceneStore } from '../store/sceneStore';
 import { useUIStore } from '../store/uiStore';
 
-export type EntityType = 'wall' | 'floor' | 'area' | 'item' | 'hole' | 'external_area';
+export type EntityType = 'wall' | 'floor' | 'area' | 'item' | 'hole' | 'external_area' | 'structure';
 
 export interface EntityAction {
     handler: () => void;
@@ -37,6 +37,11 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
     const copyExternalArea = useSceneStore(s => s.copyExternalArea);
     const lockExternalArea = useSceneStore(s => s.lockExternalArea);
     const deleteExternalArea = useSceneStore(s => s.deleteExternalArea);
+    const copyStructure = useSceneStore(s => s.copyStructure);
+    const flipStructureHorizontal = useSceneStore(s => s.flipStructureHorizontal);
+    const flipStructureVertical = useSceneStore(s => s.flipStructureVertical);
+    const lockStructure = useSceneStore(s => s.lockStructure);
+    const deleteStructure = useSceneStore(s => s.deleteStructure);
 
     const clearSelection = useUIStore(s => s.clearSelection);
     const hideFloatingToolbar = useUIStore(s => s.hideFloatingToolbar);
@@ -52,6 +57,7 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
         if (entityType === 'item') return layer.items[entityId] ?? null;
         if (entityType === 'hole') return layer.holes[entityId] ?? null;
         if (entityType === 'external_area') return layer.externalAreas?.[entityId] ?? null;
+        if (entityType === 'structure') return layer.structures?.[entityId] ?? null;
         return null;
     }, [entityId, entityType, layer]);
 
@@ -156,6 +162,17 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
             actions.delete = { handler: () => { deleteExternalArea(entityId); dismiss(); }, label: 'Delete', disabled: locked };
         }
 
+        // ── Structure actions ─────────────────────────────────────────────
+        if (entityType === 'structure') {
+            const structure = entityData as any;
+            const locked = structure?.isLock ?? false;
+            actions.copy = { handler: () => copyStructure(entityId), label: 'Copy' };
+            actions.flipH = { handler: () => flipStructureHorizontal(entityId), label: 'Flip Horizontal', disabled: locked };
+            actions.flipV = { handler: () => flipStructureVertical(entityId), label: 'Flip Vertical', disabled: locked };
+            actions.lock = { handler: () => lockStructure(entityId), label: locked ? 'Unlock' : 'Lock' };
+            actions.delete = { handler: () => { deleteStructure(entityId); dismiss(); }, label: 'Delete', disabled: locked };
+        }
+
         return actions;
     }, [entityId, entityType, entityData, dismiss,
         splitWall, toggleWallVisibility, deleteWall,
@@ -163,5 +180,6 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
         flipItemHorizontal, flipItemVertical, lockItem,
         deleteHole, copyHole, flipHoleHorizontal, flipHoleVertical, centerHole,
         copyExternalArea, lockExternalArea, deleteExternalArea,
+        copyStructure, flipStructureHorizontal, flipStructureVertical, lockStructure, deleteStructure,
         openEditorDialog]);
 }

@@ -41,6 +41,7 @@ interface VertBox { minX: number; minY: number; maxX: number; maxY: number; vert
 class WorkerSpatialIndex {
     private wallTree = new RBush<WallBox>();
     private vertTree = new RBush<VertBox>();
+    private crossFloorVertTree = new RBush<VertBox>();
 
     // Called after every PATCH_FLOOR merge — only touches changed / removed IDs.
     patch(
@@ -162,6 +163,24 @@ class WorkerSpatialIndex {
         }
         if (vertItems.length) this.vertTree.load(vertItems);
     }
+
+    /** Bulk-rebuild the cross-floor vertex R-tree from a flat vertex array. */
+    rebuildCrossFloor(vertices: any[]) {
+        this.crossFloorVertTree.clear();
+        if (!vertices.length) return;
+        const items: VertBox[] = vertices.map(v => ({
+            minX: v.x, minY: v.y, maxX: v.x, maxY: v.y, vertId: v.id,
+        }));
+        this.crossFloorVertTree.load(items);
+    }
+
+    /** Cross-floor vertex IDs within radius `r` of (cx, cy). O(log N) via R-tree. */
+    crossFloorVertsNear(cx: number, cy: number, r: number): string[] {
+        return this.crossFloorVertTree.search({
+            minX: cx - r, minY: cy - r,
+            maxX: cx + r, maxY: cy + r,
+        }).map(b => b.vertId);
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -178,17 +197,22 @@ class EditorWorker {
     private externalAreasC!: Container;
     private areasC!: Container;
     private itemsC!: Container;
+    private structuresC!: Container;
     private wallsC!: Container;
     private dimLabelsC!: Container;
     private overlayGfx!: Graphics;
     private vertsC!: Container;
 
     // ── Local layer copy (worker-owned, updated via PATCH_FLOOR) ──────────
-    private activeLayer: any = { lines: {}, vertices: {}, areas: {}, externalAreas: {}, holes: {}, items: {} };
+    private activeLayer: any = { lines: {}, vertices: {}, areas: {}, externalAreas: {}, holes: {}, items: {}, structures: {} };
 
     // ── Reference floor (previous floor, rendered as grey outlines) ──────
     private referenceLayer: { lines: Record<string, any>; vertices: Record<string, any> } | null = null;
     private floorOutlineGfx!: Graphics; // Single graphics for all reference outlines
+
+    // ── Cross-floor vertices (from ALL other floors, for snapping) ─────
+    private crossFloorVertices: any[] = [];
+    private crossFloorVerticesMap: Map<string, any> | null = null;
 
     // ── Joins are computed HERE, never on the main thread ─────────────────
     private activeJoins: Map<string, any> = new Map();
@@ -312,6 +336,7 @@ class EditorWorker {
         defaultWallAlignment: 'center',
         previewItem: null,
         previewHole: null,
+        previewStructure: null,
         editor2DMode: 'draw'
     };
 
@@ -361,6 +386,7 @@ class EditorWorker {
     // ── Interaction state ──────────────────────────────────────────────────
     private previewHole: any = null;
     private previewItem: any = null;
+    private previewStructure: any = null;
     private mouse = { x: 0, y: 0, guide: null as any, guides: null as any, snappedVertexId: undefined as string | undefined };
     /** Track vertices that had hover highlight so we can clear them when cursor moves away. */
     private hoveredVertIds = new Set<string>();
@@ -393,6 +419,7 @@ class EditorWorker {
     private areaPool = new Map<string, AreaPoolEntry>();
     private vertPool = new Map<string, Graphics>();
     private itemPool = new Map<string, Container>();
+    private structurePool = new Map<string, Container>();
 
     // ── Dirty flags for selective re-render ───────────────────────────────
     private dirtyGrid = true;
@@ -455,6 +482,10 @@ class EditorWorker {
         this.itemsC.zIndex = 3;
         this.rootC.addChild(this.itemsC);
 
+        this.structuresC = new Container();
+        this.structuresC.zIndex = 3.5;
+        this.rootC.addChild(this.structuresC);
+
         this.wallsC = new Container();
         this.wallsC.zIndex = 4;
         this.rootC.addChild(this.wallsC);
@@ -498,6 +529,7 @@ class EditorWorker {
         if ((patch as any).externalAreas) Object.assign(this.activeLayer.externalAreas, (patch as any).externalAreas);
         if (patch.holes) Object.assign(this.activeLayer.holes, patch.holes);
         if (patch.items) Object.assign(this.activeLayer.items, patch.items);
+        if (patch.structures) Object.assign(this.activeLayer.structures, patch.structures);
 
         // Track removed IDs for pool cleanup
         // ── Before removing areas, capture walls that belonged to them so we can
@@ -524,6 +556,7 @@ class EditorWorker {
             (patch.removed as any).externalAreas?.forEach((id: string) => delete this.activeLayer.externalAreas[id]);
             patch.removed.holes?.forEach(id => delete this.activeLayer.holes[id]);
             patch.removed.items?.forEach(id => delete this.activeLayer.items[id]);
+            patch.removed.structures?.forEach(id => delete this.activeLayer.structures[id]);
         }
 
         // Store for use in renderChangedEntities
@@ -552,6 +585,17 @@ class EditorWorker {
         // Handle reference floor data if present in the patch
         if ('referenceFloor' in patch) {
             this.referenceLayer = patch.referenceFloor ?? null;
+        }
+
+        // Handle cross-floor vertices for snapping — rebuild R-tree index
+        if ('crossFloorVertices' in patch) {
+            this.crossFloorVertices = patch.crossFloorVertices ?? [];
+            this.spatialIdx.rebuildCrossFloor(this.crossFloorVertices);
+            // Build ID→Vertex lookup map for O(1) resolution after R-tree query
+            this.crossFloorVerticesMap = new Map();
+            for (const v of this.crossFloorVertices) {
+                this.crossFloorVerticesMap.set(v.id, v);
+            }
         }
 
         // If Pixi hasn't finished its async initialization, don't attempt to render yet.
@@ -731,6 +775,7 @@ class EditorWorker {
         if (prevTool !== this.ui.tool) {
             this.previewHole = null;
             this.previewItem = patch.previewItem ?? null;
+            this.previewStructure = patch.previewStructure ?? null;
             if (this.ui.tool !== 'wall') {
                 this.drawStartId = undefined;
                 this.drawStartX = undefined;
@@ -740,6 +785,9 @@ class EditorWorker {
             // Keep preview metadata perfectly in sync with UI store even without a tool switch.
             // When updateItemPreview runs later, it will use this existing metadata.
             this.previewItem = patch.previewItem ? { ...this.previewItem, ...patch.previewItem } : null;
+        }
+        if (patch.previewStructure !== undefined) {
+            this.previewStructure = patch.previewStructure ? { ...this.previewStructure, ...patch.previewStructure } : null;
         }
 
         // During active pan/zoom/drag the worker already rendered the correct frame directly.
@@ -1074,11 +1122,25 @@ class EditorWorker {
             .map((vid: string) => this.activeLayer.vertices[vid])
             .filter(Boolean);
 
+        // Include cross-floor vertices for snapping via R-tree (O(log N) query).
+        // This allows new floors to snap to ground floor outlines, etc.
+        if (this.crossFloorVertices.length > 0) {
+            const cfVertIds = this.spatialIdx.crossFloorVertsNear(raw.x, raw.y, snapRadius);
+            for (const vid of cfVertIds) {
+                // Find the vertex object from the flat array by ID.
+                // crossFloorVertices is only rebuilt on layer switch, so this map
+                // lookup is bounded by the R-tree output size, not the total count.
+                const v = this.crossFloorVerticesMap?.get(vid);
+                if (v) nearVerts.push(v);
+            }
+        }
+
         // Always update snapped mouse before any handler runs
         const isDrawingExternalArea = this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0;
         const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex' || isDrawingExternalArea;
+        // Always pass pre-filtered vertices (including cross-floor) when available
         const snapped = snapPoint(raw, this.activeLayer, 100,
-            this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic, snapMagnetic ? undefined : nearVerts);
+            this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic, nearVerts.length > 0 ? nearVerts : undefined);
 
         // If we ortho-snapped, combine it with the returned guide to form an intersection if applicable
         if (orthoGuide) {
@@ -1213,6 +1275,149 @@ class EditorWorker {
             return;
         }
 
+        // ── Item rotation handle drag ────────────────────────────────────
+        if (this.dragState?.type === 'item_rotate') {
+            const currentAngle = Math.atan2(raw.y - this.dragState.cy, raw.x - this.dragState.cx);
+            const angleDelta = currentAngle - this.dragState.startAngle;
+            let newRotation = this.dragState.origRotation + angleDelta;
+            // Snap to cardinal angles (0, 90, 180, 270) within ~5° threshold
+            const SNAP_THRESHOLD = 0.087; // ~5 degrees
+            const snapAngles = [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2, 2 * Math.PI];
+            for (const sa of snapAngles) {
+                if (Math.abs(((newRotation % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - sa) < SNAP_THRESHOLD) {
+                    newRotation = sa === 2 * Math.PI ? 0 : sa;
+                    break;
+                }
+            }
+            // Normalize to [0, 2π)
+            newRotation = ((newRotation % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+            const item = this.activeLayer.items[this.dragState.id];
+            if (item) {
+                this.activeLayer.items[this.dragState.id] = { ...item, rotation: newRotation };
+                self.postMessage({
+                    type: 'COMMIT_ITEM_MOVE',
+                    payload: { id: this.dragState.id, x: this.dragState.cx, y: this.dragState.cy, rotation: newRotation, done: false }
+                });
+                this.redrawItem(this.dragState.id);
+                this.renderOverlay();
+                this.app.render();
+            }
+            return;
+        }
+
+        // ── Structure rotation handle drag ───────────────────────────────
+        if (this.dragState?.type === 'structure_rotate') {
+            const currentAngle = Math.atan2(raw.y - this.dragState.cy, raw.x - this.dragState.cx);
+            const angleDelta = currentAngle - this.dragState.startAngle;
+            let newRotation = this.dragState.origRotation + angleDelta;
+            const SNAP_THRESHOLD = 0.087;
+            const snapAngles = [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2, 2 * Math.PI];
+            for (const sa of snapAngles) {
+                if (Math.abs(((newRotation % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - sa) < SNAP_THRESHOLD) {
+                    newRotation = sa === 2 * Math.PI ? 0 : sa;
+                    break;
+                }
+            }
+            newRotation = ((newRotation % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+            const struct = this.activeLayer.structures?.[this.dragState.id];
+            if (struct) {
+                this.activeLayer.structures[this.dragState.id] = { ...struct, rotation: newRotation };
+                self.postMessage({
+                    type: 'COMMIT_STRUCTURE_MOVE',
+                    payload: { id: this.dragState.id, x: struct.x, y: struct.y, rotation: newRotation, done: false }
+                });
+                this.redrawStructure(this.dragState.id);
+                this.renderOverlay();
+                this.app.render();
+            }
+            return;
+        }
+
+        // ── Structure resize handle drag ─────────────────────────────────
+        if (this.dragState?.type === 'structure_resize') {
+            const struct = this.activeLayer.structures?.[this.dragState.id];
+            if (struct) {
+                const rot = struct.rotation ?? 0;
+                const cosR = Math.cos(-rot);
+                const sinR = Math.sin(-rot);
+                // Transform pointer to structure's local space
+                const localX = (raw.x - struct.x) * cosR - (raw.y - struct.y) * sinR;
+                const localY = (raw.x - struct.x) * sinR + (raw.y - struct.y) * cosR;
+                // Symmetric resize from center
+                const newWidth = Math.max(100, 2 * Math.abs(localX));
+                const newDepth = Math.max(100, 2 * Math.abs(localY));
+                this.activeLayer.structures[this.dragState.id] = {
+                    ...struct,
+                    properties: { ...struct.properties, width: { length: newWidth }, depth: { length: newDepth } }
+                };
+                self.postMessage({
+                    type: 'COMMIT_STRUCTURE_MOVE',
+                    payload: { id: this.dragState.id, x: struct.x, y: struct.y, rotation: rot, width: newWidth, depth: newDepth, done: false }
+                });
+                this.redrawStructure(this.dragState.id);
+                this.renderOverlay();
+                this.app.render();
+            }
+            return;
+        }
+
+        // ── Hole resize handle drag ──────────────────────────────────────
+        if (this.dragState?.type === 'hole_resize') {
+            const hole = this.activeLayer.holes[this.dragState.id];
+            const wall = hole ? this.activeLayer.lines[this.dragState.wallId] : null;
+            if (hole && wall) {
+                const v0 = this.activeLayer.vertices[wall.vertices[0]];
+                const v1 = this.activeLayer.vertices[wall.vertices[1]];
+                if (v0 && v1) {
+                    const wallDx = v1.x - v0.x;
+                    const wallDy = v1.y - v0.y;
+                    const wallLen = Math.hypot(wallDx, wallDy);
+                    if (wallLen > 1) {
+                        const ux = wallDx / wallLen;
+                        const uy = wallDy / wallLen;
+                        // Project pointer onto wall
+                        const pvx = raw.x - v0.x;
+                        const pvy = raw.y - v0.y;
+                        let projection = pvx * ux + pvy * uy;
+                        projection = Math.max(0, Math.min(wallLen, projection));
+
+                        const anchor = this.dragState.anchor;
+                        const minWidth = 100; // minimum hole width
+
+                        let newWidth: number;
+                        let newOffset: number;
+                        if (this.dragState.side === 'left') {
+                            // Right edge is anchored, left edge moves
+                            if (projection > anchor - minWidth) projection = anchor - minWidth;
+                            newWidth = anchor - projection;
+                            newOffset = (anchor + projection) / 2;
+                        } else {
+                            // Left edge is anchored, right edge moves
+                            if (projection < anchor + minWidth) projection = anchor + minWidth;
+                            newWidth = projection - anchor;
+                            newOffset = (anchor + projection) / 2;
+                        }
+                        // Clamp offset within wall
+                        newOffset = Math.max(newWidth / 2, Math.min(wallLen - newWidth / 2, newOffset));
+
+                        this.activeLayer.holes[this.dragState.id] = {
+                            ...hole,
+                            offset: newOffset,
+                            properties: { ...hole.properties, width: { ...hole.properties.width, length: newWidth } }
+                        };
+                        self.postMessage({
+                            type: 'COMMIT_HOLE_MOVE',
+                            payload: { id: this.dragState.id, offset: newOffset, width: newWidth, done: false }
+                        });
+                        this.redrawWall(this.dragState.wallId);
+                        this.renderOverlay();
+                        this.app.render();
+                    }
+                }
+            }
+            return;
+        }
+
         // Item drag
         if (this.dragState?.type === 'item') {
             const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
@@ -1247,72 +1452,142 @@ class EditorWorker {
             return;
         }
 
+        // Structure drag
+        if (this.dragState?.type === 'structure') {
+            const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+            const struct = this.activeLayer.structures[this.dragState.id];
+            if (struct) {
+                const newX = this.dragState.origPos.x + dx;
+                const newY = this.dragState.origPos.y + dy;
+                this.activeLayer.structures[this.dragState.id] = {
+                    ...struct, x: newX, y: newY
+                };
+                self.postMessage({
+                    type: 'COMMIT_STRUCTURE_MOVE',
+                    payload: { id: this.dragState.id, x: newX, y: newY, rotation: struct.rotation || 0, done: false }
+                });
+                this.redrawStructure(this.dragState.id);
+                this.renderOverlay();
+                this.app.render();
+            }
+            return;
+        }
+
         // Hole drag — constrain to wall direction, avoid overlapping other holes
         if (this.dragState?.type === 'hole') {
             const hole = this.activeLayer.holes[this.dragState.id];
-            const wall = hole ? this.activeLayer.lines[hole.line] : null;
-            if (hole && wall) {
-                const v0 = this.activeLayer.vertices[wall.vertices[0]];
-                const v1 = this.activeLayer.vertices[wall.vertices[1]];
-                if (v0 && v1) {
-                    const wallDx = v1.x - v0.x;
-                    const wallDy = v1.y - v0.y;
-                    const wallLen = Math.hypot(wallDx, wallDy);
-                    if (wallLen > 1) {
-                        const ux = wallDx / wallLen;
-                        const uy = wallDy / wallLen;
+            if (!hole) { return; }
 
-                        // Convert pointer to scene coords
-                        const raw = {
-                            x: (e.clientX - this.ui.panX) / this.ui.zoom,
-                            y: (e.clientY - this.ui.panY) / this.ui.zoom,
-                        };
-                        // Project onto wall line
-                        const pvx = raw.x - v0.x;
-                        const pvy = raw.y - v0.y;
-                        let projection = pvx * ux + pvy * uy;
+            // Convert pointer to scene coords
+            const rawScene = {
+                x: (e.clientX - this.ui.panX) / this.ui.zoom,
+                y: (e.clientY - this.ui.panY) / this.ui.zoom,
+            };
 
-                        // Clamp: hole center must stay within wall, half-width from each edge
-                        const holeHW = (hole.properties.width?.length ?? 900) / 2;
-                        projection = Math.max(holeHW, Math.min(wallLen - holeHW, projection));
+            // Find the closest wall to the pointer (enables cross-wall dragging)
+            let bestWall: any = null;
+            let bestDist = Infinity;
+            let bestProjection = 0;
+            let bestWallLen = 0;
 
-                        // Avoid overlapping other holes on this wall
-                        const otherHoles = (wall.holes as string[])
-                            .map((hid: string) => this.activeLayer.holes[hid])
-                            .filter((h: any) => h && h.id !== hole.id);
-                        for (const other of otherHoles) {
-                            const otherHW = (other.properties.width?.length ?? 900) / 2;
-                            const otherCenter = other.offset;
-                            const minDist = holeHW + otherHW;
-                            const gap = projection - otherCenter;
-                            if (Math.abs(gap) < minDist) {
-                                // Snap to nearest non-overlapping edge
-                                projection = gap >= 0
-                                    ? otherCenter + minDist
-                                    : otherCenter - minDist;
-                            }
-                        }
+            for (const [, w] of Object.entries<any>(this.activeLayer.lines)) {
+                const wv0 = this.activeLayer.vertices[w.vertices[0]];
+                const wv1 = this.activeLayer.vertices[w.vertices[1]];
+                if (!wv0 || !wv1) continue;
+                const wdx = wv1.x - wv0.x;
+                const wdy = wv1.y - wv0.y;
+                const wlen = Math.hypot(wdx, wdy);
+                if (wlen < 1) continue;
+                const wux = wdx / wlen;
+                const wuy = wdy / wlen;
 
-                        // Re-clamp after collision avoidance
-                        projection = Math.max(holeHW, Math.min(wallLen - holeHW, projection));
+                // Project pointer onto this wall
+                const px = rawScene.x - wv0.x;
+                const py = rawScene.y - wv0.y;
+                const proj = Math.max(0, Math.min(wlen, px * wux + py * wuy));
+                const closestX = wv0.x + wux * proj;
+                const closestY = wv0.y + wuy * proj;
+                const dist = Math.hypot(rawScene.x - closestX, rawScene.y - closestY);
 
-                        // Update local state for immediate visual feedback
-                        this.activeLayer.holes[this.dragState.id] = {
-                            ...hole, offset: projection
-                        };
-
-                        self.postMessage({
-                            type: 'COMMIT_HOLE_MOVE',
-                            payload: { id: this.dragState.id, offset: projection, done: false }
-                        });
-
-                        // Redraw the parent wall (which includes the hole rendering)
-                        this.redrawWall(hole.line);
-                        this.renderOverlay();
-                        this.app.render();
-                    }
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestWall = w;
+                    bestProjection = proj;
+                    bestWallLen = wlen;
                 }
             }
+
+            if (!bestWall) { return; }
+
+            const holeHW = (hole.properties.width?.length ?? 900) / 2;
+            const targetWallId = bestWall.id;
+            const currentWallId = hole.line;
+
+            // Clamp hole center within wall boundaries
+            let projection = Math.max(holeHW, Math.min(bestWallLen - holeHW, bestProjection));
+
+            // Check if hole fits on the target wall (width must not exceed wall length)
+            const holeFits = (holeHW * 2) <= bestWallLen;
+
+            // Avoid overlapping other holes on the target wall
+            const otherHoles = ((bestWall.holes || []) as string[])
+                .map((hid: string) => this.activeLayer.holes[hid])
+                .filter((h: any) => h && h.id !== hole.id);
+            for (const other of otherHoles) {
+                const otherHW = (other.properties.width?.length ?? 900) / 2;
+                const otherCenter = other.offset;
+                const minDist = holeHW + otherHW;
+                const gap = projection - otherCenter;
+                if (Math.abs(gap) < minDist) {
+                    projection = gap >= 0
+                        ? otherCenter + minDist
+                        : otherCenter - minDist;
+                }
+            }
+            // Re-clamp after collision avoidance
+            projection = Math.max(holeHW, Math.min(bestWallLen - holeHW, projection));
+
+            if (targetWallId !== currentWallId && holeFits) {
+                // Cross-wall transfer: move hole from old wall to new wall
+                const oldWall = this.activeLayer.lines[currentWallId];
+                if (oldWall) {
+                    this.activeLayer.lines[currentWallId] = {
+                        ...oldWall,
+                        holes: (oldWall.holes as string[]).filter((h: string) => h !== hole.id)
+                    };
+                }
+                this.activeLayer.lines[targetWallId] = {
+                    ...bestWall,
+                    holes: [...(bestWall.holes || []), hole.id]
+                };
+                this.activeLayer.holes[this.dragState.id] = {
+                    ...hole, line: targetWallId, offset: projection
+                };
+                this.dragState.wallId = targetWallId;
+
+                self.postMessage({
+                    type: 'COMMIT_HOLE_WALL_TRANSFER',
+                    payload: { id: this.dragState.id, fromWallId: currentWallId, toWallId: targetWallId, offset: projection, done: false }
+                });
+
+                // Redraw both old and new walls
+                this.redrawWall(currentWallId);
+                this.redrawWall(targetWallId);
+            } else {
+                // Same wall — just update offset
+                this.activeLayer.holes[this.dragState.id] = {
+                    ...hole, offset: projection
+                };
+                self.postMessage({
+                    type: 'COMMIT_HOLE_MOVE',
+                    payload: { id: this.dragState.id, offset: projection, done: false }
+                });
+                this.redrawWall(currentWallId);
+            }
+
+            this.renderOverlay();
+            this.app.render();
             return;
         }
 
@@ -1443,6 +1718,8 @@ class EditorWorker {
             this.updateHolePreview(raw);
         } else if (this.ui.tool === 'item') {
             this.updateItemPreview(raw);
+        } else if (this.ui.tool === 'structure') {
+            this.updateStructurePreview(raw);
         }
 
         // When the wall tool is active, redraw nearby vertices so their hover highlight
@@ -1922,6 +2199,7 @@ class EditorWorker {
             this.drawStartY = undefined;
             this.previewHole = null;
             this.previewItem = null;
+            this.previewStructure = null;
             // Clear stale snap-target highlight
             if (this.mouse.snappedVertexId) {
                 const prevSnapped = this.mouse.snappedVertexId;
@@ -1953,7 +2231,15 @@ class EditorWorker {
         if (this.ui.tool === 'wall') {
             // Prefer snappedVertexId already set by handlePointerMove (covers any zoom level).
             // Fall back to a 15/zoom radius lookup if snapping didn't lock onto a vertex.
+            // IMPORTANT: Only use active-layer vertex IDs for connection — cross-floor
+            // vertex IDs are only for position snapping, not topology connections.
             let nearbyVertId: string | undefined = this.mouse.snappedVertexId;
+            // If the snapped vertex is a cross-floor vertex (not in active layer), clear it
+            // so we create a new vertex at the snapped position instead of connecting to a
+            // vertex that doesn't exist in the current layer.
+            if (nearbyVertId && !this.activeLayer.vertices[nearbyVertId]) {
+                nearbyVertId = undefined;
+            }
             if (!nearbyVertId) {
                 const snapR = 15 / this.ui.zoom;
                 for (const vid of this.spatialIdx.vertsNear(this.mouse.x, this.mouse.y, snapR)) {
@@ -1991,8 +2277,13 @@ class EditorWorker {
             return;
         }
 
+        if (this.ui.tool === 'structure' && this.previewStructure?.valid) {
+            self.postMessage({ type: 'COMMIT_STRUCTURE', payload: this.previewStructure });
+            return;
+        }
+
         if (this.ui.tool === 'external_area') {
-            const CLOSE_RADIUS = 20 / this.ui.zoom;
+            const CLOSE_RADIUS = 4 / this.ui.zoom; // reduced from 20 for tighter tolerance
             const mx = this.mouse.x;
             const my = this.mouse.y;
 
@@ -2062,6 +2353,75 @@ class EditorWorker {
             if (e.button === 0 && this.ui.showDimensions) {
                 const dimHit = this.dimensionLabelHitTest(raw.x, raw.y);
                 if (dimHit) return; // already posted DIMENSION_EDIT_REQUEST
+            }
+
+            // ── Handle hit check — rotation/resize handles take priority ──────
+            if (e.button === 0) {
+                const handleHit = this.handleHitTest(raw.x, raw.y);
+                if (handleHit) {
+                    if (handleHit.type === 'item_rotate') {
+                        const item = this.activeLayer.items[handleHit.id];
+                        if (item) {
+                            this.dragState = {
+                                type: 'item_rotate', id: handleHit.id,
+                                cx: item.x ?? 0, cy: item.y ?? 0,
+                                startAngle: Math.atan2(raw.y - (item.y ?? 0), raw.x - (item.x ?? 0)),
+                                origRotation: item.rotation ?? 0,
+                            };
+                        }
+                    } else if (handleHit.type === 'structure_rotate') {
+                        const struct = this.activeLayer.structures?.[handleHit.id];
+                        if (struct) {
+                            this.dragState = {
+                                type: 'structure_rotate', id: handleHit.id,
+                                cx: struct.x ?? 0, cy: struct.y ?? 0,
+                                startAngle: Math.atan2(raw.y - (struct.y ?? 0), raw.x - (struct.x ?? 0)),
+                                origRotation: struct.rotation ?? 0,
+                            };
+                        }
+                    } else if (handleHit.type === 'structure_resize') {
+                        const struct = this.activeLayer.structures?.[handleHit.id];
+                        if (struct) {
+                            this.dragState = {
+                                type: 'structure_resize', id: handleHit.id,
+                                handleSide: handleHit.handleSide,
+                                origWidth: struct.properties?.width?.length ?? 500,
+                                origDepth: struct.properties?.depth?.length ?? 500,
+                            };
+                        }
+                    } else if (handleHit.type === 'hole_resize') {
+                        const hole = this.activeLayer.holes[handleHit.id];
+                        if (hole) {
+                            const wall = this.activeLayer.lines[hole.line];
+                            if (wall) {
+                                const v0 = this.activeLayer.vertices[wall.vertices[0]];
+                                const v1 = this.activeLayer.vertices[wall.vertices[1]];
+                                if (v0 && v1) {
+                                    const wallLen = Math.hypot(v1.x - v0.x, v1.y - v0.y);
+                                    const holeWidth = hole.properties?.width?.length ?? 900;
+                                    const holeOffset = hole.offset;
+                                    // Anchor is the opposite edge (fixed point)
+                                    let anchor: number;
+                                    if (handleHit.handleSide === 'left') {
+                                        anchor = holeOffset + holeWidth / 2; // right edge is fixed
+                                    } else {
+                                        anchor = holeOffset - holeWidth / 2; // left edge is fixed
+                                    }
+                                    this.dragState = {
+                                        type: 'hole_resize', id: handleHit.id,
+                                        side: handleHit.handleSide,
+                                        wallId: hole.line,
+                                        anchor,
+                                        origWidth: holeWidth,
+                                        origOffset: holeOffset,
+                                        wallLen,
+                                    };
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
             }
 
             const hit = this.hitTest(raw.x, raw.y);
@@ -2162,6 +2522,15 @@ class EditorWorker {
                         startX: e.clientX, startY: e.clientY,
                         origPos: { x: item.x, y: item.y }
                     };
+                } else if (hit.type === 'structure') {
+                    const struct = this.activeLayer.structures[hit.id];
+                    if (struct && !struct.isLock) {
+                        this.dragState = {
+                            type: 'structure', id: hit.id,
+                            startX: e.clientX, startY: e.clientY,
+                            origPos: { x: struct.x, y: struct.y }
+                        };
+                    }
                 } else if (hit.type === 'wall') {
                     // Start line drag — store original positions of both vertices
                     const wall = this.activeLayer.lines[hit.id];
@@ -2287,6 +2656,63 @@ class EditorWorker {
                     });
                 }
             }
+        } else if (this.dragState?.type === 'structure') {
+            const struct = this.activeLayer.structures[this.dragState.id];
+            if (struct) {
+                const noChange = struct.x === this.dragState.origPos.x && struct.y === this.dragState.origPos.y;
+                if (!noChange) {
+                    self.postMessage({
+                        type: 'COMMIT_STRUCTURE_MOVE',
+                        payload: { id: this.dragState.id, x: struct.x, y: struct.y, rotation: struct.rotation || 0, done: true }
+                    });
+                }
+            }
+        } else if (this.dragState?.type === 'item_rotate') {
+            const item = this.activeLayer.items[this.dragState.id];
+            if (item) {
+                const noChange = item.rotation === this.dragState.origRotation;
+                if (!noChange) {
+                    self.postMessage({
+                        type: 'COMMIT_ITEM_MOVE',
+                        payload: { id: this.dragState.id, x: item.x, y: item.y, rotation: item.rotation, done: true }
+                    });
+                }
+            }
+        } else if (this.dragState?.type === 'structure_rotate') {
+            const struct = this.activeLayer.structures?.[this.dragState.id];
+            if (struct) {
+                const noChange = struct.rotation === this.dragState.origRotation;
+                if (!noChange) {
+                    self.postMessage({
+                        type: 'COMMIT_STRUCTURE_MOVE',
+                        payload: { id: this.dragState.id, x: struct.x, y: struct.y, rotation: struct.rotation || 0, done: true }
+                    });
+                }
+            }
+        } else if (this.dragState?.type === 'structure_resize') {
+            const struct = this.activeLayer.structures?.[this.dragState.id];
+            if (struct) {
+                const w = struct.properties?.width?.length ?? 500;
+                const d = struct.properties?.depth?.length ?? 500;
+                const noChange = w === this.dragState.origWidth && d === this.dragState.origDepth;
+                if (!noChange) {
+                    self.postMessage({
+                        type: 'COMMIT_STRUCTURE_MOVE',
+                        payload: { id: this.dragState.id, x: struct.x, y: struct.y, rotation: struct.rotation || 0, width: w, depth: d, done: true }
+                    });
+                }
+            }
+        } else if (this.dragState?.type === 'hole_resize') {
+            const hole = this.activeLayer.holes[this.dragState.id];
+            if (hole) {
+                const noChange = (hole.properties?.width?.length ?? 900) === this.dragState.origWidth;
+                if (!noChange) {
+                    self.postMessage({
+                        type: 'COMMIT_HOLE_MOVE',
+                        payload: { id: this.dragState.id, offset: hole.offset, width: hole.properties?.width?.length, done: true }
+                    });
+                }
+            }
         } else if (this.dragState?.type === 'line') {
             // Re-compute final delta with same logic as drag move
             let dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
@@ -2385,13 +2811,54 @@ class EditorWorker {
         } else if (this.dragState?.type === 'hole') {
             const hole = this.activeLayer.holes[this.dragState.id];
             if (hole) {
-                const noChange = hole.offset === this.dragState.origOffset;
-                if (!noChange) {
+                const offsetChanged = hole.offset !== this.dragState.origOffset;
+                if (hole.line !== this.dragState.wallId) {
+                    // Cross-wall transfer happened during drag — send final commit
+                    self.postMessage({
+                        type: 'COMMIT_HOLE_WALL_TRANSFER',
+                        payload: { id: this.dragState.id, fromWallId: this.dragState.wallId, toWallId: hole.line, offset: hole.offset, done: true }
+                    });
+                } else if (offsetChanged) {
                     self.postMessage({
                         type: 'COMMIT_HOLE_MOVE',
                         payload: { id: this.dragState.id, offset: hole.offset, done: true }
                     });
                 }
+            }
+        } else if (this.dragState?.type === 'item_rotate') {
+            const item = this.activeLayer.items[this.dragState.id];
+            if (item) {
+                self.postMessage({
+                    type: 'COMMIT_ITEM_MOVE',
+                    payload: { id: this.dragState.id, x: item.x, y: item.y, rotation: item.rotation, done: true }
+                });
+            }
+        } else if (this.dragState?.type === 'structure_rotate') {
+            const struct = this.activeLayer.structures?.[this.dragState.id];
+            if (struct) {
+                self.postMessage({
+                    type: 'COMMIT_STRUCTURE_MOVE',
+                    payload: { id: this.dragState.id, x: struct.x, y: struct.y, rotation: struct.rotation ?? 0, done: true }
+                });
+            }
+        } else if (this.dragState?.type === 'structure_resize') {
+            const struct = this.activeLayer.structures?.[this.dragState.id];
+            if (struct) {
+                const w = struct.properties?.width?.length ?? 500;
+                const d = struct.properties?.depth?.length ?? 500;
+                self.postMessage({
+                    type: 'COMMIT_STRUCTURE_MOVE',
+                    payload: { id: this.dragState.id, x: struct.x, y: struct.y, rotation: struct.rotation ?? 0, width: w, depth: d, done: true }
+                });
+            }
+        } else if (this.dragState?.type === 'hole_resize') {
+            const hole = this.activeLayer.holes[this.dragState.id];
+            if (hole) {
+                const holeWidth = hole.properties?.width?.length ?? 900;
+                self.postMessage({
+                    type: 'COMMIT_HOLE_MOVE',
+                    payload: { id: this.dragState.id, offset: hole.offset, width: holeWidth, done: true }
+                });
             }
         }
         this.dragState = null;
@@ -2416,6 +2883,106 @@ class EditorWorker {
         // but lines/vertices don't need geometry rebuilds — the transform handles it.
         this.dirtyGrid = true;
         this.renderFrame();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Handle hit testing — checks rotation/resize handles on selected entities
+    // Runs BEFORE main hitTest so handles take priority over entity bodies.
+    // ─────────────────────────────────────────────────────────────────────
+    private handleHitTest(x: number, y: number): { type: string; id: string; handleSide?: string } | null {
+        const z = this.ui.zoom;
+        const handleRadius = 8 / z; // generous hit area for handles
+
+        // ── Item rotation handle ──
+        if (this.ui.selectedType === 'item' && this.ui.selectedId) {
+            const item = this.activeLayer.items[this.ui.selectedId];
+            if (item && !item.isLock) {
+                const d = Math.abs(item.properties?.depth?.length ?? 600);
+                const ix = item.x ?? 0;
+                const iy = item.y ?? 0;
+                const rot = item.rotation ?? 0;
+                const cosR = Math.cos(rot);
+                const sinR = Math.sin(rot);
+                const handleOffset = 30 / z;
+                // Rotation handle sits above the top-center of the bounding box
+                const hx = ix + 0 * cosR - (-d / 2 - handleOffset) * sinR;
+                const hy = iy + 0 * sinR + (-d / 2 - handleOffset) * cosR;
+                if (Math.hypot(x - hx, y - hy) <= handleRadius) {
+                    return { type: 'item_rotate', id: this.ui.selectedId };
+                }
+            }
+        }
+
+        // ── Structure rotation + resize handles ──
+        if (this.ui.selectedType === 'structure' && this.ui.selectedId) {
+            const struct = this.activeLayer.structures?.[this.ui.selectedId];
+            if (struct && !struct.isLock) {
+                const sw = struct.properties?.width?.length ?? 500;
+                const sd = struct.properties?.depth?.length ?? 500;
+                const sx = struct.x ?? 0;
+                const sy = struct.y ?? 0;
+                const rot = struct.rotation ?? 0;
+                const cosR = Math.cos(rot);
+                const sinR = Math.sin(rot);
+                const handleOffset = 30 / z;
+
+                // Rotation handle (top-center above bounding box)
+                const rhx = sx + 0 * cosR - (-sd / 2 - handleOffset) * sinR;
+                const rhy = sy + 0 * sinR + (-sd / 2 - handleOffset) * cosR;
+                if (Math.hypot(x - rhx, y - rhy) <= handleRadius) {
+                    return { type: 'structure_rotate', id: this.ui.selectedId };
+                }
+
+                // Corner resize handles
+                const corners = [
+                    { lx: -sw / 2, ly: -sd / 2, side: 'top-left' },
+                    { lx: sw / 2, ly: -sd / 2, side: 'top-right' },
+                    { lx: sw / 2, ly: sd / 2, side: 'bottom-right' },
+                    { lx: -sw / 2, ly: sd / 2, side: 'bottom-left' },
+                ];
+                for (const c of corners) {
+                    const cx = sx + c.lx * cosR - c.ly * sinR;
+                    const cy = sy + c.lx * sinR + c.ly * cosR;
+                    if (Math.hypot(x - cx, y - cy) <= handleRadius) {
+                        return { type: 'structure_resize', id: this.ui.selectedId, handleSide: c.side };
+                    }
+                }
+            }
+        }
+
+        // ── Hole resize handles ──
+        if (this.ui.selectedType === 'hole' && this.ui.selectedId) {
+            const hole = this.activeLayer.holes[this.ui.selectedId];
+            if (hole) {
+                const wall = this.activeLayer.lines[hole.line];
+                if (wall) {
+                    const v0 = this.activeLayer.vertices[wall.vertices[0]];
+                    const v1 = this.activeLayer.vertices[wall.vertices[1]];
+                    if (v0 && v1) {
+                        const wallDx = v1.x - v0.x;
+                        const wallDy = v1.y - v0.y;
+                        const wallLen = Math.hypot(wallDx, wallDy);
+                        if (wallLen > 1) {
+                            const cos = wallDx / wallLen;
+                            const sin = wallDy / wallLen;
+                            const hw = (hole.properties?.width?.length ?? 900) / 2;
+                            const hcx = v0.x + cos * hole.offset;
+                            const hcy = v0.y + sin * hole.offset;
+                            const leftHandle = { x: hcx + cos * (-hw), y: hcy + sin * (-hw) };
+                            const rightHandle = { x: hcx + cos * hw, y: hcy + sin * hw };
+                            if (Math.hypot(x - leftHandle.x, y - leftHandle.y) <= handleRadius) {
+                                return { type: 'hole_resize', id: this.ui.selectedId, handleSide: 'left' };
+                            }
+                            if (Math.hypot(x - rightHandle.x, y - rightHandle.y) <= handleRadius) {
+                                return { type: 'hole_resize', id: this.ui.selectedId, handleSide: 'right' };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -2453,6 +3020,24 @@ class EditorWorker {
             }
         }
         if (bestItemHit) return bestItemHit;
+
+        // Structure check: bounding box hit-test with rotation
+        for (const [structId, struct] of Object.entries<any>(this.activeLayer.structures || {})) {
+            const sx = struct.x || 0;
+            const sy = struct.y || 0;
+            const w = struct.properties?.width?.length ?? 500;
+            const d = struct.properties?.depth?.length ?? 500;
+            const rot = struct.rotation || 0;
+            const dx = x - sx;
+            const dy = y - sy;
+            const cos = Math.cos(-rot);
+            const sin = Math.sin(-rot);
+            const lx = dx * cos - dy * sin;
+            const ly = dx * sin + dy * cos;
+            if (Math.abs(lx) <= w / 2 && Math.abs(ly) <= d / 2) {
+                return { type: 'structure', id: structId };
+            }
+        }
 
         // Hole check - before line check
         const holeRadius = 10 / this.ui.zoom; // interaction padding
@@ -2793,6 +3378,10 @@ class EditorWorker {
         Object.keys(patch.items ?? {}).forEach(id => this.redrawItem(id));
         patch.removed?.items?.forEach(id => this.destroyItem(id));
 
+        // Structures
+        Object.keys(patch.structures ?? {}).forEach(id => this.redrawStructure(id));
+        patch.removed?.structures?.forEach(id => this.destroyStructure(id));
+
         this.renderOverlay();
         this.app.render();
         this.scheduleProcessQueue();
@@ -2816,6 +3405,7 @@ class EditorWorker {
         this.syncExternalAreaPool();
         this.syncVertPool();
         this.syncItemPool();
+        this.syncStructurePool();
 
         this.renderOverlay();
         this.app.render();
@@ -3394,6 +3984,201 @@ class EditorWorker {
         this.itemPool.delete(id);
     }
 
+    // ─────────────────────────────────────────────────────────────────────
+    // Structure rendering
+    // ─────────────────────────────────────────────────────────────────────
+    private redrawStructure(id: string) {
+        const struct = this.activeLayer.structures[id];
+        if (!struct) return;
+
+        let container = this.structurePool.get(id);
+        if (!container) {
+            container = new Container();
+            this.structuresC.addChild(container);
+            this.structurePool.set(id, container);
+        }
+        while (container.children.length > 0) container.removeChildAt(0);
+
+        const w = Math.abs(struct.properties?.width?.length ?? 500);
+        const d = Math.abs(struct.properties?.depth?.length ?? 500);
+        const selected = this.ui.selectedId === id;
+        const sType = struct.structure_type || 'squarecolumn';
+
+        const gfx = new Graphics();
+        this.drawStructureShape(gfx, sType, w, d, selected);
+        container.addChild(gfx);
+
+        const labelText = this.getStructureLabel(sType);
+        const label = new Text({
+            text: labelText,
+            style: {
+                fontSize: 12,
+                fill: 0x1E8F82,
+                fontFamily: 'Inter, sans-serif',
+                align: 'center',
+            }
+        });
+        label.anchor.set(0.5);
+        container.addChild(label);
+
+        container.position.set(struct.x ?? 0, struct.y ?? 0);
+        container.rotation = struct.rotation ?? 0;
+        container.scale.set(struct.flipX ? -1 : 1, struct.flipZ ? -1 : 1);
+    }
+
+    private drawStructureShape(gfx: Graphics, sType: string, w: number, d: number, selected: boolean) {
+        const strokeColor = selected ? 0x24866b : 0x1E8F82;
+        const strokeWidth = selected ? 4 : 2;
+
+        switch (sType) {
+            case 'circlecolumn': {
+                const radius = Math.min(w, d) / 2;
+                gfx.circle(0, 0, radius)
+                    .fill({ color: 0xe0f2f0, alpha: 0.6 })
+                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
+                break;
+            }
+            case 'beam': {
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: 0xe0f2f0, alpha: 0.4 })
+                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
+                // Dashed inner lines
+                const dashLen = Math.min(w, d) * 0.15;
+                for (let i = -w / 2 + dashLen; i < w / 2; i += dashLen * 2) {
+                    gfx.moveTo(i, -d / 2).lineTo(Math.min(i + dashLen, w / 2), -d / 2)
+                        .stroke({ color: strokeColor, width: 1 });
+                }
+                break;
+            }
+            case 'flooropening': {
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: 0xfff3e0, alpha: 0.3 })
+                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
+                // X-cross
+                gfx.moveTo(-w / 2, -d / 2).lineTo(w / 2, d / 2)
+                    .stroke({ color: strokeColor, width: 1 });
+                gfx.moveTo(w / 2, -d / 2).lineTo(-w / 2, d / 2)
+                    .stroke({ color: strokeColor, width: 1 });
+                break;
+            }
+            case 'staircase': {
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: 0xe8f5e9, alpha: 0.5 })
+                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
+                // Draw step lines
+                const stepCount = 8;
+                const stepH = d / stepCount;
+                for (let i = 1; i < stepCount; i++) {
+                    const y = -d / 2 + i * stepH;
+                    gfx.moveTo(-w / 2, y).lineTo(w / 2, y)
+                        .stroke({ color: strokeColor, width: 1 });
+                }
+                // Arrow
+                gfx.moveTo(0, d / 2 - 10).lineTo(0, -d / 2 + 10)
+                    .stroke({ color: strokeColor, width: 1.5 });
+                gfx.moveTo(-8, -d / 2 + 20).lineTo(0, -d / 2 + 10).lineTo(8, -d / 2 + 20)
+                    .stroke({ color: strokeColor, width: 1.5 });
+                break;
+            }
+            case 'step': {
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: 0xe8f5e9, alpha: 0.5 })
+                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
+                const stepCount = 5;
+                const stepH = d / stepCount;
+                for (let i = 1; i < stepCount; i++) {
+                    const y = -d / 2 + i * stepH;
+                    gfx.moveTo(-w / 2, y).lineTo(w / 2, y)
+                        .stroke({ color: strokeColor, width: 1 });
+                }
+                break;
+            }
+            case 'ramp': {
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: 0xfff9c4, alpha: 0.4 })
+                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
+                // Arrow triangle
+                gfx.moveTo(-w * 0.2, d * 0.2)
+                    .lineTo(0, -d * 0.3)
+                    .lineTo(w * 0.2, d * 0.2)
+                    .stroke({ color: strokeColor, width: 1.5 });
+                break;
+            }
+            case 'falseceiling': {
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: 0xf3e5f5, alpha: 0.3 })
+                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
+                // Dashed border
+                const inset = Math.min(w, d) * 0.1;
+                gfx.rect(-w / 2 + inset, -d / 2 + inset, w - inset * 2, d - inset * 2)
+                    .stroke({ color: strokeColor, width: 1 });
+                break;
+            }
+            case 'flue': {
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: 0xefebe9, alpha: 0.5 })
+                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
+                // Inner rectangle
+                const insetX = w * 0.2;
+                const insetY = d * 0.2;
+                gfx.rect(-w / 2 + insetX, -d / 2 + insetY, w - insetX * 2, d - insetY * 2)
+                    .stroke({ color: strokeColor, width: 1 });
+                break;
+            }
+            default: {
+                // squarecolumn, partitionwall, etc.
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: 0xe0f2f0, alpha: 0.7 })
+                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
+                break;
+            }
+        }
+    }
+
+    private getStructureLabel(sType: string): string {
+        switch (sType) {
+            case 'squarecolumn': return 'Column';
+            case 'circlecolumn': return 'Circle Col.';
+            case 'beam': return 'Beam';
+            case 'staircase': return 'Staircase';
+            case 'step': return 'Steps';
+            case 'ramp': return 'Ramp';
+            case 'falseceiling': return 'False Ceiling';
+            case 'flooropening': return 'Floor Opening';
+            case 'flue': return 'Flue';
+            case 'partitionwall': return 'Partition Wall';
+            case 'niche': return 'Niche';
+            case 'baywindowsill': return 'Bay Window Sill';
+            default: return 'Structure';
+        }
+    }
+
+    private destroyStructure(id: string) {
+        const c = this.structurePool.get(id);
+        if (!c) return;
+        c.destroy({ children: true });
+        this.structurePool.delete(id);
+    }
+
+    private syncStructurePool() {
+        const liveIds = new Set(Object.keys(this.activeLayer.structures || {}));
+        for (const id of this.structurePool.keys()) { if (!liveIds.has(id)) this.destroyStructure(id); }
+        liveIds.forEach(id => this.redrawStructure(id));
+    }
+
+    private updateStructurePreview(raw: { x: number; y: number }) {
+        if (!this.previewStructure) {
+            this.previewStructure = { ...this.ui.previewStructure } as any;
+        }
+        if (this.previewStructure && typeof this.previewStructure === 'object') {
+            this.previewStructure.x = raw.x;
+            this.previewStructure.y = raw.y;
+            this.previewStructure.valid = true;
+        }
+        this.mouse.x = raw.x;
+        this.mouse.y = raw.y;
+    }
+
     // Helper: redraw all lines that share a given vertex (for drag repaints)
     // O(log n) — uses spatial index to find the small set of lines touching this vertex.
     private redrawWallsForVertex(vertId: string) {
@@ -3920,6 +4705,81 @@ class EditorWorker {
                     this.overlayGfx.lineTo(c.x, c.y);
                 }
                 this.overlayGfx.stroke({ color: selColor, width: 2 / z });
+
+                // ── Item rotation handle ──────────────────────────────────────
+                if (!item.isLock) {
+                    const handleOffset = 30 / z;
+                    const handleRadius = 6 / z;
+                    // Top-center of bounding box in world space
+                    const topCenterX = ix + 0 * cosR - (-d / 2) * sinR;
+                    const topCenterY = iy + 0 * sinR + (-d / 2) * cosR;
+                    // Handle position above top-center
+                    const handleX = ix + 0 * cosR - (-d / 2 - handleOffset) * sinR;
+                    const handleY = iy + 0 * sinR + (-d / 2 - handleOffset) * cosR;
+                    // Connector line from bounding box to handle
+                    this.overlayGfx.moveTo(topCenterX, topCenterY).lineTo(handleX, handleY)
+                        .stroke({ color: selColor, width: 1 / z });
+                    // Handle circle
+                    this.overlayGfx.circle(handleX, handleY, handleRadius)
+                        .fill({ color: 0xFFFFFF })
+                        .stroke({ color: selColor, width: 2 / z });
+                }
+            }
+        }
+
+        // ── Structure overlay when selected ──────────────────────────────────
+        if (this.ui.selectedType === 'structure' && this.ui.selectedId) {
+            const struct = this.activeLayer.structures?.[this.ui.selectedId];
+            if (struct) {
+                const z = this.ui.zoom;
+                const sw = struct.properties?.width?.length ?? 500;
+                const sd = struct.properties?.depth?.length ?? 500;
+                const sx = struct.x ?? 0;
+                const sy = struct.y ?? 0;
+                const rot = struct.rotation ?? 0;
+                const cosR = Math.cos(rot);
+                const sinR = Math.sin(rot);
+
+                const STRUCT_COLOR = 0x29B0A1;
+
+                // Selection rectangle
+                const corners = [
+                    { lx: -sw / 2, ly: -sd / 2 }, { lx: sw / 2, ly: -sd / 2 },
+                    { lx: sw / 2, ly: sd / 2 }, { lx: -sw / 2, ly: sd / 2 },
+                ];
+                const worldCorners = corners.map(c => ({
+                    x: sx + c.lx * cosR - c.ly * sinR,
+                    y: sy + c.lx * sinR + c.ly * cosR,
+                }));
+                this.overlayGfx.moveTo(worldCorners[0].x, worldCorners[0].y);
+                for (let ci = 1; ci <= worldCorners.length; ci++) {
+                    const c = worldCorners[ci % worldCorners.length];
+                    this.overlayGfx.lineTo(c.x, c.y);
+                }
+                this.overlayGfx.stroke({ color: STRUCT_COLOR, width: 2 / z });
+
+                if (!struct.isLock) {
+                    const handleRadius = 6 / z;
+
+                    // Rotation handle above top-center
+                    const handleOffset = 30 / z;
+                    const topCenterX = sx + 0 * cosR - (-sd / 2) * sinR;
+                    const topCenterY = sy + 0 * sinR + (-sd / 2) * cosR;
+                    const rotHandleX = sx + 0 * cosR - (-sd / 2 - handleOffset) * sinR;
+                    const rotHandleY = sy + 0 * sinR + (-sd / 2 - handleOffset) * cosR;
+                    this.overlayGfx.moveTo(topCenterX, topCenterY).lineTo(rotHandleX, rotHandleY)
+                        .stroke({ color: STRUCT_COLOR, width: 1 / z });
+                    this.overlayGfx.circle(rotHandleX, rotHandleY, handleRadius)
+                        .fill({ color: 0xFFFFFF })
+                        .stroke({ color: STRUCT_COLOR, width: 2 / z });
+
+                    // Corner resize handles
+                    for (const wc of worldCorners) {
+                        this.overlayGfx.circle(wc.x, wc.y, handleRadius)
+                            .fill({ color: 0xFFFFFF })
+                            .stroke({ color: STRUCT_COLOR, width: 2 / z });
+                    }
+                }
             }
         }
 
@@ -4310,7 +5170,8 @@ class EditorWorker {
         // ── Vertex snap = Endpoint: purple filled square + "Endpoint" label
         // Shows during wall drawing OR external area drawing when snapping to an existing vertex
         if (this.mouse.snappedVertexId && isDrawing) {
-            const v = this.activeLayer.vertices[this.mouse.snappedVertexId];
+            const v = this.activeLayer.vertices[this.mouse.snappedVertexId]
+                ?? this.crossFloorVerticesMap?.get(this.mouse.snappedVertexId);
             if (v) {
                 const sz = 6 / this.ui.zoom;
                 this.overlayGfx
@@ -4371,7 +5232,7 @@ class EditorWorker {
             // full viewport-spanning dashed lines (horizontal and/or vertical)
             // through that vertex to guide placement (matching old project behavior).
             if (this.ui.snapToVertex) {
-                const ALIGN_THRESHOLD = 80 / z; // scene-space threshold (≈80px at zoom 1)
+                const ALIGN_THRESHOLD = 20 / z; // scene-space threshold (≈20px at zoom 1) - tight snapping to reduce gap between cursor and guide
                 const mx = this.mouse.x;
                 const my = this.mouse.y;
                 // Viewport bounds in scene space
@@ -4470,7 +5331,7 @@ class EditorWorker {
             // Highlight first point as close target if >= 3 pts
             if (pts.length >= 3) {
                 const firstDist = Math.hypot(this.mouse.x - pts[0].x, this.mouse.y - pts[0].y);
-                const CLOSE_RADIUS = 20 / z;
+                const CLOSE_RADIUS = 12 / z; // reduced from 20 for tighter tolerance
                 this.overlayGfx.circle(pts[0].x, pts[0].y, CLOSE_RADIUS)
                     .stroke({ color: firstDist < CLOSE_RADIUS ? 0xFFD700 : 0x4CAF50, width: 2 / z });
             }
@@ -4588,6 +5449,42 @@ class EditorWorker {
             
             // To prevent text from spinning with the item (optional but better legibility), we could invert rotation.
             // But if the box rotates, the wrapped text should probably rotate to stay inside it.
+            lbl.rotation = 0;
+
+            this.overlayGfx.position.set(0, 0);
+            this.overlayGfx.rotation = 0;
+        }
+
+        // Structure preview
+        if (this.previewStructure && this.ui.tool === 'structure') {
+            const ps = this.previewStructure;
+            const sw = ps.width || 500;
+            const sd = ps.depth || 500;
+            const sType = ps.structure_type || 'squarecolumn';
+            const px = ps.x || 0;
+            const py = ps.y || 0;
+
+            this.overlayGfx.position.set(px, py);
+            this.overlayGfx.rotation = ps.rotation || 0;
+
+            this.drawStructureShape(this.overlayGfx, sType, sw, sd, false);
+
+            // Semi-transparent fill overlay for preview
+            if (sType === 'circlecolumn') {
+                this.overlayGfx.circle(0, 0, Math.min(sw, sd) / 2)
+                    .fill({ color: 0x29B0A1, alpha: 0.2 });
+            } else {
+                this.overlayGfx.rect(-sw / 2, -sd / 2, sw, sd)
+                    .fill({ color: 0x29B0A1, alpha: 0.2 });
+            }
+
+            const lbl = this.getOverlayText({
+                text: this.getStructureLabel(sType),
+                targetSize: 12 / this.ui.zoom,
+                fill: 0x1E8F82,
+                fontFamily: 'Inter, sans-serif'
+            });
+            lbl.position.set(0, 0);
             lbl.rotation = 0;
 
             this.overlayGfx.position.set(0, 0);

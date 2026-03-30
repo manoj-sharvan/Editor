@@ -311,13 +311,22 @@ interface FloorAccordionProps {
     onDuplicate: () => void;
     onDelete: () => void;
     onDeleteRoom: (areaId: string) => void;
+    onCopyRoom: (areaId: string) => void;
+    onAltitudeChange: (altitude: number) => void;
     canDelete: boolean;
 }
 
 const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
     floor, isSelected, isExpanded, onToggle, onSelect, onRename,
-    onDuplicate, onDelete, onDeleteRoom, canDelete,
+    onDuplicate, onDelete, onDeleteRoom, onCopyRoom, onAltitudeChange, canDelete,
 }) => {
+    const [altDraft, setAltDraft] = useState(String(floor.altitude ?? 0));
+    const [altFocused, setAltFocused] = useState(false);
+
+    // Sync external altitude changes when not focused
+    useEffect(() => {
+        if (!altFocused) setAltDraft(String(floor.altitude ?? 0));
+    }, [floor.altitude, altFocused]);
     const areas = useMemo(() => Object.values(floor.areas || {}), [floor.areas]);
 
     return (
@@ -370,7 +379,7 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                     {/* Room List */}
                     <div style={{ marginBottom: 8 }}>
                         <div style={{ fontSize: 11, fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 6 }}>
-                            Rooms ({areas.length})
+                            Total Rooms ({areas.length})
                         </div>
                         {areas.length > 0 ? (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -384,11 +393,18 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                                             <div style={{ width: 6, height: 6, borderRadius: '50%', background: ACCENT }} />
                                             <span>{area.properties?.label || area.name || 'Unnamed Room'}</span>
                                         </div>
-                                        <Trash2
-                                            size={12} color="#EF4444"
-                                            style={{ cursor: 'pointer', opacity: 0.6 }}
-                                            onClick={(e) => { e.stopPropagation(); onDeleteRoom(area.id); }}
-                                        />
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                            <Copy
+                                                size={12} color={ACCENT}
+                                                style={{ cursor: 'pointer', opacity: 0.6 }}
+                                                onClick={(e) => { e.stopPropagation(); onCopyRoom(area.id); }}
+                                            />
+                                            <Trash2
+                                                size={12} color="#EF4444"
+                                                style={{ cursor: 'pointer', opacity: 0.6 }}
+                                                onClick={(e) => { e.stopPropagation(); onDeleteRoom(area.id); }}
+                                            />
+                                        </div>
                                     </div>
                                 ))}
                             </div>
@@ -404,8 +420,48 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                         padding: '6px 0', borderTop: '1px solid #f3f4f6', marginBottom: 8,
                     }}>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: '#6B7280' }}>Altitude</span>
-                        <span style={{ fontSize: 12, fontWeight: 600, color: ACCENT }}>{floor.altitude} cm</span>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: '#6B7280' }}>Layer Altitude</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <input
+                                type="text"
+                                value={altDraft}
+                                onFocus={() => setAltFocused(true)}
+                                onBlur={() => {
+                                    setAltFocused(false);
+                                    const parsed = parseFloat(altDraft);
+                                    if (!isNaN(parsed) && parsed !== floor.altitude) {
+                                        onAltitudeChange(parsed);
+                                    } else {
+                                        setAltDraft(String(floor.altitude ?? 0));
+                                    }
+                                }}
+                                onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (val === '' || val === '-' || /^-?\d*\.?\d*$/.test(val)) {
+                                        setAltDraft(val);
+                                    }
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        (e.target as HTMLInputElement).blur();
+                                    }
+                                    if (e.key === 'Escape') {
+                                        setAltDraft(String(floor.altitude ?? 0));
+                                        setAltFocused(false);
+                                    }
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                                style={{
+                                    width: 70, textAlign: 'right',
+                                    fontSize: 12, fontWeight: 600, color: ACCENT,
+                                    border: altFocused ? `1px solid ${ACCENT}` : '1px solid transparent',
+                                    borderRadius: 4, padding: '2px 6px',
+                                    outline: 'none', background: altFocused ? '#fff' : 'transparent',
+                                    transition: 'all 0.15s',
+                                }}
+                            />
+                            <span style={{ fontSize: 11, fontWeight: 600, color: '#6B7280' }}>cm</span>
+                        </div>
                     </div>
 
                     {/* Action Buttons */}
@@ -453,6 +509,7 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
     } = useFloorPlanData();
 
     const deleteArea = useSceneStore(s => s.deleteArea);
+    const copyArea = useSceneStore(s => s.copyArea);
 
     const [expandedId, setExpandedId] = useState<string | null>(selectedLayer);
 
@@ -468,6 +525,21 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
     const handleDeleteRoom = useCallback((areaId: string) => {
         deleteArea(areaId);
     }, [deleteArea]);
+
+    const handleCopyRoom = useCallback((areaId: string) => {
+        // Ensure we're on the correct layer, then copy
+        const floorId = Object.entries(layers).find(([, l]) =>
+            Object.keys(l.areas || {}).includes(areaId)
+        )?.[0];
+        if (floorId && floorId !== selectedLayer) {
+            setActiveLayer(floorId);
+            setTimeout(() => 
+                copyArea(areaId), 50
+            );
+        } else {
+            copyArea(areaId);
+        }
+    }, [layers, selectedLayer, setActiveLayer, copyArea]);
 
     const canDelete = Object.keys(layers).length > 1;
 
@@ -521,6 +593,8 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
                         }}
                         onDelete={() => deleteLayer(floor.id)}
                         onDeleteRoom={handleDeleteRoom}
+                        onCopyRoom={handleCopyRoom}
+                        onAltitudeChange={(altitude) => updateLayer(floor.id, { altitude })}
                         canDelete={canDelete}
                     />
                 ))}

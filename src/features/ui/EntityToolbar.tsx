@@ -180,6 +180,26 @@ function buildExternalAreaMenu(actions: ReturnType<typeof useEntityActions>): Me
     };
 }
 
+function buildStructureMenu(actions: ReturnType<typeof useEntityActions>): MenuConfig {
+    const locked = actions.lock?.label === 'Unlock';
+    return {
+        title: 'Structure',
+        editorLabel: '',
+        buttons: [
+            <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => {})} />,
+            <MenuButton key="flipH" icon={<FlipHIcon />} label="Flip Horizontal" onClick={actions.flipH?.handler ?? (() => {})} disabled={actions.flipH?.disabled} />,
+            <MenuButton key="flipV" icon={<FlipVIcon />} label="Flip Vertical" onClick={actions.flipV?.handler ?? (() => {})} disabled={actions.flipV?.disabled} />,
+            <MenuButton
+                key="lock"
+                icon={locked ? <LockLockedIcon /> : <LockOpenIcon />}
+                label={actions.lock?.label ?? 'Lock'}
+                onClick={actions.lock?.handler ?? (() => {})}
+            />,
+            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => {})} disabled={actions.delete?.disabled} />,
+        ],
+    };
+}
+
 // ── Positioning modes ────────────────────────────────────────────────────────
 
 interface PositionConfig {
@@ -266,6 +286,7 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
         case 'item':           config = buildItemMenu(actions); break;
         case 'hole':           config = buildHoleMenu(actions); break;
         case 'external_area':  config = buildExternalAreaMenu(actions); break;
+        case 'structure':      config = buildStructureMenu(actions); break;
         default:               return null;
     }
 
@@ -404,6 +425,7 @@ const SelectionContextMenuInner: React.FC = () => {
         selectedType === 'item' ? 'item' :
         selectedType === 'hole' ? 'hole' :
         selectedType === 'external_area' ? 'external_area' :
+        selectedType === 'structure' ? 'structure' :
         null;
 
     if (!entityType) return null;

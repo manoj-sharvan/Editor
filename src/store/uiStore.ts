@@ -3,14 +3,14 @@ import { type Unit } from '../core/utils/units';
 import type { AssetLightMeta } from '../renderer/3d/components/LightingManager';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/zoomScale';
 
-export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'measure' | 'pan' | 'erase';
-export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'face' | 'hole' | null;
+export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'measure' | 'pan' | 'erase';
+export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'structure' | 'face' | 'hole' | null;
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
 export type PlacementMode = 'FLOOR' | 'CEILING';
 export type Editor2DMode = 'draw' | 'presentation';
-export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'hole' | 'external_area' | null;
+export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'structure' | 'hole' | 'external_area' | null;
 
 export interface VisibilitySettings {
     floor: boolean;
@@ -93,6 +93,19 @@ interface UIStore {
         slug: string;
     } | null;
 
+    previewStructure: {
+        x: number;
+        y: number;
+        rotation: number;
+        width: number;
+        depth: number;
+        height: number;
+        altitude: number;
+        structure_type: string;
+        stair_subtype?: string;
+        valid: boolean;
+    } | null;
+
     // Asset Light metadata (serializable, no THREE objects)
     assetLightMetas: AssetLightMeta[];
 
@@ -149,6 +162,8 @@ interface UIStore {
     setIsDraggingModel: (v: boolean) => void;
     setPreviewItem: (p: UIStore['previewItem']) => void;
     setPreviewItemAndTool: (p: UIStore['previewItem']) => void;
+    setPreviewStructure: (p: UIStore['previewStructure']) => void;
+    setPreviewStructureAndTool: (structureType: string, stairSubtype?: string) => void;
     setAssetLightMetas: (metas: AssetLightMeta[]) => void;
     setLineVisibility: (v: UIStore['lineVisibility']) => void;
     setAreaVisibility: (v: UIStore['areaVisibility']) => void;
@@ -159,6 +174,22 @@ interface UIStore {
     hideFloatingToolbar: () => void;
     openEditorDialog: (type: UIStore['editorDialog']['type'], entityId: string) => void;
     closeEditorDialog: () => void;
+}
+
+/** Returns default dimensions for each structure type to populate the preview */
+function getStructureDefaults(type: string, subtype?: string) {
+    switch (type) {
+        case 'squarecolumn': return { width: 50, depth: 50, height: 3048, altitude: 0 };
+        case 'circlecolumn': return { width: 40, depth: 40, height: 3048, altitude: 0 };
+        case 'beam': return { width: 3000, depth: 200, height: 200, altitude: 2700 };
+        case 'staircase': return { width: 1000, depth: 2000, height: 3048, altitude: 0 };
+        case 'step': return { width: 1000, depth: 1000, height: 750, altitude: 0 };
+        case 'ramp': return { width: 1000, depth: 2000, height: 500, altitude: 0 };
+        case 'falseceiling': return { width: 2000, depth: 2000, height: 100, altitude: 2900 };
+        case 'flooropening': return { width: 1000, depth: 1000, height: 100, altitude: 0 };
+        case 'flue': return { width: 500, depth: 500, height: 3048, altitude: 0 };
+        default: return { width: 500, depth: 500, height: 3048, altitude: 0 };
+    }
 }
 
 export const useUIStore = create<UIStore>((set) => ({
@@ -211,6 +242,7 @@ export const useUIStore = create<UIStore>((set) => ({
     previewHeight: 260,
     previewHole: null,
     previewItem: null,
+    previewStructure: null,
     activePopoverId: null,
     isDraggingModel: false,
     assetLightMetas: [],
@@ -225,7 +257,8 @@ export const useUIStore = create<UIStore>((set) => ({
     setTool: (t) => set((s) => ({
         tool: t,
         previewHole: (t === 'door' || t === 'window') ? s.previewHole : null,
-        previewItem: t === 'item' ? s.previewItem : null
+        previewItem: t === 'item' ? s.previewItem : null,
+        previewStructure: t === 'structure' ? s.previewStructure : null,
     })),
     select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null, ...(id ? { rightPanelOpen: true } : {}) }),
     selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face, ...(id ? { rightPanelOpen: true } : {}) }),
@@ -273,6 +306,26 @@ export const useUIStore = create<UIStore>((set) => ({
         }
         return { previewItem: p, tool: 'item', previewHole: null };
     }),
+    setPreviewStructure: (p) => set({ previewStructure: p }),
+    setPreviewStructureAndTool: (structureType, stairSubtype) => {
+        // Build default dimensions based on structure type
+        const defaults = getStructureDefaults(structureType, stairSubtype);
+        set({
+            tool: 'structure' as Tool2D,
+            previewStructure: {
+                x: 0, y: 0, rotation: 0,
+                width: defaults.width,
+                depth: defaults.depth,
+                height: defaults.height,
+                altitude: defaults.altitude,
+                structure_type: structureType,
+                stair_subtype: stairSubtype,
+                valid: true,
+            },
+            previewItem: null,
+            previewHole: null,
+        });
+    },
     setAssetLightMetas: (metas) => set({ assetLightMetas: metas }),
     setLineVisibility: (v) => set({ lineVisibility: v }),
     setAreaVisibility: (v) => set({ areaVisibility: v }),
