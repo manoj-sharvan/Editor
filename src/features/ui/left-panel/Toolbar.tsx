@@ -19,6 +19,7 @@ import { useUIStore } from '../../../store/uiStore';
 import { BuildToolsContent } from './buildTools/BuildToolsContent';
 import { ToolbarPopover } from './ToolbarPopover';
 import { ModelsPanel } from './models';
+import { FloorPlanManager } from '../floor-panel';
 
 // ============================================
 
@@ -43,7 +44,7 @@ export const Toolbar: React.FC = () => {
         } else {
             setActivePopoverId(toolId);
             if (toolId === 'build') setTool('select');
-            if (toolId === 'layer-plan') setTool('measure');
+            if (toolId === 'layer-plan') setTool('select');
             if (toolId === 'models') setTool('select');
         }
     };
@@ -360,13 +361,13 @@ export const Toolbar: React.FC = () => {
                 title={toolsConfig.find(t => t.id === activePopoverId)?.title || "Options"}
                 onClose={() => setActivePopoverId(null)}
                 isToolbarOpen={isToolbarOpen}
-               
+
                 width={activePopoverId === 'models' ? { xs: '90vw', sm: '80vw', md: 850 } : undefined}
             >
                 {/* Dynamically render content based on activePopoverId */}
                 {activePopoverId === 'build' && <BuildToolsContent onClose={() => setActivePopoverId(null)} />}
                 {activePopoverId === 'models' && <ModelsPanel onClose={() => setActivePopoverId(null)} />}
-                {activePopoverId === 'layer-plan' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Manage your layer plans here.</Typography></Box>}
+                {activePopoverId === 'layer-plan' && <FloorPlanManager variant="full" />}
                 {activePopoverId === 'ai-inspiration' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">AI Inspiration coming soon!</Typography></Box>}
                 {activePopoverId === 'render' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Render options coming soon!</Typography></Box>}
                 {activePopoverId === 'vastu' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Vastu analysis module.</Typography></Box>}

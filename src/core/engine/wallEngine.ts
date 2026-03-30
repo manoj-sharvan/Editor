@@ -100,6 +100,101 @@ export const wallEngine = {
     },
 
 
+    /** Split a wall at its midpoint into two segments */
+    splitWall: (layer: Layer, wallId: string) => {
+        const wall = layer.lines[wallId];
+        if (!wall) return;
+
+        const [startId, endId] = wall.vertices;
+        const va = layer.vertices[startId];
+        const vb = layer.vertices[endId];
+        if (!va || !vb) return;
+
+        // 1. Create midpoint vertex
+        const midId = uuid();
+        layer.vertices[midId] = {
+            id: midId,
+            x: (va.x + vb.x) / 2,
+            y: (va.y + vb.y) / 2,
+            name: '',
+            type: 'vertex',
+            visible: true,
+            selected: false,
+            prototype: 'vertex',
+        };
+
+        // 2. Create two new wall segments inheriting parent properties
+        const wall1Id = uuid();
+        const wall2Id = uuid();
+
+        layer.lines[wall1Id] = {
+            ...wall,
+            id: wall1Id,
+            vertices: [startId, midId],
+            holes: [],
+        };
+        layer.lines[wall2Id] = {
+            ...wall,
+            id: wall2Id,
+            vertices: [midId, endId],
+            holes: [],
+        };
+
+        // 3. Redistribute holes to correct segment based on offset
+        const wallLength = Math.sqrt((vb.x - va.x) ** 2 + (vb.y - va.y) ** 2);
+        const halfLength = wallLength / 2;
+
+        for (const holeId of wall.holes) {
+            const hole = layer.holes[holeId];
+            if (!hole) continue;
+
+            if (hole.offset <= halfLength) {
+                layer.lines[wall1Id].holes.push(holeId);
+                layer.holes[holeId] = { ...hole, line: wall1Id };
+            } else {
+                layer.lines[wall2Id].holes.push(holeId);
+                layer.holes[holeId] = { ...hole, line: wall2Id, offset: hole.offset - halfLength };
+            }
+        }
+
+        // 4. Delete original wall
+        delete layer.lines[wallId];
+
+        // 5. Update area vertex lists: insert midId between startId and endId
+        for (const area of Object.values(layer.areas)) {
+            const si = area.vertices.indexOf(startId);
+            const ei = area.vertices.indexOf(endId);
+            if (si === -1 || ei === -1) continue;
+
+            const len = area.vertices.length;
+            if ((si + 1) % len === ei) {
+                area.vertices = [...area.vertices];
+                area.vertices.splice(si + 1, 0, midId);
+            } else if ((ei + 1) % len === si) {
+                area.vertices = [...area.vertices];
+                area.vertices.splice(ei + 1, 0, midId);
+            }
+        }
+
+        // Also update external area vertex lists
+        if (layer.externalAreas) {
+            for (const area of Object.values(layer.externalAreas)) {
+                const si = area.vertices.indexOf(startId);
+                const ei = area.vertices.indexOf(endId);
+                if (si === -1 || ei === -1) continue;
+
+                const len = area.vertices.length;
+                if ((si + 1) % len === ei) {
+                    area.vertices = [...area.vertices];
+                    area.vertices.splice(si + 1, 0, midId);
+                } else if ((ei + 1) % len === si) {
+                    area.vertices = [...area.vertices];
+                    area.vertices.splice(ei + 1, 0, midId);
+                }
+            }
+        }
+    },
+
     /** Apply updates to an existing wall */
     updateWall: (layer: Layer, id: string, updates: Partial<Line>) => {
         const wall = layer.lines[id];

@@ -13,24 +13,24 @@ import { Sky as ThreeSky } from 'three/addons/objects/Sky.js';
 import type { LightingUpdatePayload, InteractionMode3D } from './protocol';
 
 // ── Module-level constants (zero GC in render loop) ───────────────────────────
-const _sunOffset      = new THREE.Vector3(10, 20, 10);
-const _moonOffset     = new THREE.Vector3(-5, 10, -5);
-const _tempWorldPos   = new THREE.Vector3();
-const _hemiDayColor   = new THREE.Color(0xcae9ff);
+const _sunOffset = new THREE.Vector3(10, 20, 10);
+const _moonOffset = new THREE.Vector3(-5, 10, -5);
+const _tempWorldPos = new THREE.Vector3();
+const _hemiDayColor = new THREE.Color(0xcae9ff);
 const _hemiNightColor = new THREE.Color(0x0a1020);
-const _frustum        = new THREE.Frustum();
-const _projMatrix     = new THREE.Matrix4();
+const _frustum = new THREE.Frustum();
+const _projMatrix = new THREE.Matrix4();
 
 // Fixed sky sun direction
-const _skyPhi   = THREE.MathUtils.degToRad(75);
+const _skyPhi = THREE.MathUtils.degToRad(75);
 const _skyTheta = THREE.MathUtils.degToRad(225);
 const _sunSkyDir = new THREE.Vector3().setFromSphericalCoords(1, _skyPhi, _skyTheta);
 
-const MAX_ACTIVE_LIGHTS    = 12;
-const MAX_DIST_IN_VIEW     = 120;
+const MAX_ACTIVE_LIGHTS = 12;
+const MAX_DIST_IN_VIEW = 120;
 const MAX_DIST_SURROUNDING = 120;
-const FULL_INTENSITY_DIST  = 120;
-const BASE_INTENSITY       = 10;
+const FULL_INTENSITY_DIST = 120;
+const BASE_INTENSITY = 10;
 
 // ── Light metadata for worker-side point lights ───────────────────────────────
 interface PointLightEntry { light: THREE.PointLight; dist: number; index: number }
@@ -50,19 +50,19 @@ export class WorkerLightingManager {
     private distCache: PointLightEntry[] = [];
 
     // Transition state
-    private transitionT    = 0;   // 0 = day, 1 = night
+    private transitionT = 0;   // 0 = day, 1 = night
     private transitionTarget = 0;
-    private isTransitioning  = false;
+    private isTransitioning = false;
 
     // Config
     private mode: InteractionMode3D = 'EDIT';
     private lightingMode: 'day' | 'night' = 'day';
     private quality: 'LOW' | 'HIGH' = 'HIGH';
-    private shadowDistance  = 25;
-    private shadowMapSize   = 1024;
+    private shadowDistance = 25;
+    private shadowMapSize = 1024;
 
     constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
-        this.scene    = scene;
+        this.scene = scene;
         this.renderer = renderer;
         this._buildLights();
     }
@@ -71,18 +71,18 @@ export class WorkerLightingManager {
 
     private _buildLights(): void {
         // Sun
-        this.sun        = new THREE.DirectionalLight(0xffffff, 1.5);
-        this.sun.name   = 'sun';
+        this.sun = new THREE.DirectionalLight(0xffffff, 1.5);
+        this.sun.name = 'sun';
         this.sun.castShadow = true;
         this.sun.shadow.radius = 2;
-        this.sun.shadow.bias   = -0.0003;
+        this.sun.shadow.bias = -0.0003;
         this._configureSunShadow();
         this.scene.add(this.sun);
         this.scene.add(this.sun.target);
 
         // Moon
-        this.moon        = new THREE.DirectionalLight(0x8899ff, 0);
-        this.moon.name   = 'moon';
+        this.moon = new THREE.DirectionalLight(0x8899ff, 0);
+        this.moon.name = 'moon';
         this.moon.castShadow = false;
         this.scene.add(this.moon);
 
@@ -102,9 +102,9 @@ export class WorkerLightingManager {
         this.sky = new ThreeSky();
         this.sky.scale.setScalar(450_000);
         const u = (this.sky as any).material.uniforms;
-        u['turbidity'].value       = 6;
-        u['rayleigh'].value        = 1.2;
-        u['mieCoefficient'].value  = 0.002;
+        u['turbidity'].value = 6;
+        u['rayleigh'].value = 1.2;
+        u['mieCoefficient'].value = 0.002;
         u['mieDirectionalG'].value = 0.85;
         u['sunPosition'].value.copy(_sunSkyDir);
         this.sky.visible = (this.lightingMode === 'day');
@@ -114,31 +114,31 @@ export class WorkerLightingManager {
     private _configureSunShadow(): void {
         this.sun.shadow.mapSize.set(this.shadowMapSize, this.shadowMapSize);
         const d = this.shadowDistance;
-        this.sun.shadow.camera.left   = -d;
-        this.sun.shadow.camera.right  =  d;
-        this.sun.shadow.camera.top    =  d;
+        this.sun.shadow.camera.left = -d;
+        this.sun.shadow.camera.right = d;
+        this.sun.shadow.camera.top = d;
         this.sun.shadow.camera.bottom = -d;
-        this.sun.shadow.camera.near   = 1;
-        this.sun.shadow.camera.far    = 60;
+        this.sun.shadow.camera.near = 1;
+        this.sun.shadow.camera.far = 60;
         this.sun.shadow.camera.updateProjectionMatrix();
     }
 
     // ── Public: apply update from main thread ─────────────────────────────────
 
     update(p: LightingUpdatePayload): void {
-        if (p.mode             !== undefined) this.mode         = p.mode;
-        if (p.lightingMode     !== undefined) {
+        if (p.mode !== undefined) this.mode = p.mode;
+        if (p.lightingMode !== undefined) {
             const newTarget = p.lightingMode === 'night' ? 1 : 0;
             if (newTarget !== this.transitionTarget) {
                 this.transitionTarget = newTarget;
-                this.isTransitioning  = true;
+                this.isTransitioning = true;
             }
             this.lightingMode = p.lightingMode;
         }
         if (p.quality !== undefined) {
-            this.quality          = p.quality;
-            this.shadowDistance   = p.quality === 'HIGH' ? 25 : 15;
-            this.shadowMapSize    = p.quality === 'HIGH' ? 1024 : 512;
+            this.quality = p.quality;
+            this.shadowDistance = p.quality === 'HIGH' ? 25 : 15;
+            this.shadowMapSize = p.quality === 'HIGH' ? 1024 : 512;
             this._configureSunShadow();
         }
         if (p.assetLightMetas !== undefined) {
@@ -173,9 +173,9 @@ export class WorkerLightingManager {
         }
 
         const isRenderOrWalk = this.mode === 'RENDER' || this.mode === 'WALK';
-        const isPanorama     = this.mode === 'PANORAMA';
-        const isEdit         = this.mode === 'EDIT';
-        const isDay          = this.lightingMode === 'day';
+        const isPanorama = this.mode === 'PANORAMA';
+        const isEdit = this.mode === 'EDIT';
+        const isDay = this.lightingMode === 'day';
 
         // Auto-exposure
         renderer.toneMappingExposure = THREE.MathUtils.lerp(1.0, 0.4, t);
@@ -188,7 +188,7 @@ export class WorkerLightingManager {
 
         // Sun
         const daySunIntensity = isRenderOrWalk ? 2.5 : (isPanorama ? 2.0 : (isEdit ? 0.8 : 1.5));
-        this.sun.intensity  = daySunIntensity * (1 - t);
+        this.sun.intensity = daySunIntensity * (1 - t);
         this.sun.color.set(0xfff1d6);
         this.sun.castShadow = isRenderOrWalk && t < 0.5;
         if (this.sun.intensity > 0.01) {
@@ -221,7 +221,7 @@ export class WorkerLightingManager {
         }
 
         // Asset point lights
-        const lights    = this.assetLights;
+        const lights = this.assetLights;
         const numLights = lights.length;
         if (numLights === 0 || t < 0.05) {
             for (let i = 0; i < numLights; i++) lights[i].visible = false;
@@ -234,9 +234,9 @@ export class WorkerLightingManager {
         const cache = this.distCache;
         for (let i = 0; i < numLights; i++) {
             lights[i].getWorldPosition(_tempWorldPos);
-            const dist   = _tempWorldPos.distanceTo(camera.position);
+            const dist = _tempWorldPos.distanceTo(camera.position);
             const inView = _frustum.containsPoint(_tempWorldPos);
-            cache[i].dist  = (!inView && dist > MAX_DIST_SURROUNDING) ? dist + 1000 : dist;
+            cache[i].dist = (!inView && dist > MAX_DIST_SURROUNDING) ? dist + 1000 : dist;
             cache[i].index = i;
         }
 
@@ -252,17 +252,17 @@ export class WorkerLightingManager {
         }
 
         for (let i = 0; i < numLights; i++) {
-            const entry      = cache[i];
-            const light      = lights[entry.index];
+            const entry = cache[i];
+            const light = lights[entry.index];
             const actualDist = entry.dist >= 1000 ? entry.dist - 1000 : entry.dist;
-            const isInView   = entry.dist < 1000;
-            const maxDist    = isInView ? MAX_DIST_IN_VIEW : MAX_DIST_SURROUNDING;
+            const isInView = entry.dist < 1000;
+            const maxDist = isInView ? MAX_DIST_IN_VIEW : MAX_DIST_SURROUNDING;
 
             if (i < limit && actualDist < maxDist) {
                 light.visible = true;
-                const distRange  = Math.max(0.1, maxDist - FULL_INTENSITY_DIST);
+                const distRange = Math.max(0.1, maxDist - FULL_INTENSITY_DIST);
                 const distFactor = Math.max(0, Math.min(1, (actualDist - FULL_INTENSITY_DIST) / distRange));
-                light.intensity  = BASE_INTENSITY * t * (1 - distFactor * distFactor);
+                light.intensity = BASE_INTENSITY * t * (1 - distFactor * distFactor);
             } else {
                 light.visible = false;
             }

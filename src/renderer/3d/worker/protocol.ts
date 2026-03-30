@@ -48,12 +48,15 @@ export interface WireMatConfig {
 /** Hole data for wall openings */
 export interface WireHole {
     id: string;
-    offset: number;    // mm along centre-line
+    offset: number;    // mm along centre-line (pre-converted from 0–1 ratio in SceneBridge)
     width: number;     // mm
     height: number;    // mm
-    altitude: number;  // mm
+    altitude: number;  // mm from floor
+    thickness: number; // mm — wall thickness (used as door depth)
     type: 'door' | 'window';
-    glbUrl?: string | null;
+    glbUrl: string | null; // null = no asset assigned (wall opening still cut)
+    flipX: boolean;
+    flipZ: boolean;
 }
 
 /** Wall entity sent to the worker */
@@ -78,8 +81,12 @@ export interface WireItem {
     glbUrl: string | null;
     position: [number, number, number]; // metres
     rotation: [number, number, number]; // radians
-    scale: [number, number, number];
+    scale: [number, number, number];    // flip only: [±1, 1, ±1]
     visible: boolean;
+    /** Physical dimensions in mm — used to scale the GLB to exact size */
+    itemWidth:  number; // mm (x)
+    itemDepth:  number; // mm (z)
+    itemHeight: number; // mm (y)
 }
 
 /** Area (floor/ceiling slab) entity */

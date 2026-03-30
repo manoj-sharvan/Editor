@@ -1,16 +1,21 @@
 /**
  * OffscreenScene3D.tsx
  * ─────────────────────────────────────────────────────────────────────────────
- * The new React entry point for 3D rendering using OffscreenCanvas.
+ * React entry point for the 3D OffscreenCanvas worker renderer.
  *
- * REPLACES: the entire R3F <Canvas> with a plain <canvas> element.
- * The WebGL context, Three.js scene, lighting and render loop ALL live
- * in the render worker — React only mounts the canvas and overlays.
- *
- * Architecture:
+ * Architecture (mirrors Editor2D.tsx exactly):
  *   <canvas> ref ──transferControlToOffscreen──► render.worker.ts
- *   SceneBridge connects Zustand stores → worker via postMessage diffs
- *   DOM overlays (GizmoHUD, WallFaceTooltip, etc.) stay in React
+ *   SceneBridge  ──Zustand delta diffs──────────► render.worker.ts
+ *   Pointer/wheel/keyboard events ──────────────► render.worker.ts (INPUT_EVENT)
+ *   CAMERA_SYNC ◄──────────────────────────────── render.worker.ts
+ *
+ * No R3F. No Three.js on main thread. All rendering in the worker.
+ *
+ * Modes (all handled in worker):
+ *   EDIT     — orbit: left-drag=rotate, right/shift+left=pan, scroll=zoom
+ *   WALK     — WASD move + mouse-drag look
+ *   PANORAMA — mouse-drag look only (no movement)
+ *   RENDER   — orbit (same as EDIT)
  */
 
 import React, { useRef, useEffect } from 'react';
@@ -19,45 +24,36 @@ import { RenderWorkerManager } from '../core/RenderWorkerManager';
 import { SceneBridge }          from './SceneBridge';
 import { GizmoHUD }             from '../components/gizmoControls/GizmoHUD';
 import { WallFaceTooltip }      from './WallFaceTooltip';
-import { SelectionContextMenu } from '../../../features/ui/context-menu/SelectionContextMenu';
 import { useUIStore }           from '../../../store/uiStore';
+import { SelectionContextMenu } from '../../../features/ui/EntityToolbar';
 
 export const OffscreenScene3D: React.FC = () => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const bridgeRef = useRef<SceneBridge | null>(null);
-    // Tracks whether the worker has sent READY — blocks premature RENDER_CONTROL messages.
-    const workerReadyRef = useRef(false);
+    const canvasRef       = useRef<HTMLCanvasElement>(null);
+    const bridgeRef       = useRef<SceneBridge | null>(null);
+    const workerReadyRef  = useRef(false);
 
     const viewMode        = useUIStore(s => s.viewMode);
     const interactionMode = useUIStore(s => s.interactionMode3D);
 
-    // ── Mount: transfer canvas to worker, start bridge ────────────────────────
+    // ── Mount: transfer canvas, start bridge ─────────────────────────────────
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) return;
 
-        const dpr = Math.min(window.devicePixelRatio ?? 1, 2);
-        // Use offsetWidth/offsetHeight as fallback — clientWidth can be 0 if
-        // the container is hidden (opacity:0) but still has layout.
+        const dpr  = Math.min(window.devicePixelRatio ?? 1, 2);
         const cssW = canvas.offsetWidth  || canvas.clientWidth  || 800;
         const cssH = canvas.offsetHeight || canvas.clientHeight || 600;
-        const w = Math.round(cssW * dpr);
-        const h = Math.round(cssH * dpr);
+        const w    = Math.round(cssW * dpr);
+        const h    = Math.round(cssH * dpr);
 
         const isLow = useUIStore.getState().performanceMode === 'LOW';
+        RenderWorkerManager.init(canvas, dpr, !isLow, { width: w, height: h });
 
-        console.log('[OffscreenScene3D] Initialising worker. Canvas size:', w, 'x', h);
-
-        // Transfer canvas ownership to the worker.
-        RenderWorkerManager.init(canvas, dpr, /* antialias */ !isLow, { width: w, height: h });
-
-        // Listen for READY so we know when it is safe to control the loop.
-        // ── Subscribe to READY (fires on genuine fresh INIT) ──────────────────
+        // ── READY handler ──────────────────────────────────────────────────
         const unsubReady = RenderWorkerManager.onMessage('READY', () => {
             workerReadyRef.current = true;
-            const currentMode = useUIStore.getState().viewMode;
-            if (currentMode === '3d') {
-                const d = Math.min(window.devicePixelRatio ?? 1, 2);
+            if (useUIStore.getState().viewMode === '3d') {
+                const d  = Math.min(window.devicePixelRatio ?? 1, 2);
                 const w2 = Math.round((canvas.offsetWidth  || 800) * d);
                 const h2 = Math.round((canvas.offsetHeight || 600) * d);
                 RenderWorkerManager.resize(w2, h2, d);
@@ -65,19 +61,11 @@ export const OffscreenScene3D: React.FC = () => {
             }
         });
 
-        // Start Zustand → Worker bridge (waits for READY internally, 1s fallback)
-        const bridge = new SceneBridge(canvas);
-        bridge.start();
-        bridgeRef.current = bridge;
-
-        // ── StrictMode reuse: worker was already alive (deferred dispose cancelled) ──
-        // READY won't fire again on a reused worker. Set the flag immediately and
-        // ensure the render loop is running + canvas is correctly sized.
+        // ── StrictMode reuse ───────────────────────────────────────────────
         if (RenderWorkerManager.isReady()) {
             workerReadyRef.current = true;
-            const currentMode = useUIStore.getState().viewMode;
-            if (currentMode === '3d') {
-                const d = Math.min(window.devicePixelRatio ?? 1, 2);
+            if (useUIStore.getState().viewMode === '3d') {
+                const d  = Math.min(window.devicePixelRatio ?? 1, 2);
                 const w2 = Math.round((canvas.offsetWidth  || 800) * d);
                 const h2 = Math.round((canvas.offsetHeight || 600) * d);
                 RenderWorkerManager.resize(w2, h2, d);
@@ -85,8 +73,13 @@ export const OffscreenScene3D: React.FC = () => {
             }
         }
 
-        // ResizeObserver — notify worker when canvas container resizes
-        const resizeObserver = new ResizeObserver((entries) => {
+        // ── Bridge (Zustand → worker delta diffs) ─────────────────────────
+        const bridge = new SceneBridge(canvas);
+        bridge.start();
+        bridgeRef.current = bridge;
+
+        // ── ResizeObserver ─────────────────────────────────────────────────
+        const resizeObserver = new ResizeObserver(entries => {
             for (const entry of entries) {
                 const { width, height } = entry.contentRect;
                 if (width > 0 && height > 0) {
@@ -101,29 +94,25 @@ export const OffscreenScene3D: React.FC = () => {
             resizeObserver.disconnect();
             unsubReady();
             bridge.dispose();
-            bridgeRef.current = null;
+            bridgeRef.current  = null;
             workerReadyRef.current = false;
-            RenderWorkerManager.dispose(); // deferred — 200ms grace for StrictMode remount
+            RenderWorkerManager.dispose();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // ── Pause/resume based on viewMode (only after worker is ready) ────────────
+    // ── Pause/resume on viewMode change ──────────────────────────────────────
     useEffect(() => {
-        // On the initial mount this fires with viewMode='2d' BEFORE the worker
-        // has processed INIT. Sending 'stop' here would enqueue it ahead of
-        // the worker's own loop start — killing rendering before it begins.
-        // Guard: only act if the worker is already ready.
         if (!workerReadyRef.current) return;
-
         if (viewMode === '3d') {
-            // Resize to the newly-expanded container before resuming.
             const canvas = canvasRef.current;
             if (canvas) {
                 const d = Math.min(window.devicePixelRatio ?? 1, 2);
-                const w = Math.round((canvas.offsetWidth  || 800) * d);
-                const h = Math.round((canvas.offsetHeight || 600) * d);
-                RenderWorkerManager.resize(w, h, d);
+                RenderWorkerManager.resize(
+                    Math.round((canvas.offsetWidth  || 800) * d),
+                    Math.round((canvas.offsetHeight || 600) * d),
+                    d,
+                );
             }
             RenderWorkerManager.send('RENDER_CONTROL', { action: 'start' });
         } else {
@@ -131,32 +120,232 @@ export const OffscreenScene3D: React.FC = () => {
         }
     }, [viewMode]);
 
+    // ── Mode switching → send to worker ──────────────────────────────────────
+    useEffect(() => {
+        RenderWorkerManager.send('CAMERA_UPDATE', { mode: interactionMode } as any);
+    }, [interactionMode]);
+
+    // ── Pointer / wheel / multi-touch event proxy ─────────────────────────────
+    //
+    // Pointer Events API unifies mouse, touch, and stylus — so pointerdown/move/up
+    // already work on mobile for single-finger orbit.
+    //
+    // Extra multi-touch gestures handled here on the main thread and translated
+    // to the worker's existing INPUT_EVENT protocol:
+    //
+    //   1 finger  → orbit (POINTER_MOVE, buttons=1)
+    //   2 fingers apart/together → pinch-to-zoom (WHEEL with synthetic deltaY)
+    //   2 fingers pan → pan (POINTER_MOVE, buttons=2 triggers pan in worker)
+    //   Tap (< 5px drag, < 300ms) → CLICK
+    //
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+
+        // Track active pointers by ID — key to multi-touch
+        const activePointers = new Map<number, { x: number; y: number }>();
+
+        // Last pinch distance and centroid for gesture deltas
+        let lastPinchDist    = 0;
+        let lastCentroidX    = 0;
+        let lastCentroidY    = 0;
+
+        // Click detection
+        let downX = 0, downY = 0, downTime = 0;
+
+        // rAF gate on single-pointer move
+        let pendingMove = false;
+
+        const getRect = () => canvas.getBoundingClientRect();
+
+        const send = (payload: Record<string, unknown>) => {
+            const rect = getRect();
+            RenderWorkerManager.send('INPUT_EVENT', {
+                canvasWidth:  canvas.offsetWidth,
+                canvasHeight: canvas.offsetHeight,
+                canvasLeft:   rect.left,
+                canvasTop:    rect.top,
+                ...payload,
+            } as any);
+        };
+
+        const onPointerDown = (e: PointerEvent) => {
+            e.preventDefault();
+            try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+
+            const rect = getRect();
+            const x    = e.clientX - rect.left;
+            const y    = e.clientY - rect.top;
+            activePointers.set(e.pointerId, { x, y });
+
+            if (activePointers.size === 1) {
+                downX    = x;
+                downY    = y;
+                downTime = performance.now();
+
+                send({ eventType: 'POINTER_DOWN', x, y,
+                    button: e.button, buttons: e.buttons,
+                    shiftKey: e.shiftKey, ctrlKey: e.ctrlKey });
+
+            } else if (activePointers.size === 2) {
+                // Cancel any pending single-finger drag and init pinch baseline
+                send({ eventType: 'POINTER_UP', x, y, button: 0, buttons: 0 });
+
+                const pts = [...activePointers.values()];
+                lastPinchDist  = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+                lastCentroidX  = (pts[0].x + pts[1].x) / 2;
+                lastCentroidY  = (pts[0].y + pts[1].y) / 2;
+            }
+        };
+
+        const onPointerMove = (e: PointerEvent) => {
+            e.preventDefault();
+            const rect = getRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            activePointers.set(e.pointerId, { x, y });
+
+            if (activePointers.size === 1) {
+                // Single finger / mouse — orbit or walk look
+                if (pendingMove) return;
+                pendingMove = true;
+                requestAnimationFrame(() => { pendingMove = false; });
+
+                send({ eventType: 'POINTER_MOVE', x, y,
+                    button: -1, buttons: e.buttons,
+                    shiftKey: e.shiftKey, ctrlKey: e.ctrlKey });
+
+            } else if (activePointers.size >= 2) {
+                // Two-finger gesture — pinch AND pan
+                const pts        = [...activePointers.values()];
+                const newDist    = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+                const cx         = (pts[0].x + pts[1].x) / 2;
+                const cy         = (pts[0].y + pts[1].y) / 2;
+
+                // Pinch-to-zoom: distance change → synthetic WHEEL deltaY
+                const distDelta  = newDist - lastPinchDist;
+                if (Math.abs(distDelta) > 0.5) {
+                    // Negative deltaY = zoom in (same sign convention as browser wheel)
+                    send({ eventType: 'WHEEL', x: cx, y: cy,
+                        deltaY: -distDelta * 3,
+                        button: 0, buttons: 0 });
+                }
+
+                // Two-finger pan: centroid movement → POINTER_MOVE with buttons=2
+                // buttons=2 maps to "right button" which triggers pan in the worker
+                const panDx  = cx - lastCentroidX;
+                const panDy  = cy - lastCentroidY;
+                if (Math.abs(panDx) > 0.5 || Math.abs(panDy) > 0.5) {
+                    // Start a synthetic "drag" at the last centroid position
+                    send({ eventType: 'POINTER_DOWN', x: lastCentroidX, y: lastCentroidY,
+                        button: 2, buttons: 2, shiftKey: false, ctrlKey: false });
+                    send({ eventType: 'POINTER_MOVE', x: cx, y: cy,
+                        button: -1, buttons: 2, shiftKey: false, ctrlKey: false });
+                }
+
+                lastPinchDist  = newDist;
+                lastCentroidX  = cx;
+                lastCentroidY  = cy;
+            }
+        };
+
+        const onPointerUp = (e: PointerEvent) => {
+            e.preventDefault();
+            const rect = getRect();
+            const x    = e.clientX - rect.left;
+            const y    = e.clientY - rect.top;
+            activePointers.delete(e.pointerId);
+
+            send({ eventType: 'POINTER_UP', x, y, button: e.button, buttons: 0 });
+
+            // Tap → CLICK (single pointer, small movement, fast)
+            if (activePointers.size === 0) {
+                const dt = performance.now() - downTime;
+                if (dt < 300 && Math.hypot(x - downX, y - downY) < 8) {
+                    send({ eventType: 'CLICK', x, y,
+                        button: e.button, buttons: 0,
+                        shiftKey: e.shiftKey, ctrlKey: e.ctrlKey });
+                }
+            }
+
+            // Reset pinch baseline if we drop back to 1 finger
+            if (activePointers.size === 1) {
+                const [only] = activePointers.values();
+                lastCentroidX = only.x;
+                lastCentroidY = only.y;
+            }
+        };
+
+        const onWheel = (e: WheelEvent) => {
+            e.preventDefault();
+            const rect = getRect();
+            send({ eventType: 'WHEEL',
+                x: e.clientX - rect.left,
+                y: e.clientY - rect.top,
+                deltaY: e.deltaY,
+                button: 0, buttons: 0 });
+        };
+
+        const onContextMenu = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
+
+        canvas.addEventListener('pointerdown',   onPointerDown  as EventListener, { passive: false });
+        canvas.addEventListener('pointermove',   onPointerMove  as EventListener, { passive: false });
+        canvas.addEventListener('pointerup',     onPointerUp    as EventListener, { passive: false });
+        canvas.addEventListener('pointercancel', onPointerUp    as EventListener, { passive: false });
+        canvas.addEventListener('wheel',         onWheel        as EventListener, { passive: false });
+        canvas.addEventListener('contextmenu',   onContextMenu,                   { passive: false });
+
+        return () => {
+            canvas.removeEventListener('pointerdown',   onPointerDown  as EventListener);
+            canvas.removeEventListener('pointermove',   onPointerMove  as EventListener);
+            canvas.removeEventListener('pointerup',     onPointerUp    as EventListener);
+            canvas.removeEventListener('pointercancel', onPointerUp    as EventListener);
+            canvas.removeEventListener('wheel',         onWheel        as EventListener);
+            canvas.removeEventListener('contextmenu',   onContextMenu);
+        };
+    }, []);
+
+
+    // ── Keyboard proxy for Walk mode (WASD) ──────────────────────────────────
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            // Don't steal events from inputs / overlays
+            const t = e.target as HTMLElement;
+            if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
+            RenderWorkerManager.send('INPUT_EVENT', { eventType: 'KEY_DOWN', key: e.key } as any);
+        };
+        const handleKeyUp = (e: KeyboardEvent) => {
+            RenderWorkerManager.send('INPUT_EVENT', { eventType: 'KEY_UP', key: e.key } as any);
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        window.addEventListener('keyup',   handleKeyUp);
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('keyup',   handleKeyUp);
+        };
+    }, []);
+
+    // ── Render ────────────────────────────────────────────────────────────────
     return (
-        <div
-            style={{
-                position: 'relative',
-                width: '100%',
-                height: '100%',
-                overflow: 'hidden',
-            }}
-        >
-            {/* GizmoHUD: DOM overlay, keeps existing implementation */}
+        <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
+            {/* DOM overlay — position/rotation gizmo */}
             <GizmoHUD />
 
             {/* The only GPU canvas — owned by the render worker */}
             <canvas
                 ref={canvasRef}
                 style={{
-                    display: 'block',
-                    width: '100%',
-                    height: '100%',
-                    outline: 'none',
+                    display:     'block',
+                    width:       '100%',
+                    height:      '100%',
+                    outline:     'none',
                     touchAction: 'none',
+                    userSelect:  'none',
                 }}
                 tabIndex={0}
             />
 
-            {/* Existing DOM overlay tooltips/menus — still work outside the canvas */}
+            {/* DOM overlays — wall face tooltip & selection context menu */}
             {viewMode === '3d' && interactionMode === 'EDIT' && <WallFaceTooltip />}
             {viewMode === '3d' && interactionMode === 'EDIT' && <SelectionContextMenu />}
         </div>

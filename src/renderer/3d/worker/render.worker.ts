@@ -142,6 +142,9 @@ function _loop(now: number): void {
         _updateOrbitCamera();
     }
 
+    // LOD level selection — must run after camera position is updated
+    sceneManager.updateLOD(camera);
+
     // Lighting tick
     lightingManager.tick(delta, camera, renderer);
 
@@ -190,6 +193,7 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
     payload.updates?.forEach(update => {
         sceneManager!.updateWall(update);
         sceneManager!.updateItem(update);
+        sceneManager!.updateArea(update);
     });
 }
 

@@ -13,10 +13,17 @@
  */
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { workerAssetCache } from './WorkerAssetCache';
 import type {
     WireWall, WireItem, WireArea, WireEntityUpdate, WireHole,
 } from './protocol';
+
+// ── LOD thresholds (metres from camera) ──────────────────────────────────────
+// NEAR  (0 – LOD_PROXY_DIST):  full GLB + shadows
+// MID   (LOD_PROXY_DIST – LOD_HIDE_DIST): lightweight box proxy (0 draw calls for complex geo)
+// FAR   (> LOD_HIDE_DIST): invisible (completely culled)
+const LOD_PROXY_DIST = 12;  // metres
+const LOD_HIDE_DIST  = 45;  // metres
 
 // ── Geometry builder (ported directly from geometry.worker.ts — no deps) ──────
 
@@ -192,34 +199,39 @@ function makeMaterial(transparent: boolean, opacity: number): THREE.MeshStandard
 // ── RenderSceneManager ────────────────────────────────────────────────────────
 
 export class RenderSceneManager {
-    readonly scene  = new THREE.Scene();
+    readonly scene = new THREE.Scene();
 
-    private walls   = new Map<string, THREE.Mesh>();
-    private items   = new Map<string, THREE.Object3D>();
-    private areas   = new Map<string, { floor: THREE.Mesh | null; ceil: THREE.Mesh | null }>();
+    private walls          = new Map<string, THREE.Mesh>();
+    /** Per-wall list of spawned hole GLBs (doors / windows). */
+    private wallHoleModels = new Map<string, THREE.Object3D[]>();
+    private items          = new Map<string, THREE.LOD>();
+    private areas          = new Map<string, { floor: THREE.Mesh | null; ceil: THREE.Mesh | null }>();
 
     // Shared materials (3: outer, inner, top/end)
     private wallMatsOpaque      = [makeMaterial(false, 1), makeMaterial(false, 1), makeMaterial(false, 1)];
     private wallMatsTransparent = [makeMaterial(true, 0.3), makeMaterial(true, 0.3), makeMaterial(true, 0.3)];
     private wallTransparency    = false;
 
-    private gltfLoader = new GLTFLoader();
-    private gltfCache  = new Map<string, THREE.Object3D>();
-
-    // Sun light ref for shadow updates
     private sunLight: THREE.DirectionalLight | null = null;
+
+    // No constructor needed — workerAssetCache is a module-level singleton.
 
     setSunLight(light: THREE.DirectionalLight): void {
         this.sunLight = light;
+    }
+
+    // ── LOD update — call once per frame ─────────────────────────────────────
+    /** Must be called every frame from the render loop so THREE.LOD switches levels. */
+    updateLOD(camera: THREE.Camera): void {
+        this.items.forEach(lod => lod.update(camera));
     }
 
     // ── Wall ─────────────────────────────────────────────────────────────────
 
     addWall(data: WireWall): void {
         if (!data.visible) return;
-        const geo  = new THREE.BufferGeometry();
-        const buf  = buildWallGeometry(data.footprint, data.height, data.holes);
-        applyBuffers(geo, buf);
+        const geo = new THREE.BufferGeometry();
+        applyBuffers(geo, buildWallGeometry(data.footprint, data.height, data.holes));
 
         const mats = this.wallTransparency ? this.wallMatsTransparent : this.wallMatsOpaque;
         const mesh = new THREE.Mesh(geo, mats);
@@ -227,37 +239,46 @@ export class RenderSceneManager {
         mesh.castShadow    = true;
         mesh.receiveShadow = true;
         mesh.frustumCulled = false;
+        // Store full data so updateWall can reconstruct partial changes.
+        mesh.userData = { ...data };
 
         this.scene.add(mesh);
         this.walls.set(data.id, mesh);
         if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
+
+        // Load door / window GLBs for each hole that has an asset URL.
+        this._loadHoleModels(data.id, data.footprint, data.holes ?? []);
     }
 
     updateWall(update: WireEntityUpdate): void {
         const mesh = this.walls.get(update.id);
-        if (!mesh) { /* May not be built yet — try add */ return; }
+        if (!mesh) return;
 
-        const ch = update.changes as Partial<WireWall>;
+        const ch   = update.changes as Partial<WireWall>;
+        const prev = mesh.userData as WireWall;
 
         if (ch.footprint !== undefined || ch.height !== undefined || ch.holes !== undefined) {
-            // Rebuild geometry
-            const existing = this.walls.get(update.id);
-            if (!existing) return;
-            // We need current full data — reconstruct from mesh.userData
-            const prev = existing.userData as WireWall;
-            const footprint = ch.footprint  ?? prev.footprint;
-            const height    = ch.height     ?? prev.height;
-            const holes     = ch.holes      ?? prev.holes;
-            const buf = buildWallGeometry(footprint, height, holes);
-            applyBuffers(existing.geometry as THREE.BufferGeometry, buf);
-            Object.assign(existing.userData, ch);
+            const footprint = ch.footprint ?? prev.footprint;
+            const height    = ch.height    ?? prev.height;
+            const holes     = ch.holes     ?? prev.holes;
+            applyBuffers(mesh.geometry as THREE.BufferGeometry, buildWallGeometry(footprint, height, holes));
             if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
         }
 
         if (ch.visible !== undefined) mesh.visible = ch.visible;
+        Object.assign(mesh.userData, ch);
+
+        // Refresh hole GLBs whenever holes or footprint change.
+        if (ch.holes !== undefined || ch.footprint !== undefined) {
+            this._removeHoleModels(update.id);
+            const footprint = (ch.footprint ?? prev.footprint) ?? [];
+            const holes     = (ch.holes     ?? prev.holes)     ?? [];
+            this._loadHoleModels(update.id, footprint, holes);
+        }
     }
 
     removeWall(id: string): void {
+        this._removeHoleModels(id);
         const mesh = this.walls.get(id);
         if (!mesh) return;
         this.scene.remove(mesh);
@@ -274,56 +295,132 @@ export class RenderSceneManager {
     // ── Item ─────────────────────────────────────────────────────────────────
 
     addItem(data: WireItem): void {
-        if (!data.glbUrl) return;
+        if (!data.glbUrl || !data.visible) return;
 
-        const cached = this.gltfCache.get(data.glbUrl);
-        if (cached) {
-            const clone = cached.clone();
-            this._applyItemTransform(clone, data);
-            this.scene.add(clone);
-            this.items.set(data.id, clone);
-            return;
-        }
+        const sc_ = (mm: number) => mm / 1000; // mm → metres
 
-        this.gltfLoader.load(
-            data.glbUrl,
-            (gltf) => {
-                const root = gltf.scene;
-                this.gltfCache.set(data.glbUrl!, root.clone());
-                this._applyItemTransform(root, data);
-                root.name = `item-${data.id}`;
-                this.scene.add(root);
-                this.items.set(data.id, root);
-            },
-            undefined,
-            (err) => console.error('[RenderSceneManager] GLTF load error', data.glbUrl, err),
-        );
+        // ── Fallback placeholder shown while GLB loads ──────────────────────
+        // Sized exactly to the item's defined dimensions so it looks right
+        // from frame 1 instead of showing a giant or tiny default box.
+        const W = Math.max(sc_(data.itemWidth),  0.05);
+        const D = Math.max(sc_(data.itemDepth),  0.05);
+        const H = Math.max(sc_(data.itemHeight), 0.05);
+
+        const phGeo = new THREE.BoxGeometry(W, H, D);
+        const phMat = new THREE.MeshStandardMaterial({
+            color: 0xc8c0b4,
+            roughness: 0.85,
+            transparent: true,
+            opacity: 0.55,
+        });
+        const placeholder = new THREE.Mesh(phGeo, phMat);
+        // Centre vertically (box origin is at its centre)
+        placeholder.position.set(0, H / 2, 0);
+        placeholder.name = 'item-placeholder';
+
+        const lod = new THREE.LOD();
+        lod.name = `item-${data.id}`;
+        lod.position.set(...data.position);
+        lod.rotation.set(...data.rotation);
+        // Apply flip from scale; size scaling applied inside _attachLODLevels
+        lod.scale.set(data.scale[0], data.scale[1], data.scale[2]);
+        lod.userData = { ...data };
+        lod.add(placeholder); // shown until GLB arrives
+        this.scene.add(lod);
+        this.items.set(data.id, lod);
+
+        // Load GLB: memory → IDB → CDN, DRACO + texture downscale.
+        workerAssetCache.load(data.glbUrl).then(model => {
+            // Guard: item may have been removed while loading.
+            if (this.items.get(data.id) !== lod) return;
+            // Remove placeholder before attaching real model
+            lod.remove(placeholder);
+            phGeo.dispose();
+            phMat.dispose();
+            this._attachLODLevels(lod, model, data);
+        }).catch(err => {
+            console.error('[RenderSceneManager] Item GLB failed:', data.glbUrl, err);
+        });
     }
 
-    private _applyItemTransform(obj: THREE.Object3D, data: WireItem): void {
-        obj.name = `item-${data.id}`;
-        obj.position.set(...data.position);
-        obj.rotation.set(...data.rotation);
-        obj.scale.set(...data.scale);
-        obj.visible = data.visible;
-        obj.userData = { ...data };
+    /**
+     * Scale the loaded GLB to match the item's physical dimensions,
+     * then attach it to the LOD along with a mid-distance proxy.
+     *
+     * Scaling mirrors HoleGLB3D.tsx:
+     *   reset scale → measure bounding box → compute per-axis factor → apply.
+     */
+    private _attachLODLevels(
+        lod: THREE.LOD,
+        model: THREE.Object3D,
+        data: WireItem,
+    ): void {
+        const sc_ = (mm: number) => mm / 1000;
+
+        // Target dimensions in metres
+        const tW = Math.max(sc_(data.itemWidth),  0.001);
+        const tD = Math.max(sc_(data.itemDepth),  0.001);
+        const tH = Math.max(sc_(data.itemHeight), 0.001);
+
+        // Measure intrinsic GLB size at scale=1
+        model.scale.set(1, 1, 1);
+        model.position.set(0, 0, 0);
+        model.updateMatrixWorld(true);
+
+        const bbox = new THREE.Box3().setFromObject(model);
+        if (bbox.isEmpty()) bbox.setFromObject(model);
+
+        const size   = new THREE.Vector3(); bbox.getSize(size);
+        const center = new THREE.Vector3(); bbox.getCenter(center);
+
+        // Per-axis scale factors (avoid division by zero)
+        const sx = size.x > 0.0001 ? tW / size.x : 1;
+        const sy = size.y > 0.0001 ? tH / size.y : 1;
+        const sz = size.z > 0.0001 ? tD / size.z : 1;
+
+        model.scale.set(sx, sy, sz);
+
+        // Re-centre: shift model so bounding-box bottom is at y=0
+        // (same as HoleGLB3D centring offset logic)
+        model.position.set(
+            -center.x * sx,
+            -bbox.min.y * sy,  // lift so bottom sits on y=0
+            -center.z * sz,
+        );
+
+        model.traverse(obj => {
+            const m = obj as THREE.Mesh;
+            if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
+        });
+        lod.addLevel(model, 0);
+
+        // Mid-distance LOD proxy — now correctly sized
+        const proxyGeo = new THREE.BoxGeometry(tW, tH, tD);
+        const proxyMat = new THREE.MeshStandardMaterial({ color: 0xc8b89a, roughness: 0.9 });
+        const proxy    = new THREE.Mesh(proxyGeo, proxyMat);
+        proxy.position.set(0, tH / 2, 0); // bottom at y=0
+        lod.addLevel(proxy, LOD_PROXY_DIST);
+
+        // Beyond LOD_HIDE_DIST: no draw calls
+        lod.addLevel(new THREE.Object3D(), LOD_HIDE_DIST);
     }
 
     updateItem(update: WireEntityUpdate): void {
-        const obj = this.items.get(update.id);
-        if (!obj) return;
+        const lod = this.items.get(update.id);
+        if (!lod) return;
         const ch = update.changes as Partial<WireItem>;
-        if (ch.position) obj.position.set(...ch.position);
-        if (ch.rotation) obj.rotation.set(...ch.rotation);
-        if (ch.scale)    obj.scale.set(...ch.scale);
-        if (ch.visible !== undefined) obj.visible = ch.visible;
-        Object.assign(obj.userData, ch);
+        if (ch.position) lod.position.set(...ch.position);
+        if (ch.rotation) lod.rotation.set(...ch.rotation);
+        if (ch.scale)    lod.scale.set(...ch.scale);
+        if (ch.visible !== undefined) lod.visible = ch.visible;
+        Object.assign(lod.userData, ch);
     }
 
     removeItem(id: string): void {
-        const obj = this.items.get(id);
-        if (!obj) return;
-        this.scene.remove(obj);
+        const lod = this.items.get(id);
+        if (!lod) return;
+        this.scene.remove(lod);
+        lod.levels.forEach(({ object }) => this._disposeObject(object));
         this.items.delete(id);
     }
 
@@ -349,6 +446,9 @@ export class RenderSceneManager {
         floorMesh.receiveShadow = true;
         floorMesh.name = `area-floor-${data.id}`;
         ceilMesh.name  = `area-ceil-${data.id}`;
+        // Store full wire data so updateArea can reconstruct partial updates.
+        floorMesh.userData = { ...data };
+        ceilMesh.userData  = { ...data };
 
         this.scene.add(floorMesh, ceilMesh);
         this.areas.set(data.id, { floor: floorMesh, ceil: ceilMesh });
@@ -360,6 +460,171 @@ export class RenderSceneManager {
         if (entry.floor) { this.scene.remove(entry.floor); entry.floor.geometry.dispose(); }
         if (entry.ceil)  { this.scene.remove(entry.ceil);  entry.ceil.geometry.dispose(); }
         this.areas.delete(id);
+    }
+
+    // ── Hole GLB helpers ──────────────────────────────────────────────────────
+
+    private _loadHoleModels(wallId: string, footprint: number[], holes: WireHole[]): void {
+        for (const hole of holes) {
+            // Skip holes with no assigned GLB — the wall opening is still cut geometrically.
+            if (!hole.glbUrl) continue;
+            const url  = hole.glbUrl; // capture non-null for closure
+            const pose = this._computeHolePose(footprint, hole);
+
+            workerAssetCache.load(url).then(model => {
+                if (this.walls.has(wallId)) {
+                    this._placeHoleModel(wallId, model, hole, pose);
+                }
+            }).catch(err => {
+                console.error('[RenderSceneManager] Hole GLB failed:', url, err);
+            });
+        }
+    }
+
+    private _placeHoleModel(
+        wallId: string,
+        obj: THREE.Object3D,
+        hole: WireHole,
+        pose: { x: number; z: number; rotationY: number },
+    ): void {
+        const w  = sc(hole.width);
+        const h  = sc(hole.height);
+        const d  = sc(hole.thickness);
+        const alt = sc(hole.altitude);
+
+        // ── Mirror HoleGLB3D.tsx exact scaling logic ───────────────────────────
+        // Reset to neutral before measuring.
+        obj.scale.set(1, 1, 1);
+        obj.position.set(0, 0, 0);
+        obj.updateMatrixWorld(true);
+
+        const bbox = new THREE.Box3();
+        obj.traverse(child => {
+            if ((child as THREE.Mesh).isMesh) bbox.expandByObject(child);
+        });
+        if (bbox.isEmpty()) bbox.setFromObject(obj);
+
+        const size   = new THREE.Vector3(); bbox.getSize(size);
+        const center = new THREE.Vector3(); bbox.getCenter(center);
+
+        const scaleX = size.x > 0 ? w / size.x : 1;
+        const scaleY = size.y > 0 ? h / size.y : 1;
+        const scaleZ = size.z > 0 ? d / size.z : 1;
+
+        const fx = hole.flipX ? -1 : 1;
+        const fz = hole.flipZ ? -1 : 1;
+
+        obj.scale.set(scaleX * fx, scaleY, scaleZ * fz);
+        // Offset geometry center to origin (same as HoleGLB3D model.position offset)
+        obj.position.set(-center.x * scaleX * fx, -center.y * scaleY, -center.z * scaleZ * fz);
+        obj.updateMatrixWorld(true);
+        // ── End mirror ────────────────────────────────────────────────────────
+
+        // Create a group wrapper (=== the <group> in HoleGLB3D)
+        const group = new THREE.Group();
+        group.position.set(pose.x, alt + h / 2, pose.z);
+        group.rotation.y = pose.rotationY;
+        group.name = `hole-${hole.id}`;
+        group.add(obj);
+
+        group.traverse(c => {
+            const m = c as THREE.Mesh;
+            if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
+        });
+
+        this.scene.add(group);
+        const list = this.wallHoleModels.get(wallId) ?? [];
+        list.push(group);
+        this.wallHoleModels.set(wallId, list);
+    }
+
+    private _removeHoleModels(wallId: string): void {
+        const list = this.wallHoleModels.get(wallId);
+        if (!list) return;
+        for (const obj of list) { this.scene.remove(obj); this._disposeObject(obj); }
+        this.wallHoleModels.delete(wallId);
+    }
+
+    /**
+     * Compute the wall-centre X/Z position and Y-rotation for a hole.
+     * `hole.offset` is in mm (the Hole store uses mm, not 0-1 ratio).
+     * Footprint: [outerStart_x, outerStart_z, outerEnd_x, outerEnd_z,
+     *             innerEnd_x, innerEnd_z, innerStart_x, innerStart_z] (mm)
+     */
+    private _computeHolePose(footprint: number[], hole: WireHole): { x: number; z: number; rotationY: number } {
+        const cx0 = (sc(footprint[0]) + sc(footprint[6])) / 2;
+        const cz0 = (sc(footprint[1]) + sc(footprint[7])) / 2;
+        const cx1 = (sc(footprint[2]) + sc(footprint[4])) / 2;
+        const cz1 = (sc(footprint[3]) + sc(footprint[5])) / 2;
+        const dx  = cx1 - cx0, dz = cz1 - cz0;
+        const len = Math.sqrt(dx * dx + dz * dz) || 1;
+        const ux  = dx / len, uz = dz / len;
+        const t   = sc(hole.offset); // mm → metres along centre-line
+        return {
+            x:         cx0 + ux * t,
+            z:         cz0 + uz * t,
+            // Native Wall3D.tsx rotation: -Math.atan2(dz, dx)
+            rotationY: -Math.atan2(uz, ux),
+        };
+    }
+
+    /** Recursively dispose geometries and materials of any Object3D tree. */
+    private _disposeObject(obj: THREE.Object3D): void {
+        obj.traverse(child => {
+            const m = child as THREE.Mesh;
+            if (m.isMesh) {
+                m.geometry?.dispose();
+                const mat = m.material;
+                if (Array.isArray(mat)) mat.forEach(x => x.dispose());
+                else mat?.dispose();
+            }
+        });
+    }
+
+    updateArea(update: WireEntityUpdate): void {
+        const entry = this.areas.get(update.id);
+        if (!entry) return;
+
+        const ch = update.changes as Partial<WireArea>;
+
+        // Only rebuild geometry when the perimeter (or slab dimensions) changes.
+        if (ch.perimeter === undefined &&
+            ch.floorThickness === undefined &&
+            ch.ceilingThickness === undefined &&
+            ch.roomHeight === undefined) {
+            // Nothing that affects geometry changed.
+            if (ch.visible !== undefined) {
+                if (entry.floor) entry.floor.visible = ch.visible;
+                if (entry.ceil)  entry.ceil.visible  = ch.visible;
+            }
+            return;
+        }
+
+        // Reconstruct full data from stored userData + incoming changes.
+        const floorUserData = (entry.floor?.userData ?? {}) as WireArea;
+        const perimeter        = ch.perimeter        ?? floorUserData.perimeter        ?? [];
+        const floorThickness   = ch.floorThickness   ?? floorUserData.floorThickness   ?? 100;
+        const ceilingThickness = ch.ceilingThickness ?? floorUserData.ceilingThickness ?? 200;
+        const roomHeight       = ch.roomHeight       ?? floorUserData.roomHeight       ?? 3000;
+        const visible          = ch.visible          ?? floorUserData.visible          ?? true;
+
+        if (perimeter.length < 6) return;
+
+        // Dispose old geometry and rebuild in-place.
+        if (entry.floor) {
+            entry.floor.geometry.dispose();
+            entry.floor.geometry = this._buildAreaGeo(perimeter, sc(floorThickness));
+            entry.floor.visible  = visible;
+            entry.floor.userData = { ...floorUserData, ...ch };
+        }
+        if (entry.ceil) {
+            const ceilH = sc(roomHeight) - sc(ceilingThickness);
+            entry.ceil.geometry.dispose();
+            entry.ceil.geometry = this._buildAreaGeo(perimeter, sc(ceilingThickness));
+            entry.ceil.position.y = ceilH;
+            entry.ceil.visible    = visible;
+            entry.ceil.userData   = { ...floorUserData, ...ch };
+        }
     }
 
     private _buildAreaGeo(perimeter: number[], thickness: number): THREE.BufferGeometry {
@@ -465,15 +730,18 @@ export class RenderSceneManager {
 
     dispose(): void {
         this.walls.forEach(m => { this.scene.remove(m); m.geometry.dispose(); });
-        this.items.forEach(o => { this.scene.remove(o); });
+        this.wallHoleModels.forEach((list) => list.forEach(obj => { this.scene.remove(obj); this._disposeObject(obj); }));
+        this.items.forEach(lod => { this.scene.remove(lod); lod.levels.forEach(({ object }) => this._disposeObject(object)); });
         this.areas.forEach(a => {
             if (a.floor) { this.scene.remove(a.floor); a.floor.geometry.dispose(); }
             if (a.ceil)  { this.scene.remove(a.ceil);  a.ceil.geometry.dispose(); }
         });
         this.walls.clear();
+        this.wallHoleModels.clear();
         this.items.clear();
         this.areas.clear();
         this.wallMatsOpaque.forEach(m => m.dispose());
         this.wallMatsTransparent.forEach(m => m.dispose());
+        // Asset cache is a module singleton — just dereferences; worker will be terminated anyway.
     }
 }

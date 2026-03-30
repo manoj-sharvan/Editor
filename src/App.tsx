@@ -16,6 +16,8 @@ import { CanvasControls } from './features/ui/canvascontrols/CanvasControls';
 import { StatusBar } from './features/ui/StatusBar';
 
 import { useAutoAreaDetection } from './hooks/useAutoAreaDetection';
+import { FloatingToolbar } from './features/ui/EntityToolbar';
+import { EditorDialogPlaceholder } from './features/ui/EditorDialogPlaceholder';
 import './styles/global.css';
 import './styles/editor.css';
 
@@ -250,6 +252,8 @@ const App: React.FC = () => {
                     </div>
 
                     <CanvasControls />
+                    <FloatingToolbar />
+                    <EditorDialogPlaceholder />
                     {(viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) && <RightPanel />}
                 </main>
 

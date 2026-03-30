@@ -1,11 +1,11 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
+﻿import React, { useEffect, useState, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useUIStore } from '../../../store/uiStore';
 import { resourceCache } from '../../../core/scene/ResourceCache';
 import type { Hole } from '../../../core/models/Hole';
 
-// ⚡ Module-level cache for zero-GC culling math
+// ΓÜí Module-level cache for zero-GC culling math
 const _projScreenMatrix = new THREE.Matrix4();
 const _frustum = new THREE.Frustum();
 const _sphere = new THREE.Sphere();
@@ -112,7 +112,7 @@ export const HoleGLB3D: React.FC<HoleGLB3DProps> = ({ hole, x, z, rotation }) =>
         return model;
     }, [model, w, h, d]);
 
-    // ⚡ Fast Frustum & Distance Culling (LOD pseudo-optimization)
+    // ΓÜí Fast Frustum & Distance Culling (LOD pseudo-optimization)
     useFrame(() => {
         if (!groupRef.current) return;
         const cullingDist = interactionMode3D === 'WALK' ? 60 : 120;

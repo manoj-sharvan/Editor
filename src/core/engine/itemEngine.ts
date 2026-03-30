@@ -36,6 +36,41 @@ export const itemEngine = {
         layer.items[id] = updated;
     },
 
+    /** Copy an item with an offset */
+    copyItem: (layer: Layer, itemId: string, offsetX = 500, offsetY = 500): string | null => {
+        const item = layer.items[itemId];
+        if (!item) return null;
+
+        const newId = uuid();
+        layer.items[newId] = {
+            ...item,
+            id: newId,
+            x: item.x + offsetX,
+            y: item.y + offsetY,
+            isLock: false,
+            selected: false,
+        };
+        return newId;
+    },
+
+    /** Mirror an item (create a flipped copy) */
+    mirrorItem: (layer: Layer, itemId: string): string | null => {
+        const item = layer.items[itemId];
+        if (!item) return null;
+
+        const newId = uuid();
+        layer.items[newId] = {
+            ...item,
+            id: newId,
+            x: item.x + 500,
+            y: item.y,
+            flipX: !item.flipX,
+            isLock: false,
+            selected: false,
+        };
+        return newId;
+    },
+
     /** Update a specific material override on an item (replaces editorStore.updateMaterialOverride) */
     updateMaterialOverride: (layer: Layer, itemId: string, meshName: string, config: Partial<MaterialConfig>) => {
         const item = layer.items[itemId];

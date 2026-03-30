@@ -110,6 +110,72 @@ export const areaEngine = {
         layer.areas[id] = updated;
     },
 
+    /**
+     * Copy an area with all its walls, holes, and vertices at an offset.
+     */
+    copyArea: (layer: Layer, areaId: string, offsetX = 500, offsetY = 500): string | null => {
+        const original = layer.areas[areaId];
+        if (!original) return null;
+
+        const areaVertSet = new Set(original.vertices);
+
+        // Step 1: Copy vertices
+        const vertexMapping: Record<string, string> = {};
+        for (const vid of original.vertices) {
+            const v = layer.vertices[vid];
+            if (!v) continue;
+            const newVid = uuid();
+            layer.vertices[newVid] = { ...v, id: newVid, x: v.x + offsetX, y: v.y + offsetY };
+            vertexMapping[vid] = newVid;
+        }
+
+        // Step 2: Copy walls whose both vertices belong to this area
+        const lineMapping: Record<string, string> = {};
+        for (const [lid, line] of Object.entries(layer.lines)) {
+            const [v0, v1] = line.vertices;
+            if (!areaVertSet.has(v0) || !areaVertSet.has(v1)) continue;
+            const newLid = uuid();
+            lineMapping[lid] = newLid;
+            layer.lines[newLid] = {
+                ...line,
+                id: newLid,
+                vertices: [vertexMapping[v0], vertexMapping[v1]],
+                holes: [], // populated in step 3
+                selected: false,
+            };
+        }
+
+        // Step 3: Copy holes on copied walls
+        const newHoleIds: string[] = [];
+        for (const [, hole] of Object.entries(layer.holes)) {
+            const newLineId = lineMapping[hole.line];
+            if (!newLineId) continue;
+            const newHid = uuid();
+            newHoleIds.push(newHid);
+            layer.holes[newHid] = {
+                ...hole,
+                id: newHid,
+                line: newLineId,
+                selected: false,
+            };
+            layer.lines[newLineId].holes.push(newHid);
+        }
+
+        // Step 4: Create new area
+        const newAreaId = uuid();
+        const newVertexIds = original.vertices.map(vid => vertexMapping[vid]);
+        layer.areas[newAreaId] = {
+            ...original,
+            id: newAreaId,
+            name: `${original.name ?? 'Room'} Copy`,
+            vertices: newVertexIds,
+            holes: newHoleIds,
+            selected: false,
+        };
+
+        return newAreaId;
+    },
+
     addExternalArea: (layer: Layer, vertexIds: string[], properties?: Partial<ExternalArea['properties']>) => {
         const id = uuid();
         if (!layer.externalAreas) layer.externalAreas = {};
@@ -155,6 +221,32 @@ export const areaEngine = {
         Object.assign(updated, rest);
 
         layer.externalAreas[id] = updated;
+    },
+
+    /** Copy an external area with offset */
+    copyExternalArea: (layer: Layer, areaId: string, offsetX = 500, offsetY = 500): string | null => {
+        if (!layer.externalAreas) return null;
+        const original = layer.externalAreas[areaId];
+        if (!original) return null;
+
+        const newVertexIds: string[] = [];
+        for (const vid of original.vertices) {
+            const v = layer.vertices[vid];
+            if (!v) continue;
+            const newVid = uuid();
+            layer.vertices[newVid] = { ...v, id: newVid, x: v.x + offsetX, y: v.y + offsetY };
+            newVertexIds.push(newVid);
+        }
+
+        const newId = uuid();
+        layer.externalAreas[newId] = {
+            ...original,
+            id: newId,
+            vertices: newVertexIds,
+            isLock: false,
+            selected: false,
+        };
+        return newId;
     },
 
     deleteExternalArea: (layer: Layer, id: string) => {

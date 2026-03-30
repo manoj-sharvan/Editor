@@ -1,0 +1,551 @@
+import React, { memo, useMemo, useState, useCallback, useRef, useEffect } from 'react';
+import {
+    Plus, Trash2, Copy, Edit3, Check, X,
+    ChevronDown, GripVertical,
+} from 'lucide-react';
+import { useSceneStore } from '../../../store/sceneStore';
+import { FloorPlanPreview } from './FloorPlanPreview';
+import type { Layer } from '../../../core/models/Scene';
+
+// ─── Types ──────────────────────────────────────────────────────────────────────
+
+export type FloorPlanVariant = 'full' | 'compact' | 'bottom';
+
+export interface FloorPlanManagerProps {
+    /** 'full'    → Left panel: preview + rooms + altitude + actions + drag reorder
+     *  'compact' → Right panel: floor list with selection (current look)
+     *  'bottom'  → Bottom bar: pill button with popup selector */
+    variant: FloorPlanVariant;
+    /** Theme tokens from right panel (compact variant only) */
+    theme?: any;
+    /** Max floors allowed (default: 3) */
+    maxFloors?: number;
+}
+
+// ─── Constants ──────────────────────────────────────────────────────────────────
+
+const ACCENT = '#29B0A1';
+const ACCENT_BG = '#e6f7f5';
+const MAX_FLOORS_DEFAULT = 3;
+
+// ─── Helpers ────────────────────────────────────────────────────────────────────
+
+const getFloorDisplayName = (name: string): string => {
+    const lower = name.toLowerCase();
+    if (lower.includes('ground')) return 'GF';
+    if (lower.includes('first')) return '1F';
+    if (lower.includes('second')) return '2F';
+    if (lower.includes('third')) return '3F';
+    const match = name.match(/(\d+)/);
+    if (match) return `${match[1]}F`;
+    return name.substring(0, 2).toUpperCase();
+};
+
+const getNextFloorName = (layers: Record<string, Layer>): string => {
+    const orderedNames = ['Ground Floor', 'First Floor', 'Second Floor', 'Third Floor'];
+    const existingNames = new Set(
+        Object.values(layers).map(l => l.name.toLowerCase().trim())
+    );
+
+    for (const n of orderedNames) {
+        // Check multiple common variants: "Ground Floor", "Ground Layer", etc.
+        const lower = n.toLowerCase();
+        const keyword = lower.split(' ')[0]; // "ground", "first", "second", "third"
+        const alreadyExists = [...existingNames].some(e => e.includes(keyword));
+        if (!alreadyExists) return n;
+    }
+    return `Floor ${Object.keys(layers).length + 1}`;
+};
+
+// ─── useFloorPlanData hook (shared across variants) ─────────────────────────────
+
+function useFloorPlanData() {
+    const layers = useSceneStore(s => s.project.layers);
+    const selectedLayer = useSceneStore(s => s.project.selectedLayer);
+    const showAllFloors = useSceneStore(s => s.project.showAllFloors ?? false);
+    const setActiveLayer = useSceneStore(s => s.setActiveLayer);
+    const addLayer = useSceneStore(s => s.addLayer);
+    const deleteLayer = useSceneStore(s => s.deleteLayer);
+    const duplicateLayer = useSceneStore(s => s.duplicateLayer);
+    const updateLayer = useSceneStore(s => s.updateLayer);
+    const toggleShowAllFloors = useSceneStore(s => s.toggleShowAllFloors);
+
+    const sortedLayers = useMemo(() =>
+        Object.values(layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+        [layers]
+    );
+
+    return {
+        layers,
+        selectedLayer,
+        showAllFloors,
+        sortedLayers,
+        setActiveLayer,
+        addLayer,
+        deleteLayer,
+        duplicateLayer,
+        updateLayer,
+        toggleShowAllFloors,
+    };
+}
+
+// ─── Bottom Variant ─────────────────────────────────────────────────────────────
+
+const BottomVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement>(null);
+    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer } = useFloorPlanData();
+
+    const activeLayer = layers[selectedLayer];
+    const floorLabel = activeLayer ? getFloorDisplayName(activeLayer.name) : 'GF';
+
+    useEffect(() => {
+        if (!open) return;
+        const handler = (e: MouseEvent) => {
+            if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+        };
+        document.addEventListener('mousedown', handler);
+        return () => document.removeEventListener('mousedown', handler);
+    }, [open]);
+
+    const handleAdd = useCallback(() => {
+        if (Object.keys(layers).length >= maxFloors) {
+            alert(`Maximum of ${maxFloors} floors allowed.`);
+            return;
+        }
+        addLayer(getNextFloorName(layers));
+        setOpen(false);
+    }, [layers, maxFloors, addLayer]);
+
+    const layerCount = Object.keys(layers).length;
+
+    return (
+        <div ref={ref} style={{ position: 'relative' }}>
+            <div
+                style={{
+                    display: 'flex', alignItems: 'center', padding: '6px 12px',
+                    gap: '6px', background: open ? 'rgba(41,176,161,0.08)' : '#fff',
+                    borderRadius: '24px', cursor: 'pointer',
+                    boxShadow: '0 2px 10px rgba(0,0,0,0.08)',
+                    border: '1px solid #f3f4f6',
+                    pointerEvents: 'auto',
+                }}
+                onClick={() => setOpen(!open)}
+            >
+                <span style={{ fontSize: '12px', fontWeight: 700, color: ACCENT }}>{floorLabel}</span>
+            </div>
+
+            {open && (
+                <div style={{
+                    position: 'absolute', bottom: 'calc(100% + 12px)', left: 0,
+                    width: '200px', background: '#fff', borderRadius: '12px',
+                    boxShadow: '0 8px 32px rgba(0,0,0,0.12)', border: '1px solid rgba(0,0,0,0.06)',
+                    zIndex: 2000, padding: '12px',
+                }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                        Floors
+                    </div>
+                    {sortedLayers.map(layer => (
+                        <div
+                            key={layer.id}
+                            onClick={() => { setActiveLayer(layer.id); setOpen(false); }}
+                            style={{
+                                padding: '8px 12px', borderRadius: '8px', cursor: 'pointer',
+                                fontSize: '13px',
+                                fontWeight: layer.id === selectedLayer ? 700 : 500,
+                                color: layer.id === selectedLayer ? ACCENT : '#374151',
+                                background: layer.id === selectedLayer ? ACCENT_BG : 'transparent',
+                                transition: 'background 0.15s', marginBottom: '2px',
+                            }}
+                            onMouseEnter={e => { if (layer.id !== selectedLayer) (e.target as HTMLElement).style.background = '#f9fafb'; }}
+                            onMouseLeave={e => { if (layer.id !== selectedLayer) (e.target as HTMLElement).style.background = 'transparent'; }}
+                        >
+                            {getFloorDisplayName(layer.name)} — {layer.name}
+                        </div>
+                    ))}
+                    <div style={{ borderTop: '1px solid #f3f4f6', marginTop: '8px', paddingTop: '8px' }}>
+                        <button
+                            onClick={handleAdd}
+                            disabled={layerCount >= maxFloors}
+                            style={{
+                                width: '100%', padding: '8px 12px', borderRadius: '8px',
+                                border: 'none', background: ACCENT_BG, color: ACCENT,
+                                fontSize: '12px', fontWeight: 600,
+                                cursor: layerCount >= maxFloors ? 'not-allowed' : 'pointer',
+                                opacity: layerCount >= maxFloors ? 0.5 : 1,
+                            }}
+                        >
+                            + Add Floor
+                        </button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+});
+BottomVariant.displayName = 'BottomVariant';
+
+// ─── Compact Variant (Right Panel) ──────────────────────────────────────────────
+
+const CompactVariant: React.FC<{ theme: any; maxFloors: number }> = memo(({ theme: t, maxFloors }) => {
+    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer } = useFloorPlanData();
+
+    const handleAdd = useCallback(() => {
+        if (Object.keys(layers).length >= maxFloors) return;
+        addLayer(getNextFloorName(layers));
+    }, [layers, maxFloors, addLayer]);
+
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <button
+                onClick={handleAdd}
+                style={{
+                    width: '100%', padding: '8px',
+                    background: `rgba(${t.accentRgb}, 0.08)`,
+                    color: t.accent,
+                    border: `1.5px solid rgba(${t.accentRgb}, 0.2)`,
+                    borderRadius: '8px', fontSize: '12px', fontWeight: 600,
+                    display: 'flex', justifyContent: 'center', alignItems: 'center',
+                    gap: '6px', cursor: 'pointer', transition: 'all 0.2s',
+                }}
+            >
+                <Plus size={14} /> Add Layer
+            </button>
+            {sortedLayers.map(f => (
+                <div
+                    key={f.id}
+                    onClick={() => setActiveLayer(f.id)}
+                    style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                        padding: '10px 12px', borderRadius: '8px', cursor: 'pointer',
+                        background: f.id === selectedLayer ? t.floorItemBgActive : t.floorItemBg,
+                        border: f.id === selectedLayer ? t.floorItemBorderActive : t.floorItemBorder,
+                        transition: 'all 0.2s',
+                    }}
+                >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{
+                            width: '12px', height: '12px', borderRadius: '50%',
+                            background: f.id === selectedLayer ? t.accent : f.color,
+                            boxShadow: f.id === selectedLayer ? `0 0 8px rgba(${t.accentRgb}, 0.4)` : 'none',
+                        }} />
+                        <span style={{ fontSize: '13px', fontWeight: 600, color: t.floorItemText }}>{f.name}</span>
+                    </div>
+                    <span style={{ fontSize: '11px', color: t.floorItemSub }}>Elev {f.altitude}cm</span>
+                </div>
+            ))}
+        </div>
+    );
+});
+CompactVariant.displayName = 'CompactVariant';
+
+// ─── Inline Editable Name ───────────────────────────────────────────────────────
+
+const InlineEditName: React.FC<{
+    value: string;
+    onSave: (val: string) => void;
+}> = memo(({ value, onSave }) => {
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState(value);
+    const inputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        if (editing) inputRef.current?.focus();
+    }, [editing]);
+
+    useEffect(() => { setDraft(value); }, [value]);
+
+    if (!editing) {
+        return (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#374151', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {value}
+                </span>
+                <Edit3
+                    size={12} color="#9CA3AF" style={{ cursor: 'pointer', flexShrink: 0 }}
+                    onClick={(e) => { e.stopPropagation(); setEditing(true); }}
+                />
+            </div>
+        );
+    }
+
+    return (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }} onClick={e => e.stopPropagation()}>
+            <input
+                ref={inputRef}
+                value={draft}
+                onChange={e => setDraft(e.target.value)}
+                onKeyDown={e => {
+                    if (e.key === 'Enter') { onSave(draft); setEditing(false); }
+                    if (e.key === 'Escape') { setDraft(value); setEditing(false); }
+                }}
+                style={{
+                    fontSize: 13, fontWeight: 600, color: '#374151',
+                    border: '1px solid rgba(41,176,161,0.3)', borderRadius: 4,
+                    padding: '2px 6px', width: '120px', outline: 'none',
+                    background: '#fff',
+                }}
+            />
+            <Check
+                size={14} color={ACCENT} style={{ cursor: 'pointer' }}
+                onClick={() => { onSave(draft); setEditing(false); }}
+            />
+            <X
+                size={14} color="#9CA3AF" style={{ cursor: 'pointer' }}
+                onClick={() => { setDraft(value); setEditing(false); }}
+            />
+        </div>
+    );
+});
+InlineEditName.displayName = 'InlineEditName';
+
+// ─── Full Variant Floor Accordion ───────────────────────────────────────────────
+
+interface FloorAccordionProps {
+    floor: Layer;
+    isSelected: boolean;
+    isExpanded: boolean;
+    onToggle: () => void;
+    onSelect: () => void;
+    onRename: (name: string) => void;
+    onDuplicate: () => void;
+    onDelete: () => void;
+    onDeleteRoom: (areaId: string) => void;
+    canDelete: boolean;
+}
+
+const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
+    floor, isSelected, isExpanded, onToggle, onSelect, onRename,
+    onDuplicate, onDelete, onDeleteRoom, canDelete,
+}) => {
+    const areas = useMemo(() => Object.values(floor.areas || {}), [floor.areas]);
+
+    return (
+        <div style={{
+            border: isSelected ? '1.5px solid rgba(41,176,161,0.35)' : '1px solid #e5e7eb',
+            borderRadius: 10, overflow: 'hidden',
+            background: isSelected ? 'rgba(41,176,161,0.03)' : '#fff',
+            transition: 'all 0.2s',
+        }}>
+            {/* Header */}
+            <div
+                onClick={() => { onSelect(); onToggle(); }}
+                style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: '10px 12px', cursor: 'pointer',
+                    background: isSelected ? 'rgba(41,176,161,0.06)' : '#fafafa',
+                }}
+            >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <GripVertical size={14} color="#bbb" style={{ cursor: 'grab', flexShrink: 0 }} />
+                    <div style={{
+                        width: 10, height: 10, borderRadius: '50%', flexShrink: 0,
+                        background: isSelected ? ACCENT : (floor.color || '#ffd93d'),
+                    }} />
+                    <InlineEditName value={floor.name} onSave={onRename} />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ fontSize: 10, color: '#9CA3AF', marginRight: 4 }}>
+                        {getFloorDisplayName(floor.name)}
+                    </span>
+                    <ChevronDown
+                        size={14} color="#9CA3AF"
+                        style={{ transform: isExpanded ? 'rotate(0deg)' : 'rotate(-90deg)', transition: 'transform 0.2s' }}
+                    />
+                </div>
+            </div>
+
+            {/* Expanded Content */}
+            {isExpanded && (
+                <div style={{ padding: '0 12px 12px' }}>
+                    {/* Preview */}
+                    <div style={{ margin: '8px 0' }}>
+                        <FloorPlanPreview
+                            vertices={floor.vertices}
+                            lines={floor.lines}
+                            areas={floor.areas}
+                        />
+                    </div>
+
+                    {/* Room List */}
+                    <div style={{ marginBottom: 8 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 6 }}>
+                            Rooms ({areas.length})
+                        </div>
+                        {areas.length > 0 ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                                {areas.map(area => (
+                                    <div key={area.id} style={{
+                                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                        padding: '6px 8px', borderRadius: 6, background: '#f9fafb',
+                                        fontSize: 12, color: '#374151',
+                                    }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                            <div style={{ width: 6, height: 6, borderRadius: '50%', background: ACCENT }} />
+                                            <span>{area.properties?.label || area.name || 'Unnamed Room'}</span>
+                                        </div>
+                                        <Trash2
+                                            size={12} color="#EF4444"
+                                            style={{ cursor: 'pointer', opacity: 0.6 }}
+                                            onClick={(e) => { e.stopPropagation(); onDeleteRoom(area.id); }}
+                                        />
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <div style={{ fontSize: 11, color: '#9CA3AF', fontStyle: 'italic', padding: '4px 0' }}>
+                                No rooms on this floor
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Altitude */}
+                    <div style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                        padding: '6px 0', borderTop: '1px solid #f3f4f6', marginBottom: 8,
+                    }}>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: '#6B7280' }}>Altitude</span>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: ACCENT }}>{floor.altitude} cm</span>
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                            onClick={(e) => { e.stopPropagation(); onDuplicate(); }}
+                            style={actionBtnStyle}
+                        >
+                            <Copy size={12} /> Duplicate
+                        </button>
+                        <button
+                            onClick={(e) => { e.stopPropagation(); onDelete(); }}
+                            disabled={!canDelete}
+                            style={{
+                                ...actionBtnStyle,
+                                color: canDelete ? '#EF4444' : '#ccc',
+                                borderColor: canDelete ? 'rgba(239,68,68,0.2)' : '#e5e7eb',
+                                cursor: canDelete ? 'pointer' : 'not-allowed',
+                            }}
+                        >
+                            <Trash2 size={12} /> Delete
+                        </button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+});
+FloorAccordion.displayName = 'FloorAccordion';
+
+const actionBtnStyle: React.CSSProperties = {
+    flex: 1, padding: '6px 10px', fontSize: 11, fontWeight: 600,
+    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
+    borderRadius: 6, border: '1px solid #e5e7eb', background: '#fff',
+    color: '#374151', cursor: 'pointer', transition: 'all 0.15s',
+};
+
+// ─── Full Variant (Left Panel) ──────────────────────────────────────────────────
+
+const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
+    const {
+        layers, selectedLayer, showAllFloors, sortedLayers,
+        setActiveLayer, addLayer, deleteLayer, duplicateLayer,
+        updateLayer, toggleShowAllFloors,
+    } = useFloorPlanData();
+
+    const deleteArea = useSceneStore(s => s.deleteArea);
+
+    const [expandedId, setExpandedId] = useState<string | null>(selectedLayer);
+
+    const handleAdd = useCallback(() => {
+        const count = Object.keys(layers).length;
+        if (count >= maxFloors) {
+            alert(`Maximum of ${maxFloors} floors allowed.`);
+            return;
+        }
+        addLayer(getNextFloorName(layers));
+    }, [layers, maxFloors, addLayer]);
+
+    const handleDeleteRoom = useCallback((areaId: string) => {
+        deleteArea(areaId);
+    }, [deleteArea]);
+
+    const canDelete = Object.keys(layers).length > 1;
+
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            {/* Header Controls */}
+            <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #f3f4f6' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, color: '#6B7280', cursor: 'pointer' }}>
+                        <input
+                            type="checkbox"
+                            checked={showAllFloors}
+                            onChange={toggleShowAllFloors}
+                            style={{ accentColor: ACCENT }}
+                        />
+                        Show All
+                    </label>
+                </div>
+                <button
+                    onClick={handleAdd}
+                    disabled={Object.keys(layers).length >= maxFloors}
+                    style={{
+                        padding: '5px 12px', fontSize: 11, fontWeight: 600,
+                        background: ACCENT_BG, color: ACCENT, border: 'none',
+                        borderRadius: 6, cursor: Object.keys(layers).length >= maxFloors ? 'not-allowed' : 'pointer',
+                        display: 'flex', alignItems: 'center', gap: 4,
+                        opacity: Object.keys(layers).length >= maxFloors ? 0.5 : 1,
+                    }}
+                >
+                    <Plus size={12} /> Add Floor
+                </button>
+            </div>
+
+            {/* Floor List */}
+            <div style={{ flex: 1, overflow: 'auto', padding: '12px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {sortedLayers.map(floor => (
+                    <FloorAccordion
+                        key={floor.id}
+                        floor={floor}
+                        isSelected={floor.id === selectedLayer}
+                        isExpanded={expandedId === floor.id}
+                        onToggle={() => setExpandedId(expandedId === floor.id ? null : floor.id)}
+                        onSelect={() => setActiveLayer(floor.id)}
+                        onRename={(name) => updateLayer(floor.id, { name })}
+                        onDuplicate={() => {
+                            if (Object.keys(layers).length >= maxFloors) {
+                                alert(`Maximum of ${maxFloors} floors allowed.`);
+                                return;
+                            }
+                            duplicateLayer(floor.id);
+                        }}
+                        onDelete={() => deleteLayer(floor.id)}
+                        onDeleteRoom={handleDeleteRoom}
+                        canDelete={canDelete}
+                    />
+                ))}
+            </div>
+        </div>
+    );
+});
+FullVariant.displayName = 'FullVariant';
+
+// ─── Main Component ─────────────────────────────────────────────────────────────
+
+export const FloorPlanManager: React.FC<FloorPlanManagerProps> = memo(({
+    variant,
+    theme,
+    maxFloors = MAX_FLOORS_DEFAULT,
+}) => {
+    switch (variant) {
+        case 'bottom':
+            return <BottomVariant maxFloors={maxFloors} />;
+        case 'compact':
+            return <CompactVariant theme={theme} maxFloors={maxFloors} />;
+        case 'full':
+            return <FullVariant maxFloors={maxFloors} />;
+        default:
+            return null;
+    }
+});
+FloorPlanManager.displayName = 'FloorPlanManager';

@@ -1,0 +1,298 @@
+/**
+ * WorkerAssetCache.ts
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Worker-side equivalent of ResourceCache.
+ *
+ * ResourceCache cannot run in a Web Worker because it uses:
+ *   • idb-keyval (relies on main-thread event loop quirks)
+ *   • import.meta.env (VITE_BLOB_BASE_URL etc.)
+ *   • document.createElement (for canvas fallback)
+ *
+ * This class replaces it inside the render worker with:
+ *   • Memory cache (Map<url, THREE.Group>)                — instant clone
+ *   • Raw IndexedDB via self.indexedDB                    — survives refresh
+ *   • Inflight deduplication (Map<url, Promise>)          — no duplicate fetches
+ *   • DRACOLoader (Google CDN decoder — same as ResourceCache)
+ *   • Texture downscaling via OffscreenCanvas             — same logic
+ *   • optimizeModel() triangle/mesh stats                 — DEV only
+ *
+ * Usage inside RenderSceneManager:
+ *   const group = await workerAssetCache.load(url);
+ */
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader }  from 'three/addons/loaders/DRACOLoader.js';
+import type { GLTF }   from 'three/addons/loaders/GLTFLoader.js';
+
+const DEBUG = import.meta.env.DEV;
+
+/** Textures larger than this (in any dimension) are downscaled. */
+const MAX_TEX = 512;
+
+/** IDB store identifiers */
+const IDB_NAME    = 'ZlendoWorkerGLB';
+const IDB_STORE   = 'glb';
+const IDB_VERSION = 1;
+
+// ── IndexedDB helpers (raw, no idb-keyval dependency) ───────────────────────
+
+function openDB(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+        const req = self.indexedDB.open(IDB_NAME, IDB_VERSION);
+        req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror   = () => reject(req.error);
+    });
+}
+
+async function idbGet(url: string): Promise<ArrayBuffer | undefined> {
+    try {
+        const db  = await openDB();
+        return await new Promise((resolve, reject) => {
+            const tx  = db.transaction(IDB_STORE, 'readonly');
+            const req = tx.objectStore(IDB_STORE).get(url);
+            req.onsuccess = () => resolve(req.result as ArrayBuffer | undefined);
+            req.onerror   = () => reject(req.error);
+        });
+    } catch { return undefined; }
+}
+
+async function idbSet(url: string, buf: ArrayBuffer): Promise<void> {
+    try {
+        const db = await openDB();
+        await new Promise<void>((resolve, reject) => {
+            const tx  = db.transaction(IDB_STORE, 'readwrite');
+            const req = tx.objectStore(IDB_STORE).put(buf, url);
+            req.onsuccess = () => resolve();
+            req.onerror   = () => reject(req.error);
+        });
+    } catch { /* quota — ignore */ }
+}
+
+// ── WorkerAssetCache ─────────────────────────────────────────────────────────
+
+export class WorkerAssetCache {
+    private memCache = new Map<string, THREE.Group>(); // url → template (never in scene)
+    private inflight = new Map<string, Promise<THREE.Group>>();
+
+    private loader: GLTFLoader;
+    private draco:  DRACOLoader;
+
+    constructor() {
+        this.draco  = new DRACOLoader();
+        this.draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+        this.draco.setDecoderConfig({ type: 'js' });
+        this.draco.preload();
+
+        this.loader = new GLTFLoader();
+        this.loader.setDRACOLoader(this.draco);
+    }
+
+    // ── Public API ────────────────────────────────────────────────────────
+
+    /** Returns a deep clone ready to add to scene. */
+    async load(url: string): Promise<THREE.Group> {
+        // 1. Memory hit
+        const mem = this.memCache.get(url);
+        if (mem) return mem.clone(true) as THREE.Group;
+
+        // 2. Coalesce concurrent requests for the same URL
+        const existing = this.inflight.get(url);
+        if (existing) return (await existing).clone(true) as THREE.Group;
+
+        const promise = this._fetch(url);
+        this.inflight.set(url, promise);
+
+        try {
+            const template = await promise;
+            return template.clone(true) as THREE.Group;
+        } finally {
+            this.inflight.delete(url);
+        }
+    }
+
+    /** Synchronous clone — only works if already in memory cache. */
+    cloneSync(url: string): THREE.Group | null {
+        const cached = this.memCache.get(url);
+        return cached ? cached.clone(true) as THREE.Group : null;
+    }
+
+    isCached(url: string): boolean {
+        return this.memCache.has(url);
+    }
+
+    dispose(): void {
+        this.memCache.forEach(g => this._disposeGroup(g));
+        this.memCache.clear();
+        this.draco.dispose();
+    }
+
+    // ── Private ───────────────────────────────────────────────────────────
+
+    /**
+     * Resolve a raw GLB path to a full Azure Blob CDN URL.
+     * Mirrors getFullImageUrl() from imageUtils.ts exactly so the worker
+     * uses the same URL construction as the rest of the app.
+     *
+     * Logic:
+     *   1. Already absolute (https://, blob://, data://) → return as-is
+     *   2. Relative path → prepend VITE_BLOB_BASE_URL (fallback: Azure dev container)
+     *   3. Append VITE_BLOB_KEY SAS token unless URL already has sig/sv params
+     */
+    private resolveUrl(source: string): string {
+        if (source.startsWith('blob:') || source.startsWith('data:')) return source;
+
+        const apiKeyRaw = (import.meta.env.VITE_BLOB_KEY as string | undefined) ?? '';
+        const apiKey    = apiKeyRaw.startsWith('?') ? apiKeyRaw.substring(1) : apiKeyRaw;
+
+        let urlStr = source;
+        if (!source.startsWith('http')) {
+            const basePath = (import.meta.env.VITE_BLOB_BASE_URL as string | undefined)
+                ?? 'https://zrealtystoragedev.blob.core.windows.net/';
+            const base   = basePath.endsWith('/') ? basePath : `${basePath}/`;
+            const relUrl = source.startsWith('/') ? source.substring(1) : source;
+            urlStr = `${base}${relUrl}`;
+        }
+
+        try {
+            const urlObj = new URL(urlStr);
+            // Don't double-append SAS token if already present
+            if (urlObj.searchParams.has('sig') || urlObj.searchParams.has('sv')) return urlStr;
+            if (apiKey) {
+                const sep = urlStr.includes('?') ? '&' : '?';
+                return `${urlStr}${sep}${apiKey}`;
+            }
+            return urlStr;
+        } catch {
+            return urlStr;
+        }
+    }
+
+    private async _fetch(url: string): Promise<THREE.Group> {
+        // 3. IDB cache (survives page refresh)
+        const idbBuf = await idbGet(url);
+        if (idbBuf) {
+            try {
+                const scene = await this._parse(idbBuf);
+                this._optimize(scene, url);
+                this.memCache.set(url, scene);
+                return scene;
+            } catch (e) {
+                if (DEBUG) console.warn('[WorkerAssetCache] IDB parse failed, re-fetching:', url, e);
+            }
+        }
+
+        // 4. Network fetch
+        const resolved = this.resolveUrl(url);
+        if (DEBUG) console.log('[WorkerAssetCache] Fetching:', url, '→', resolved);
+        const res = await fetch(resolved);
+        if (!res.ok) throw new Error(`[WorkerAssetCache] HTTP ${res.status} for ${resolved}`);
+
+        // Guard: Vite dev-server SPA fallback returns index.html with 200 OK
+        // for unknown paths. Detect this before handing binary to GLTFLoader.
+        const ct = res.headers.get('content-type') ?? '';
+        if (ct.includes('text/html')) {
+            throw new Error(`[WorkerAssetCache] Server returned HTML for ${resolved} — file not found on server.`);
+        }
+        const buf = await res.arrayBuffer();
+
+        // Extra safeguard: GLB files start with magic bytes 0x676C5446 ("glTF").
+        // If the first 4 bytes are something else the parse would crash anyway.
+        const magic = new Uint32Array(buf, 0, 1)[0];
+        if (magic !== 0x46546C67) { // 'glTF' little-endian
+            // Could be a GLTF JSON — allow it. Could be HTML/other — reject.
+            const text = new TextDecoder().decode(buf.slice(0, 15));
+            if (text.trimStart().startsWith('<')) {
+                throw new Error(`[WorkerAssetCache] Non-GLB response for ${resolved} (got: "${text.slice(0, 40)}")`);
+            }
+        }
+
+        // Persist to IDB (non-blocking)
+        idbSet(url, buf).catch(() => {/* quota */ });
+
+        const scene = await this._parse(buf);
+        this._optimize(scene, url);
+        this.memCache.set(url, scene);
+        return scene;
+    }
+
+    private _parse(buffer: ArrayBuffer): Promise<THREE.Group> {
+        return new Promise<THREE.Group>((resolve, reject) => {
+            this.loader.parse(
+                buffer, '',
+                (gltf: GLTF) => resolve(gltf.scene as THREE.Group),
+                reject,
+            );
+        });
+    }
+
+    /** Mirror of ResourceCache.optimizeModel — shadows + texture downscale. */
+    private _optimize(model: THREE.Group, label: string): void {
+        let tris = 0; let meshes = 0; let texDown = 0;
+        model.updateMatrixWorld(true);
+        model.traverse(child => {
+            const mesh = child as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            meshes++;
+            mesh.castShadow    = true;
+            mesh.receiveShadow = true;
+            const geo = mesh.geometry;
+            const pc  = geo.attributes.position?.count ?? 0;
+            tris += geo.index ? geo.index.count / 3 : pc / 3;
+
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const mat of mats) {
+                const m = mat as THREE.MeshStandardMaterial;
+                texDown += this._downscaleTex(m.map);
+                texDown += this._downscaleTex(m.normalMap);
+                texDown += this._downscaleTex(m.roughnessMap);
+                texDown += this._downscaleTex(m.metalnessMap);
+                texDown += this._downscaleTex(m.aoMap);
+                texDown += this._downscaleTex(m.emissiveMap);
+            }
+        });
+
+        if (DEBUG) {
+            const tag = tris > 10000 ? '⚠️ HIGH' : tris > 3000 ? '🟡 MID' : '✅ LOW';
+            console.log(`[WorkerAssetCache] ${tag} "${label}" → ${tris.toLocaleString()} tris, ${meshes} meshes, ${texDown} tex↓`);
+        }
+    }
+
+    /** Downscale any texture larger than MAX_TEX using OffscreenCanvas. */
+    private _downscaleTex(texture: THREE.Texture | null): number {
+        if (!texture?.image) return 0;
+        const img = texture.image as { width?: number; height?: number };
+        const w = img.width  ?? 0;
+        const h = img.height ?? 0;
+        if (w <= MAX_TEX && h <= MAX_TEX) return 0;
+
+        const scale = MAX_TEX / Math.max(w, h);
+        const nw = Math.floor(w * scale);
+        const nh = Math.floor(h * scale);
+
+        try {
+            // OffscreenCanvas is always available inside a Web Worker
+            const canvas = new OffscreenCanvas(nw, nh);
+            const ctx    = canvas.getContext('2d');
+            if (!ctx) return 0;
+            ctx.drawImage(img as CanvasImageSource, 0, 0, nw, nh);
+            texture.image        = canvas;
+            texture.needsUpdate  = true;
+            return 1;
+        } catch { return 0; }
+    }
+
+    private _disposeGroup(g: THREE.Group): void {
+        g.traverse(child => {
+            const m = child as THREE.Mesh;
+            if (!m.isMesh) return;
+            m.geometry?.dispose();
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            mats.forEach(mat => mat?.dispose());
+        });
+    }
+}
+
+/** Singleton — one instance per worker. */
+export const workerAssetCache = new WorkerAssetCache();

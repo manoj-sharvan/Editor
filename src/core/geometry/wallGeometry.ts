@@ -585,7 +585,7 @@ export function computeJoins(
 }
 
 export interface WallChunk { pts: number[]; }
-export interface HoleRender { id: string; type: 'door' | 'window'; angle: number; width: number; hinge: Pt; topL: Pt; topR: Pt; botL: Pt; botR: Pt; }
+export interface HoleRender { id: string; type: 'door' | 'window'; angle: number; width: number; hinge: Pt; topL: Pt; topR: Pt; botL: Pt; botR: Pt; flipX: boolean; flipZ: boolean; }
 export interface WallRender { chunks: WallChunk[]; holes: HoleRender[]; }
 
 export function computeWallRender(
@@ -650,7 +650,9 @@ export function computeWallRender(
             topL: leftAt(h.offset - h.properties.width.length / 2),
             topR: leftAt(h.offset + h.properties.width.length / 2),
             botL: rightAt(h.offset - h.properties.width.length / 2),
-            botR: rightAt(h.offset + h.properties.width.length / 2)
+            botR: rightAt(h.offset + h.properties.width.length / 2),
+            flipX: h.flipX ?? false,
+            flipZ: h.flipZ ?? false,
         }))
     };
 }

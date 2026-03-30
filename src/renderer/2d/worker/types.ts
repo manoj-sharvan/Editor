@@ -6,11 +6,13 @@ export type WorkerMessageType =
     | 'DOM_EVENT'
     | 'PATCH_FLOOR'    // replaces STATE_SYNC — delta only
     | 'PATCH_UI'       // tool / zoom / pan / theme updates (separate from layer)
+    | 'PATCH_REFERENCE_FLOOR' // previous floor outline for reference rendering
     | 'RESIZE'
     | 'DRAW_START'
     | 'CANCEL_DRAW'
     | 'ESCAPE_KEY'
     | 'CONFIRM_DIMENSION_EDIT'   // main → worker: user confirmed new wall dimension
+    | 'CONFIRM_HOLE_DIMENSION_EDIT' // main → worker: user confirmed new hole dimension
     | 'CONFIRM_DRAWING_LENGTH'
     | 'DROP_ITEM'  // main → worker: dropped natively on canvas
     | 'IMAGE_LOADED'
@@ -27,6 +29,7 @@ export type WorkerOutboundType =
     | 'COMMIT_VERTEX_MOVE'
     | 'COMMIT_LINE_MOVE'    // line/wall drag — moves both vertices together
     | 'SELECT_ENTITY'
+    | 'SHOW_FLOATING_TOOLBAR'
     | 'CLEAR_SELECTION'
     | 'CANCEL_DRAW'         // right-click cancel signal to main thread
     | 'END_CHAIN'
@@ -34,8 +37,10 @@ export type WorkerOutboundType =
     | 'DRAWING_DIMENSION_UPDATE' // drawing segment info for floating input
     | 'DRAWING_DIMENSION_CLEAR'  // drawing stopped, clear floating input
     | 'LOAD_IMAGE_URL'
+    | 'HOLE_DIMENSION_EDIT_REQUEST'  // user clicked a hole dimension label
     | 'COMMIT_EXTERNAL_AREA'
-    | 'COMMIT_EXTERNAL_AREA_MOVE';
+    | 'COMMIT_EXTERNAL_AREA_MOVE'
+    | 'COMMIT_HOLE_MOVE';
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 export interface WorkerMessage {
@@ -96,6 +101,16 @@ export interface DrawingDimensionUpdatePayload {
     drawEndY: number;
 }
 
+export interface HoleDimensionEditRequestPayload {
+    holeId: string;
+    segmentType: 'start' | 'width' | 'end';
+    currentLengthMm: number;
+    wallId: string;
+    wallAngle: number;
+    screenX: number;
+    screenY: number;
+}
+
 // ─── Delta Patches (Main → Worker) ───────────────────────────────────────────
 /**
  * PatchFloorPayload: only the entities that actually changed.
@@ -118,7 +133,21 @@ export interface PatchFloorPayload {
         holes?: string[];
         items?: string[];
     };
+    /** Previous floor's walls for grey reference outline rendering */
+    referenceFloor?: {
+        lines: Record<string, Line>;
+        vertices: Record<string, Vertex>;
+    } | null;
 }
+
+/**
+ * ReferenceFloorPayload: the previous floor's lines + vertices
+ * for grey outline reference rendering. null clears the reference.
+ */
+export type ReferenceFloorPayload = {
+    lines: Record<string, Line>;
+    vertices: Record<string, Vertex>;
+} | null;
 
 /**
  * PatchUIPayload: lightweight tool/settings update.

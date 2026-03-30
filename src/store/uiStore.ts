@@ -10,6 +10,7 @@ export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
 export type PlacementMode = 'FLOOR' | 'CEILING';
 export type Editor2DMode = 'draw' | 'presentation';
+export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'hole' | 'external_area' | null;
 
 export interface VisibilitySettings {
     floor: boolean;
@@ -102,6 +103,19 @@ interface UIStore {
     areaVisibility: 'area' | 'length-width';
     editor2DMode: Editor2DMode;
 
+    // Floating toolbar state
+    floatingToolbar: {
+        type: FloatingToolbarType;
+        position: { x: number; y: number } | null;
+        entityId: string | null;
+    };
+
+    // Editor dialog state
+    editorDialog: {
+        type: 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'replace_model' | null;
+        entityId: string | null;
+    };
+
     // Actions
     setViewMode: (m: '2d' | '3d') => void;
     setInteractionMode3D: (m: InteractionMode3D) => void;
@@ -141,6 +155,10 @@ interface UIStore {
     setPlacementMode: (m: PlacementMode) => void;
     toggleVisibility: (key: keyof VisibilitySettings) => void;
     setEditor2DMode: (m: Editor2DMode) => void;
+    showFloatingToolbar: (type: FloatingToolbarType, entityId: string | null, position: { x: number; y: number } | null) => void;
+    hideFloatingToolbar: () => void;
+    openEditorDialog: (type: UIStore['editorDialog']['type'], entityId: string) => void;
+    closeEditorDialog: () => void;
 }
 
 export const useUIStore = create<UIStore>((set) => ({
@@ -169,6 +187,15 @@ export const useUIStore = create<UIStore>((set) => ({
     lineVisibility: 'both',
     areaVisibility: 'area',
     editor2DMode: 'draw',
+    floatingToolbar: {
+        type: null,
+        position: null,
+        entityId: null,
+    },
+    editorDialog: {
+        type: null,
+        entityId: null,
+    },
     zoom: BASE_ZOOM,
     panX: 0,
     panY: 0,
@@ -254,4 +281,16 @@ export const useUIStore = create<UIStore>((set) => ({
         visibilitySettings: { ...s.visibilitySettings, [key]: !s.visibilitySettings[key] }
     })),
     setEditor2DMode: (m) => set({ editor2DMode: m }),
+    showFloatingToolbar: (type, entityId, position) => set({ 
+        floatingToolbar: { type, entityId, position }
+    }),
+    hideFloatingToolbar: () => set({
+        floatingToolbar: { type: null, position: null, entityId: null }
+    }),
+    openEditorDialog: (type, entityId) => set({
+        editorDialog: { type, entityId }
+    }),
+    closeEditorDialog: () => set({
+        editorDialog: { type: null, entityId: null }
+    }),
 }));
