@@ -3,7 +3,7 @@ import { Application, Container, Graphics, Text, TextStyle, Sprite, Texture } fr
 
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import RBush from 'rbush';
-import type { InitPayload, PatchFloorPayload, PatchUIPayload, DomEventPayload, WorkerMessage } from './types';
+import type { InitPayload, PatchFloorPayload, PatchUIPayload, DomEventPayload, WorkerMessage } from './types.ts';
 import type { Line } from '../../../core/models/Scene';
 import { drawGrid } from '../layers/GridLayer';
 import { drawWall2D, makeDimensionLabel, updateDimensionLabel } from '../components/Wall2D';
@@ -550,13 +550,13 @@ class EditorWorker {
         }
 
         if (patch.removed) {
-            patch.removed.lines?.forEach(id => delete this.activeLayer.lines[id]);
-            patch.removed.vertices?.forEach(id => delete this.activeLayer.vertices[id]);
-            patch.removed.areas?.forEach(id => delete this.activeLayer.areas[id]);
+            patch.removed.lines?.forEach((id: string) => delete this.activeLayer.lines[id]);
+            patch.removed.vertices?.forEach((id: string) => delete this.activeLayer.vertices[id]);
+            patch.removed.areas?.forEach((id: string) => delete this.activeLayer.areas[id]);
             (patch.removed as any).externalAreas?.forEach((id: string) => delete this.activeLayer.externalAreas[id]);
-            patch.removed.holes?.forEach(id => delete this.activeLayer.holes[id]);
-            patch.removed.items?.forEach(id => delete this.activeLayer.items[id]);
-            patch.removed.structures?.forEach(id => delete this.activeLayer.structures[id]);
+            patch.removed.holes?.forEach((id: string) => delete this.activeLayer.holes[id]);
+            patch.removed.items?.forEach((id: string) => delete this.activeLayer.items[id]);
+            patch.removed.structures?.forEach((id: string) => delete this.activeLayer.structures[id]);
         }
 
         // Store for use in renderChangedEntities
@@ -3284,8 +3284,8 @@ class EditorWorker {
         }
 
         // Modified/removed vertices
-        Object.keys(patch.vertices ?? {}).forEach(vid => affectedVertIds.add(vid));
-        patch.removed?.vertices?.forEach(vid => affectedVertIds.add(vid));
+        Object.keys(patch.vertices ?? {}).forEach((vid: string) => affectedVertIds.add(vid));
+        patch.removed?.vertices?.forEach((vid: string) => affectedVertIds.add(vid));
 
         // Find all lines that share those vertices (adjacent lines)
         for (const wall of Object.values(this.activeLayer.lines) as any[]) {
@@ -3310,11 +3310,11 @@ class EditorWorker {
         if (this.dirtyGrid) { this.drawGrid(); this.dirtyGrid = false; }
 
         // Walls
-        Object.keys(patch.lines ?? {}).forEach(id => this.queueRedrawWall(id));
-        patch.removed?.lines?.forEach(id => this.destroyWall(id));
+        Object.keys(patch.lines ?? {}).forEach((id: string) => this.queueRedrawWall(id));
+        patch.removed?.lines?.forEach((id: string) => this.destroyWall(id));
 
         // Holes (redraw parent wall when a hole is modified)
-        Object.keys(patch.holes ?? {}).forEach(id => {
+        Object.keys(patch.holes ?? {}).forEach((id: string) => {
             const h = this.activeLayer.holes[id];
             if (h && h.line) {
                 this.queueRedrawWall(h.line);
@@ -3322,8 +3322,8 @@ class EditorWorker {
         });
         
         // Vertices (also redraw lines adjacent to moved vertices)
-        Object.keys(patch.vertices ?? {}).forEach(id => this.redrawVertex(id));
-        patch.removed?.vertices?.forEach(id => this.destroyVertex(id));
+        Object.keys(patch.vertices ?? {}).forEach((id: string) => this.redrawVertex(id));
+        patch.removed?.vertices?.forEach((id: string) => this.destroyVertex(id));
 
         // When vertices move, redraw areas whose polygons reference those vertices
         // (area data objects haven't changed, but their visual shape has)
@@ -3337,7 +3337,7 @@ class EditorWorker {
         }
 
         // Areas
-        Object.keys(patch.areas ?? {}).forEach(id => {
+        Object.keys(patch.areas ?? {}).forEach((id: string) => {
             this.queueRedrawArea(id);
             // Also redraw lines that belong to this area so their dimensions
             // can switch from single-green to dual blue/green now that the area exists.
@@ -3351,10 +3351,10 @@ class EditorWorker {
                 }
             }
         });
-        patch.removed?.areas?.forEach(id => this.destroyArea(id));
+        patch.removed?.areas?.forEach((id: string) => this.destroyArea(id));
 
         // External Areas
-        Object.keys((patch as any).externalAreas ?? {}).forEach(id => this.redrawExternalArea(id));
+        Object.keys((patch as any).externalAreas ?? {}).forEach((id: string) => this.redrawExternalArea(id));
         (patch.removed as any)?.externalAreas?.forEach((id: string) => this.destroyExternalArea(id));
 
         // When vertices move, redraw external areas whose polygons reference those vertices
@@ -3371,16 +3371,16 @@ class EditorWorker {
         // flag is re-evaluated (now false, since the area no longer exists in activeLayer)
         // and the green selection highlight is cleared.
         const affectedWalls: Set<string> = (patch as any)._wallsAffectedByRemovedAreas ?? new Set();
-        affectedWalls.forEach(wid => this.queueRedrawWall(wid));
+        affectedWalls.forEach((wid: string) => this.queueRedrawWall(wid));
 
 
         // Items
-        Object.keys(patch.items ?? {}).forEach(id => this.redrawItem(id));
-        patch.removed?.items?.forEach(id => this.destroyItem(id));
+        Object.keys(patch.items ?? {}).forEach((id: string) => this.redrawItem(id));
+        patch.removed?.items?.forEach((id: string) => this.destroyItem(id));
 
         // Structures
-        Object.keys(patch.structures ?? {}).forEach(id => this.redrawStructure(id));
-        patch.removed?.structures?.forEach(id => this.destroyStructure(id));
+        Object.keys(patch.structures ?? {}).forEach((id: string) => this.redrawStructure(id));
+        patch.removed?.structures?.forEach((id: string) => this.destroyStructure(id));
 
         this.renderOverlay();
         this.app.render();
@@ -4019,6 +4019,7 @@ class EditorWorker {
             }
         });
         label.anchor.set(0.5);
+        label.position.set(0, -d / 2 - 14);
         container.addChild(label);
 
         container.position.set(struct.x ?? 0, struct.y ?? 0);
@@ -4034,7 +4035,7 @@ class EditorWorker {
             case 'circlecolumn': {
                 const radius = Math.min(w, d) / 2;
                 gfx.circle(0, 0, radius)
-                    .fill({ color: 0xe0f2f0, alpha: 0.6 })
+                    .fill({ color: selected ? 0x99d6ef : 0xfff3e0, alpha: selected ? 0.6 : 1 })
                     .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
                 break;
             }
@@ -4128,7 +4129,7 @@ class EditorWorker {
             default: {
                 // squarecolumn, partitionwall, etc.
                 gfx.rect(-w / 2, -d / 2, w, d)
-                    .fill({ color: 0xe0f2f0, alpha: 0.7 })
+                    .fill({ color: selected ? 0x99d6ef : 0xfff3e0, alpha: selected ? 0.7 : 1 })
                     .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
                 break;
             }
@@ -5464,18 +5465,23 @@ class EditorWorker {
             const px = ps.x || 0;
             const py = ps.y || 0;
 
-            this.overlayGfx.position.set(px, py);
-            this.overlayGfx.rotation = ps.rotation || 0;
-
-            this.drawStructureShape(this.overlayGfx, sType, sw, sd, false);
-
-            // Semi-transparent fill overlay for preview
+            // Draw shape directly at (px, py) using translation — overlayGfx is shared so we
+            // cannot rely on container position (it gets reset at the end).
             if (sType === 'circlecolumn') {
-                this.overlayGfx.circle(0, 0, Math.min(sw, sd) / 2)
-                    .fill({ color: 0x29B0A1, alpha: 0.2 });
+                const radius = Math.min(sw, sd) / 2;
+                this.overlayGfx.circle(px, py, radius)
+                    .fill({ color: 0x585959, alpha: 0.5 })
+                    .stroke({ color: 0x0ea5a4, width: 2, alignment: 0 });
+                // Dashed border
+                this.overlayGfx.circle(px, py, radius + 4)
+                    .stroke({ color: 0x0ea5a4, width: 1, alignment: 0 });
             } else {
-                this.overlayGfx.rect(-sw / 2, -sd / 2, sw, sd)
-                    .fill({ color: 0x29B0A1, alpha: 0.2 });
+                this.overlayGfx.rect(px - sw / 2, py - sd / 2, sw, sd)
+                    .fill({ color: 0xA7F3D0, alpha: 0.45 })
+                    .stroke({ color: 0x0ea5a4, width: 2, alignment: 0 });
+                // Dashed outer border
+                this.overlayGfx.rect(px - sw / 2 - 4, py - sd / 2 - 4, sw + 8, sd + 8)
+                    .stroke({ color: 0x0ea5a4, width: 1, alignment: 0 });
             }
 
             const lbl = this.getOverlayText({
@@ -5484,11 +5490,9 @@ class EditorWorker {
                 fill: 0x1E8F82,
                 fontFamily: 'Inter, sans-serif'
             });
-            lbl.position.set(0, 0);
+            lbl.position.set(px, py - sd / 2 - 16 / this.ui.zoom);
+            lbl.anchor.set(0.5);
             lbl.rotation = 0;
-
-            this.overlayGfx.position.set(0, 0);
-            this.overlayGfx.rotation = 0;
         }
 
         if (this.app?.renderer) this.app.render();

@@ -177,10 +177,10 @@ interface UIStore {
 }
 
 /** Returns default dimensions for each structure type to populate the preview */
-function getStructureDefaults(type: string, subtype?: string) {
+function getStructureDefaults(type: string, _subtype?: string) {
     switch (type) {
-        case 'squarecolumn': return { width: 50, depth: 50, height: 3048, altitude: 0 };
-        case 'circlecolumn': return { width: 40, depth: 40, height: 3048, altitude: 0 };
+        case 'squarecolumn': return { width: 500, depth: 1000, height: 3048, altitude: 0 };
+        case 'circlecolumn': return { width: 400, depth: 1000, height: 3048, altitude: 0 };
         case 'beam': return { width: 3000, depth: 200, height: 200, altitude: 2700 };
         case 'staircase': return { width: 1000, depth: 2000, height: 3048, altitude: 0 };
         case 'step': return { width: 1000, depth: 1000, height: 750, altitude: 0 };
