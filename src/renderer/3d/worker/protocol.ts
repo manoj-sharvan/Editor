@@ -144,6 +144,7 @@ export interface AssetLightMetaWire {
 export interface LightingUpdatePayload {
     mode?: InteractionMode3D;
     lightingMode?: 'day' | 'night';
+    theme?: 'light' | 'dark';
     quality?: 'LOW' | 'HIGH';
     performanceMode?: 'LOW' | 'BALANCED' | 'HIGH';
     assetLightMetas?: AssetLightMetaWire[];

@@ -187,6 +187,7 @@ export class SceneBridge {
     private prevInteractionMode = 'EDIT';
     private prevWallTransparency = false;
     private prevPerformanceMode = 'BALANCED';
+    private prevTheme = 'light';
 
     // Camera sync back-pressure — don't echo if worker is the source
     private receivingCameraSync = false;
@@ -230,15 +231,18 @@ export class SceneBridge {
                 state.lightingMode !== this.prevLightingMode ||
                 state.interactionMode3D !== this.prevInteractionMode ||
                 state.performanceMode !== this.prevPerformanceMode ||
+                state.theme !== this.prevTheme ||
                 state.assetLightMetas !== prev.assetLightMetas
             ) {
                 this.prevLightingMode = state.lightingMode;
                 this.prevInteractionMode = state.interactionMode3D;
                 this.prevPerformanceMode = state.performanceMode;
+                this.prevTheme = state.theme;
 
                 RenderWorkerManager.send('LIGHTING_UPDATE', {
                     mode: state.interactionMode3D,
                     lightingMode: state.lightingMode,
+                    theme: state.theme,
                     quality: state.performanceMode === 'LOW' ? 'LOW' : 'HIGH',
                     performanceMode: state.performanceMode,
                     assetLightMetas: state.assetLightMetas,
@@ -456,9 +460,11 @@ export class SceneBridge {
         this.prevLightingMode = ui.lightingMode;
         this.prevInteractionMode = ui.interactionMode3D;
         this.prevPerformanceMode = ui.performanceMode;
+        this.prevTheme = ui.theme;
         RenderWorkerManager.send('LIGHTING_UPDATE', {
             mode: ui.interactionMode3D,
             lightingMode: ui.lightingMode,
+            theme: ui.theme,
             quality: ui.performanceMode === 'LOW' ? 'LOW' : 'HIGH',
             performanceMode: ui.performanceMode,
             assetLightMetas: ui.assetLightMetas,

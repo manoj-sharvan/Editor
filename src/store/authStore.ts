@@ -1,0 +1,92 @@
+import { create } from 'zustand';
+
+export function getCookie(name: string): string | null {
+    const value = `; ${document.cookie}`;
+    const parts = value.split(`; ${name}=`);
+    if (parts.length === 2) return parts.pop()?.split(';').shift() || null;
+    return null;
+}
+
+export function setCookie(name: string, value: string, days = 7) {
+    const d = new Date();
+    d.setTime(d.getTime() + (days * 24 * 60 * 60 * 1000));
+    // Domain should ideally be explicitly ".domain.com" to share across subdomains, 
+    // but without knowing the exact root, standard path=/ is used.
+    document.cookie = `${name}=${value};expires=${d.toUTCString()};path=/;SameSite=Lax`;
+}
+
+export function deleteCookie(name: string) {
+    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`;
+}
+
+export interface AuthUser {
+    userId: number;
+    userName: string;
+    emailId: string;
+    phoneNumber: string;
+    loginTypeId: number;
+    profileUrl: string | null;
+    coverProfileUrl: string | null;
+    loginType: string;
+    customerTypeId: number;
+    customerType: string;
+    isEmailVerified: boolean;
+    activeDeviceCount: number;
+    isActive: boolean;
+    requiresMobileVerification: boolean;
+    accountTypeId: number;
+    accountType: string;
+    currentPlanId: number;
+    planPeriod: string;
+    isFirstTimeLogin: boolean;
+    activeSessions: any;
+    isMarketingSubscribed: boolean;
+    countryId: number;
+    countryName: string;
+    regionId: number;
+    regionName: string;
+    regionCode: string;
+}
+
+export interface AuthState {
+    user: AuthUser | null;
+    accessToken: string | null;
+    refreshToken: string | null;
+    isAuthenticated: boolean;
+    isViewMode: boolean; // True if using URL token directly without cookies
+    setAuth: (data: Partial<AuthUser> & { accessToken: string; refreshToken: string }, isViewMode?: boolean) => void;
+    setTokens: (accessToken: string, refreshToken: string) => void;
+    setViewModeToken: (accessToken: string) => void;
+    logout: () => void;
+}
+
+export const useAuthStore = create<AuthState>()((set) => ({
+    user: null,
+    accessToken: getCookie('accessToken'),
+    refreshToken: getCookie('refreshToken'),
+    isAuthenticated: !!getCookie('accessToken') || !!getCookie('refreshToken'),
+    isViewMode: false,
+
+    setAuth: (data, isViewMode = false) => {
+        const { accessToken, refreshToken, ...user } = data;
+        if (!isViewMode) {
+            setCookie('accessToken', accessToken);
+            setCookie('refreshToken', refreshToken);
+        }
+        set({ user: user as AuthUser, accessToken, refreshToken, isAuthenticated: true, isViewMode });
+    },
+
+    setTokens: (accessToken, refreshToken) => {
+        setCookie('accessToken', accessToken);
+        setCookie('refreshToken', refreshToken);
+        set({ accessToken, refreshToken, isAuthenticated: true });
+    },
+    
+    setViewModeToken: (accessToken) => set({ accessToken, isAuthenticated: true, isViewMode: true }),
+
+    logout: () => {
+        deleteCookie('accessToken');
+        deleteCookie('refreshToken');
+        set({ user: null, accessToken: null, refreshToken: null, isAuthenticated: false, isViewMode: false });
+    },
+}));

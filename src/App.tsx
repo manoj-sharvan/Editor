@@ -29,14 +29,16 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
     const togglePreviewExpanded = useUIStore(s => s.togglePreviewExpanded);
     const previewHeight = useUIStore(s => s.previewHeight);
     const setPreviewHeight = useUIStore(s => s.setPreviewHeight);
+    const previewWidth = useUIStore(s => s.previewWidth);
+    const setPreviewWidth = useUIStore(s => s.setPreviewWidth);
     const appTheme = useUIStore(s => s.theme);
     const theme = useTheme();
 
     const isResizing = React.useRef(false);
-    const resizeStart = React.useRef({ y: 0, h: 0 });
+    const resizeStart = React.useRef({ x: 0, y: 0, w: 0, h: 0 });
 
-    const PANEL_WIDTH = 290;
     const HEADER_HEIGHT = 56;
+    const PANEL_WIDTH = previewExpanded ? previewWidth : 290;
     const dynamicHeight = previewExpanded ? previewHeight : 44;
 
     const activeStyle: React.CSSProperties = {
@@ -53,14 +55,14 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
         right: rightPanelOpen ? 0 : -PANEL_WIDTH,
         width: PANEL_WIDTH,
         height: dynamicHeight,
-        zIndex: 1150,
+        zIndex: 1750,
         pointerEvents: 'auto',
         backgroundColor: appTheme === 'dark' ? '#0E1621' : '#FFFFFF',
         borderBottom: appTheme === 'dark' ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
         borderLeft: appTheme === 'dark' ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
         display: 'flex',
         flexDirection: 'column',
-        transition: isResizing.current ? 'none' : 'right 0.3s cubic-bezier(0.4, 0, 0.2, 1), height 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        transition: isResizing.current ? 'none' : 'right 0.3s cubic-bezier(0.4, 0, 0.2, 1), height 0.3s cubic-bezier(0.4, 0, 0.2, 1), width 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
     };
 
     return (
@@ -129,43 +131,102 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
                 {children}
             </div>
 
-            {/* Resize Handle - ONLY SHOW WHEN INACTIVE */}
+            {/* Resize Handles - ONLY SHOW WHEN INACTIVE */}
             {!active && previewExpanded && (
-                <div
-                    onPointerDown={(e) => {
-                        isResizing.current = true;
-                        resizeStart.current = { y: e.clientY, h: previewHeight };
-                        e.currentTarget.setPointerCapture(e.pointerId);
-                    }}
-                    onPointerMove={(e) => {
-                        if (!isResizing.current) return;
-                        const dy = e.clientY - resizeStart.current.y;
-                        setPreviewHeight(resizeStart.current.h + dy);
-                    }}
-                    onPointerUp={(e) => {
-                        if (isResizing.current) {
-                            isResizing.current = false;
-                            e.currentTarget.releasePointerCapture(e.pointerId);
-                        }
-                    }}
-                    style={{
-                        position: 'absolute',
-                        bottom: 0, left: 0, right: 0,
-                        height: 10,
-                        cursor: 'ns-resize',
-                        zIndex: 10,
-                        display: 'flex',
-                        justifyContent: 'flex-start',
-                        alignItems: 'flex-end',
-                        background: 'transparent'
-                    }}
-                >
-                    <svg width="12" height="12" viewBox="0 0 12 12" style={{ pointerEvents: 'none', marginLeft: 2, marginBottom: 2 }}>
-                        <path d="M 0 12 L 12 0" stroke={appTheme === 'dark' ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.3)'} strokeWidth="1" />
-                        <path d="M 0 8 L 8 0" stroke={appTheme === 'dark' ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.3)'} strokeWidth="1" />
-                        <path d="M 0 4 L 4 0" stroke={appTheme === 'dark' ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.3)'} strokeWidth="1" />
-                    </svg>
-                </div>
+                <>
+                    {/* Corner Handle (Both) */}
+                    <div
+                        onPointerDown={(e) => {
+                            isResizing.current = true;
+                            resizeStart.current = { x: e.clientX, y: e.clientY, w: previewWidth, h: previewHeight };
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                        }}
+                        onPointerMove={(e) => {
+                            if (!isResizing.current) return;
+                            const dy = e.clientY - resizeStart.current.y;
+                            const dx = e.clientX - resizeStart.current.x;
+                            setPreviewHeight(resizeStart.current.h + dy);
+                            setPreviewWidth(resizeStart.current.w - dx);
+                        }}
+                        onPointerUp={(e) => {
+                            if (isResizing.current) {
+                                isResizing.current = false;
+                                e.currentTarget.releasePointerCapture(e.pointerId);
+                            }
+                        }}
+                        style={{
+                            position: 'absolute',
+                            bottom: 0, left: 0,
+                            width: 16, height: 16,
+                            cursor: 'nesw-resize',
+                            zIndex: 12,
+                            display: 'flex',
+                            justifyContent: 'flex-start',
+                            alignItems: 'flex-end',
+                            background: 'transparent'
+                        }}
+                    >
+                        <svg width="12" height="12" viewBox="0 0 12 12" style={{ pointerEvents: 'none', marginLeft: 2, marginBottom: 2 }}>
+                            <path d="M 0 12 L 12 0" stroke={appTheme === 'dark' ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.3)'} strokeWidth="1" />
+                            <path d="M 0 8 L 8 0" stroke={appTheme === 'dark' ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.3)'} strokeWidth="1" />
+                            <path d="M 0 4 L 4 0" stroke={appTheme === 'dark' ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.3)'} strokeWidth="1" />
+                        </svg>
+                    </div>
+
+                    {/* Bottom Handle (Height) */}
+                    <div
+                        onPointerDown={(e) => {
+                            isResizing.current = true;
+                            resizeStart.current = { x: e.clientX, y: e.clientY, w: previewWidth, h: previewHeight };
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                        }}
+                        onPointerMove={(e) => {
+                            if (!isResizing.current) return;
+                            const dy = e.clientY - resizeStart.current.y;
+                            setPreviewHeight(resizeStart.current.h + dy);
+                        }}
+                        onPointerUp={(e) => {
+                            if (isResizing.current) {
+                                isResizing.current = false;
+                                e.currentTarget.releasePointerCapture(e.pointerId);
+                            }
+                        }}
+                        style={{
+                            position: 'absolute',
+                            bottom: 0, left: 16, right: 0,
+                            height: 6,
+                            cursor: 'ns-resize',
+                            zIndex: 11
+                        }}
+                    />
+
+                    {/* Left Handle (Width) */}
+                    <div
+                        onPointerDown={(e) => {
+                            isResizing.current = true;
+                            resizeStart.current = { x: e.clientX, y: e.clientY, w: previewWidth, h: previewHeight };
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                        }}
+                        onPointerMove={(e) => {
+                            if (!isResizing.current) return;
+                            const dx = e.clientX - resizeStart.current.x;
+                            setPreviewWidth(resizeStart.current.w - dx);
+                        }}
+                        onPointerUp={(e) => {
+                            if (isResizing.current) {
+                                isResizing.current = false;
+                                e.currentTarget.releasePointerCapture(e.pointerId);
+                            }
+                        }}
+                        style={{
+                            position: 'absolute',
+                            top: 0, left: 0, bottom: 16,
+                            width: 6,
+                            cursor: 'ew-resize',
+                            zIndex: 11
+                        }}
+                    />
+                </>
             )}
         </div>
     );

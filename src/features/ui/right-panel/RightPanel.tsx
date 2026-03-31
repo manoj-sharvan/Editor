@@ -17,13 +17,13 @@ export const RightPanel: React.FC = () => {
     const previewExpanded = useUIStore(s => s.previewExpanded);
     const wallCount = useSceneStore(s => Object.keys(s.activeLayer.lines).length);
     const roomCount = useSceneStore(s => Object.keys(s.activeLayer.areas).length);
-
+    const previewHeight = useUIStore(s => s.previewHeight);
     const t = appTheme === 'dark' ? dk : lt;
     const styles = React.useMemo(() => getSharedStyles(t), [t]);
     const { rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle } = styles;
 
     const PANEL_WIDTH = 290;
-    const previewHeight = previewExpanded ? 260 : 44;
+    const previewHeightbasedonexpand = previewExpanded ? previewHeight : 44;
 
     return (
         <>
@@ -34,7 +34,7 @@ export const RightPanel: React.FC = () => {
                 className="right-panel-toggle-btn"
                 style={{
                     position: 'absolute',
-                    top: '50%',
+                    top: `calc(50% + ${previewHeightbasedonexpand / 2}px)`,
                     right: rightPanelOpen ? PANEL_WIDTH : 0,
                     transform: 'translateY(-50%)',
                     zIndex: 1200,
@@ -81,7 +81,7 @@ export const RightPanel: React.FC = () => {
                 className="right-panel-aside"
                 style={{
                     position: 'absolute',
-                    top: 56 + previewHeight,
+                    top: 56 + previewHeightbasedonexpand,
                     right: 0,
                     bottom: 0,
                     width: PANEL_WIDTH,
@@ -89,7 +89,7 @@ export const RightPanel: React.FC = () => {
                     backdropFilter: 'blur(24px) saturate(180%)',
                     WebkitBackdropFilter: 'blur(24px) saturate(180%)',
                     borderLeft: t.sectionBorder,
-                    borderTop: previewHeight > 44 ? t.sectionBorder : 'none',
+                    borderTop: previewHeightbasedonexpand > 44 ? t.sectionBorder : 'none',
                     overflow: 'hidden',
                     zIndex: 1100,
                     boxShadow: appTheme === 'dark'

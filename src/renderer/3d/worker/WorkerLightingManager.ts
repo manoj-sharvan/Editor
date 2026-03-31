@@ -21,6 +21,10 @@ const _hemiNightColor = new THREE.Color(0x112244); // Brighter moonlight sky
 const _ambientDayColor = new THREE.Color(0xffffff);
 const _ambientNightColor = new THREE.Color(0x55b1df); // Silver/blue night fill
 const _hemiEditNightColor = new THREE.Color(0x4466aa);
+const _bgLight = new THREE.Color('#f0f0f0');
+const _bgDark = new THREE.Color('#080e18');
+const _gridLight = new THREE.Color('#ffffff');
+const _gridDark = new THREE.Color('#222f3e');
 const _frustum = new THREE.Frustum();
 const _projMatrix = new THREE.Matrix4();
 
@@ -59,6 +63,7 @@ export class WorkerLightingManager {
     // Config
     private mode: InteractionMode3D = 'EDIT';
     private lightingMode: 'day' | 'night' = 'day';
+    private theme: 'light' | 'dark' = 'light';
     private quality: 'LOW' | 'HIGH' = 'HIGH';
     private shadowDistance = 25;
     private shadowMapSize = 1024;
@@ -137,6 +142,9 @@ export class WorkerLightingManager {
             }
             this.lightingMode = p.lightingMode;
         }
+        if (p.theme !== undefined) {
+            this.theme = p.theme;
+        }
         if (p.quality !== undefined) {
             this.quality = p.quality;
             this.shadowDistance = p.quality === 'HIGH' ? 25 : 15;
@@ -184,8 +192,23 @@ export class WorkerLightingManager {
 
         // Sky
         this.sky.visible = isDay;
-        if (isDay) {
-            this.scene.background = null;
+
+        // Background & Grid Sync (Theme & Night Mode)
+        const darkFactor = Math.max(t, this.theme === 'dark' ? 1 : 0);
+        
+        // Ensure background is instantiated as a Color object to prevent null crashes
+        if (!this.scene.background || !(this.scene.background as THREE.Color).isColor) {
+            this.scene.background = new THREE.Color();
+        }
+        (this.scene.background as THREE.Color).lerpColors(_bgLight, _bgDark, darkFactor);
+
+        const grid = this.scene.getObjectByName('platformGrid') as THREE.GridHelper | undefined;
+        if (grid) {
+            const mat = grid.material as THREE.LineBasicMaterial;
+            if (mat && mat.color) {
+                mat.color.lerpColors(_gridLight, _gridDark, darkFactor);
+                mat.needsUpdate = true;
+            }
         }
 
         // Sun (Keys)

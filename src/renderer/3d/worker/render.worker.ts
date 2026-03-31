@@ -116,6 +116,7 @@ function handleInit(payload: InitPayload): void {
 
     // Platform Grid (White color, slightly lowered to avoid Z-fighting)
     const gridHelper = new THREE.GridHelper(700, 700, 0xffffff, 0xffffff);
+    gridHelper.name = 'platformGrid';
     gridHelper.position.y = -0.001;
     sceneManager.scene.add(gridHelper);
 

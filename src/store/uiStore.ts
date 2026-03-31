@@ -50,6 +50,7 @@ interface UIStore {
     rightPanelOpen: boolean;
     previewExpanded: boolean;
     previewHeight: number;
+    previewWidth: number;
 
     previewHole: {
         wallId: string | null;
@@ -151,6 +152,7 @@ interface UIStore {
     toggleRightPanel: () => void;
     togglePreviewExpanded: () => void;
     setPreviewHeight: (h: number) => void;
+    setPreviewWidth: (w: number) => void;
     setZoom: (z: number) => void;
     setPan: (x: number, y: number) => void;
     setDefaultWallThickness: (v: number) => void;
@@ -240,6 +242,7 @@ export const useUIStore = create<UIStore>((set) => ({
     rightPanelOpen: false,
     previewExpanded: true,
     previewHeight: 260,
+    previewWidth: 290,
     previewHole: null,
     previewItem: null,
     previewStructure: null,
@@ -272,7 +275,8 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleFloorList: () => set((s) => ({ showFloorList: !s.showFloorList })),
     toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
     togglePreviewExpanded: () => set((s) => ({ previewExpanded: !s.previewExpanded })),
-    setPreviewHeight: (h) => set({ previewHeight: Math.max(100, Math.min(800, h)) }),
+    setPreviewHeight: (h) => set({ previewHeight: Math.max(100, Math.min(1200, h)) }),
+    setPreviewWidth: (w) => set({ previewWidth: Math.max(290, Math.min(1200, w)) }),
     setZoom: (z) => set({ zoom: Math.min(Math.max(z, MIN_INTERNAL_ZOOM), MAX_INTERNAL_ZOOM) }),
     setPan: (x, y) => set({ panX: x, panY: y }),
     setDefaultWallThickness: (v) => set({ defaultWallThickness: v }),
