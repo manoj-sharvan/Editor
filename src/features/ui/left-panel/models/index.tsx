@@ -37,7 +37,6 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
         totalModels,
         isModelsLoading,
         currentPage,
-        perPage,
         setSearchQuery,
         setPage,
         loadCategories,
@@ -142,17 +141,18 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                             '& fieldset': { border: 'none' },
                         }
                     }}
-                    InputProps={{
-                        endAdornment: (
-                            <InputAdornment position="end">
-                                {searchValue && (
-                                    <IconButton size="small" onClick={clearSearch}>
-                                        <ClearIcon fontSize="small" />
-                                    </IconButton>
-                                )}
-
-                            </InputAdornment>
-                        )
+                    slotProps={{
+                        input: {
+                            endAdornment: (
+                                <InputAdornment position="end">
+                                    {searchValue && (
+                                        <IconButton size="small" onClick={clearSearch}>
+                                            <ClearIcon fontSize="small" />
+                                        </IconButton>
+                                    )}
+                                </InputAdornment>
+                            )
+                        }
                     }}
                 />
             </Box>

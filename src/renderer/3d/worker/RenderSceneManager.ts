@@ -23,12 +23,14 @@ import type {
 // MID   (LOD_PROXY_DIST – LOD_HIDE_DIST): lightweight box proxy (0 draw calls for complex geo)
 // FAR   (> LOD_HIDE_DIST): invisible (completely culled)
 const LOD_PROXY_DIST = 12;  // metres
-const LOD_HIDE_DIST  = 45;  // metres
+const LOD_HIDE_DIST = 45;  // metres
+
+import { getAreaMaterial, getLineMaterial } from '../../../core/engine/materialManager';
 
 // ── Geometry builder (ported directly from geometry.worker.ts — no deps) ──────
 
 const SCALE = 1 / 1000;
-const EPS   = 0.001;
+const EPS = 0.001;
 
 function sc(v: number) { return v * SCALE; }
 
@@ -48,10 +50,10 @@ function normalInline(
 
 interface GeoBuffers {
     position: Float32Array;
-    normal:   Float32Array;
-    uv:       Float32Array;
-    index:    Uint32Array;
-    groups:   number[];
+    normal: Float32Array;
+    uv: Float32Array;
+    index: Uint32Array;
+    groups: number[];
 }
 
 function emptyBuffers(): GeoBuffers {
@@ -127,7 +129,7 @@ function buildWallGeometry(points: number[], height: number, holes: WireHole[]):
         const uv1 = yMin / H, uv2 = yMax / H;
         if (faces.outer) addQuad(c.o0x, yMin, c.o0z, c.o1x, yMin, c.o1z, c.o1x, yMax, c.o1z, c.o0x, yMax, c.o0z, 0, r1, uv1, r2, uv1, r2, uv2, r1, uv2);
         if (faces.inner) addQuad(c.i1x, yMin, c.i1z, c.i0x, yMin, c.i0z, c.i0x, yMax, c.i0z, c.i1x, yMax, c.i1z, 1, r2, uv1, r1, uv1, r1, uv2, r2, uv2);
-        if (faces.top)   addQuad(c.o0x, yMax, c.o0z, c.i0x, yMax, c.i0z, c.i1x, yMax, c.i1z, c.o1x, yMax, c.o1z, 2, r1, 0, r1, 1, r2, 1, r2, 0);
+        if (faces.top) addQuad(c.o0x, yMax, c.o0z, c.o1x, yMax, c.o1z, c.i1x, yMax, c.i1z, c.i0x, yMax, c.i0z, 2, r1, 0, r2, 0, r2, 1, r1, 1);
     };
 
     const segCount = splits.length - 1;
@@ -142,7 +144,7 @@ function buildWallGeometry(points: number[], height: number, holes: WireHole[]):
         const hole = holes.find(h => { const center = sc(h.offset); const hw = sc(h.width) / 2; return uMid >= center - hw && uMid <= center + hw; });
         if (hole) {
             const sill = sc(hole.altitude), hTop = sill + sc(hole.height);
-            if (sill > EPS)     buildBlock(r1, r2, 0, sill, { outer: true, inner: true, top: true }, c);
+            if (sill > EPS) buildBlock(r1, r2, 0, sill, { outer: true, inner: true, top: true }, c);
             if (hTop < H - EPS) buildBlock(r1, r2, hTop, H, { outer: true, inner: true, top: true }, c);
             addQuad(c.o0x, sill, c.o0z, c.i0x, sill, c.i0z, c.i0x, hTop, c.i0z, c.o0x, hTop, c.o0z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
             addQuad(c.i1x, sill, c.i1z, c.o1x, sill, c.o1z, c.o1x, hTop, c.o1z, c.i1x, hTop, c.i1z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
@@ -151,16 +153,16 @@ function buildWallGeometry(points: number[], height: number, holes: WireHole[]):
         } else {
             buildBlock(r1, r2, 0, H, { outer: true, inner: true, top: true }, c);
         }
-        if (i === 0)            addQuad(c.i0x, 0, c.i0z, c.o0x, 0, c.o0z, c.o0x, H, c.o0z, c.i0x, H, c.i0z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
+        if (i === 0) addQuad(c.i0x, 0, c.i0z, c.o0x, 0, c.o0z, c.o0x, H, c.o0z, c.i0x, H, c.i0z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
         if (i === segCount - 1) addQuad(c.o1x, 0, c.o1z, c.i1x, 0, c.i1z, c.i1x, H, c.i1z, c.o1x, H, c.o1z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
     }
 
     const allIdx = [...idx0, ...idx1, ...idx2];
     return {
         position: new Float32Array(verts),
-        normal:   new Float32Array(norms),
-        uv:       new Float32Array(uvs),
-        index:    new Uint32Array(allIdx),
+        normal: new Float32Array(norms),
+        uv: new Float32Array(uvs),
+        index: new Uint32Array(allIdx),
         groups: [
             0, idx0.length, 0,
             idx0.length, idx1.length, 1,
@@ -172,8 +174,8 @@ function buildWallGeometry(points: number[], height: number, holes: WireHole[]):
 function applyBuffers(geo: THREE.BufferGeometry, buf: GeoBuffers): void {
     geo.dispose();
     geo.setAttribute('position', new THREE.BufferAttribute(buf.position, 3));
-    geo.setAttribute('normal',   new THREE.BufferAttribute(buf.normal,   3));
-    geo.setAttribute('uv',       new THREE.BufferAttribute(buf.uv,       2));
+    geo.setAttribute('normal', new THREE.BufferAttribute(buf.normal, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(buf.uv, 2));
     geo.setIndex(new THREE.BufferAttribute(buf.index, 1));
     geo.clearGroups();
     for (let i = 0; i < buf.groups.length; i += 3) {
@@ -201,16 +203,15 @@ function makeMaterial(transparent: boolean, opacity: number): THREE.MeshStandard
 export class RenderSceneManager {
     readonly scene = new THREE.Scene();
 
-    private walls          = new Map<string, THREE.Mesh>();
+    private walls = new Map<string, THREE.Mesh>();
     /** Per-wall list of spawned hole GLBs (doors / windows). */
     private wallHoleModels = new Map<string, THREE.Object3D[]>();
-    private items          = new Map<string, THREE.LOD>();
-    private areas          = new Map<string, { floor: THREE.Mesh | null; ceil: THREE.Mesh | null }>();
+    private items = new Map<string, THREE.LOD>();
+    private areas = new Map<string, { floor: THREE.Mesh | null; ceil: THREE.Mesh | null }>();
 
     // Shared materials (3: outer, inner, top/end)
-    private wallMatsOpaque      = [makeMaterial(false, 1), makeMaterial(false, 1), makeMaterial(false, 1)];
     private wallMatsTransparent = [makeMaterial(true, 0.3), makeMaterial(true, 0.3), makeMaterial(true, 0.3)];
-    private wallTransparency    = false;
+    private wallTransparency = false;
 
     private sunLight: THREE.DirectionalLight | null = null;
 
@@ -233,10 +234,14 @@ export class RenderSceneManager {
         const geo = new THREE.BufferGeometry();
         applyBuffers(geo, buildWallGeometry(data.footprint, data.height, data.holes));
 
-        const mats = this.wallTransparency ? this.wallMatsTransparent : this.wallMatsOpaque;
+        const innerMat = getLineMaterial(data.innerMaterial ?? { code: '', color: '#dde0e3', roughness: 0.85, metalness: 0.0 });
+        const outerMat = getLineMaterial(data.outerMaterial ?? { code: '', color: '#dde0e3', roughness: 0.85, metalness: 0.0 });
+        const capMat = getLineMaterial({ code: '', color: '#eef0f2', roughness: 0.85, metalness: 0.0 });
+
+        const mats = this.wallTransparency ? this.wallMatsTransparent : [outerMat, innerMat, capMat];
         const mesh = new THREE.Mesh(geo, mats);
-        mesh.name          = `wall-${data.id}`;
-        mesh.castShadow    = true;
+        mesh.name = `wall-${data.id}`;
+        mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.frustumCulled = false;
         // Store full data so updateWall can reconstruct partial changes.
@@ -254,25 +259,33 @@ export class RenderSceneManager {
         const mesh = this.walls.get(update.id);
         if (!mesh) return;
 
-        const ch   = update.changes as Partial<WireWall>;
+        const ch = update.changes as Partial<WireWall>;
         const prev = mesh.userData as WireWall;
 
         if (ch.footprint !== undefined || ch.height !== undefined || ch.holes !== undefined) {
             const footprint = ch.footprint ?? prev.footprint;
-            const height    = ch.height    ?? prev.height;
-            const holes     = ch.holes     ?? prev.holes;
+            const height = ch.height ?? prev.height;
+            const holes = ch.holes ?? prev.holes;
             applyBuffers(mesh.geometry as THREE.BufferGeometry, buildWallGeometry(footprint, height, holes));
             if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
         }
 
         if (ch.visible !== undefined) mesh.visible = ch.visible;
+
+        if (ch.innerMaterial !== undefined || ch.outerMaterial !== undefined) {
+            const innerMat = getLineMaterial(ch.innerMaterial ?? prev.innerMaterial ?? { code: '', color: '#dde0e3', roughness: 0.85, metalness: 0.0 });
+            const outerMat = getLineMaterial(ch.outerMaterial ?? prev.outerMaterial ?? { code: '', color: '#dde0e3', roughness: 0.85, metalness: 0.0 });
+            const capMat = getLineMaterial({ code: '', color: '#eef0f2', roughness: 0.85, metalness: 0.0 });
+            mesh.material = this.wallTransparency ? this.wallMatsTransparent : [outerMat, innerMat, capMat];
+        }
+
         Object.assign(mesh.userData, ch);
 
         // Refresh hole GLBs whenever holes or footprint change.
         if (ch.holes !== undefined || ch.footprint !== undefined) {
             this._removeHoleModels(update.id);
             const footprint = (ch.footprint ?? prev.footprint) ?? [];
-            const holes     = (ch.holes     ?? prev.holes)     ?? [];
+            const holes = (ch.holes ?? prev.holes) ?? [];
             this._loadHoleModels(update.id, footprint, holes);
         }
     }
@@ -288,8 +301,17 @@ export class RenderSceneManager {
 
     setWallTransparency(transparent: boolean): void {
         this.wallTransparency = transparent;
-        const mats = transparent ? this.wallMatsTransparent : this.wallMatsOpaque;
-        this.walls.forEach(mesh => { mesh.material = mats; });
+        this.walls.forEach((mesh) => {
+            if (transparent) {
+                mesh.material = this.wallMatsTransparent;
+            } else {
+                const data = mesh.userData as WireWall;
+                const innerMat = getLineMaterial(data.innerMaterial ?? { code: '', color: '#dde0e3', roughness: 0.85, metalness: 0.0 });
+                const outerMat = getLineMaterial(data.outerMaterial ?? { code: '', color: '#dde0e3', roughness: 0.85, metalness: 0.0 });
+                const capMat = getLineMaterial({ code: '', color: '#eef0f2', roughness: 0.85, metalness: 0.0 });
+                mesh.material = [outerMat, innerMat, capMat];
+            }
+        });
     }
 
     // ── Item ─────────────────────────────────────────────────────────────────
@@ -302,8 +324,8 @@ export class RenderSceneManager {
         // ── Fallback placeholder shown while GLB loads ──────────────────────
         // Sized exactly to the item's defined dimensions so it looks right
         // from frame 1 instead of showing a giant or tiny default box.
-        const W = Math.max(sc_(data.itemWidth),  0.05);
-        const D = Math.max(sc_(data.itemDepth),  0.05);
+        const W = Math.max(sc_(data.itemWidth), 0.05);
+        const D = Math.max(sc_(data.itemDepth), 0.05);
         const H = Math.max(sc_(data.itemHeight), 0.05);
 
         const phGeo = new THREE.BoxGeometry(W, H, D);
@@ -358,8 +380,8 @@ export class RenderSceneManager {
         const sc_ = (mm: number) => mm / 1000;
 
         // Target dimensions in metres
-        const tW = Math.max(sc_(data.itemWidth),  0.001);
-        const tD = Math.max(sc_(data.itemDepth),  0.001);
+        const tW = Math.max(sc_(data.itemWidth), 0.001);
+        const tD = Math.max(sc_(data.itemDepth), 0.001);
         const tH = Math.max(sc_(data.itemHeight), 0.001);
 
         // Measure intrinsic GLB size at scale=1
@@ -370,7 +392,7 @@ export class RenderSceneManager {
         const bbox = new THREE.Box3().setFromObject(model);
         if (bbox.isEmpty()) bbox.setFromObject(model);
 
-        const size   = new THREE.Vector3(); bbox.getSize(size);
+        const size = new THREE.Vector3(); bbox.getSize(size);
         const center = new THREE.Vector3(); bbox.getCenter(center);
 
         // Per-axis scale factors (avoid division by zero)
@@ -397,7 +419,7 @@ export class RenderSceneManager {
         // Mid-distance LOD proxy — now correctly sized
         const proxyGeo = new THREE.BoxGeometry(tW, tH, tD);
         const proxyMat = new THREE.MeshStandardMaterial({ color: 0xc8b89a, roughness: 0.9 });
-        const proxy    = new THREE.Mesh(proxyGeo, proxyMat);
+        const proxy = new THREE.Mesh(proxyGeo, proxyMat);
         proxy.position.set(0, tH / 2, 0); // bottom at y=0
         lod.addLevel(proxy, LOD_PROXY_DIST);
 
@@ -411,7 +433,7 @@ export class RenderSceneManager {
         const ch = update.changes as Partial<WireItem>;
         if (ch.position) lod.position.set(...ch.position);
         if (ch.rotation) lod.rotation.set(...ch.rotation);
-        if (ch.scale)    lod.scale.set(...ch.scale);
+        if (ch.scale) lod.scale.set(...ch.scale);
         if (ch.visible !== undefined) lod.visible = ch.visible;
         Object.assign(lod.userData, ch);
     }
@@ -430,25 +452,28 @@ export class RenderSceneManager {
         if (!data.visible || data.perimeter.length < 6) return;
 
         const floorGeo = this._buildAreaGeo(data.perimeter, sc(data.floorThickness));
-        const ceilGeo  = this._buildAreaGeo(data.perimeter, sc(data.ceilingThickness));
+        const ceilGeo = this._buildAreaGeo(data.perimeter, sc(data.ceilingThickness));
 
-        const floorMat = new THREE.MeshStandardMaterial({ color: 0xc8b89a, roughness: 0.9 });
-        const ceilMat  = new THREE.MeshStandardMaterial({ color: 0xf0f0f0, roughness: 0.9 });
+        const floorMat = getAreaMaterial(data.floorMaterial ?? { color: '#c8b89a', roughness: 0.9, metalness: 0 });
+        const ceilMat = getAreaMaterial(data.ceilMaterial ?? { color: '#f0f0f0', roughness: 0.9, metalness: 0 });
 
         const floorH = 0;
-        const ceilH  = sc(data.roomHeight) - sc(data.ceilingThickness);
+        const ceilH = sc(data.roomHeight) - sc(data.ceilingThickness);
 
         const floorMesh = new THREE.Mesh(floorGeo, floorMat);
-        const ceilMesh  = new THREE.Mesh(ceilGeo,  ceilMat);
+        const ceilMesh = new THREE.Mesh(ceilGeo, ceilMat);
 
         floorMesh.position.y = floorH;
-        ceilMesh.position.y  = ceilH;
+        ceilMesh.position.y = ceilH;
         floorMesh.receiveShadow = true;
+
+        floorMesh.visible = data.visible && data.floorVisible !== false;
+        ceilMesh.visible = data.visible && data.ceilVisible !== false;
         floorMesh.name = `area-floor-${data.id}`;
-        ceilMesh.name  = `area-ceil-${data.id}`;
+        ceilMesh.name = `area-ceil-${data.id}`;
         // Store full wire data so updateArea can reconstruct partial updates.
         floorMesh.userData = { ...data };
-        ceilMesh.userData  = { ...data };
+        ceilMesh.userData = { ...data };
 
         this.scene.add(floorMesh, ceilMesh);
         this.areas.set(data.id, { floor: floorMesh, ceil: ceilMesh });
@@ -458,8 +483,25 @@ export class RenderSceneManager {
         const entry = this.areas.get(id);
         if (!entry) return;
         if (entry.floor) { this.scene.remove(entry.floor); entry.floor.geometry.dispose(); }
-        if (entry.ceil)  { this.scene.remove(entry.ceil);  entry.ceil.geometry.dispose(); }
+        if (entry.ceil) { this.scene.remove(entry.ceil); entry.ceil.geometry.dispose(); }
         this.areas.delete(id);
+    }
+
+    updateVisibility(camera: THREE.Camera): void {
+        const camY = camera.position.y;
+        this.areas.forEach(({ ceil }) => {
+            if (ceil) {
+                // Determine base visibility from user data
+                const baseVisible = (ceil.userData as any).visible && (ceil.userData as any).ceilVisible !== false;
+                if (!baseVisible) {
+                    ceil.visible = false;
+                } else {
+                    // Hide ceiling completely if camera is viewing from above it (+100mm bleed = 0.1)
+                    // This elegantly solves clockwise/counter-clockwise orientation ambiguities
+                    ceil.visible = camY < ceil.position.y + 0.1;
+                }
+            }
+        });
     }
 
     // ── Hole GLB helpers ──────────────────────────────────────────────────────
@@ -468,7 +510,7 @@ export class RenderSceneManager {
         for (const hole of holes) {
             // Skip holes with no assigned GLB — the wall opening is still cut geometrically.
             if (!hole.glbUrl) continue;
-            const url  = hole.glbUrl; // capture non-null for closure
+            const url = hole.glbUrl; // capture non-null for closure
             const pose = this._computeHolePose(footprint, hole);
 
             workerAssetCache.load(url).then(model => {
@@ -487,9 +529,9 @@ export class RenderSceneManager {
         hole: WireHole,
         pose: { x: number; z: number; rotationY: number },
     ): void {
-        const w  = sc(hole.width);
-        const h  = sc(hole.height);
-        const d  = sc(hole.thickness);
+        const w = sc(hole.width);
+        const h = sc(hole.height);
+        const d = sc(hole.thickness);
         const alt = sc(hole.altitude);
 
         // ── Mirror HoleGLB3D.tsx exact scaling logic ───────────────────────────
@@ -504,7 +546,7 @@ export class RenderSceneManager {
         });
         if (bbox.isEmpty()) bbox.setFromObject(obj);
 
-        const size   = new THREE.Vector3(); bbox.getSize(size);
+        const size = new THREE.Vector3(); bbox.getSize(size);
         const center = new THREE.Vector3(); bbox.getCenter(center);
 
         const scaleX = size.x > 0 ? w / size.x : 1;
@@ -556,13 +598,13 @@ export class RenderSceneManager {
         const cz0 = (sc(footprint[1]) + sc(footprint[7])) / 2;
         const cx1 = (sc(footprint[2]) + sc(footprint[4])) / 2;
         const cz1 = (sc(footprint[3]) + sc(footprint[5])) / 2;
-        const dx  = cx1 - cx0, dz = cz1 - cz0;
+        const dx = cx1 - cx0, dz = cz1 - cz0;
         const len = Math.sqrt(dx * dx + dz * dz) || 1;
-        const ux  = dx / len, uz = dz / len;
-        const t   = sc(hole.offset); // mm → metres along centre-line
+        const ux = dx / len, uz = dz / len;
+        const t = sc(hole.offset); // mm → metres along centre-line
         return {
-            x:         cx0 + ux * t,
-            z:         cz0 + uz * t,
+            x: cx0 + ux * t,
+            z: cz0 + uz * t,
             // Native Wall3D.tsx rotation: -Math.atan2(dz, dx)
             rotationY: -Math.atan2(uz, ux),
         };
@@ -586,27 +628,48 @@ export class RenderSceneManager {
         if (!entry) return;
 
         const ch = update.changes as Partial<WireArea>;
+        const floorUserData = (entry.floor?.userData ?? {}) as WireArea;
+        const visible = ch.visible ?? floorUserData.visible ?? true;
+        const floorVisible = ch.floorVisible ?? floorUserData.floorVisible ?? true;
+        const ceilVisible = ch.ceilVisible ?? floorUserData.ceilVisible ?? true;
+
+        // Handle material updates independently from geometry rebuilds
+        if (ch.floorMaterial !== undefined && entry.floor) {
+            entry.floor.material = getAreaMaterial(ch.floorMaterial ?? { color: '#c8b89a', roughness: 0.9, metalness: 0 });
+            if (!entry.floor.userData) entry.floor.userData = {};
+            entry.floor.userData.floorMaterial = ch.floorMaterial;
+        }
+        if (ch.ceilMaterial !== undefined && entry.ceil) {
+            entry.ceil.material = getAreaMaterial(ch.ceilMaterial ?? { color: '#f0f0f0', roughness: 0.9, metalness: 0 });
+            if (!entry.ceil.userData) entry.ceil.userData = {};
+            entry.ceil.userData.ceilMaterial = ch.ceilMaterial;
+        }
 
         // Only rebuild geometry when the perimeter (or slab dimensions) changes.
         if (ch.perimeter === undefined &&
             ch.floorThickness === undefined &&
             ch.ceilingThickness === undefined &&
             ch.roomHeight === undefined) {
-            // Nothing that affects geometry changed.
+
             if (ch.visible !== undefined) {
-                if (entry.floor) entry.floor.visible = ch.visible;
-                if (entry.ceil)  entry.ceil.visible  = ch.visible;
+                if (entry.floor) entry.floor.visible = ch.visible && floorVisible;
+                if (entry.ceil) entry.ceil.visible = ch.visible && ceilVisible;
+            } else {
+                if (ch.floorVisible !== undefined && entry.floor) {
+                    entry.floor.visible = visible && ch.floorVisible;
+                }
+                if (ch.ceilVisible !== undefined && entry.ceil) {
+                    entry.ceil.visible = visible && ch.ceilVisible;
+                }
             }
             return;
         }
 
         // Reconstruct full data from stored userData + incoming changes.
-        const floorUserData = (entry.floor?.userData ?? {}) as WireArea;
-        const perimeter        = ch.perimeter        ?? floorUserData.perimeter        ?? [];
-        const floorThickness   = ch.floorThickness   ?? floorUserData.floorThickness   ?? 100;
+        const perimeter = ch.perimeter ?? floorUserData.perimeter ?? [];
+        const floorThickness = ch.floorThickness ?? floorUserData.floorThickness ?? 100;
         const ceilingThickness = ch.ceilingThickness ?? floorUserData.ceilingThickness ?? 200;
-        const roomHeight       = ch.roomHeight       ?? floorUserData.roomHeight       ?? 3000;
-        const visible          = ch.visible          ?? floorUserData.visible          ?? true;
+        const roomHeight = ch.roomHeight ?? floorUserData.roomHeight ?? 3000;
 
         if (perimeter.length < 6) return;
 
@@ -614,21 +677,23 @@ export class RenderSceneManager {
         if (entry.floor) {
             entry.floor.geometry.dispose();
             entry.floor.geometry = this._buildAreaGeo(perimeter, sc(floorThickness));
-            entry.floor.visible  = visible;
+            entry.floor.material = getAreaMaterial(floorUserData.floorMaterial ?? { color: '#c8b89a', roughness: 0.9, metalness: 0 });
+            entry.floor.visible = visible && floorVisible;
             entry.floor.userData = { ...floorUserData, ...ch };
         }
         if (entry.ceil) {
             const ceilH = sc(roomHeight) - sc(ceilingThickness);
             entry.ceil.geometry.dispose();
             entry.ceil.geometry = this._buildAreaGeo(perimeter, sc(ceilingThickness));
+            entry.ceil.material = getAreaMaterial(floorUserData.ceilMaterial ?? { color: '#f0f0f0', roughness: 0.9, metalness: 0 });
             entry.ceil.position.y = ceilH;
-            entry.ceil.visible    = visible;
-            entry.ceil.userData   = { ...floorUserData, ...ch };
+            entry.ceil.visible = visible && ceilVisible;
+            entry.ceil.userData = { ...floorUserData, ...ch };
         }
     }
 
     private _buildAreaGeo(perimeter: number[], thickness: number): THREE.BufferGeometry {
-        const n  = perimeter.length / 2;
+        const n = perimeter.length / 2;
         const xs = new Float32Array(n), zs = new Float32Array(n);
         for (let i = 0; i < n; i++) {
             xs[i] = sc(perimeter[i * 2]);
@@ -638,14 +703,18 @@ export class RenderSceneManager {
         // Simple earcut (fan triangulation for convex shapes)
         const verts: number[] = [], norms: number[] = [], uvs: number[] = [], idx: number[] = [];
         let vi = 0;
-        // Top face
+
+        // Top face (CCW winding for Front-Side camera view upward)
         for (let i = 0; i < n; i++) { verts.push(xs[i], thickness, zs[i]); norms.push(0, 1, 0); uvs.push(xs[i], zs[i]); }
-        for (let i = 1; i < n - 1; i++) idx.push(0, i, i + 1);
+        for (let i = 1; i < n - 1; i++) idx.push(0, i + 1, i);
         vi = n;
-        // Bottom face
+
+        const botStart = vi;
+        // Bottom face (CW winding from top == CCW winding when viewed from below)
         for (let i = 0; i < n; i++) { verts.push(xs[i], 0, zs[i]); norms.push(0, -1, 0); uvs.push(xs[i], zs[i]); }
-        for (let i = 1; i < n - 1; i++) idx.push(vi, vi + i + 1, vi + i);
+        for (let i = 1; i < n - 1; i++) idx.push(botStart, botStart + i, botStart + i + 1);
         vi += n;
+
         // Sides
         for (let i = 0; i < n; i++) {
             const j = (i + 1) % n;
@@ -662,8 +731,8 @@ export class RenderSceneManager {
 
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3));
-        geo.setAttribute('normal',   new THREE.BufferAttribute(new Float32Array(norms), 3));
-        geo.setAttribute('uv',       new THREE.BufferAttribute(new Float32Array(uvs),   2));
+        geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(norms), 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
         geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
         return geo;
     }
@@ -671,7 +740,7 @@ export class RenderSceneManager {
     // ── Raycasting ────────────────────────────────────────────────────────────
 
     private _raycaster = new THREE.Raycaster();
-    private _ndcVec    = new THREE.Vector2();
+    private _ndcVec = new THREE.Vector2();
 
     raycast(
         clientX: number, clientY: number,
@@ -680,8 +749,8 @@ export class RenderSceneManager {
         camera: THREE.Camera,
     ): { wallId: string | null; itemId: string | null; point: THREE.Vector3; faceNormal: THREE.Vector3 | null } {
         this._ndcVec.set(
-            ((clientX - canvasLeft) / canvasWidth)  * 2 - 1,
-            -((clientY - canvasTop)  / canvasHeight) * 2 + 1,
+            ((clientX - canvasLeft) / canvasWidth) * 2 - 1,
+            -((clientY - canvasTop) / canvasHeight) * 2 + 1,
         );
         this._raycaster.setFromCamera(this._ndcVec, camera);
 
@@ -734,13 +803,12 @@ export class RenderSceneManager {
         this.items.forEach(lod => { this.scene.remove(lod); lod.levels.forEach(({ object }) => this._disposeObject(object)); });
         this.areas.forEach(a => {
             if (a.floor) { this.scene.remove(a.floor); a.floor.geometry.dispose(); }
-            if (a.ceil)  { this.scene.remove(a.ceil);  a.ceil.geometry.dispose(); }
+            if (a.ceil) { this.scene.remove(a.ceil); a.ceil.geometry.dispose(); }
         });
         this.walls.clear();
         this.wallHoleModels.clear();
         this.items.clear();
         this.areas.clear();
-        this.wallMatsOpaque.forEach(m => m.dispose());
         this.wallMatsTransparent.forEach(m => m.dispose());
         // Asset cache is a module singleton — just dereferences; worker will be terminated anyway.
     }

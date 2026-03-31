@@ -18,6 +18,7 @@ export interface AreaProperties extends Record<string, any> {
     height: { length: number };
     type: 'room' | 'balcony' | 'corridor' | 'patio';
     label: string;
+    areaColor?: string; // use for draw mode and export plan
 }
 
 export interface Area extends BaseElement {

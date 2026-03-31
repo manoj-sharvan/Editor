@@ -115,6 +115,8 @@ function wallToWire(
         holes: wireHoles,
         visible: wall.visible !== false && wall.properties?.visible !== false,
         transparent,
+        innerMaterial: wall.inner_properties?.material,
+        outerMaterial: wall.outer_properties?.material,
     };
 }
 
@@ -161,6 +163,10 @@ function areaToWire(id: string, area: Area, layer: Layer): WireArea | null {
         ceilingThickness: area.ceiling_properties?.thickness ?? 200,
         roomHeight: area.properties?.height?.length ?? 3000,
         visible: area.visible !== false,
+        floorVisible: area.floor_properties?.isvisible !== false,
+        ceilVisible: area.ceiling_properties?.isvisible !== false,
+        floorMaterial: area.floor_properties?.material,
+        ceilMaterial: area.ceiling_properties?.material,
     };
 }
 
@@ -312,13 +318,55 @@ export class SceneBridge {
 
         prevItemIds.forEach(id => { if (!nextItemIds.has(id)) removes.push(id); });
 
+        let isItemChanged = false;
         nextItemIds.forEach(id => {
             if (items[id] !== this.prevItems[id]) {
+                isItemChanged = true;
                 const wire = itemToWire(id, items[id]);
                 if (prevItemIds.has(id)) updates.push({ id, changes: wire });
                 else adds.push(wire);
             }
         });
+
+        if (isItemChanged || removes.some(r => prevItemIds.has(r))) {
+            const lightMetas: { id: string; x: number; y: number; z: number }[] = [];
+            for (const id in items) {
+                const item = items[id];
+                const search = ((item.name || '') + ' ' + (item.type || '') + ' ' + (item.prototype || '')).toLowerCase();
+
+                if (search.includes('light') || search.includes('lamp') || search.includes('chandelier') || search.includes('stanlier')) {
+                    const alt = item.properties?.altitude?.length ?? 0;
+                    const h = item.properties?.height?.length ?? 100;
+                    lightMetas.push({
+                        id,
+                        x: item.x * MMTOM,
+                        y: (alt + h * 0.8) * MMTOM, // Bulb approx 80% up the physical mesh bounding box
+                        z: item.y * MMTOM,
+                    });
+                }
+            }
+
+            // High-performance light array equality check (No JSON.stringify!)
+            const currentMetas = useUIStore.getState().assetLightMetas;
+            let metasChanged = currentMetas.length !== lightMetas.length;
+            if (!metasChanged) {
+                for (let i = 0; i < lightMetas.length; i++) {
+                    const c = currentMetas[i];
+                    const n = lightMetas[i];
+                    if (c.id !== n.id || 
+                        Math.abs(c.x - n.x) > 0.001 || 
+                        Math.abs(c.y - n.y) > 0.001 || 
+                        Math.abs(c.z - n.z) > 0.001) {
+                        metasChanged = true;
+                        break;
+                    }
+                }
+            }
+            
+            if (metasChanged) {
+                useUIStore.getState().setAssetLightMetas(lightMetas);
+            }
+        }
 
         // ── Areas ────────────────────────────────────────────────────────────
         const prevAreaIds = new Set(Object.keys(this.prevAreas));

@@ -97,8 +97,8 @@ function handleInit(payload: InitPayload): void {
     renderer.setSize(size.width, size.height, false);
     renderer.setPixelRatio(Math.min(dpr, 2));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
-    renderer.toneMapping       = THREE.ACESFilmicToneMapping;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
 
     canvasRect = { left: 0, top: 0, width: size.width, height: size.height };
@@ -107,12 +107,17 @@ function handleInit(payload: InitPayload): void {
     camera.position.set(7, 5, 7);
     camera.lookAt(0, 0, 0);
 
-    sceneManager   = new RenderSceneManager();
+    sceneManager = new RenderSceneManager();
     lightingManager = new WorkerLightingManager(sceneManager.scene, renderer);
     sceneManager.setSunLight(lightingManager.getSunLight());
 
-    // Background color
-    sceneManager.scene.background = new THREE.Color('#ffffff');
+    // Background color (Light Gray)
+    sceneManager.scene.background = new THREE.Color('#f0f0f0');
+
+    // Platform Grid (White color, slightly lowered to avoid Z-fighting)
+    const gridHelper = new THREE.GridHelper(700, 700, 0xffffff, 0xffffff);
+    gridHelper.position.y = -0.001;
+    sceneManager.scene.add(gridHelper);
 
     running = true;
     loopRunning = true;
@@ -142,8 +147,9 @@ function _loop(now: number): void {
         _updateOrbitCamera();
     }
 
-    // LOD level selection — must run after camera position is updated
+    // LOD level selection & Ceiling Visibility — must run after camera position is updated
     sceneManager.updateLOD(camera);
+    sceneManager.updateVisibility(camera);
 
     // Lighting tick
     lightingManager.tick(delta, camera, renderer);
@@ -157,9 +163,9 @@ function _loop(now: number): void {
         send({
             type: 'CAMERA_SYNC',
             payload: {
-                position:  [camera.position.x, camera.position.y, camera.position.z],
-                target:    [target.x, target.y, target.z],
-                fov:       camera.fov,
+                position: [camera.position.x, camera.position.y, camera.position.z],
+                target: [target.x, target.y, target.z],
+                fov: camera.fov,
                 rotationY: Math.atan2(dir.x, dir.z),
             },
         });
@@ -183,8 +189,8 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
     });
 
     payload.adds?.forEach(entity => {
-        if (entity.type === 'wall')         sceneManager!.addWall(entity as any);
-        else if (entity.type === 'item')    sceneManager!.addItem(entity as any);
+        if (entity.type === 'wall') sceneManager!.addWall(entity as any);
+        else if (entity.type === 'item') sceneManager!.addItem(entity as any);
         else if (entity.type === 'area' || entity.type === 'externalArea') {
             sceneManager!.addArea(entity as any);
         }
@@ -213,7 +219,7 @@ function handleCameraUpdate(payload: CameraUpdatePayload): void {
         // Reset walk yaw when entering walk mode
         if (payload.mode === 'WALK') {
             const dir = new THREE.Vector3().subVectors(orbitState.target, camera.position).normalize();
-            walkState.yaw   = Math.atan2(dir.x, dir.z);
+            walkState.yaw = Math.atan2(dir.x, dir.z);
             walkState.pitch = 0;
         }
         if (payload.mode === 'WALK' || payload.mode === 'PANORAMA') {
@@ -248,7 +254,7 @@ function handleRenderControl(payload: RenderControlPayload): void {
         if (payload.dpr) renderer.setPixelRatio(Math.min(payload.dpr, 2));
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
-        canvasRect.width  = width;
+        canvasRect.width = width;
         canvasRect.height = height;
     } else if (payload.action === 'stop') {
         running = false;
@@ -270,10 +276,10 @@ function handleInput(payload: InputEventPayload): void {
     if (!camera || !sceneManager) return;
 
     // Update canvas rect from proxied info
-    if (payload.canvasWidth)  canvasRect.width  = payload.canvasWidth;
+    if (payload.canvasWidth) canvasRect.width = payload.canvasWidth;
     if (payload.canvasHeight) canvasRect.height = payload.canvasHeight;
-    if (payload.canvasLeft   !== undefined) canvasRect.left = payload.canvasLeft;
-    if (payload.canvasTop    !== undefined) canvasRect.top  = payload.canvasTop;
+    if (payload.canvasLeft !== undefined) canvasRect.left = payload.canvasLeft;
+    if (payload.canvasTop !== undefined) canvasRect.top = payload.canvasTop;
 
     const mode = orbitState.mode;
 
@@ -317,28 +323,28 @@ function handleInput(payload: InputEventPayload): void {
                     // Scale by distance so pan speed feels consistent regardless of zoom level.
                     const panScale = orbitState.spherical.radius * 0.001;
                     const right = new THREE.Vector3();
-                    const up    = new THREE.Vector3();
+                    const up = new THREE.Vector3();
                     camera!.getWorldDirection(up);
                     right.crossVectors(up, camera!.up).normalize();
                     // Horizontal pan along camera right, vertical pan along world "up" mapped to camera
                     const camUp = new THREE.Vector3();
                     camUp.crossVectors(right, up).normalize();
                     orbitState.target.addScaledVector(right, -dx * panScale);
-                    orbitState.target.addScaledVector(camUp,  dy * panScale);
+                    orbitState.target.addScaledVector(camUp, dy * panScale);
                 } else {
                     // Orbit rotate: left button only
                     orbitState.spherical.theta -= dx * 0.005;
-                    orbitState.spherical.phi   -= dy * 0.005;
-                    orbitState.spherical.phi    = Math.max(0.05, Math.min(Math.PI - 0.05, orbitState.spherical.phi));
+                    orbitState.spherical.phi -= dy * 0.005;
+                    orbitState.spherical.phi = Math.max(0.05, Math.min(Math.PI - 0.05, orbitState.spherical.phi));
                 }
                 orbitState.lastX = x; orbitState.lastY = y;
 
             } else if ((mode === 'WALK' || mode === 'PANORAMA') && walkState.isDragging) {
                 const dx = x - walkState.lastX;
                 const dy = y - walkState.lastY;
-                walkState.yaw   -= dx * 0.003;
+                walkState.yaw -= dx * 0.003;
                 walkState.pitch -= dy * 0.003;
-                walkState.pitch  = Math.max(-Math.PI / 2.5, Math.min(Math.PI / 2.5, walkState.pitch));
+                walkState.pitch = Math.max(-Math.PI / 2.5, Math.min(Math.PI / 2.5, walkState.pitch));
                 walkState.lastX = x; walkState.lastY = y;
 
             } else if (mode === 'EDIT' && btns === 0) {
@@ -369,16 +375,16 @@ function handleInput(payload: InputEventPayload): void {
                 let screenX = x, screenY = y;
                 if (hit.wallId && hit.point) {
                     const proj = hit.point.clone().project(camera!);
-                    screenX = ((proj.x + 1) / 2) * canvasRect.width  + canvasRect.left;
+                    screenX = ((proj.x + 1) / 2) * canvasRect.width + canvasRect.left;
                     screenY = ((-proj.y + 1) / 2) * canvasRect.height + canvasRect.top;
                 }
 
                 send({
                     type: 'RAYCAST_HIT',
                     payload: {
-                        wallId:   hit.wallId,
-                        itemId:   hit.itemId,
-                        point:    [hit.point.x, hit.point.y, hit.point.z],
+                        wallId: hit.wallId,
+                        itemId: hit.itemId,
+                        point: [hit.point.x, hit.point.y, hit.point.z],
                         faceNormal: hit.faceNormal
                             ? [hit.faceNormal.x, hit.faceNormal.y, hit.faceNormal.z]
                             : null,
@@ -393,7 +399,7 @@ function handleInput(payload: InputEventPayload): void {
         }
 
         case 'KEY_DOWN': walkState.keys.add(payload.key ?? ''); break;
-        case 'KEY_UP':   walkState.keys.delete(payload.key ?? ''); break;
+        case 'KEY_UP': walkState.keys.delete(payload.key ?? ''); break;
 
         default: break;
     }
@@ -414,13 +420,13 @@ function _updateOrbitCamera(): void {
 function _updateWalkCamera(delta: number): void {
     if (!camera) return;
     // Apply yaw/pitch
-    const qYaw   = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), walkState.yaw);
-    const qPitch  = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), walkState.pitch);
+    const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), walkState.yaw);
+    const qPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), walkState.pitch);
     camera.quaternion.copy(qYaw).multiply(qPitch);
 
     // WASD movement
     const speed = 3 * delta;
-    const fwd   = new THREE.Vector3(0, 0, -1).applyQuaternion(qYaw);
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(qYaw);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(qYaw);
 
     if (walkState.keys.has('w') || walkState.keys.has('W')) camera.position.addScaledVector(fwd, speed);
@@ -434,12 +440,12 @@ function _updateWalkCamera(delta: number): void {
 self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
     const msg = e.data;
     switch (msg.type) {
-        case 'INIT':            handleInit(msg.payload as InitPayload); break;
-        case 'SCENE_UPDATE':    handleSceneUpdate(msg.payload as SceneUpdatePayload); break;
-        case 'CAMERA_UPDATE':   handleCameraUpdate(msg.payload as CameraUpdatePayload); break;
+        case 'INIT': handleInit(msg.payload as InitPayload); break;
+        case 'SCENE_UPDATE': handleSceneUpdate(msg.payload as SceneUpdatePayload); break;
+        case 'CAMERA_UPDATE': handleCameraUpdate(msg.payload as CameraUpdatePayload); break;
         case 'LIGHTING_UPDATE': handleLightingUpdate(msg.payload as LightingUpdatePayload); break;
-        case 'RENDER_CONTROL':  handleRenderControl(msg.payload as RenderControlPayload); break;
-        case 'INPUT_EVENT':     handleInput(msg.payload as InputEventPayload); break;
+        case 'RENDER_CONTROL': handleRenderControl(msg.payload as RenderControlPayload); break;
+        case 'INPUT_EVENT': handleInput(msg.payload as InputEventPayload); break;
         default: break;
     }
 };

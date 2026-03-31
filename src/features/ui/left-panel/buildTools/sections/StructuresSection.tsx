@@ -3,9 +3,10 @@ import { useUIStore } from '../../../../../store/uiStore';
 import { PopoverSection } from '../../PopoverSection';
 import { PopoverGrid } from '../components/PopoverGrid';
 import { PopoverItem } from '../components/PopoverItem';
-import { 
-    StructureColumnIcon, StructureBeamIcon, 
-    StairsIcon, StructureIcon, StructureBoxOpeningIcon 
+import {
+    StructureColumnIcon, CircleColumnIcon, StructureBeamIcon,
+    StraightStaircaseIcon, LStaircaseIcon, UStaircaseIcon, WinderStaircaseIcon,
+    StepsIcon, FlueIcon, RampIcon, FalseCeilingIcon, FloorOpeningIcon
 } from '../../../../../assets/icons/ZlendoIcons';
 
 interface StructuresSectionProps {
@@ -13,14 +14,11 @@ interface StructuresSectionProps {
 }
 
 export const StructuresSection: React.FC<StructuresSectionProps> = ({ onClose }) => {
-    const setTool = useUIStore((s) => s.setTool);
-    const select = useUIStore((s) => s.select);
+    const setPreviewStructureAndTool = useUIStore((s) => s.setPreviewStructureAndTool);
     const [expanded, setExpanded] = useState(true);
 
-    const handleStructureClick = (assetId: string) => {
-        // structural components effectively map to interactive float-items
-        setTool('item');
-        select('item', assetId);
+    const handleStructureClick = (structureType: string, stairSubtype?: string) => {
+        setPreviewStructureAndTool(structureType, stairSubtype);
         onClose();
     };
 
@@ -32,14 +30,17 @@ export const StructuresSection: React.FC<StructuresSectionProps> = ({ onClose })
         >
             <PopoverGrid columns={3}>
                 <PopoverItem icon={<StructureColumnIcon />} label="Column" onClick={() => handleStructureClick('squarecolumn')} />
-                <PopoverItem icon={<StructureColumnIcon />} label="Circle Column" onClick={() => handleStructureClick('circlecolumn')} />
+                <PopoverItem icon={<CircleColumnIcon />} label="Circle Column" onClick={() => handleStructureClick('circlecolumn')} />
                 <PopoverItem icon={<StructureBeamIcon />} label="Beam" onClick={() => handleStructureClick('beam')} />
-                <PopoverItem icon={<StairsIcon />} label="Straight Staircase" onClick={() => handleStructureClick('straight_staircase')} />
-                <PopoverItem icon={<StairsIcon />} label="L Staircase" onClick={() => handleStructureClick('l_shaped_staircase')} />
-                <PopoverItem icon={<StairsIcon />} label="U Staircase" onClick={() => handleStructureClick('u_shaped_staircase')} />
-                <PopoverItem icon={<StructureIcon />} label="Steps" onClick={() => handleStructureClick('step')} />
-                <PopoverItem icon={<StructureIcon />} label="False Ceiling" onClick={() => handleStructureClick('falseceiling')} />
-                <PopoverItem icon={<StructureBoxOpeningIcon />} label="Layer opening" onClick={() => handleStructureClick('flooropening')} />
+                <PopoverItem icon={<StraightStaircaseIcon />} label="Straight Staircase" onClick={() => handleStructureClick('staircase', 'straight')} />
+                <PopoverItem icon={<LStaircaseIcon />} label="L Staircase" onClick={() => handleStructureClick('staircase', 'l_shaped')} />
+                <PopoverItem icon={<UStaircaseIcon />} label="U Staircase" onClick={() => handleStructureClick('staircase', 'u_shaped')} />
+                <PopoverItem icon={<WinderStaircaseIcon />} label="Winder Staircase" onClick={() => handleStructureClick('staircase', 'winder')} />
+                <PopoverItem icon={<StepsIcon />} label="Steps" onClick={() => handleStructureClick('step')} />
+                <PopoverItem icon={<FlueIcon />} label="Flue" onClick={() => handleStructureClick('flue')} />
+                <PopoverItem icon={<RampIcon />} label="Ramp" onClick={() => handleStructureClick('ramp')} />
+                <PopoverItem icon={<FalseCeilingIcon />} label="False Ceiling" onClick={() => handleStructureClick('falseceiling')} />
+                <PopoverItem icon={<FloorOpeningIcon />} label="Floor Opening" onClick={() => handleStructureClick('flooropening')} />
             </PopoverGrid>
         </PopoverSection>
     );

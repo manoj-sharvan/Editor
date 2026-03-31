@@ -146,16 +146,18 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
                     height: { length: 2800 },
                     type: 'room',
                     label: `Room ${nextRoomNum++}`,
+                     areaColor: generateRoomColor(nextColorIdx),
                 },
                 ceiling_properties: {
                     isvisible: true,
                     thickness: 152.4, // 6 inch
-                    material: { color: '#ffffff', roughness: 0.8, metalness: 0, mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
+                    material: { color: '#ffffff', roughness: 0.8, metalness: 0, }
                 },
                 floor_properties: {
                     isvisible: true,
                     thickness: 20,
-                    material: { color: generateRoomColor(nextColorIdx), roughness: 0.8, metalness: 0, mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
+                    material: { color: '#ffffff', roughness: 0.8, metalness: 0, 
+                        mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
                 }
             };
             // Advance to the next unused color index

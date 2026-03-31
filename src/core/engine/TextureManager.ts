@@ -95,15 +95,19 @@ async function initiateAsyncLoad(texture: THREE.Texture, url: string, idbKey: st
     } catch (e) {
         console.error(`[TextureManager] Failed to load ${url}:`, e);
         // Fallback: Set a 1x1 magenta "error" pixel so it's visible something is wrong
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 1;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-            ctx.fillStyle = '#ff00ff';
-            ctx.fillRect(0, 0, 1, 1);
-            texture.image = canvas;
-            texture.needsUpdate = true;
-        }
+        try {
+            const canvas = 'OffscreenCanvas' in globalThis 
+                ? new OffscreenCanvas(1, 1) 
+                : document.createElement('canvas');
+            canvas.width = canvas.height = 1;
+            const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+            if (ctx) {
+                ctx.fillStyle = '#ff00ff';
+                ctx.fillRect(0, 0, 1, 1);
+                texture.image = canvas;
+                texture.needsUpdate = true;
+            }
+        } catch(fallbackErr) {}
     }
 }
 

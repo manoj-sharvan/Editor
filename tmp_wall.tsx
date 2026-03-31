@@ -88,7 +88,7 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
             else                  { m.transparent = false; m.opacity = 1.0; m.depthWrite = true; }
             return m;
         };
-        const defaultMat = { code: 'DEFAULT', color: wall?.properties.color ?? '#b0bec5', roughness: 0.8, metalness: 0, map: 'textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg' };
+        const defaultMat = { code: 'DEFAULT', color: wall?.properties.color ?? '#ffffff', roughness: 0.8, metalness: 0, };
         return [
             mk(wall?.outer_properties?.material || defaultMat),
             mk(wall?.inner_properties?.material || defaultMat),

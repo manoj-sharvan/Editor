@@ -64,9 +64,30 @@ function computeFloorDelta(prev: Layer, next: Layer): PatchFloorPayload | null {
         if (removedItems.length) patch.removed = { ...patch.removed, items: removedItems };
     }
 
+    if ((prev.structures || {}) !== (next.structures || {})) {
+        const prevStructures = prev.structures || {};
+        const nextStructures = next.structures || {};
+        const changedStructures = Object.entries(nextStructures).filter(([id, s]) => prevStructures[id] !== s);
+        if (changedStructures.length) patch.structures = Object.fromEntries(changedStructures);
+        const removedStructures = Object.keys(prevStructures).filter(id => !nextStructures[id]);
+        if (removedStructures.length) patch.removed = { ...patch.removed, structures: removedStructures };
+    }
+
     const hasChanges = patch.lines || patch.vertices || patch.areas || patch.externalAreas
-        || patch.holes || patch.items || patch.removed;
+        || patch.holes || patch.items || patch.structures || patch.removed;
     return hasChanges ? patch : null;
+}
+
+// Collect vertices from all floors except the active one for cross-floor snapping
+function collectCrossFloorVertices(project: { layers: Record<string, Layer>; selectedLayer: string }): import('../../../core/models/Scene').Vertex[] {
+    const result: import('../../../core/models/Scene').Vertex[] = [];
+    for (const [layerId, layer] of Object.entries(project.layers)) {
+        if (layerId === project.selectedLayer) continue;
+        for (const v of Object.values(layer.vertices)) {
+            result.push(v);
+        }
+    }
+    return result;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -91,6 +112,7 @@ export const Editor2D: React.FC = () => {
     const moveVertices = useSceneStore(s => s.moveVertices);
     const addHole = useSceneStore(s => s.addHole);
     const addItem = useSceneStore(s => s.addItem);
+    const addStructure = useSceneStore(s => s.addStructure);
     const addExternalArea = useSceneStore(s => s.addExternalArea);
     const moveExternalArea = useSceneStore(s => s.moveExternalArea);
     const viewMode = useUIStore(s => s.viewMode);
@@ -153,7 +175,9 @@ export const Editor2D: React.FC = () => {
             externalAreas: { ...initialFloor.externalAreas },
             holes: { ...initialFloor.holes },
             items: { ...initialFloor.items },
+            structures: { ...(initialFloor.structures || {}) },
             referenceFloor: initPrevFloor ? { lines: initPrevFloor.lines, vertices: initPrevFloor.vertices } : null,
+            crossFloorVertices: collectCrossFloorVertices(initState.project),
         };
         worker.postMessage({ type: 'PATCH_FLOOR', payload: initPatch });
 
@@ -280,6 +304,52 @@ export const Editor2D: React.FC = () => {
                     break;
                 }
 
+                case 'COMMIT_STRUCTURE': {
+                    const st = useUIStore.getState();
+                    const ps = st.previewStructure;
+                    addStructure({
+                        ...data.payload,
+                        type: 'structure',
+                        structure_type: ps?.structure_type || data.payload.structure_type,
+                        visible: true,
+                        selected: false,
+                        prototype: 'structures',
+                        flipX: false,
+                        flipZ: false,
+                        offset: 0,
+                        properties: data.payload.properties || {
+                            width: { length: ps?.width || 500 },
+                            depth: { length: ps?.depth || 500 },
+                            height: { length: ps?.height || 3048 },
+                            altitude: { length: ps?.altitude || 0 },
+                        },
+                        materials: data.payload.materials,
+                    });
+                    st.clearSelection();
+                    st.setTool('select');
+                    st.setPreviewStructure(null);
+                    break;
+                }
+
+                case 'COMMIT_STRUCTURE_MOVE': {
+                    const { id, x, y, rotation, width, depth, done } = data.payload;
+                    useSceneStore.getState().mutate(state => {
+                        const s = state.structures[id];
+                        if (s) {
+                            s.x = x;
+                            s.y = y;
+                            s.rotation = rotation;
+                            if (width !== undefined) {
+                                s.properties = { ...s.properties, width: { length: width } };
+                            }
+                            if (depth !== undefined) {
+                                s.properties = { ...s.properties, depth: { length: depth } };
+                            }
+                        }
+                    }, done);
+                    break;
+                }
+
                 case 'COMMIT_EXTERNAL_AREA': {
                     const st = useUIStore.getState();
                     const vertexIds: string[] = [];
@@ -314,16 +384,54 @@ export const Editor2D: React.FC = () => {
                 }
 
                 case 'COMMIT_HOLE_MOVE': {
-                    const { id, offset, done } = data.payload;
+                    const { id, offset, width, done } = data.payload;
                     if (done) {
-                        useSceneStore.getState().updateHole(id, { offset });
+                        const updates: any = { offset };
+                        if (width !== undefined) {
+                            updates.properties = { width: { length: width } };
+                        }
+                        useSceneStore.getState().updateHole(id, updates);
                     } else {
                         // Optimistic update for smooth drag preview
                         useSceneStore.getState().mutate(state => {
                             const hole = state.holes[id];
-                            if (hole) state.holes[id] = { ...hole, offset };
+                            if (hole) {
+                                const updated = { ...hole, offset };
+                                if (width !== undefined) {
+                                    updated.properties = { ...hole.properties, width: { ...hole.properties.width, length: width } };
+                                }
+                                state.holes[id] = updated;
+                            }
                         }, false);
                     }
+                    break;
+                }
+
+                case 'COMMIT_HOLE_WALL_TRANSFER': {
+                    const { id, fromWallId, toWallId, offset, done } = data.payload;
+                    useSceneStore.getState().mutate(state => {
+                        // Remove hole from old wall
+                        const oldWall = state.lines[fromWallId];
+                        if (oldWall) {
+                            state.lines[fromWallId] = {
+                                ...oldWall,
+                                holes: (oldWall.holes as string[]).filter((h: string) => h !== id)
+                            };
+                        }
+                        // Add hole to new wall (if not already there)
+                        const newWall = state.lines[toWallId];
+                        if (newWall && !(newWall.holes as string[]).includes(id)) {
+                            state.lines[toWallId] = {
+                                ...newWall,
+                                holes: [...(newWall.holes as string[]), id]
+                            };
+                        }
+                        // Update hole's parent reference and offset
+                        const hole = state.holes[id];
+                        if (hole) {
+                            state.holes[id] = { ...hole, line: toWallId, offset };
+                        }
+                    }, done);
                     break;
                 }
 
@@ -449,6 +557,8 @@ export const Editor2D: React.FC = () => {
                 patch.referenceFloor = prevLayer
                     ? { lines: { ...prevLayer.lines }, vertices: { ...prevLayer.vertices } }
                     : null;
+                // Also send cross-floor vertices for snapping on layer switch
+                patch.crossFloorVertices = collectCrossFloorVertices(state.project);
             }
 
             worker.postMessage({ type: 'PATCH_FLOOR', payload: patch });
@@ -486,7 +596,8 @@ export const Editor2D: React.FC = () => {
                     ...state.previewItem,
                     name: state.previewItem.name || 'UNKNOWN_NAME_CACHE_BUSTED'
                 } : null,
-                previewHole: state.previewHole ? { ...state.previewHole } : null
+                previewHole: state.previewHole ? { ...state.previewHole } : null,
+                previewStructure: state.previewStructure ? { ...state.previewStructure } : null
             };
             worker.postMessage({ type: 'PATCH_UI', payload: patch });
         });
@@ -699,7 +810,7 @@ export const Editor2D: React.FC = () => {
         setDrawingDimension(null);
     }, []);
 
-    const handleHoleDimEditConfirm = useCallback((newLengthMm: number, segmentType: 'start' | 'width' | 'end', mode: 'start' | 'end' | 'both') => {
+    const handleHoleDimEditConfirm = useCallback((newLengthMm: number, segmentType: 'start' | 'width' | 'end', _mode: 'start' | 'end' | 'both') => {
         if (!holeDimEdit) return;
         const { holeId, wallId } = holeDimEdit;
         const sceneState = useSceneStore.getState();
@@ -714,7 +825,6 @@ export const Editor2D: React.FC = () => {
 
         const wallLen = Math.hypot(v1.x - v0.x, v1.y - v0.y);
         const holeWidth = hole.properties?.width?.length ?? 900;
-        const currentOffset = hole.offset ?? 0;
 
         if (segmentType === 'width') {
             // Update hole width

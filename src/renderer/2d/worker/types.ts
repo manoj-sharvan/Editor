@@ -1,4 +1,4 @@
-import type { Line, Vertex, Area, Hole, Item, ExternalArea } from '../../../core/models/Scene';
+import type { Line, Vertex, Area, Hole, Item, ExternalArea, Structure } from '../../../core/models/Scene';
 
 // ─── Inbound (Main → Worker) ──────────────────────────────────────────────────
 export type WorkerMessageType =
@@ -40,7 +40,10 @@ export type WorkerOutboundType =
     | 'HOLE_DIMENSION_EDIT_REQUEST'  // user clicked a hole dimension label
     | 'COMMIT_EXTERNAL_AREA'
     | 'COMMIT_EXTERNAL_AREA_MOVE'
-    | 'COMMIT_HOLE_MOVE';
+    | 'COMMIT_HOLE_MOVE'
+    | 'COMMIT_STRUCTURE'
+    | 'COMMIT_STRUCTURE_MOVE'
+    | 'COMMIT_HOLE_WALL_TRANSFER';
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 export interface WorkerMessage {
@@ -124,6 +127,7 @@ export interface PatchFloorPayload {
     externalAreas?: Record<string, ExternalArea>;
     holes?: Record<string, Hole>;
     items?: Record<string, Item>;
+    structures?: Record<string, Structure>;
     /** IDs of entities that were deleted in this mutation */
     removed?: {
         lines?: string[];
@@ -132,12 +136,15 @@ export interface PatchFloorPayload {
         externalAreas?: string[];
         holes?: string[];
         items?: string[];
+        structures?: string[];
     };
     /** Previous floor's walls for grey reference outline rendering */
     referenceFloor?: {
         lines: Record<string, Line>;
         vertices: Record<string, Vertex>;
     } | null;
+    /** Vertices from ALL other floors for cross-floor snapping */
+    crossFloorVertices?: Vertex[];
 }
 
 /**
@@ -175,6 +182,7 @@ export interface PatchUIPayload {
     editor2DMode?: 'draw' | 'presentation';
     previewItem?: any;
     previewHole?: any;
+    previewStructure?: any;
 }
 
 // ─── Legacy (kept for type compat — remove after full migration) ──────────────

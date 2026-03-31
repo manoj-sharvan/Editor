@@ -10,6 +10,7 @@ import { AreaPropertiesSection } from './components/AreaPropertiesSection';
 import { ItemPropertiesSection } from './components/ItemPropertiesSection';
 import { HolePropertiesSection } from './components/HolePropertiesSection';
 import { ExternalAreaPropertiesSection } from './components/ExternalAreaPropertiesSection';
+import { StructurePropertiesSection } from './components/StructurePropertiesSection';
 
 interface SelectionPropertiesSectionProps {
     t: ThemeTokens;
@@ -35,6 +36,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
     const deleteExternalArea = useSceneStore(s => s.deleteExternalArea);
     const deleteItem = useSceneStore(s => s.deleteItem);
     const deleteHole = useSceneStore(s => s.deleteHole);
+    const deleteStructure = useSceneStore(s => s.deleteStructure);
 
     const handleDelete = () => {
         if (!selectedId || !selectedType) return;
@@ -46,6 +48,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
             const hole = useSceneStore.getState().activeLayer.holes[selectedId];
             if (hole && hole.line) deleteHole(hole.line, selectedId);
         }
+        if (selectedType === 'structure') deleteStructure(selectedId);
         useUIStore.getState().clearSelection();
     };
 
@@ -141,6 +144,19 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
 
                     {selectedType === 'hole' && (
                         <HolePropertiesSection
+                            selectedId={selectedId!}
+                            t={t}
+                            rowStyle={rowStyle}
+                            labelStyle={labelStyle}
+                            inputWrapperStyle={inputWrapperStyle}
+                            rangeInputStyle={rangeInputStyle}
+                            valStyle={valStyle}
+                            unit={unit}
+                        />
+                    )}
+
+                    {selectedType === 'structure' && (
+                        <StructurePropertiesSection
                             selectedId={selectedId!}
                             t={t}
                             rowStyle={rowStyle}

@@ -72,6 +72,8 @@ export interface WireWall {
     materialInner?: WireMatConfig;
     visible: boolean;
     transparent?: boolean;
+    innerMaterial?: any;
+    outerMaterial?: any;
 }
 
 /** Item (furniture / fixture) entity */
@@ -99,6 +101,10 @@ export interface WireArea {
     ceilingThickness: number;   // mm
     roomHeight: number;         // mm
     visible: boolean;
+    floorVisible?: boolean;
+    ceilVisible?: boolean;
+    floorMaterial?: any;
+    ceilMaterial?: any;
 }
 
 /** Partial update — only the changed fields */

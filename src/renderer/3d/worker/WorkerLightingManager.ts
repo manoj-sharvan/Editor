@@ -17,7 +17,10 @@ const _sunOffset = new THREE.Vector3(10, 20, 10);
 const _moonOffset = new THREE.Vector3(-5, 10, -5);
 const _tempWorldPos = new THREE.Vector3();
 const _hemiDayColor = new THREE.Color(0xcae9ff);
-const _hemiNightColor = new THREE.Color(0x0a1020);
+const _hemiNightColor = new THREE.Color(0x112244); // Brighter moonlight sky
+const _ambientDayColor = new THREE.Color(0xffffff);
+const _ambientNightColor = new THREE.Color(0x55b1df); // Silver/blue night fill
+const _hemiEditNightColor = new THREE.Color(0x4466aa);
 const _frustum = new THREE.Frustum();
 const _projMatrix = new THREE.Matrix4();
 
@@ -26,11 +29,10 @@ const _skyPhi = THREE.MathUtils.degToRad(75);
 const _skyTheta = THREE.MathUtils.degToRad(225);
 const _sunSkyDir = new THREE.Vector3().setFromSphericalCoords(1, _skyPhi, _skyTheta);
 
-const MAX_ACTIVE_LIGHTS = 12;
-const MAX_DIST_IN_VIEW = 120;
-const MAX_DIST_SURROUNDING = 120;
-const FULL_INTENSITY_DIST = 120;
-const BASE_INTENSITY = 10;
+const MAX_ACTIVE_LIGHTS = 12; // Moderate grouping
+const MAX_DIST_IN_VIEW = 80;
+const MAX_DIST_SURROUNDING = 20;
+const BASE_INTENSITY = 8;
 
 // ── Light metadata for worker-side point lights ───────────────────────────────
 interface PointLightEntry { light: THREE.PointLight; dist: number; index: number }
@@ -71,10 +73,10 @@ export class WorkerLightingManager {
 
     private _buildLights(): void {
         // Sun
-        this.sun = new THREE.DirectionalLight(0xffffff, 1.5);
+        this.sun = new THREE.DirectionalLight(0xffffff, 1.0);
         this.sun.name = 'sun';
         this.sun.castShadow = true;
-        this.sun.shadow.radius = 2;
+        this.sun.shadow.radius = 4; // Softer shadow edges
         this.sun.shadow.bias = -0.0003;
         this._configureSunShadow();
         this.scene.add(this.sun);
@@ -177,8 +179,8 @@ export class WorkerLightingManager {
         const isEdit = this.mode === 'EDIT';
         const isDay = this.lightingMode === 'day';
 
-        // Auto-exposure
-        renderer.toneMappingExposure = THREE.MathUtils.lerp(1.0, 0.4, t);
+        // Auto-exposure prevents high UI brightness clipping while preserving night vision
+        renderer.toneMappingExposure = THREE.MathUtils.lerp(1.1, 0.85, t);
 
         // Sky
         this.sky.visible = isDay;
@@ -186,10 +188,10 @@ export class WorkerLightingManager {
             this.scene.background = null;
         }
 
-        // Sun
-        const daySunIntensity = isRenderOrWalk ? 2.5 : (isPanorama ? 2.0 : (isEdit ? 0.8 : 1.5));
+        // Sun (Keys)
+        const daySunIntensity = isRenderOrWalk ? 1.0 : (isPanorama ? 1.0 : (isEdit ? 0.6 : 1.0));
         this.sun.intensity = daySunIntensity * (1 - t);
-        this.sun.color.set(0xfff1d6);
+        this.sun.color.set(isEdit ? 0xffffff : 0xfff1d6);
         this.sun.castShadow = isRenderOrWalk && t < 0.5;
         if (this.sun.intensity > 0.01) {
             this.sun.position.copy(camera.position).add(_sunOffset);
@@ -198,32 +200,40 @@ export class WorkerLightingManager {
         }
 
         // Moon
-        this.moon.intensity = (isRenderOrWalk || isPanorama) ? 0.2 * t : 0;
+        const nightMoonIntensity = isRenderOrWalk ? 0.8 : (isPanorama ? 0.8 : 0.5);
+        this.moon.intensity = nightMoonIntensity * t;
         this.moon.position.copy(camera.position).add(_moonOffset);
 
-        // Ambient
+        // Ambient (Base fill bounce)
         if (isEdit) {
-            this.ambient.intensity = 0.4;
-            this.ambient.color.set(0xffffff);
+            this.ambient.intensity = THREE.MathUtils.lerp(0.55, 0.35, t);
+            this.ambient.color.lerpColors(_ambientDayColor, _ambientNightColor, t);
         } else {
-            const dayAmbient = this.mode === 'RENDER' ? 0.15 : 0.25;
-            this.ambient.intensity = THREE.MathUtils.lerp(dayAmbient, 0.02, t);
-            this.ambient.color.set(0xddeeff);
+            const dayAmbient = 0.5;
+            this.ambient.intensity = THREE.MathUtils.lerp(dayAmbient, 0.25, t);
+            this.ambient.color.lerpColors(_ambientDayColor, _ambientNightColor, t);
         }
 
-        // Hemisphere
+        // Hemisphere (Vertical gradient GI bounce)
         if (isEdit) {
-            this.hemi.intensity = 0;
+            this.hemi.intensity = THREE.MathUtils.lerp(0.85, 0.45, t);
+            this.hemi.color.lerpColors(_ambientDayColor, _hemiEditNightColor, t);
+            this.hemi.groundColor.set(0x9b9b9b);
         } else {
-            const dayHemi = this.mode === 'RENDER' ? 0.15 : 0.25;
-            this.hemi.intensity = THREE.MathUtils.lerp(dayHemi, 0.03, t);
+            const dayHemi = 0.75;
+            this.hemi.intensity = THREE.MathUtils.lerp(dayHemi, 0.4, t);
             this.hemi.color.lerpColors(_hemiDayColor, _hemiNightColor, t);
+            this.hemi.groundColor.set(0x444455);
         }
 
         // Asset point lights
         const lights = this.assetLights;
         const numLights = lights.length;
-        if (numLights === 0 || t < 0.05) {
+
+        // Active exclusively forcefully at night (t > 0.05) to save GPU performance
+        const showPntLights = t > 0.05;
+
+        if (numLights === 0 || !showPntLights) {
             for (let i = 0; i < numLights; i++) lights[i].visible = false;
             return;
         }
@@ -251,18 +261,25 @@ export class WorkerLightingManager {
             }
         }
 
+        const globalScale = isRenderOrWalk ? THREE.MathUtils.lerp(0.5, 1.2, t) : t;
+
         for (let i = 0; i < numLights; i++) {
             const entry = cache[i];
             const light = lights[entry.index];
             const actualDist = entry.dist >= 1000 ? entry.dist - 1000 : entry.dist;
-            const isInView = entry.dist < 1000;
-            const maxDist = isInView ? MAX_DIST_IN_VIEW : MAX_DIST_SURROUNDING;
 
-            if (i < limit && actualDist < maxDist) {
+            // Only process closest `limit` lights within their active bounds
+            const isInView = entry.dist < 1000;
+            const maxAllowedDist = isInView ? MAX_DIST_IN_VIEW : MAX_DIST_SURROUNDING;
+
+            if (i < limit && actualDist < maxAllowedDist) {
                 light.visible = true;
-                const distRange = Math.max(0.1, maxDist - FULL_INTENSITY_DIST);
-                const distFactor = Math.max(0, Math.min(1, (actualDist - FULL_INTENSITY_DIST) / distRange));
-                light.intensity = BASE_INTENSITY * t * (1 - distFactor * distFactor);
+
+                // Natural quadratic falloff: bright up close, gracefully dim far away relative to bounds
+                const normalizedDist = actualDist / maxAllowedDist;
+                const decay = Math.max(0, 1 - Math.pow(normalizedDist, 1.5));
+
+                light.intensity = BASE_INTENSITY * globalScale * decay;
             } else {
                 light.visible = false;
             }
