@@ -2,12 +2,25 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
-export default defineConfig({
+// Modes:
+//   vite                          → development  (.env)
+//   vite --mode staging           → staging      (.env.staging)
+//   vite build --mode staging     → staging build
+//   vite build                    → production   (.env.production)
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   server: {
-    port: 4200,
+    // dev=4200, staging dev server=4201
+    port: mode === 'staging' ? 4201 : 4200,
   },
   worker: {
-    format: 'es'
-  }
-})
+    format: 'es',
+  },
+  build: {
+    // Source maps for staging (helps debug), none for production
+    sourcemap: mode === 'staging' ? true : false,
+    // Separate output dirs so staging and prod builds don't collide
+    outDir: mode === 'staging' ? 'dist-staging' : 'dist',
+    chunkSizeWarningLimit: 2000,
+  },
+}))

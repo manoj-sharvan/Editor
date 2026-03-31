@@ -96,7 +96,7 @@ api.interceptors.response.use(
             switch (error.response.status) {
                 case 401:
                     console.warn('Unauthorized access');
-                    useAuthStore.getState().logout();
+                    // useAuthStore.getState().logout();
                     break;
                 case 403:
                     console.warn('Forbidden access');

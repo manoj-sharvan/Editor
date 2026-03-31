@@ -116,7 +116,7 @@ export const wallEngine = {
             id: midId,
             x: (va.x + vb.x) / 2,
             y: (va.y + vb.y) / 2,
-            name: '',
+            name: 'vertex',
             type: 'vertex',
             visible: true,
             selected: false,

@@ -43,7 +43,6 @@ interface PointLightEntry { light: THREE.PointLight; dist: number; index: number
 
 export class WorkerLightingManager {
     private scene: THREE.Scene;
-    private renderer: THREE.WebGLRenderer;
 
     private sun!: THREE.DirectionalLight;
     private moon!: THREE.DirectionalLight;
@@ -64,13 +63,11 @@ export class WorkerLightingManager {
     private mode: InteractionMode3D = 'EDIT';
     private lightingMode: 'day' | 'night' = 'day';
     private theme: 'light' | 'dark' = 'light';
-    private quality: 'LOW' | 'HIGH' = 'HIGH';
     private shadowDistance = 25;
     private shadowMapSize = 1024;
 
-    constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
+    constructor(scene: THREE.Scene) {
         this.scene = scene;
-        this.renderer = renderer;
         this._buildLights();
     }
 
@@ -146,7 +143,6 @@ export class WorkerLightingManager {
             this.theme = p.theme;
         }
         if (p.quality !== undefined) {
-            this.quality = p.quality;
             this.shadowDistance = p.quality === 'HIGH' ? 25 : 15;
             this.shadowMapSize = p.quality === 'HIGH' ? 1024 : 512;
             this._configureSunShadow();

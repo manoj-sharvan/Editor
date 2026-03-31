@@ -27,7 +27,7 @@ const AuthGuard = ({ children }: { children: React.ReactNode }) => {
             try {
                 // Secondary check: token from URL query params. Primary: token in cookies.
                 const userToken = tokenQuery || useAuthStore.getState().accessToken;
-
+                
                 if (!userToken) {
                     setErrorMsg("Authentication required. No token provided.");
                     setAuthLoading(false);
