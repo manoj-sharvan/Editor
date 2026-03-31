@@ -2,7 +2,6 @@ import React, { useRef, useEffect } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { useSceneStore } from '../../store/sceneStore';
 import { Box, Typography, useTheme, Tooltip, IconButton, Button } from '@mui/material';
-import { styled } from '@mui/material/styles';
 import { v4 as uuid } from 'uuid';
 import {
     Undo2, Redo2, Save, Download, Upload,
@@ -25,76 +24,16 @@ const CommonIconButton = React.forwardRef<HTMLButtonElement, any>(({ sx, childre
 });
 CommonIconButton.displayName = 'CommonIconButton';
 
-// Toggle Switch
-const containerWidth = 120;
-const highlightWidth = 52;
-const buttonWidth = containerWidth / 2;
-const highlightOffset = (buttonWidth - highlightWidth) / 2;
 
-const ToggleContainer = styled(Box)(({ theme }) => ({
-    display: "flex",
-    position: "relative",
-    borderRadius: 18,
-    background: theme.palette.background.paper,
-    border: `1px solid ${theme.palette.divider}`,
-    width: containerWidth,
-    height: 36,
-    overflow: "hidden",
-}));
 
-const SlidingHighlight = styled(Box, { shouldForwardProp: (p) => p !== "highlightPosition" && p !== "color" })<{ highlightPosition: "left" | "right"; color: string; }>(({ highlightPosition }) => ({
-    position: "absolute",
-    top: 2,
-    left: highlightPosition === "left" ? highlightOffset : buttonWidth + highlightOffset,
-    width: highlightWidth,
-    height: 30,
-    background: "linear-gradient(92.37deg, #269F91 16%, #29B0A1 50%)",
-    borderRadius: 18,
-    transition: "left 0.28s cubic-bezier(0.4,0,0.2,1), background .18s",
-    zIndex: 1,
-}));
-
-const ToggleLabel = styled(Box)<{ selected: boolean }>(({ selected, theme }) => ({
-    flex: 1,
-    zIndex: 2,
-    cursor: "pointer",
-    userSelect: "none",
-    textAlign: "center",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    fontWeight: 500,
-    fontSize: 14,
-    color: selected ? "#fff" : theme.palette.text.primary,
-    transition: "color .22s",
-    borderRadius: 18,
-}));
-
-const CommonToggleSwitch: React.FC<{ value: string; onChange: (v: string) => void; labels: [string, string] }> = ({ value, onChange, labels }) => {
-    const theme = useTheme();
-    const leftSelected = value === labels[0];
-    return (
-        <ToggleContainer>
-            <SlidingHighlight highlightPosition={leftSelected ? "left" : "right"} color={theme.palette.primary.main} />
-            {[0, 1].map((idx) => (
-                <ToggleLabel key={labels[idx]} selected={value === labels[idx]} onClick={() => { if (value !== labels[idx]) onChange(labels[idx]); }}>
-                    {labels[idx]}
-                </ToggleLabel>
-            ))}
-        </ToggleContainer>
-    );
-};
 
 export const TopBar: React.FC = () => {
-    const { viewMode, setViewMode, theme: appThemeMode, toggleTheme, lightingMode, toggleLightingMode, editor2DMode, setEditor2DMode } = useUIStore();
+    const { viewMode, theme: appThemeMode, toggleTheme, lightingMode, toggleLightingMode, editor2DMode, setEditor2DMode } = useUIStore();
     const { project, undo, redo, importProject } = useSceneStore();
     const theme = useTheme();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
 
-    const handleModeChange = (val: string) => {
-        setViewMode(val.toLowerCase() as '2d' | '3d');
-    };
 
     // Reset to draw mode whenever user switches to 3D
     useEffect(() => {

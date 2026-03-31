@@ -3,7 +3,6 @@ import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import { areaEngine } from '../../../core/engine/areaEngine';
 import type { DomEventPayload, PatchFloorPayload, PatchUIPayload, DimensionEditRequestPayload, DrawingDimensionUpdatePayload, HoleDimensionEditRequestPayload } from '../worker/types';
-import EditorWorker from '../worker/editor.worker.ts?worker&inline';
 import { v4 as uuid } from 'uuid';
 import type { Layer } from '../../../core/models/Scene';
 import { DimensionEditOverlay } from '../components/DimensionEditOverlay';
@@ -136,7 +135,10 @@ export const Editor2D: React.FC = () => {
         canvasRef.current = canvas;
         containerRef.current.appendChild(canvas);
 
-        const worker = new EditorWorker();
+        const worker = new Worker(
+            new URL('../worker/editor.worker.ts', import.meta.url),
+            { type: 'module' }
+        );
         workerRef.current = worker;
 
         const containerW = Math.max(100, Math.floor(containerRef.current.clientWidth));

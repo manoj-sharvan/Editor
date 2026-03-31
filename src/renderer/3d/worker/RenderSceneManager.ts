@@ -17,6 +17,9 @@ import { workerAssetCache } from './WorkerAssetCache';
 import type {
     WireWall, WireItem, WireArea, WireEntityUpdate, WireHole,
 } from './protocol';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 
 // ── LOD thresholds (metres from camera) ──────────────────────────────────────
 // NEAR  (0 – LOD_PROXY_DIST):  full GLB + shadows
@@ -212,6 +215,16 @@ export class RenderSceneManager {
     // Shared materials (3: outer, inner, top/end)
     private wallMatsTransparent = [makeMaterial(true, 0.3), makeMaterial(true, 0.3), makeMaterial(true, 0.3)];
     private wallTransparency = false;
+
+    // ── Highlight state ───────────────────────────────────────────────────────
+    /** Per-face outline: key = `${wallId}:${faceGroup}` */
+    private _outlines = new Map<string, LineSegments2>();
+    /** Shared outline resolution (updated on resize) */
+    private _outlineRes = new THREE.Vector2(1280, 720);
+    private _hoverKey: string | null = null;
+    private _selectKey: string | null = null;
+    private _hoverHoleId: string | null = null;
+    private _selectHoleId: string | null = null;
 
     private sunLight: THREE.DirectionalLight | null = null;
 
@@ -747,23 +760,40 @@ export class RenderSceneManager {
         canvasLeft: number, canvasTop: number,
         canvasWidth: number, canvasHeight: number,
         camera: THREE.Camera,
-    ): { wallId: string | null; itemId: string | null; point: THREE.Vector3; faceNormal: THREE.Vector3 | null } {
+    ): { wallId: string | null; itemId: string | null; point: THREE.Vector3; faceNormal: THREE.Vector3 | null; faceGroup: number | null; holeId: string | null } {
         this._ndcVec.set(
             ((clientX - canvasLeft) / canvasWidth) * 2 - 1,
             -((clientY - canvasTop) / canvasHeight) * 2 + 1,
         );
         this._raycaster.setFromCamera(this._ndcVec, camera);
 
+        // ── Check hole GLBs first (they sit inside wall openings) ─────────────
+        const holeObjects: THREE.Object3D[] = [];
+        this.wallHoleModels.forEach(list => list.forEach(g => holeObjects.push(g)));
+        const holeHits = this._raycaster.intersectObjects(holeObjects, true);
+        if (holeHits.length > 0) {
+            // Walk up to find the named group (hole-<id>)
+            let obj: THREE.Object3D | null = holeHits[0].object;
+            while (obj && !obj.name.startsWith('hole-')) obj = obj.parent;
+            if (obj) {
+                const holeId = obj.name.replace('hole-', '');
+                return { wallId: null, itemId: null, point: holeHits[0].point, faceNormal: null, faceGroup: null, holeId };
+            }
+        }
+
         const wallMeshes: THREE.Mesh[] = [];
         this.walls.forEach(m => wallMeshes.push(m));
 
         const hits = this._raycaster.intersectObjects(wallMeshes, false);
-        if (hits.length === 0) return { wallId: null, itemId: null, point: new THREE.Vector3(), faceNormal: null };
+        if (hits.length === 0) return { wallId: null, itemId: null, point: new THREE.Vector3(), faceNormal: null, faceGroup: null, holeId: null };
 
         const hit = hits[0];
         const faceNormal = hit.face
             ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize()
             : null;
+
+        // Determine face group from material index: 0=outer, 1=inner, 2=top/end
+        const faceGroup: number | null = hit.face ? (hit.face.materialIndex < 2 ? hit.face.materialIndex : null) : null;
 
         // Find best wall by 3D proximity to hit point
         let bestWallId: string | null = null;
@@ -786,7 +816,7 @@ export class RenderSceneManager {
             if (normDist < bestDist) { bestDist = normDist; bestWallId = wallId; }
         });
 
-        return { wallId: bestWallId, itemId: null, point: hit.point, faceNormal };
+        return { wallId: bestWallId, itemId: null, point: hit.point, faceNormal, faceGroup, holeId: null };
     }
 
     // ── Get all chunk wall meshes (for external raycasting if needed) ─────────
@@ -795,9 +825,251 @@ export class RenderSceneManager {
         return [...this.walls.values()];
     }
 
+    // ── Hover / Select highlight system ──────────────────────────────────────
+
+    /**
+     * Update the screen resolution used by LineMaterial so line thickness
+     * stays consistent in CSS pixels regardless of canvas size.
+     * Call once on init and again on every canvas resize.
+     */
+    updateOutlineResolution(width: number, height: number): void {
+        this._outlineRes.set(width, height);
+        this._outlines.forEach(ls => {
+            (ls.material as LineMaterial).resolution.set(width, height);
+        });
+    }
+
+    /** Set (or clear) the hovered face. faceGroup: 0=outer, 1=inner, null=none. */
+    setHover(wallId: string | null, faceGroup: number | null, holeId: string | null): void {
+        // Clear old hover
+        if (this._hoverKey) {
+            const ol = this._outlines.get(this._hoverKey);
+            if (ol) ol.visible = false;
+            this._hoverKey = null;
+        }
+        if (this._hoverHoleId) {
+            this._applyHoleHighlight(this._hoverHoleId, false, false);
+            this._hoverHoleId = null;
+        }
+
+        if (holeId) {
+            this._hoverHoleId = holeId;
+            this._applyHoleHighlight(holeId, true, false);
+            return;
+        }
+
+        if (wallId === null || faceGroup === null) return;
+        // Don't show hover outline if this face is already selected
+        const selectKey = this._selectKey;
+        const key = `${wallId}:${faceGroup}`;
+        if (key === selectKey) return;
+
+        const ol = this._getOrBuildOutline(wallId, faceGroup, false);
+        if (ol) { ol.visible = true; this._hoverKey = key; }
+    }
+
+    /** Set (or clear) the selected face/hole. fullWall=true selects both faces. */
+    setSelected(wallId: string | null, faceGroup: number | null, holeId: string | null, fullWall: boolean): void {
+        // Clear old selection
+        if (this._selectKey) {
+            // might be compound key like `${wallId}:both`
+            const [wid] = this._selectKey.split(':');
+            [0, 1].forEach(fg => {
+                const ol = this._outlines.get(`${wid}:${fg}`);
+                if (ol) ol.visible = false;
+            });
+            this._selectKey = null;
+        }
+        if (this._selectHoleId) {
+            this._applyHoleHighlight(this._selectHoleId, false, true);
+            this._selectHoleId = null;
+        }
+
+        if (holeId) {
+            this._selectHoleId = holeId;
+            this._applyHoleHighlight(holeId, true, true);
+            return;
+        }
+
+        if (wallId === null) return;
+
+        if (fullWall) {
+            // Select both outer and inner faces
+            [0, 1].forEach(fg => {
+                const ol = this._getOrBuildOutline(wallId, fg, true);
+                if (ol) ol.visible = true;
+            });
+            this._selectKey = `${wallId}:both`;
+        } else if (faceGroup !== null) {
+            const ol = this._getOrBuildOutline(wallId, faceGroup, true);
+            if (ol) { ol.visible = true; this._selectKey = `${wallId}:${faceGroup}`; }
+        }
+
+        // Hide hover outline if it clashes
+        if (this._hoverKey) {
+            const ol = this._outlines.get(this._hoverKey);
+            if (ol) ol.visible = false;
+            this._hoverKey = null;
+        }
+    }
+
+    /** Clear ALL hover + selection highlights. */
+    clearAllHighlights(): void {
+        this.setHover(null, null, null);
+        this.setSelected(null, null, null, false);
+    }
+
+    // ── Private: outline builder ──────────────────────────────────────────────
+
+    private _getOrBuildOutline(wallId: string, faceGroup: number, isSelect: boolean): LineSegments2 | null {
+        const key = `${wallId}:${faceGroup}`;
+        if (this._outlines.has(key)) {
+            const existing = this._outlines.get(key)!;
+            // Swap material color (hover vs select)
+            const mat = existing.material as LineMaterial;
+            mat.color.set(isSelect ? 0x00cc44 : 0x6dff6d);
+            return existing;
+        }
+
+        const mesh = this.walls.get(wallId);
+        if (!mesh) return null;
+        const geo = mesh.geometry as THREE.BufferGeometry;
+
+        // Collect triangles in this face group
+        const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+        const idx = geo.getIndex();
+        if (!pos || !idx) return null;
+
+        // Build edge segments from the face group's triangles
+        const OFFSET = 0.003; // 3mm push-out to avoid Z-fighting
+        const faceNormalMap = new Map<string, THREE.Vector3>(); // vertex key → accumulated normal
+        const edgeMap = new Map<string, { count: number; coords: number[] }>();
+        const edges: number[] = [];
+
+        const groups = geo.groups.filter(g => g.materialIndex === faceGroup);
+        const tempV = new THREE.Vector3();
+        const tempN = new THREE.Vector3();
+        
+        const hashPtRound = (x: number, y: number, z: number) => `${Math.round(x*1000)},${Math.round(y*1000)},${Math.round(z*1000)}`;
+        const hashPtKey = (x: number, y: number, z: number) => `${x.toFixed(4)},${y.toFixed(4)},${z.toFixed(4)}`;
+
+        for (const grp of groups) {
+            for (let i = grp.start; i < grp.start + grp.count; i += 3) {
+                const ia = idx.getX(i), ib = idx.getX(i + 1), ic = idx.getX(i + 2);
+
+                const ax = pos.getX(ia), ay = pos.getY(ia), az = pos.getZ(ia);
+                const bx = pos.getX(ib), by = pos.getY(ib), bz = pos.getZ(ib);
+                const cx = pos.getX(ic), cy = pos.getY(ic), cz = pos.getZ(ic);
+
+                // Face normal
+                const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+                const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+                const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+                const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+
+                const tri = [ia, ib, ic];
+                for (let vi = 0; vi < 3; vi++) {
+                    const vidx = tri[vi];
+                    const px = pos.getX(vidx), py = pos.getY(vidx), pz = pos.getZ(vidx);
+                    const vkey = hashPtKey(px, py, pz);
+                    if (!faceNormalMap.has(vkey)) faceNormalMap.set(vkey, new THREE.Vector3());
+                    faceNormalMap.get(vkey)!.add(tempN.set(nx / len, ny / len, nz / len));
+                }
+
+                // Track edges to find boundary lines (edges owned by exactly 1 triangle)
+                for (let e = 0; e < 3; e++) {
+                    const vi0 = tri[e], vi1 = tri[(e + 1) % 3];
+                    const x0 = pos.getX(vi0), y0 = pos.getY(vi0), z0 = pos.getZ(vi0);
+                    const x1 = pos.getX(vi1), y1 = pos.getY(vi1), z1 = pos.getZ(vi1);
+                    
+                    const h0 = hashPtRound(x0, y0, z0);
+                    const h1 = hashPtRound(x1, y1, z1);
+                    const ekey = h0 < h1 ? `${h0}|${h1}` : `${h1}|${h0}`;
+                    
+                    if (!edgeMap.has(ekey)) {
+                        edgeMap.set(ekey, { count: 1, coords: [x0, y0, z0, x1, y1, z1] });
+                    } else {
+                        edgeMap.get(ekey)!.count++;
+                    }
+                }
+            }
+        }
+
+        // Only emit boundary edges (count === 1)
+        for (const [_, edge] of edgeMap) {
+            if (edge.count === 1) {
+                edges.push(...edge.coords);
+            }
+        }
+
+        if (edges.length === 0) return null;
+
+        // Push each vertex out along its accumulated vertex normal
+        for (let i = 0; i < edges.length; i += 3) {
+            const px = edges[i], py = edges[i + 1], pz = edges[i + 2];
+            const vkey = hashPtKey(px, py, pz);
+            const n = faceNormalMap.get(vkey);
+            if (n) {
+                tempV.copy(n).normalize();
+                edges[i] += tempV.x * OFFSET;
+                edges[i + 1] += tempV.y * OFFSET;
+                edges[i + 2] += tempV.z * OFFSET;
+            }
+        }
+
+        const lGeo = new LineSegmentsGeometry();
+        lGeo.setPositions(edges);
+
+        const mat = new LineMaterial({
+            color: isSelect ? 0x00cc44 : 0x6dff6d,
+            linewidth: 3,
+            worldUnits: false,
+        });
+        mat.resolution.copy(this._outlineRes);
+
+        const ls = new LineSegments2(lGeo, mat);
+        ls.visible = false;
+        ls.name = `outline-${key}`;
+        ls.frustumCulled = false;
+        this.scene.add(ls);
+        this._outlines.set(key, ls);
+        return ls;
+    }
+
+    /** Apply / remove emissive tint on a hole GLB to highlight it. */
+    private _applyHoleHighlight(holeId: string, on: boolean, isSelect: boolean): void {
+        this.wallHoleModels.forEach(list => {
+            for (const group of list) {
+                if (group.name !== `hole-${holeId}`) continue;
+                group.traverse(child => {
+                    const m = child as THREE.Mesh;
+                    if (!m.isMesh) return;
+                    const mats = Array.isArray(m.material) ? m.material : [m.material];
+                    (mats as THREE.MeshStandardMaterial[]).forEach(mat => {
+                        if (!mat || !('emissive' in mat)) return;
+                        if (on) {
+                            mat.emissive.setHex(isSelect ? 0x00aa33 : 0x44cc44);
+                            mat.emissiveIntensity = isSelect ? 0.5 : 0.3;
+                        } else {
+                            mat.emissive.setHex(0x000000);
+                            mat.emissiveIntensity = 0;
+                        }
+                    });
+                });
+            }
+        });
+    }
+
     // ── Dispose ───────────────────────────────────────────────────────────────
 
     dispose(): void {
+        // Outlines
+        this._outlines.forEach(ls => {
+            this.scene.remove(ls);
+            ls.geometry.dispose();
+            (ls.material as LineMaterial).dispose();
+        });
+        this._outlines.clear();
         this.walls.forEach(m => { this.scene.remove(m); m.geometry.dispose(); });
         this.wallHoleModels.forEach((list) => list.forEach(obj => { this.scene.remove(obj); this._disposeObject(obj); }));
         this.items.forEach(lod => { this.scene.remove(lod); lod.levels.forEach(({ object }) => this._disposeObject(object)); });

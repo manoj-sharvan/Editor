@@ -60,6 +60,19 @@ const walkState = {
 // Hover throttle
 let lastHoverMs = 0;
 
+// Worker-local visual highlight tracking (source of truth for 3D glow)
+const hoverHL = {
+    wallId: null as string | null,
+    face:   null as number | null,
+    holeId: null as string | null,
+};
+const selectHL = {
+    wallId: null as string | null,
+    face:   null as number | null,   // null = full wall
+    holeId: null as string | null,
+    full:   false,
+};
+
 // Canvas rect (updated on resize from main thread)
 let canvasRect = { left: 0, top: 0, width: 1, height: 1 };
 
@@ -108,8 +121,9 @@ function handleInit(payload: InitPayload): void {
     camera.lookAt(0, 0, 0);
 
     sceneManager = new RenderSceneManager();
-    lightingManager = new WorkerLightingManager(sceneManager.scene, renderer);
+    lightingManager = new WorkerLightingManager(sceneManager.scene);
     sceneManager.setSunLight(lightingManager.getSunLight());
+    sceneManager.updateOutlineResolution(size.width, size.height);
 
     // Background color (Light Gray)
     sceneManager.scene.background = new THREE.Color('#f0f0f0');
@@ -230,6 +244,13 @@ function handleCameraUpdate(payload: CameraUpdatePayload): void {
             camera.fov = payload.fov ?? 50;
             camera.updateProjectionMatrix();
         }
+        // Outlines are EDIT-only — clear all highlights when leaving EDIT mode
+        if (payload.mode !== 'EDIT' && sceneManager) {
+            hoverHL.wallId = null; hoverHL.face = null; hoverHL.holeId = null;
+            selectHL.wallId = null; selectHL.face = null; selectHL.full = false; selectHL.holeId = null;
+            sceneManager.setHover(null, null, null);
+            sceneManager.setSelected(null, null, null, false);
+        }
     }
     if (orbitState.mode !== 'WALK') {
         // Recompute spherical from new position/target
@@ -257,6 +278,7 @@ function handleRenderControl(payload: RenderControlPayload): void {
         camera.updateProjectionMatrix();
         canvasRect.width = width;
         canvasRect.height = height;
+        sceneManager?.updateOutlineResolution(width, height);
     } else if (payload.action === 'stop') {
         running = false;
         // loopRunning will be cleared on the next _loop call that sees running=false
@@ -349,11 +371,20 @@ function handleInput(payload: InputEventPayload): void {
                 walkState.lastX = x; walkState.lastY = y;
 
             } else if (mode === 'EDIT' && btns === 0) {
-                // Hover raycast — throttled (only when no button held)
+                // Hover raycast — throttled to 50 ms, only when no button held
                 const now = performance.now();
                 if (now - lastHoverMs > 50) {
                     lastHoverMs = now;
-                    sceneManager?.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, camera!);
+                    const hit = sceneManager?.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, camera!);
+                    if (hit !== undefined) {
+                        const hw = hit.wallId, hf = hit.faceGroup, hh = hit.holeId;
+                        if (hw !== hoverHL.wallId || hf !== hoverHL.face || hh !== hoverHL.holeId) {
+                            hoverHL.wallId = hw;
+                            hoverHL.face   = hf;
+                            hoverHL.holeId = hh;
+                            sceneManager!.setHover(hw, hf, hh);
+                        }
+                    }
                 }
             }
             break;
@@ -371,8 +402,34 @@ function handleInput(payload: InputEventPayload): void {
             if (mode === 'EDIT') {
                 const x = payload.x ?? 0, y = payload.y ?? 0;
                 const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, camera!);
+                const ctrlKey = payload.ctrlKey ?? false;
 
-                // Project hit to screen
+                if (hit.wallId) {
+                    // face click  → highlight that face
+                    // Ctrl+click  → highlight whole wall
+                    const fullWall  = ctrlKey;
+                    const faceGroup = fullWall ? null : (hit.faceGroup !== null && hit.faceGroup < 2 ? hit.faceGroup : null);
+                    selectHL.wallId = hit.wallId;
+                    selectHL.face   = faceGroup;
+                    selectHL.full   = fullWall;
+                    selectHL.holeId = null;
+                    sceneManager!.setSelected(hit.wallId, faceGroup, null, fullWall);
+                } else if (hit.holeId) {
+                    selectHL.holeId = hit.holeId;
+                    selectHL.wallId = null;
+                    selectHL.face   = null;
+                    selectHL.full   = false;
+                    sceneManager!.setSelected(null, null, hit.holeId, false);
+                } else {
+                    // Clicked empty space — clear selection
+                    selectHL.wallId = null;
+                    selectHL.face   = null;
+                    selectHL.full   = false;
+                    selectHL.holeId = null;
+                    sceneManager!.setSelected(null, null, null, false);
+                }
+
+                // Project hit point to screen for tooltip
                 let screenX = x, screenY = y;
                 if (hit.wallId && hit.point) {
                     const proj = hit.point.clone().project(camera!);
@@ -390,7 +447,7 @@ function handleInput(payload: InputEventPayload): void {
                             ? [hit.faceNormal.x, hit.faceNormal.y, hit.faceNormal.z]
                             : null,
                         screenX, screenY,
-                        ctrlKey: payload.ctrlKey ?? false,
+                        ctrlKey,
                         isClick: true,
                         wallFaceCenter: hit.wallId ? [screenX, screenY] : undefined,
                     },
