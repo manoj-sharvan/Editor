@@ -140,7 +140,6 @@ export function runCollinearMerge(layer: Layer, targetVertIds?: string[]): void 
                     color: w1.properties.color,
                     roughness: 0.8,
                     metalness: 0,
-                    map: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
                 };
                 layer.lines[mid] = {
                     id: mid,
@@ -301,7 +300,6 @@ export function addWallWithIntersections(
                 color: opts.color,
                 roughness: 0.8,
                 metalness: 0,
-                map: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
             };
             layer.lines[wid] = {
                 id: wid,

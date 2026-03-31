@@ -552,6 +552,13 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 });
                 Object.values(layer.items).forEach(i => {
                     i.x *= scale; i.y *= scale;
+
+                    // Legacy projects stored rotation in degrees. 
+                    // The new editor uses radians. Convert degrees -> radians.
+                    if (typeof i.rotation === 'number') {
+                        i.rotation = (i.rotation * Math.PI) / 180;
+                    }
+
                     if (i.properties) {
                         if (i.properties.width) i.properties.width.length *= scale;
                         if (i.properties.depth) i.properties.depth.length *= scale;
@@ -560,7 +567,25 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                     }
                 });
                 Object.values(layer.holes).forEach(h => {
-                    h.offset *= scale;
+                    // If the project is from an older version, hole.offset might be a 0..1 ratio 
+                    // instead of an absolute length in cm. If it's a ratio, multiply by wallLen (mm).
+                    // If it's in cm, just multiply by 10.
+                    // We detect ratio if h.offset <= 1.0.
+                    if (h.offset <= 1.0) {
+                        const wall = layer.lines[h.line];
+                        if (wall) {
+                            const v0 = layer.vertices[wall.vertices[0]];
+                            const v1 = layer.vertices[wall.vertices[1]];
+                            if (v0 && v1) {
+                                const wallLen = Math.sqrt((v1.x - v0.x) ** 2 + (v1.y - v0.y) ** 2);
+                                h.offset *= wallLen;
+                            }
+                        }
+                    } else {
+                        // It was already an absolute coordinate in cm
+                        h.offset *= scale;
+                    }
+
                     if (h.properties) {
                         if (h.properties.width) h.properties.width.length *= scale;
                         if (h.properties.height) h.properties.height.length *= scale;

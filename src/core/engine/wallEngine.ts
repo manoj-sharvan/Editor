@@ -14,7 +14,7 @@ export const wallEngine = {
         const alignment = opts.properties?.alignment ?? 'center';
         const bearingType = opts.properties?.bearingType ?? false;
 
-        const defaultMat = { code: 'DEFAULT', color, roughness: 0.8, metalness: 0, map: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" };
+        const defaultMat = { code: 'DEFAULT', color, roughness: 0.8, metalness: 0, };
 
         layer.lines[id] = {
             id,

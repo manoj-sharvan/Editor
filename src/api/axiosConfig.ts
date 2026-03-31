@@ -1,7 +1,6 @@
 import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios';
+import { useAuthStore } from '../store/authStore';
 
-
-const localToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJodHRwOi8vc2NoZW1hcy54bWxzb2FwLm9yZy93cy8yMDA1LzA1L2lkZW50aXR5L2NsYWltcy9uYW1lIjoiSmlubyB4IiwiaHR0cDovL3NjaGVtYXMueG1sc29hcC5vcmcvd3MvMjAwNS8wNS9pZGVudGl0eS9jbGFpbXMvZW1haWxhZGRyZXNzIjoiYXJhMTEwNWRoYW5hQGdtYWlsLmNvbSIsImh0dHA6Ly9zY2hlbWFzLm1pY3Jvc29mdC5jb20vd3MvMjAwOC8wNi9pZGVudGl0eS9jbGFpbXMvcm9sZSI6IlVzZXIiLCJqdGkiOiI3MGI1OTRhMC0wM2JmLTRlNWMtYmUwZS01OGI4YTdhNjkxNTYiLCJpYXQiOjE3NzQ1MTg0NDgsIm5iZiI6MTc3NDUxODQ0OCwiZXhwIjoxNzc0NTIyMDQ4LCJpc3MiOiJodHRwczovLzIxNi40OC4xODIuMjQ6NDA1MSIsImF1ZCI6Imh0dHBzOi8vMjE2LjQ4LjE4Mi4yNDo0MDUyIn0.IPqm6WRtBOPPb39pdWw7S4OtvprQ_gbTVA_gUQM9QWY";
 
 // Create an Axios instance with base configuration
 const api: AxiosInstance = axios.create({
@@ -15,9 +14,8 @@ const api: AxiosInstance = axios.create({
 // Request Interceptor: Attach tokens and log requests if necessary
 api.interceptors.request.use(
     (config: InternalAxiosRequestConfig) => {
-        // e.g. Retrieve token from local storage or Zustand store securely
-        const token = localStorage.getItem('authToken') || localToken;
-
+        const token = useAuthStore.getState().accessToken;
+        
         if (token && config.headers) {
             config.headers.Authorization = `Bearer ${token}`;
         }
@@ -30,23 +28,75 @@ api.interceptors.request.use(
     }
 );
 
+let isRefreshing = false;
+let failedQueue: Array<{ resolve: (value?: any) => void; reject: (reason?: any) => void }> = [];
+
+const processQueue = (error: any, token: string | null = null) => {
+    failedQueue.forEach((prom) => {
+        if (error) {
+            prom.reject(error);
+        } else {
+            prom.resolve(token);
+        }
+    });
+
+    failedQueue = [];
+};
+
 // Response Interceptor: Centralized error handling and flattening response data
 api.interceptors.response.use(
     (response: AxiosResponse) => {
         // Directly return the data payload instead of the full Axios response object
         return response.data;
     },
-    (error: AxiosError) => {
+    async (error: AxiosError) => {
+        const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
-        // Handle server-side errors
+        if (error.response?.status === 409 && originalRequest && !originalRequest._retry) {
+            if (isRefreshing) {
+                return new Promise(function (resolve, reject) {
+                    failedQueue.push({ resolve, reject });
+                })
+                    .then((token) => {
+                        originalRequest.headers.Authorization = `Bearer ${token}`;
+                        return api(originalRequest);
+                    })
+                    .catch((err) => Promise.reject(err));
+            }
+
+            originalRequest._retry = true;
+            isRefreshing = true;
+
+            try {
+                const { refreshToken } = useAuthStore.getState();
+                if (!refreshToken) throw new Error('No refresh token available');
+
+                const response = await axios.post(`${api.defaults.baseURL}/auth/refresh-token`, { refreshToken });
+                const newAccessToken = response.data.accessToken;
+                const newRefreshToken = response.data.refreshToken || refreshToken;
+
+                useAuthStore.getState().setTokens(newAccessToken, newRefreshToken);
+                api.defaults.headers.common['Authorization'] = `Bearer ${newAccessToken}`;
+                originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+
+                processQueue(null, newAccessToken);
+                return api(originalRequest);
+            } catch (err) {
+                processQueue(err, null);
+                // useAuthStore.getState().logout();
+                return Promise.reject(err);
+            } finally {
+                isRefreshing = false;
+            }
+        }
+
+        // Global status code handlers
         if (error.response) {
             console.error(`API Error [${error.response.status}]:`, error.response.data);
-
-            // Global status code handlers
             switch (error.response.status) {
                 case 401:
-                    console.warn('Unauthorized access - Attempting to refresh token or redirect');
-                    // e.g. useUIStore.getState().logout() or similar action
+                    console.warn('Unauthorized access');
+                    useAuthStore.getState().logout();
                     break;
                 case 403:
                     console.warn('Forbidden access');
@@ -57,16 +107,10 @@ api.interceptors.response.use(
                 case 500:
                     console.error('Internal Server Error. Please contact support.');
                     break;
-                default:
-                    console.error('An unexpected API error occurred.');
             }
-        }
-        // Handle network errors (no response received)
-        else if (error.request) {
+        } else if (error.request) {
             console.error('API Network Error: No response received from server', error.request);
-        }
-        // Handle setup errors
-        else {
+        } else {
             console.error('API Setup Error:', error.message);
         }
 

@@ -12,9 +12,11 @@ interface CameraState {
 }
 
 export const useCameraStore = create<CameraState>((set) => ({
-    position: [0, 5000, 5000],
+    // metres — matches the render worker's hardcoded initial camera position.
+    // StatusBar and CameraOverlay2D multiply by 1000 when displaying as mm.
+    position: [7, 5, 7],
     target: [0, 0, 0],
-    fov: 60,
+    fov: 50,
     rotationY: 0,
     isTracking: false,
     setCameraState: (position: [number, number, number], target: [number, number, number], fov?: number, rotationY?: number) => set(() => ({ 

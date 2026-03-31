@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useMemo } from 'react';
+﻿import React, { useRef, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { v4 as uuid } from 'uuid';
 import { useSceneStore } from '../../../store/sceneStore';
@@ -14,7 +14,7 @@ import {
 } from '../worker/SceneManager3D';
 import type { WallBuildParams } from '../worker/geometry.worker';
 
-// ─── helpers ──────────────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ helpers ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 function getWallFootprint(wall: any, vertices: any, join: any): number[] | null {
     const va = vertices[wall.vertices[0]], vb = vertices[wall.vertices[1]];
@@ -38,10 +38,10 @@ function getWallFootprint(wall: any, vertices: any, join: any): number[] | null 
     return [sc.left.x, sc.left.y, ec.left.x, ec.left.y, ec.right.x, ec.right.y, sc.right.x, sc.right.y];
 }
 
-// ─── component ────────────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ component ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
-    // ── Granular selectors — same as before ──────────────────────────────────
+    // ΓöÇΓöÇ Granular selectors ΓÇö same as before ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     const wall = useSceneStore(
         useShallow((s): import('../../../core/models/Scene').Line | null => s.activeLayer.lines[wallId] ?? null)
     );
@@ -75,11 +75,11 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
     const setPreviewHole  = useUIStore((s) => s.setPreviewHole);
     const setPreviewItem  = useUIStore((s) => s.setPreviewItem);
 
-    // ── Persistent Three.js geometry (lives for the lifetime of this component) ─
+    // ΓöÇΓöÇ Persistent Three.js geometry (lives for the lifetime of this component) ΓöÇ
     const geoRef  = useRef<THREE.BufferGeometry>(new THREE.BufferGeometry());
     const meshRef = useRef<THREE.Mesh>(null);
 
-    // ── Materials — shared via cache, no per-wall clones ─────────────────────
+    // ΓöÇΓöÇ Materials ΓÇö shared via cache, no per-wall clones ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     const materialArray = useMemo<THREE.Material[]>(() => {
         const mk = (src: any): THREE.MeshStandardMaterial => {
             const m = getLineMaterial(src).clone();
@@ -88,7 +88,7 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
             else                  { m.transparent = false; m.opacity = 1.0; m.depthWrite = true; }
             return m;
         };
-        const defaultMat = { code: 'DEFAULT', color: wall?.properties.color ?? '#b0bec5', roughness: 0.8, metalness: 0, map: 'textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg' };
+        const defaultMat = { code: 'DEFAULT', color: wall?.properties.color ?? '#ffffff', roughness: 0.8, metalness: 0, };
         return [
             mk(wall?.outer_properties?.material || defaultMat),
             mk(wall?.inner_properties?.material || defaultMat),
@@ -104,7 +104,7 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
         return [tinted, materialArray[1], materialArray[2]];
     }, [isSelected, materialArray]);
 
-    // ── Worker-driven geometry update ─────────────────────────────────────────
+    // ΓöÇΓöÇ Worker-driven geometry update ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     useEffect(() => {
         if (!wall || !connectedVertices.v0 || !connectedVertices.v1) return;
 
@@ -141,14 +141,14 @@ export const Wall3D = React.memo<{ wallId: string }>(({ wallId }) => {
         return () => { cancelled = true; };
     }, [wall, connectedVertices, wallJoin, wallHoles, wallId, vIds]);
 
-    // ── Dispose on unmount ────────────────────────────────────────────────────
+    // ΓöÇΓöÇ Dispose on unmount ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     useEffect(() => {
         return () => {
             geoRef.current.dispose();
         };
     }, []);
 
-    // ── Hole GLB elements ─────────────────────────────────────────────────────
+    // ΓöÇΓöÇ Hole GLB elements ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     const holeElements = useMemo(() => {
         if (!wallHoles.length) return null;
         const pts = getWallFootprint(

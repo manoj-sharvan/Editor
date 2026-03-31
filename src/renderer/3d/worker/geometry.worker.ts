@@ -308,16 +308,19 @@ function buildAreaGeometry(perimeter: number[], thicknessMm: number): GeoBuffers
     const uvArr:  number[] = [];
     const idx:    number[] = [];
 
-    // ── Top face (y = thick) ──────────────────────────────────────────────────
     let vi = 0;
-    const topStart = 0;
-    for (let i = 0; i < n; i++) {
-        verts.push(xs[i], thick, zs[i]);
-        norms.push(0, 1, 0);
-        uvArr.push(xs[i], zs[i]);
+
+    // ── Top face (y = thick) ──────────────────────────────────────────────────
+    if (thick > EPS) {
+        const topStart = vi;
+        for (let i = 0; i < n; i++) {
+            verts.push(xs[i], thick, zs[i]);
+            norms.push(0, 1, 0);
+            uvArr.push(xs[i], zs[i]);
+        }
+        for (const t of triIdx) idx.push(topStart + t);
+        vi += n;
     }
-    for (const t of triIdx) idx.push(topStart + t);
-    vi += n;
 
     // ── Bottom face (y = 0) ───────────────────────────────────────────────────
     if (thick > EPS) {
@@ -327,13 +330,14 @@ function buildAreaGeometry(perimeter: number[], thicknessMm: number): GeoBuffers
             norms.push(0, -1, 0);
             uvArr.push(xs[i], zs[i]);
         }
-        // Wind opposite
         for (let i = 0; i < triIdx.length; i += 3) {
             idx.push(botStart + triIdx[i], botStart + triIdx[i + 2], botStart + triIdx[i + 1]);
         }
         vi += n;
+    }
 
-        // ── Side walls ────────────────────────────────────────────────────────
+    // ── Side walls ────────────────────────────────────────────────────────
+    if (thick > EPS) {
         for (let i = 0; i < n; i++) {
             const j = (i + 1) % n;
             const x0 = xs[i], z0 = zs[i];

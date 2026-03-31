@@ -1,11 +1,11 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
+﻿import React, { useEffect, useState, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useUIStore } from '../../../store/uiStore';
 import { resourceCache } from '../../../core/scene/ResourceCache';
 import type { Hole } from '../../../core/models/Hole';
 
-// ⚡ Module-level cache for zero-GC culling math
+// ΓÜí Module-level cache for zero-GC culling math
 const _projScreenMatrix = new THREE.Matrix4();
 const _frustum = new THREE.Frustum();
 const _sphere = new THREE.Sphere();
@@ -98,23 +98,21 @@ export const HoleGLB3D: React.FC<HoleGLB3DProps> = ({ hole, x, z, rotation }) =>
             const scaleY = size.y > 0 ? h / size.y : 1;
             const scaleZ = size.z > 0 ? d / size.z : 1;
 
-            // Apply flipX/flipZ by negating scale on the appropriate axis
-            const fx = hole.flipX ? -1 : 1;
-            const fz = hole.flipZ ? -1 : 1;
-
-            model.scale.set(scaleX * fx, scaleY, scaleZ * fz);
+            // Keep the exact same center alignment for X, Y, and Z
+            // Multiply the offsets by the scale to compensate for the geometric expansion
+            model.scale.set(scaleX, scaleY, scaleZ);
 
             // To center perfectly:
             // Shift the geometry against its new geometrically expanded boundaries
-            model.position.set(-origin.x * scaleX * fx, -origin.y * scaleY, -origin.z * scaleZ * fz);
+            model.position.set(-origin.x * scaleX, -origin.y * scaleY, -origin.z * scaleZ);
 
             model.updateMatrixWorld(true);
         }
 
         return model;
-    }, [model, w, h, d, hole.flipX, hole.flipZ]);
+    }, [model, w, h, d]);
 
-    // ⚡ Fast Frustum & Distance Culling (LOD pseudo-optimization)
+    // ΓÜí Fast Frustum & Distance Culling (LOD pseudo-optimization)
     useFrame(() => {
         if (!groupRef.current) return;
         const cullingDist = interactionMode3D === 'WALK' ? 60 : 120;

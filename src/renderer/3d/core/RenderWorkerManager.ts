@@ -1,0 +1,188 @@
+/**
+ * RenderWorkerManager.ts
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Main-thread singleton that owns the render.worker.ts instance.
+ *
+ * ## React StrictMode safety
+ * StrictMode intentionally runs: mount → cleanup → mount in dev mode.
+ * This means dispose() is called and then init() is called again with the
+ * SAME canvas element — but transferControlToOffscreen() is one-shot and
+ * cannot be called twice on the same element.
+ *
+ * Solution: deferred dispose with a 200ms grace period.
+ *   • dispose() schedules termination after 200ms.
+ *   • If init() is called within those 200ms (StrictMode remount), the
+ *     termination is cancelled and the existing worker is reused.
+ *   • If genuinely a new canvas is provided, a fresh worker is spawned.
+ *
+ * Usage:
+ *   RenderWorkerManager.init(canvasElement)
+ *   RenderWorkerManager.send('SCENE_UPDATE', { adds: [...] })
+ *   const unsub = RenderWorkerManager.onMessage('CAMERA_SYNC', handler)
+ *   RenderWorkerManager.dispose()
+ */
+
+import type { WorkerInMessage, WorkerOutMessage } from '../worker/protocol';
+
+type MessageHandler = (payload: any) => void;
+
+class _RenderWorkerManager {
+    private worker: Worker | null = null;
+    private handlers = new Map<string, MessageHandler[]>();
+
+    /**
+     * Canvases that have been transferred — transferControlToOffscreen() is
+     * irreversible so we must never call it twice on the same element.
+     */
+    private _transferred = new WeakSet<HTMLCanvasElement>();
+
+    /**
+     * Deferred dispose timer. If init() is called before this fires (StrictMode
+     * remount detection), we cancel the termination and reuse the worker.
+     */
+    private _disposeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    // ── Init ──────────────────────────────────────────────────────────────────
+
+    init(
+        canvas: HTMLCanvasElement,
+        dpr: number,
+        antialias: boolean,
+        initialSize?: { width: number; height: number },
+    ): void {
+        // ── Cancel any pending deferred dispose ──────────────────────────────
+        if (this._disposeTimer !== null) {
+            clearTimeout(this._disposeTimer);
+            this._disposeTimer = null;
+            console.log('[RenderWorkerManager] Deferred dispose cancelled (StrictMode remount).');
+        }
+
+        // ── Canvas already transferred ───────────────────────────────────────
+        if (this._transferred.has(canvas)) {
+            if (this.worker) {
+                // StrictMode remount: worker is still alive (dispose was cancelled).
+                // Reconnect the message handler in case it was cleared, then return.
+                this.worker.onmessage = (e: MessageEvent<WorkerOutMessage>) => {
+                    this._dispatch(e.data.type, (e.data as any).payload);
+                };
+                console.log('[RenderWorkerManager] StrictMode remount — reusing existing worker.');
+                return;
+            }
+            // Worker was genuinely terminated between mounts (e.g. route change).
+            // We can't re-transfer the canvas; must create a fresh canvas element.
+            console.error(
+                '[RenderWorkerManager] Cannot re-init: canvas already transferred and worker terminated. ' +
+                'Ensure the <canvas> element is unmounted and a fresh one is created.',
+            );
+            return;
+        }
+
+        // ── Dispose any previously running worker cleanly ────────────────────
+        if (this.worker) {
+            console.warn('[RenderWorkerManager] Disposing previous worker before re-init.');
+            this._terminateWorker();
+        }
+
+        // ── Spawn fresh worker ───────────────────────────────────────────────
+        this.worker = new Worker(
+            new URL('../worker/render.worker.ts', import.meta.url),
+            { type: 'module' },
+        );
+
+        this.worker.onmessage = (e: MessageEvent<WorkerOutMessage>) => {
+            this._dispatch(e.data.type, (e.data as any).payload);
+        };
+
+        this.worker.onerror = (e) => {
+            console.error('[RenderWorkerManager] Worker error:', e.message);
+        };
+
+        // Mark BEFORE calling so any synchronous re-entry is blocked.
+        this._transferred.add(canvas);
+        const offscreen = canvas.transferControlToOffscreen();
+
+        const w = initialSize?.width  ?? (canvas.offsetWidth  || canvas.clientWidth  || 800);
+        const h = initialSize?.height ?? (canvas.offsetHeight || canvas.clientHeight || 600);
+
+        const msg: WorkerInMessage = {
+            type: 'INIT',
+            payload: { canvas: offscreen, dpr, antialias, size: { width: w, height: h } },
+        };
+
+        this.worker.postMessage(msg, [offscreen]);
+        console.log(`[RenderWorkerManager] Worker spawned. Canvas: ${w}×${h} @ ${dpr}dpr`);
+    }
+
+    // ── Send ──────────────────────────────────────────────────────────────────
+
+    send<T = unknown>(type: WorkerInMessage['type'], payload: T): void {
+        if (!this.worker) return;
+        this.worker.postMessage({ type, payload });
+    }
+
+    /** Send with transferable buffers (e.g. geometry typed arrays) */
+    sendTransferable<T = unknown>(type: WorkerInMessage['type'], payload: T, transfer: Transferable[]): void {
+        if (!this.worker) return;
+        this.worker.postMessage({ type, payload }, transfer);
+    }
+
+    // ── Subscribe ─────────────────────────────────────────────────────────────
+
+    onMessage(type: WorkerOutMessage['type'], handler: MessageHandler): () => void {
+        if (!this.handlers.has(type)) this.handlers.set(type, []);
+        this.handlers.get(type)!.push(handler);
+        return () => {
+            const arr = this.handlers.get(type);
+            if (arr) {
+                const idx = arr.indexOf(handler);
+                if (idx >= 0) arr.splice(idx, 1);
+            }
+        };
+    }
+
+    // ── Resize ────────────────────────────────────────────────────────────────
+
+    resize(width: number, height: number, dpr: number): void {
+        this.send('RENDER_CONTROL', { action: 'resize', size: { width, height }, dpr });
+    }
+
+    // ── Dispose (deferred) ────────────────────────────────────────────────────
+
+    /**
+     * Schedule worker termination after a 200ms grace period.
+     * If init() is called within that window (React StrictMode double-invoke),
+     * the termination is cancelled and the existing worker is reused.
+     * Genuine unmounts (route changes, page close) will terminate after 200ms.
+     */
+    dispose(): void {
+        if (this._disposeTimer !== null) return; // already scheduled
+        this._disposeTimer = setTimeout(() => {
+            this._disposeTimer = null;
+            this._terminateWorker();
+            console.log('[RenderWorkerManager] Worker disposed (deferred).');
+        }, 200);
+    }
+
+    isReady(): boolean {
+        return this.worker !== null;
+    }
+
+    // ── Private ───────────────────────────────────────────────────────────────
+
+    private _terminateWorker(): void {
+        this.send('RENDER_CONTROL', { action: 'stop' });
+        this.worker?.terminate();
+        this.worker = null;
+        this.handlers.clear();
+    }
+
+    private _dispatch(type: string, payload: unknown): void {
+        const handlers = this.handlers.get(type);
+        if (handlers) {
+            // Iterate a copy — handlers may unsubscribe themselves during dispatch.
+            for (const h of [...handlers]) h(payload);
+        }
+    }
+}
+
+export const RenderWorkerManager = new _RenderWorkerManager();

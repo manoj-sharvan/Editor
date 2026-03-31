@@ -23,9 +23,10 @@ export const areaEngine = {
             vertices: vertexIds,
             holes: [],
             properties: {
-                height: { length: 2800 },
+                height: { length: 3048 },
                 type,
                 label,
+                 areaColor: '#ffffff',
             },
             ceiling_properties: {
                 isvisible: true,
@@ -34,7 +35,6 @@ export const areaEngine = {
                     color: '#ffffff',
                     roughness: 0.8,
                     metalness: 0,
-                    //mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
                 }
             },
             floor_properties: {
@@ -44,7 +44,7 @@ export const areaEngine = {
                     color: '#ffffff',
                     roughness: 0.8,
                     metalness: 0,
-                    //mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg"
+                    mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg",
                 }
             }
         };
@@ -258,7 +258,7 @@ export const areaEngine = {
         if (!layer.externalAreas) return;
         const area = layer.externalAreas[id];
         if (!area) return;
-        
+
         area.vertices.forEach(vid => {
             const v = layer.vertices[vid];
             if (v) {
