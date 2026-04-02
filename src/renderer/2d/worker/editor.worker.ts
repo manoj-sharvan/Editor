@@ -2894,17 +2894,29 @@ class EditorWorker {
 
         // ── Measure tool: two-click measurement ────────────────────────────
         if (this.ui.tool === 'measure') {
-            const mx = this.mouse.x;
-            const my = this.mouse.y;
+            const rawX = unsnapped ? unsnapped.x : raw.x;
+            const rawY = unsnapped ? unsnapped.y : raw.y;
+
+            // Snap to wall endpoints/corners/vertices (same as dimension tool)
+            const snap = this.dimensionSnapToWallEndpoints(rawX, rawY);
 
             if (!this.measureStart || this.measureFinalized) {
                 // First click: set start point (or restart after finalized)
-                this.measureStart = { x: mx, y: my };
+                if (snap) {
+                    this.measureStart = { x: snap.x, y: snap.y };
+                } else {
+                    // Allow free placement if no wall snap found
+                    this.measureStart = { x: this.mouse.x, y: this.mouse.y };
+                }
                 this.measureEnd = null;
                 this.measureFinalized = false;
             } else {
                 // Second click: finalize measurement
-                this.measureEnd = { x: mx, y: my };
+                if (snap) {
+                    this.measureEnd = { x: snap.x, y: snap.y };
+                } else {
+                    this.measureEnd = { x: this.mouse.x, y: this.mouse.y };
+                }
                 this.measureFinalized = true;
             }
             this.renderOverlay();
@@ -6163,23 +6175,58 @@ class EditorWorker {
                 this.overlayGfx.circle(mx, my, 2 / z).fill({ color: MEASURE_COLOR });
             }
 
-            // ── Snap indicator for walls/vertices under cursor ──
+            // ── Snap indicator for wall endpoints/corners/vertices under cursor ──
             {
-                const snapR = 20 / z;
-                // Vertex snap
-                for (const vid of this.spatialIdx.vertsNear(mx, my, snapR)) {
-                    const v = this.activeLayer.vertices[vid];
-                    if (v && Math.hypot(v.x - mx, v.y - my) < snapR) {
-                        this.overlayGfx.circle(v.x, v.y, 6 / z)
-                            .stroke({ color: MEASURE_ACCENT, width: 2 / z });
-                        break;
+                const snapPt = this.dimensionSnapToWallEndpoints(mx, my);
+                if (snapPt) {
+                    // Draw snap ring at the snapped point
+                    this.overlayGfx.circle(snapPt.x, snapPt.y, 6 / z)
+                        .stroke({ color: MEASURE_ACCENT, width: 2 / z });
+
+                    // Draw snap type label
+                    const labelText = snapPt.type === 'vertex' ? 'Vertex'
+                        : snapPt.type === 'midpoint' ? 'Midpoint' : 'Endpoint';
+                    const lblFontSize = 11 / z;
+                    const lblPad = 4 / z;
+                    const lblW = labelText.length * lblFontSize * 0.6 + lblPad * 2;
+                    const lblH = lblFontSize + lblPad * 2;
+                    const lblX = snapPt.x + 12 / z;
+                    const lblY = snapPt.y + 12 / z;
+                    this.overlayGfx.roundRect(lblX, lblY, lblW, lblH, 3 / z)
+                        .fill({ color: 0x009688, alpha: 0.85 });
+                    const lblText = this.getOverlayText({
+                        text: labelText,
+                        fill: 0xFFFFFF,
+                        fontFamily: 'sans-serif',
+                        fontWeight: '600',
+                        targetSize: lblFontSize,
+                    });
+                    lblText.anchor.set(0, 0);
+                    lblText.x = lblX + lblPad;
+                    lblText.y = lblY + lblPad;
+                } else {
+                    // Fallback: vertex-only snap indicator
+                    const snapR = 20 / z;
+                    for (const vid of this.spatialIdx.vertsNear(mx, my, snapR)) {
+                        const v = this.activeLayer.vertices[vid];
+                        if (v && Math.hypot(v.x - mx, v.y - my) < snapR) {
+                            this.overlayGfx.circle(v.x, v.y, 6 / z)
+                                .stroke({ color: MEASURE_ACCENT, width: 2 / z });
+                            break;
+                        }
                     }
                 }
             }
 
             // ── Measurement line (start → cursor or start → end) ──
             const startPt = this.measureStart;
-            const endPt = this.measureFinalized ? this.measureEnd : (startPt ? { x: mx, y: my } : null);
+            // During live preview, snap cursor to wall endpoints if nearby
+            let liveEndPt: { x: number; y: number } | null = null;
+            if (!this.measureFinalized && startPt) {
+                const liveSnap = this.dimensionSnapToWallEndpoints(mx, my);
+                liveEndPt = liveSnap ? { x: liveSnap.x, y: liveSnap.y } : { x: mx, y: my };
+            }
+            const endPt = this.measureFinalized ? this.measureEnd : liveEndPt;
 
             if (startPt && endPt) {
                 const dx = endPt.x - startPt.x;
