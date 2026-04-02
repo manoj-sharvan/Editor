@@ -3,7 +3,7 @@ import { type Unit } from '../core/utils/units';
 import type { AssetLightMetaWire as AssetLightMeta } from '../renderer/3d/worker/protocol';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/zoomScale';
 
-export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'measure' | 'pan' | 'erase';
+export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
 export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'structure' | 'face' | 'hole' | null;
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';

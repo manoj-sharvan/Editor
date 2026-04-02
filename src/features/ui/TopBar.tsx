@@ -1,6 +1,7 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useCallback } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { useSceneStore } from '../../store/sceneStore';
+import { popUndo, popRedo, suppressScenePush, unsuppressScenePush } from '../../store/actionStack';
 import { Box, Typography, useTheme, Tooltip, IconButton, Button } from '@mui/material';
 import { v4 as uuid } from 'uuid';
 import {
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { SettingsModal } from '../../ui/components/SettingsModal';
 import { ViewModeSelector } from './components/ViewModeSelector';
+import { CanvasToolbar } from './components/CanvasToolbar';
 import { modelService } from '../../services/modelService';
 
 // --- Custom Components extracted from ZRealty3DEditor ---
@@ -41,6 +43,31 @@ export const TopBar: React.FC = () => {
             setEditor2DMode('draw');
         }
     }, [viewMode, editor2DMode, setEditor2DMode]);
+
+    const handleUndo = useCallback(() => {
+        const action = popUndo();
+        if (action === 'scene') {
+            suppressScenePush();
+            undo();
+            // Unsuppress synchronously first, then again after microtask as safety net
+            unsuppressScenePush();
+            queueMicrotask(unsuppressScenePush);
+        } else if (action === 'overlay') {
+            window.dispatchEvent(new Event('overlay-undo'));
+        }
+    }, [undo]);
+
+    const handleRedo = useCallback(() => {
+        const action = popRedo();
+        if (action === 'scene') {
+            suppressScenePush();
+            redo();
+            unsuppressScenePush();
+            queueMicrotask(unsuppressScenePush);
+        } else if (action === 'overlay') {
+            window.dispatchEvent(new Event('overlay-redo'));
+        }
+    }, [redo]);
 
     const handleExportJSON = () => {
         const jsonString = JSON.stringify(project, null, 2);
@@ -111,7 +138,7 @@ export const TopBar: React.FC = () => {
 
             {/* Absolute Centre: 2D / 3D Toggle + Draw / Present sub-toggle */}
             <Box sx={{ position: "absolute", left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 1.5 }}>
-                <ViewModeSelector />
+                <ViewModeSelector />                
                 {viewMode === '2d' && (
                     <>
 
@@ -188,12 +215,12 @@ export const TopBar: React.FC = () => {
             {/* Right: action icons + Save button */}
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, ml: "auto" }}>
                 <Tooltip title="Undo">
-                    <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={undo}>
+                    <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleUndo}>
                         <Undo2 size={18} />
                     </CommonIconButton>
                 </Tooltip>
                 <Tooltip title="Redo">
-                    <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={redo}>
+                    <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleRedo}>
                         <Redo2 size={18} />
                     </CommonIconButton>
                 </Tooltip>
@@ -205,7 +232,7 @@ export const TopBar: React.FC = () => {
                         {appThemeMode === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
                     </CommonIconButton>
                 </Tooltip>
-
+                {viewMode === '2d' && <CanvasToolbar />}
                 <Tooltip title="Settings">
                     <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={() => setIsSettingsOpen(true)}>
                         <Settings size={18} />

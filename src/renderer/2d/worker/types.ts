@@ -11,10 +11,16 @@ export type WorkerMessageType =
     | 'DRAW_START'
     | 'CANCEL_DRAW'
     | 'ESCAPE_KEY'
+    | 'DELETE_KEY'
     | 'CONFIRM_DIMENSION_EDIT'   // main → worker: user confirmed new wall dimension
     | 'CONFIRM_HOLE_DIMENSION_EDIT' // main → worker: user confirmed new hole dimension
     | 'CONFIRM_DRAWING_LENGTH'
     | 'DROP_ITEM'  // main → worker: dropped natively on canvas
+    | 'GRID_LINE_DELETE_BY_ID'   // main → worker: delete a grid line by id
+    | 'DIMENSION_DELETE_BY_ID'  // main → worker: delete a dimension annotation by id
+    | 'CONFIRM_DIMENSION_ANNOTATION_EDIT' // main → worker: user confirmed new dimension annotation length
+    | 'UNDO_OVERLAY'   // main → worker: undo last grid-line / dimension action
+    | 'REDO_OVERLAY'   // main → worker: redo last undone grid-line / dimension action
     | 'IMAGE_LOADED'
     | 'IMAGE_ERROR';
 
@@ -43,7 +49,14 @@ export type WorkerOutboundType =
     | 'COMMIT_HOLE_MOVE'
     | 'COMMIT_STRUCTURE'
     | 'COMMIT_STRUCTURE_MOVE'
-    | 'COMMIT_HOLE_WALL_TRANSFER';
+    | 'COMMIT_HOLE_WALL_TRANSFER'
+    | 'GRID_LINE_CONTEXT_MENU'     // worker → main: show context menu for grid line
+    | 'GRID_LINE_DELETE'           // worker → main: grid line was deleted (from worker)
+    | 'DIMENSION_TOOL_INPUT_UPDATE'  // worker → main: live dimension preview label during drawing
+    | 'DIMENSION_TOOL_INPUT_CLEAR'  // worker → main: clear dimension preview label
+    | 'DIMENSION_CONTEXT_MENU'     // worker → main: show context menu for dimension annotation
+    | 'DIMENSION_ANNOTATION_EDIT_REQUEST'  // worker → main: user clicked dim label, show editable input
+    | 'OVERLAY_ACTION_PUSHED';  // worker → main: overlay undo stack was pushed (for unified action ordering)
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 export interface WorkerMessage {

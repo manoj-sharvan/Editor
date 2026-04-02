@@ -94,10 +94,10 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
 
         // ── Area/Floor actions ──────────────────────────────────────────
         if (entityType === 'floor' || entityType === 'area') {
-            actions.copy = {
-                handler: () => copyArea(entityId),
-                label: 'Copy',
-            };
+            // actions.copy = {
+            //     handler: () => copyArea(entityId),
+            //     label: 'Copy',
+            // };
             actions.delete = {
                 handler: () => { deleteArea(entityId); dismiss(); },
                 label: 'Delete',
