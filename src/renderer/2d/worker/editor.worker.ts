@@ -390,6 +390,8 @@ class EditorWorker {
     private mouse = { x: 0, y: 0, guide: null as any, guides: null as any, snappedVertexId: undefined as string | undefined };
     /** Track vertices that had hover highlight so we can clear them when cursor moves away. */
     private hoveredVertIds = new Set<string>();
+    /** Track hovered external area ID for vertex highlighting. */
+    private hoveredExternalAreaId: string | null = null;
     private screenMouse = { x: 0, y: 0 };
     private isPanning = false;
     private dragState: any = null;
@@ -1908,6 +1910,33 @@ class EditorWorker {
             this.hoveredVertIds.clear();
         }
 
+        // ── External area hover detection — show vertex dots on hover ──
+        {
+            let newHoveredEA: string | null = null;
+            for (const [eaId, ea] of Object.entries<any>(this.activeLayer.externalAreas || {})) {
+                const verts = (ea.vertices as string[])
+                    .map((vid: string) => this.activeLayer.vertices[vid])
+                    .filter(Boolean);
+                if (verts.length < 3) continue;
+                let inside = false;
+                for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+                    const xi = verts[i].x, yi = verts[i].y;
+                    const xj = verts[j].x, yj = verts[j].y;
+                    if (((yi > this.mouse.y) !== (yj > this.mouse.y)) &&
+                        (this.mouse.x < (xj - xi) * (this.mouse.y - yi) / (yj - yi) + xi)) {
+                        inside = !inside;
+                    }
+                }
+                if (inside) { newHoveredEA = eaId; break; }
+            }
+            if (newHoveredEA !== this.hoveredExternalAreaId) {
+                const prev = this.hoveredExternalAreaId;
+                this.hoveredExternalAreaId = newHoveredEA;
+                if (prev) this.redrawExternalArea(prev);
+                if (newHoveredEA) this.redrawExternalArea(newHoveredEA);
+            }
+        }
+
         // ── Drawing dimension update for floating input ──────────────────
         if (this.ui.tool === 'wall' && this.drawStartX !== undefined && this.drawStartY !== undefined) {
             const dx = this.mouse.x - this.drawStartX;
@@ -3326,11 +3355,16 @@ class EditorWorker {
                             }
                         }
                     } else if (this.ui.selectedType === 'external_area') {
-                        this.redrawExternalArea(this.ui.selectedId);
+                        const prevExtId = this.ui.selectedId;
+                        this.ui.selectedId = null;
+                        this.ui.selectedType = null;
+                        this.redrawExternalArea(prevExtId);
                     }
                 }
-                this.ui.selectedId = null;
-                this.ui.selectedType = null;
+                if (this.ui.selectedId) {
+                    this.ui.selectedId = null;
+                    this.ui.selectedType = null;
+                }
                 toRedrawVerts.forEach(id => this.redrawVertex(id));
                 toRedrawWalls.forEach(id => this.redrawWall(id));
                 this.renderFrame();
@@ -4323,10 +4357,19 @@ class EditorWorker {
         entry.gfx.closePath();
         entry.gfx.fill({ color, alpha: isSelected ? 0.55 : 0.4 });
         entry.gfx.stroke({ color: isSelected ? 0x4CAF50 : 0x5F8A8B, width: (isSelected ? 3 : 1.5) / z });
-        // Corner dots
+        // Corner dots — small by default (looks like lines joined), highlighted on hover/selection
+        const isHovered = this.hoveredExternalAreaId === id;
         for (const v of verts) {
-            entry.gfx.circle(v.x, v.y, 4 / z).fill({ color: isSelected ? 0x4CAF50 : 0xFFFFFF });
-            entry.gfx.circle(v.x, v.y, 4 / z).stroke({ color: isSelected ? 0x4CAF50 : 0x666666, width: 1.5 / z });
+            if (isSelected) {
+                // Selected: prominent green dots
+                entry.gfx.circle(v.x, v.y, 4 / z).fill({ color: 0x4CAF50 });
+                entry.gfx.circle(v.x, v.y, 4 / z).stroke({ color: 0x4CAF50, width: 1.5 / z });
+            } else if (isHovered) {
+                // Hovered: subtle highlight dots
+                entry.gfx.circle(v.x, v.y, 3 / z).fill({ color: 0x90caf9 });
+                entry.gfx.circle(v.x, v.y, 3 / z).stroke({ color: 0x5F8A8B, width: 1 / z });
+            }
+            // When not hovered or selected: no dots drawn — lines look joined
         }
 
         // ── Edge dimension labels (offset outward with leader lines) ──

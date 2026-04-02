@@ -45,7 +45,8 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
         fillColor = '#00B368';
         edgeColor = '#014b30';
     } else {
-        fillColor = wall.outer_properties?.material?.color || '#1e2a38';
+        //fillColor = wall.outer_properties?.material?.color || '#1e2a38';
+        fillColor = '#b0bec5';
         edgeColor = '#546e7a';
     }
 
