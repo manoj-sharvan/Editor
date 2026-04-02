@@ -1,0 +1,113 @@
+import type { WireHole } from '../protocol';
+import { sc, normalInline, emptyBuffers, type GeoBuffers, EPS } from './Utils';
+
+export function buildWallGeometry(points: number[], height: number, holes: WireHole[]): GeoBuffers {
+    if (points.length < 8) return emptyBuffers();
+    const H = sc(height);
+    const p0x = sc(points[0]), p0z = sc(points[1]);
+    const p1x = sc(points[2]), p1z = sc(points[3]);
+    const p2x = sc(points[4]), p2z = sc(points[5]);
+    const p3x = sc(points[6]), p3z = sc(points[7]);
+
+    const verts: number[] = [], norms: number[] = [], uvs: number[] = [];
+    const idx0: number[] = [], idx1: number[] = [], idx2: number[] = [];
+    let vi = 0;
+
+    const addQuad = (
+        v0x: number, v0y: number, v0z: number, v1x: number, v1y: number, v1z: number,
+        v2x: number, v2y: number, v2z: number, v3x: number, v3y: number, v3z: number,
+        group: 0 | 1 | 2,
+        u0: number, _v0: number, u1: number, _v1: number, u2: number, _v2: number, u3: number, _v3: number,
+    ) => {
+        const s = vi;
+        verts.push(v0x, v0y, v0z, v1x, v1y, v1z, v2x, v2y, v2z, v3x, v3y, v3z);
+        const [nx, ny, nz] = normalInline(v0x, v0y, v0z, v1x, v1y, v1z, v3x, v3y, v3z);
+        norms.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
+        uvs.push(u0, _v0, u1, _v1, u2, _v2, u3, _v3);
+        (group === 0 ? idx0 : group === 1 ? idx1 : idx2).push(s, s + 1, s + 2, s, s + 2, s + 3);
+        vi += 4;
+    };
+
+    const cx0 = (p0x + p3x) / 2, cz0 = (p0z + p3z) / 2;
+    const cx1 = (p1x + p2x) / 2, cz1 = (p1z + p2z) / 2;
+    const cdx = cx1 - cx0, cdz = cz1 - cz0;
+    const cLen = Math.sqrt(cdx * cdx + cdz * cdz);
+    if (cLen < EPS) return emptyBuffers();
+    const ux = cdx / cLen, uz = cdz / cLen;
+
+    const raw: number[] = [0, cLen];
+    for (const h of holes) {
+        const center = sc(h.offset), hw = sc(h.width) / 2;
+        const s = Math.max(0, center - hw), e = Math.min(cLen, center + hw);
+        if (e - s > EPS) raw.push(s, e);
+    }
+    raw.sort((a, b) => a - b);
+    const splits: number[] = [raw[0]];
+    for (let i = 1; i < raw.length; i++) {
+        if (raw[i] - splits[splits.length - 1] > EPS) splits.push(raw[i]);
+    }
+
+    const getProfile = (u: number) => {
+        if (u <= EPS) return { ox: p0x, oz: p0z, ix: p3x, iz: p3z };
+        if (u >= cLen - EPS) return { ox: p1x, oz: p1z, ix: p2x, iz: p2z };
+        const mx = cx0 + ux * u, mz = cz0 + uz * u;
+        const odx = p1x - p0x, odz = p1z - p0z;
+        const dotO = odx * ux + odz * uz;
+        let ox = mx, oz = mz;
+        if (Math.abs(dotO) > 1e-6) { const t = ((mx - p0x) * ux + (mz - p0z) * uz) / dotO; ox = p0x + t * odx; oz = p0z + t * odz; }
+        const idx2v = p2x - p3x, idz = p2z - p3z;
+        const dotI = idx2v * ux + idz * uz;
+        let ix = mx, mzI = mz;
+        if (Math.abs(dotI) > 1e-6) { const t = ((mx - p3x) * ux + (mz - p3z) * uz) / dotI; ix = p3x + t * idx2v; mzI = p3z + t * idz; }
+        return { ox, oz, ix, iz: mzI };
+    };
+
+    const buildBlock = (
+        r1: number, r2: number, yMin: number, yMax: number,
+        faces: { outer: boolean; inner: boolean; top: boolean },
+        c: { o0x: number; o0z: number; o1x: number; o1z: number; i0x: number; i0z: number; i1x: number; i1z: number },
+    ) => {
+        const uv1 = yMin / H, uv2 = yMax / H;
+        if (faces.outer) addQuad(c.o0x, yMin, c.o0z, c.o1x, yMin, c.o1z, c.o1x, yMax, c.o1z, c.o0x, yMax, c.o0z, 0, r1, uv1, r2, uv1, r2, uv2, r1, uv2);
+        if (faces.inner) addQuad(c.i1x, yMin, c.i1z, c.i0x, yMin, c.i0z, c.i0x, yMax, c.i0z, c.i1x, yMax, c.i1z, 1, r2, uv1, r1, uv1, r1, uv2, r2, uv2);
+        if (faces.top) addQuad(c.o0x, yMax, c.o0z, c.o1x, yMax, c.o1z, c.i1x, yMax, c.i1z, c.i0x, yMax, c.i0z, 2, r1, 0, r2, 0, r2, 1, r1, 1);
+    };
+
+    const segCount = splits.length - 1;
+    for (let i = 0; i < segCount; i++) {
+        const u1 = splits[i], u2 = splits[i + 1];
+        if (u2 - u1 < EPS) continue;
+        const r1 = u1 / cLen, r2 = u2 / cLen;
+        const uMid = (u1 + u2) / 2;
+        const pr1 = getProfile(u1), pr2 = getProfile(u2);
+        const c = { o0x: pr1.ox, o0z: pr1.oz, o1x: pr2.ox, o1z: pr2.oz, i0x: pr1.ix, i0z: pr1.iz, i1x: pr2.ix, i1z: pr2.iz };
+
+        const hole = holes.find(h => { const center = sc(h.offset); const hw = sc(h.width) / 2; return uMid >= center - hw && uMid <= center + hw; });
+        if (hole) {
+            const sill = sc(hole.altitude), hTop = sill + sc(hole.height);
+            if (sill > EPS) buildBlock(r1, r2, 0, sill, { outer: true, inner: true, top: true }, c);
+            if (hTop < H - EPS) buildBlock(r1, r2, hTop, H, { outer: true, inner: true, top: true }, c);
+            addQuad(c.o0x, sill, c.o0z, c.i0x, sill, c.i0z, c.i0x, hTop, c.i0z, c.o0x, hTop, c.o0z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
+            addQuad(c.i1x, sill, c.i1z, c.o1x, sill, c.o1z, c.o1x, hTop, c.o1z, c.i1x, hTop, c.i1z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
+            addQuad(c.o0x, hTop, c.o0z, c.o1x, hTop, c.o1z, c.i1x, hTop, c.i1z, c.i0x, hTop, c.i0z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
+            if (sill > EPS) addQuad(c.i0x, sill, c.i0z, c.i1x, sill, c.i1z, c.o1x, sill, c.o1z, c.o0x, sill, c.o0z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
+        } else {
+            buildBlock(r1, r2, 0, H, { outer: true, inner: true, top: true }, c);
+        }
+        if (i === 0) addQuad(c.i0x, 0, c.i0z, c.o0x, 0, c.o0z, c.o0x, H, c.o0z, c.i0x, H, c.i0z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
+        if (i === segCount - 1) addQuad(c.o1x, 0, c.o1z, c.i1x, 0, c.i1z, c.i1x, H, c.i1z, c.o1x, H, c.o1z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
+    }
+
+    const allIdx = [...idx0, ...idx1, ...idx2];
+    return {
+        position: new Float32Array(verts),
+        normal: new Float32Array(norms),
+        uv: new Float32Array(uvs),
+        index: new Uint32Array(allIdx),
+        groups: [
+            0, idx0.length, 0,
+            idx0.length, idx1.length, 1,
+            idx0.length + idx1.length, idx2.length, 2,
+        ],
+    };
+}

@@ -23,7 +23,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader }  from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader }  from 'three/addons/loaders/KTX2Loader.js';
 import type { GLTF }   from 'three/addons/loaders/GLTFLoader.js';
+
+/** Basis Universal WASM transcoder path — points to files copied to /public */
+const KTX2_TRANSCODER_PATH = '/basis/';
+
 
 const DEBUG = import.meta.env.DEV;
 
@@ -78,15 +83,36 @@ export class WorkerAssetCache {
 
     private loader: GLTFLoader;
     private draco:  DRACOLoader;
+    private ktx2:   KTX2Loader;
 
     constructor() {
-        this.draco  = new DRACOLoader();
+        this.draco = new DRACOLoader();
         this.draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
         this.draco.setDecoderConfig({ type: 'js' });
         this.draco.preload();
 
+        // KTX2Loader — decodes Basis Universal compressed textures inside GLBs.
+        // detectSupport() is called lazily when the renderer is available.
+        this.ktx2 = new KTX2Loader();
+        this.ktx2.setTranscoderPath(KTX2_TRANSCODER_PATH);
+
         this.loader = new GLTFLoader();
         this.loader.setDRACOLoader(this.draco);
+        this.loader.setKTX2Loader(this.ktx2);
+    }
+
+    /**
+     * Must be called once the THREE.WebGLRenderer is ready (after INIT in render.worker).
+     * KTX2Loader queries the GPU to pick the optimal compressed texture format
+     * (ASTC on mobile, DXT/BCn on desktop, ETC1S as universal fallback).
+     */
+    setRenderer(renderer: THREE.WebGLRenderer): void {
+        this.ktx2.detectSupport(renderer);
+    }
+
+    /** Expose the singleton KTX2Loader so TextureManager can reuse it. */
+    getKTX2Loader(): KTX2Loader {
+        return this.ktx2;
     }
 
     // ── Public API ────────────────────────────────────────────────────────
@@ -126,6 +152,7 @@ export class WorkerAssetCache {
         this.memCache.forEach(g => this._disposeGroup(g));
         this.memCache.clear();
         this.draco.dispose();
+        this.ktx2.dispose();
     }
 
     // ── Private ───────────────────────────────────────────────────────────

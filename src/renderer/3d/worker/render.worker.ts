@@ -25,6 +25,8 @@ import type {
 
 import { RenderSceneManager } from './RenderSceneManager';
 import { WorkerLightingManager } from './WorkerLightingManager';
+import { workerAssetCache } from './WorkerAssetCache';
+import { setKTX2Loader } from '../../../core/engine/TextureManager';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -65,13 +67,65 @@ const hoverHL = {
     wallId: null as string | null,
     face:   null as number | null,
     holeId: null as string | null,
+    areaId: null as string | null,
+    isFloor: null as boolean | null,
 };
 const selectHL = {
     wallId: null as string | null,
     face:   null as number | null,   // null = full wall
     holeId: null as string | null,
     full:   false,
+    areaId: null as string | null,
+    isFloor: null as boolean | null,
 };
+
+// Item hover tracked in worker
+let hoverItemId: string | null = null;
+let selectItemId: string | null = null;
+
+// ── Gizmo drag state (item transform) ──────────────────────────────────────────
+const WALL_SNAP_RADIUS = 0.5;  // metres — snap within 50 cm
+const WALL_SNAP_DIST   = 0.25; // metres — lock-on distance
+
+const gizmoDrag = {
+    active:      false,
+    itemId:      null as string | null,
+    mode:        'translate' as 'translate' | 'rotate',
+    // Drag plane: Y=altitude when translating on floor plane
+    startWorldX: 0,
+    startWorldZ: 0,
+    startRotY:   0,
+    startPosX:   0,
+    startPosY:   0,
+    startPosZ:   0,
+    // Rotation: pivot angle from centre to first pointer for delta calculation
+    pivotAngle0: 0,
+    // Screen-space drag start for rotate
+    startScreenX: 0,
+    startScreenY: 0,
+};
+
+// Pre-alloc raycaster for gizmo drag (avoid GC)
+const _gizmoRaycaster = new THREE.Raycaster();
+const _gizmoFloorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _gizmoHitPt = new THREE.Vector3();
+const _gizmoNDC = new THREE.Vector2();
+
+function _worldFromScreen(
+    x: number, y: number,
+    planeY: number,
+    camera: THREE.PerspectiveCamera,
+    cRect: { left: number; top: number; width: number; height: number },
+): THREE.Vector3 | null {
+    _gizmoNDC.set(
+        ((x - cRect.left) / cRect.width) * 2 - 1,
+        -((y - cRect.top) / cRect.height) * 2 + 1,
+    );
+    _gizmoRaycaster.setFromCamera(_gizmoNDC, camera);
+    _gizmoFloorPlane.constant = -planeY;
+    const ok = _gizmoRaycaster.ray.intersectPlane(_gizmoFloorPlane, _gizmoHitPt);
+    return ok ? _gizmoHitPt.clone() : null;
+}
 
 // Canvas rect (updated on resize from main thread)
 let canvasRect = { left: 0, top: 0, width: 1, height: 1 };
@@ -113,6 +167,13 @@ function handleInit(payload: InitPayload): void {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
+
+    // ── KTX2 / Basis Universal support ─────────────────────────────────────
+    // Must happen immediately after renderer creation so GPU-format detection
+    // (ASTC / DXT / ETC1S) happens before any GLBs or textures are decoded.
+    workerAssetCache.setRenderer(renderer);
+    setKTX2Loader(workerAssetCache.getKTX2Loader());
+    // ───────────────────────────────────────────────────────────────────────
 
     canvasRect = { left: 0, top: 0, width: size.width, height: size.height };
 
@@ -171,8 +232,9 @@ function _loop(now: number): void {
 
     renderer.render(sceneManager.scene, camera);
 
-    // Camera sync to main thread at ~15fps
-    if (now % 66 < 20 && camera) {
+    // Camera sync to main thread (throttled to ~30fps for UI overlays)
+    if (now - _lastCamSync > 33 && camera) {
+        _lastCamSync = now;
         const target = orbitState.target;
         const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
         send({
@@ -186,6 +248,8 @@ function _loop(now: number): void {
         });
     }
 }
+
+let _lastCamSync = 0;
 
 // ── SCENE UPDATE ──────────────────────────────────────────────────────────────
 
@@ -309,20 +373,65 @@ function handleInput(payload: InputEventPayload): void {
     switch (payload.eventType) {
         case 'POINTER_DOWN': {
             const btn = payload.button ?? 0;
+            const x = payload.x ?? 0;
+            const y = payload.y ?? 0;
+
             if (mode === 'EDIT' || mode === 'RENDER') {
+                // Check if user clicked exactly ON the selected item to start Gizmo Drag
+                if (mode === 'EDIT' && btn === 0 && selectItemId) {
+                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, camera!);
+                    if (hit.itemId === selectItemId) {
+                        gizmoDrag.active = true;
+                        gizmoDrag.itemId = selectItemId;
+                        gizmoDrag.mode = payload.gizmoMode || 'translate';
+                        const pos3 = sceneManager!.getItemWorldPos(selectItemId);
+                        if (pos3) {
+                            const wp = _worldFromScreen(x, y, pos3.y, camera!, canvasRect);
+                            gizmoDrag.startWorldX = wp?.x ?? pos3.x;
+                            gizmoDrag.startWorldZ = wp?.z ?? pos3.z;
+                            gizmoDrag.startPosX   = pos3.x;
+                            gizmoDrag.startPosY   = pos3.y;
+                            gizmoDrag.startPosZ   = pos3.z;
+                            gizmoDrag.startRotY   = sceneManager!.getItems().get(selectItemId)?.rotation.y ?? 0;
+                            gizmoDrag.startScreenX = x;
+                            gizmoDrag.startScreenY = y;
+                        }
+                        return; // Prevent Orbit Drag if dragging gizmo
+                    }
+                }
+
                 orbitState.isOrbitDragging = true;
                 orbitState.dragButton = btn;    // remember which button started the drag
-                orbitState.lastX = payload.x ?? 0;
-                orbitState.lastY = payload.y ?? 0;
+                orbitState.lastX = x;
+                orbitState.lastY = y;
             } else if (mode === 'WALK' || mode === 'PANORAMA') {
                 walkState.isDragging = true;
-                walkState.lastX = payload.x ?? 0;
-                walkState.lastY = payload.y ?? 0;
+                walkState.lastX = x;
+                walkState.lastY = y;
             }
             break;
         }
 
         case 'POINTER_UP': {
+            if (gizmoDrag.active && gizmoDrag.itemId) {
+                const pos = sceneManager!.getItemWorldPos(gizmoDrag.itemId);
+                const rotY = sceneManager!.getItems().get(gizmoDrag.itemId)?.rotation.y ?? 0;
+                // Final commit
+                send({
+                    type: 'ITEM_TRANSFORM',
+                    payload: {
+                        itemId: gizmoDrag.itemId,
+                        position: pos ? [pos.x, pos.y, pos.z] : [gizmoDrag.startPosX, gizmoDrag.startPosY, gizmoDrag.startPosZ],
+                        rotationY: rotY,
+                        isDragging: false,   // false = this is the final commit
+                        wallSnapped: false,
+                        walls: [],
+                    },
+                });
+                gizmoDrag.active = false;
+                gizmoDrag.itemId = null;
+            }
+
             orbitState.isOrbitDragging = false;
             orbitState.dragButton = -1;
             walkState.isDragging = false;
@@ -333,6 +442,88 @@ function handleInput(payload: InputEventPayload): void {
             const x = payload.x ?? 0, y = payload.y ?? 0;
             // buttons bitmask: 1=left, 2=right, 4=middle. button is -1 during move so use buttons.
             const btns = payload.buttons ?? 0;
+
+            if (gizmoDrag.active && gizmoDrag.itemId && camera) {
+                const itemId = gizmoDrag.itemId;
+
+                if (gizmoDrag.mode === 'translate') {
+                    // Project current pointer onto item's altitude plane
+                    const wp = _worldFromScreen(x, y, gizmoDrag.startPosY, camera, canvasRect);
+                    if (!wp) break;
+                    const dx = wp.x - gizmoDrag.startWorldX;
+                    const dz = wp.z - gizmoDrag.startWorldZ;
+                    let nx = gizmoDrag.startPosX + dx;
+                    let nz = gizmoDrag.startPosZ + dz;
+                    let wallSnapped = false;
+
+                    // Wall snap — pull towards nearest wall centre-line within radius
+                    const nearby = sceneManager!.getNearbyWalls(nx, nz, WALL_SNAP_RADIUS);
+                    if (nearby.length > 0 && nearby[0].dist < WALL_SNAP_DIST) {
+                        const w = nearby[0];
+                        const lod = sceneManager!.getItems().get(itemId);
+                        const itemW = (lod?.userData.itemWidth ?? 1000) / 1000;
+                        const itemD = (lod?.userData.itemDepth ?? 1000) / 1000;
+                        const itemRot = lod?.rotation.y ?? 0;
+
+                        // Calculate direction from the wall center-line to the pointer
+                        let wx = nx - w.snapX;
+                        let wz = nz - w.snapZ;
+                        if (wx * wx + wz * wz < 1e-6) {
+                            wx = w.normalX;
+                            wz = w.normalZ;
+                        }
+                        const pushLen = Math.sqrt(wx * wx + wz * wz);
+                        const pushX = wx / pushLen;
+                        const pushZ = wz / pushLen;
+
+                        // Calculate item bounding extent in the push direction based on its current rotation
+                        const normVec = new THREE.Vector3(pushX, 0, pushZ);
+                        const qInv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -itemRot);
+                        normVec.applyQuaternion(qInv);
+                        const assetExtent = 0.5 * (itemW * Math.abs(normVec.x) + itemD * Math.abs(normVec.z));
+
+                        // Offset = half wall thickness + item bounding extent towards the wall face
+                        const totalOffset = (w.thickness / 2) + assetExtent;
+
+                        // Snap position flush with the wall face
+                        nx = w.snapX + pushX * totalOffset;
+                        nz = w.snapZ + pushZ * totalOffset;
+                        wallSnapped = true;
+                    }
+
+                    sceneManager!.setItemPosition(itemId, nx, gizmoDrag.startPosY, nz);
+                    send({
+                        type: 'ITEM_TRANSFORM',
+                        payload: {
+                            itemId,
+                            position: [nx, gizmoDrag.startPosY, nz],
+                            rotationY: gizmoDrag.startRotY,
+                            isDragging: true,
+                            wallSnapped,
+                            walls: nearby.slice(0, 3).map(w => ({ wallId: w.wallId, dist: w.dist })),
+                        },
+                    });
+                } else {
+                    // Rotate — use screen-space horizontal drag as rotation delta
+                    // 1 full screen-width drag = 2π rotation (360°)
+                    const sdx = x - gizmoDrag.startScreenX;
+                    const rotDelta = (sdx / canvasRect.width) * Math.PI * 2;
+                    const newRotY = gizmoDrag.startRotY + rotDelta;
+                    sceneManager!.setItemRotationY(itemId, newRotY);
+                    send({
+                        type: 'ITEM_TRANSFORM',
+                        payload: {
+                            itemId,
+                            position: [gizmoDrag.startPosX, gizmoDrag.startPosY, gizmoDrag.startPosZ],
+                            rotationY: newRotY,
+                            isDragging: true,
+                            wallSnapped: false,
+                            walls: [],
+                        },
+                    });
+                }
+                return; // Early return to avoid hover raycast processing
+            }
 
             if ((mode === 'EDIT' || mode === 'RENDER') && orbitState.isOrbitDragging && btns !== 0) {
                 const dx = x - orbitState.lastX;
@@ -377,12 +568,28 @@ function handleInput(payload: InputEventPayload): void {
                     lastHoverMs = now;
                     const hit = sceneManager?.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, camera!);
                     if (hit !== undefined) {
+                        // Item hover
+                        const newItemHover = hit.itemId ?? null;
+                        if (newItemHover !== hoverItemId) {
+                            hoverItemId = newItemHover;
+                            sceneManager!.setItemHover(hoverItemId);
+                        }
+                        // Wall / hole / area hover
                         const hw = hit.wallId, hf = hit.faceGroup, hh = hit.holeId;
-                        if (hw !== hoverHL.wallId || hf !== hoverHL.face || hh !== hoverHL.holeId) {
-                            hoverHL.wallId = hw;
-                            hoverHL.face   = hf;
-                            hoverHL.holeId = hh;
-                            sceneManager!.setHover(hw, hf, hh);
+                        const ha = hit.areaId ?? null, hFloor = hit.isFloor ?? null;
+                        if (
+                            hw !== hoverHL.wallId ||
+                            hf !== hoverHL.face ||
+                            hh !== hoverHL.holeId ||
+                            ha !== hoverHL.areaId ||
+                            hFloor !== hoverHL.isFloor
+                        ) {
+                            hoverHL.wallId  = hw;
+                            hoverHL.face    = hf;
+                            hoverHL.holeId  = hh;
+                            hoverHL.areaId  = ha;
+                            hoverHL.isFloor = hFloor;
+                            sceneManager!.setHover(hw, hf, hh, ha, hFloor);
                         }
                     }
                 }
@@ -404,34 +611,45 @@ function handleInput(payload: InputEventPayload): void {
                 const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, camera!);
                 const ctrlKey = payload.ctrlKey ?? false;
 
-                if (hit.wallId) {
-                    // face click  → highlight that face
-                    // Ctrl+click  → highlight whole wall
+                if (hit.itemId) {
+                    // Select item — highlight it, clear wall/area selection
+                    selectItemId = hit.itemId;
+                    sceneManager!.setItemSelected(selectItemId);
+                    sceneManager!.setSelected(null, null, null, false);
+                    selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+                    selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
+                } else if (hit.areaId) {
+                    // Select floor / ceiling
+                    if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+                    selectHL.holeId = null;
+                    selectHL.areaId = hit.areaId; selectHL.isFloor = hit.isFloor;
+                    sceneManager!.setSelected(null, null, null, false, hit.areaId, hit.isFloor);
+                } else if (hit.wallId) {
+                    // Deselect item/area first
+                    if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    if (selectHL.areaId) { sceneManager!.setSelected(null, null, null, false); selectHL.areaId = null; selectHL.isFloor = null; }
                     const fullWall  = ctrlKey;
                     const faceGroup = fullWall ? null : (hit.faceGroup !== null && hit.faceGroup < 2 ? hit.faceGroup : null);
-                    selectHL.wallId = hit.wallId;
-                    selectHL.face   = faceGroup;
-                    selectHL.full   = fullWall;
-                    selectHL.holeId = null;
+                    selectHL.wallId = hit.wallId; selectHL.face = faceGroup; selectHL.full = fullWall;
+                    selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
                     sceneManager!.setSelected(hit.wallId, faceGroup, null, fullWall);
                 } else if (hit.holeId) {
-                    selectHL.holeId = hit.holeId;
-                    selectHL.wallId = null;
-                    selectHL.face   = null;
-                    selectHL.full   = false;
+                    if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    if (selectHL.areaId) { sceneManager!.setSelected(null, null, null, false); selectHL.areaId = null; selectHL.isFloor = null; }
+                    selectHL.holeId = hit.holeId; selectHL.wallId = null; selectHL.face = null;
+                    selectHL.full = false; selectHL.areaId = null; selectHL.isFloor = null;
                     sceneManager!.setSelected(null, null, hit.holeId, false);
                 } else {
-                    // Clicked empty space — clear selection
-                    selectHL.wallId = null;
-                    selectHL.face   = null;
-                    selectHL.full   = false;
-                    selectHL.holeId = null;
+                    // Empty space — clear all
+                    if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+                    selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
                     sceneManager!.setSelected(null, null, null, false);
                 }
 
-                // Project hit point to screen for tooltip
                 let screenX = x, screenY = y;
-                if (hit.wallId && hit.point) {
+                if (hit.point) {
                     const proj = hit.point.clone().project(camera!);
                     screenX = ((proj.x + 1) / 2) * canvasRect.width + canvasRect.left;
                     screenY = ((-proj.y + 1) / 2) * canvasRect.height + canvasRect.top;
@@ -441,27 +659,78 @@ function handleInput(payload: InputEventPayload): void {
                     type: 'RAYCAST_HIT',
                     payload: {
                         wallId: hit.wallId,
+                        holeId: hit.holeId,
                         itemId: hit.itemId,
+                        areaId: hit.areaId ?? undefined,
+                        isFloor: hit.isFloor ?? undefined,
                         point: [hit.point.x, hit.point.y, hit.point.z],
-                        faceNormal: hit.faceNormal
-                            ? [hit.faceNormal.x, hit.faceNormal.y, hit.faceNormal.z]
-                            : null,
-                        screenX, screenY,
-                        ctrlKey,
-                        isClick: true,
-                        wallFaceCenter: hit.wallId ? [screenX, screenY] : undefined,
+                        faceNormal: hit.faceNormal ? [hit.faceNormal.x, hit.faceNormal.y, hit.faceNormal.z] : null,
+                        screenX, screenY, ctrlKey, isClick: true,
+                        wallFaceCenter: (hit.wallId || hit.holeId || hit.itemId || hit.areaId)
+                            ? [screenX, screenY]
+                            : undefined,
                     },
+                });
+
+                if (hit.itemId) {
+                    const pos = sceneManager!.getItemWorldPos(hit.itemId);
+                    const rotY = sceneManager!.getItems().get(hit.itemId)?.rotation.y ?? 0;
+                    if (pos) {
+                        send({
+                            type: 'ITEM_TRANSFORM',
+                            payload: {
+                                itemId: hit.itemId,
+                                position: [pos.x, pos.y, pos.z],
+                                rotationY: rotY,
+                                isDragging: false,
+                                wallSnapped: false,
+                                walls: [],
+                            },
+                        });
+                    }
+                }
+            }
+            break;
+        }
+
+        case 'CONTEXT_MENU': {
+            if (mode === 'EDIT' || mode === 'RENDER') {
+                if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+                selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
+                sceneManager!.setSelected(null, null, null, false);
+                send({
+                    type: 'RAYCAST_HIT',
+                    payload: { point: [0, 0, 0], screenX: 0, screenY: 0, ctrlKey: false, isClick: true, wallId: null, holeId: null, itemId: null, faceNormal: null },
                 });
             }
             break;
         }
 
-        case 'KEY_DOWN': walkState.keys.add(payload.key ?? ''); break;
+        case 'KEY_DOWN': {
+            const key = payload.key ?? '';
+            walkState.keys.add(key);
+            if (key === 'Escape') {
+                if (mode === 'EDIT' || mode === 'RENDER') {
+                    if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+                    selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
+                    sceneManager!.setSelected(null, null, null, false);
+                    send({
+                        type: 'RAYCAST_HIT',
+                        payload: { point: [0, 0, 0], screenX: 0, screenY: 0, ctrlKey: false, isClick: true, wallId: null, holeId: null, itemId: null, faceNormal: null },
+                    });
+                }
+            }
+            break;
+        }
+
         case 'KEY_UP': walkState.keys.delete(payload.key ?? ''); break;
 
         default: break;
     }
 }
+
 
 // ── Camera update helpers ─────────────────────────────────────────────────────
 

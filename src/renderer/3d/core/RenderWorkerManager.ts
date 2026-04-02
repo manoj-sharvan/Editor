@@ -94,7 +94,8 @@ class _RenderWorkerManager {
         };
 
         this.worker.onerror = (e) => {
-            console.error('[RenderWorkerManager] Worker error:', e.message);
+            console.error('[RenderWorkerManager] Worker error event:', e);
+            if (e.error) console.error('[RenderWorkerManager] Inner error:', e.error);
         };
 
         // Mark BEFORE calling so any synchronous re-entry is blocked.

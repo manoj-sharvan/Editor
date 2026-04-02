@@ -23,6 +23,7 @@ import React, { useRef, useEffect } from 'react';
 import { RenderWorkerManager } from '../core/RenderWorkerManager';
 import { SceneBridge }          from './SceneBridge';
 import { GizmoHUD }             from '../components/gizmoControls/GizmoHUD';
+import { setGizmoHUDState }     from '../components/gizmoControls/gizmoState';
 import { WallFaceTooltip }      from './WallFaceTooltip';
 import { useUIStore }           from '../../../store/uiStore';
 import { SelectionContextMenu } from '../../../features/ui/EntityToolbar';
@@ -34,6 +35,11 @@ export const OffscreenScene3D: React.FC = () => {
 
     const viewMode        = useUIStore(s => s.viewMode);
     const interactionMode = useUIStore(s => s.interactionMode3D);
+    const selectedType    = useUIStore(s => s.selectedType);
+    const selectedId      = useUIStore(s => s.selectedId);
+
+    // Persisted gizmo mode (translate / rotate) across re-renders
+    const gizmoModeRef    = useRef<'translate' | 'rotate'>('translate');
 
     // ── Mount: transfer canvas, start bridge ─────────────────────────────────
     useEffect(() => {
@@ -178,19 +184,18 @@ export const OffscreenScene3D: React.FC = () => {
             const y    = e.clientY - rect.top;
             activePointers.set(e.pointerId, { x, y });
 
-            if (activePointers.size === 1) {
-                downX    = x;
-                downY    = y;
-                downTime = performance.now();
+            downX    = x;
+            downY    = y;
+            downTime = performance.now();
 
+            if (activePointers.size === 1) {
                 send({ eventType: 'POINTER_DOWN', x, y,
                     button: e.button, buttons: e.buttons,
-                    shiftKey: e.shiftKey, ctrlKey: e.ctrlKey });
+                    shiftKey: e.shiftKey, ctrlKey: e.ctrlKey,
+                    gizmoMode: gizmoModeRef.current });
 
             } else if (activePointers.size === 2) {
-                // Cancel any pending single-finger drag and init pinch baseline
                 send({ eventType: 'POINTER_UP', x, y, button: 0, buttons: 0 });
-
                 const pts = [...activePointers.values()];
                 lastPinchDist  = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
                 lastCentroidX  = (pts[0].x + pts[1].x) / 2;
@@ -206,43 +211,29 @@ export const OffscreenScene3D: React.FC = () => {
             activePointers.set(e.pointerId, { x, y });
 
             if (activePointers.size === 1) {
-                // Single finger / mouse — orbit or walk look
                 if (pendingMove) return;
                 pendingMove = true;
                 requestAnimationFrame(() => { pendingMove = false; });
-
                 send({ eventType: 'POINTER_MOVE', x, y,
                     button: -1, buttons: e.buttons,
-                    shiftKey: e.shiftKey, ctrlKey: e.ctrlKey });
+                    shiftKey: e.shiftKey, ctrlKey: e.ctrlKey,
+                    gizmoMode: gizmoModeRef.current });
 
             } else if (activePointers.size >= 2) {
-                // Two-finger gesture — pinch AND pan
                 const pts        = [...activePointers.values()];
                 const newDist    = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
                 const cx         = (pts[0].x + pts[1].x) / 2;
                 const cy         = (pts[0].y + pts[1].y) / 2;
-
-                // Pinch-to-zoom: distance change → synthetic WHEEL deltaY
                 const distDelta  = newDist - lastPinchDist;
                 if (Math.abs(distDelta) > 0.5) {
-                    // Negative deltaY = zoom in (same sign convention as browser wheel)
-                    send({ eventType: 'WHEEL', x: cx, y: cy,
-                        deltaY: -distDelta * 3,
-                        button: 0, buttons: 0 });
+                    send({ eventType: 'WHEEL', x: cx, y: cy, deltaY: -distDelta * 3, button: 0, buttons: 0 });
                 }
-
-                // Two-finger pan: centroid movement → POINTER_MOVE with buttons=2
-                // buttons=2 maps to "right button" which triggers pan in the worker
                 const panDx  = cx - lastCentroidX;
                 const panDy  = cy - lastCentroidY;
                 if (Math.abs(panDx) > 0.5 || Math.abs(panDy) > 0.5) {
-                    // Start a synthetic "drag" at the last centroid position
-                    send({ eventType: 'POINTER_DOWN', x: lastCentroidX, y: lastCentroidY,
-                        button: 2, buttons: 2, shiftKey: false, ctrlKey: false });
-                    send({ eventType: 'POINTER_MOVE', x: cx, y: cy,
-                        button: -1, buttons: 2, shiftKey: false, ctrlKey: false });
+                    send({ eventType: 'POINTER_DOWN', x: lastCentroidX, y: lastCentroidY, button: 2, buttons: 2, shiftKey: false, ctrlKey: false });
+                    send({ eventType: 'POINTER_MOVE', x: cx, y: cy, button: -1, buttons: 2, shiftKey: false, ctrlKey: false });
                 }
-
                 lastPinchDist  = newDist;
                 lastCentroidX  = cx;
                 lastCentroidY  = cy;
@@ -258,17 +249,13 @@ export const OffscreenScene3D: React.FC = () => {
 
             send({ eventType: 'POINTER_UP', x, y, button: e.button, buttons: 0 });
 
-            // Tap → CLICK (single pointer, small movement, fast)
             if (activePointers.size === 0) {
                 const dt = performance.now() - downTime;
                 if (dt < 300 && Math.hypot(x - downX, y - downY) < 8) {
-                    send({ eventType: 'CLICK', x, y,
-                        button: e.button, buttons: 0,
+                    send({ eventType: 'CLICK', x, y, button: e.button, buttons: 0,
                         shiftKey: e.shiftKey, ctrlKey: e.ctrlKey });
                 }
             }
-
-            // Reset pinch baseline if we drop back to 1 finger
             if (activePointers.size === 1) {
                 const [only] = activePointers.values();
                 lastCentroidX = only.x;
@@ -305,6 +292,41 @@ export const OffscreenScene3D: React.FC = () => {
         };
     }, []);
 
+    // ── ITEM_TRANSFORM → GizmoHUD live position + expose mode callback ────────
+    useEffect(() => {
+        const unsub = RenderWorkerManager.onMessage('ITEM_TRANSFORM', (payload) => {
+            setGizmoHUDState({
+                visible: true,
+                dragInfo: {
+                    delta: { x: 0, y: 0, z: 0 },
+                    position: { x: payload.position[0], y: payload.position[1], z: payload.position[2] },
+                    rotationDeg: (payload.rotationY * 180) / Math.PI,
+                    snapped: payload.wallSnapped,
+                    floorSnap: false,
+                    mode: gizmoModeRef.current,
+                },
+                dragging: payload.isDragging,
+            });
+        });
+        // Expose mode-change callback for GizmoHUD mode toggle buttons
+        (window as any).__gizmoModeCallback = (m: 'translate' | 'rotate') => {
+            gizmoModeRef.current = m;
+            setGizmoHUDState({ mode: m });
+        };
+        return () => { unsub(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // ── Show/hide GizmoHUD when item is selected ──────────────────────────────
+    useEffect(() => {
+        if (selectedType === 'item' && selectedId) {
+            setGizmoHUDState({ visible: true, mode: gizmoModeRef.current });
+        } else {
+            setGizmoHUDState({ visible: false, dragInfo: null });
+        }
+    }, [selectedType, selectedId]);
+
+
 
     // ── Keyboard proxy for Walk mode (WASD) ──────────────────────────────────
     useEffect(() => {
@@ -334,6 +356,7 @@ export const OffscreenScene3D: React.FC = () => {
             {/* The only GPU canvas — owned by the render worker */}
             <canvas
                 ref={canvasRef}
+                data-scene3d="true"
                 style={{
                     display:     'block',
                     width:       '100%',
