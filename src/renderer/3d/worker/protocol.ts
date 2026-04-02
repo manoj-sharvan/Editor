@@ -176,7 +176,11 @@ export type InputEventType =
     | 'CONTEXT_MENU'
     | 'WHEEL'
     | 'KEY_DOWN'
-    | 'KEY_UP';
+    | 'KEY_UP'
+    | 'GIZMO_DRAG_START'   // item selected → start gizmo drag
+    | 'GIZMO_DRAG'         // ongoing gizmo drag (move / rotate)
+    | 'GIZMO_DRAG_END';    // pointer released — commit transform to store
+
 
 export interface InputEventPayload {
     eventType: InputEventType;
@@ -193,6 +197,10 @@ export interface InputEventPayload {
     canvasHeight?: number;
     canvasLeft?: number;
     canvasTop?: number;
+    /** Gizmo-specific fields */
+    gizmoItemId?: string;           // id of item being dragged
+    gizmoMode?: 'translate' | 'rotate'; // current mode
+    gizmoAxis?: 'XZ' | 'Y' | 'ROT_Y';  // XZ = floor plane, Y = altitude, ROT_Y = yaw
 }
 
 // ── DISCRIMINATED UNION (Main → Worker) ──────────────────────────────────────
@@ -216,14 +224,19 @@ export interface ReadyPayload {
 
 export interface RaycastHitPayload {
     wallId: string | null;
+    holeId: string | null;   // door / window GLB that was clicked
     itemId: string | null;
+    /** Area (floor / ceiling slab) that was clicked */
+    areaId?: string;
+    /** true = floor face, false = ceiling face */
+    isFloor?: boolean;
     point: [number, number, number];
     faceNormal: [number, number, number] | null;
     screenX: number;
     screenY: number;
     ctrlKey: boolean;
     isClick: boolean;
-    /** Wall face identification for tooltip */
+    /** Wall, hole, item, or area face center for property panel positioning */
     wallFaceCenter?: [number, number]; // screen coords
 }
 
@@ -244,9 +257,23 @@ export interface AssetLoadedPayload {
     url: string;
 }
 
+/** Worker → Main: item was moved/rotated by the gizmo. Main thread commits to sceneStore. */
+export interface ItemTransformPayload {
+    itemId: string;
+    position: [number, number, number]; // metres
+    rotationY: number;                  // radians
+    isDragging: boolean;                // true = preview, false = final commit
+    /** Wall-snap info */
+    wallSnapped: boolean;
+    walls: Array<{ wallId: string; dist: number }>; // nearby walls for snap indicator
+}
+
+
 export type WorkerOutMessage =
-    | { type: 'READY';          payload: ReadyPayload }
-    | { type: 'RAYCAST_HIT';    payload: RaycastHitPayload }
-    | { type: 'CAMERA_SYNC';    payload: CameraSyncPayload }
-    | { type: 'ASSET_LOADED';   payload: AssetLoadedPayload }
-    | { type: 'ERROR';          payload: ErrorPayload };
+    | { type: 'READY';            payload: ReadyPayload }
+    | { type: 'RAYCAST_HIT';      payload: RaycastHitPayload }
+    | { type: 'CAMERA_SYNC';      payload: CameraSyncPayload }
+    | { type: 'ASSET_LOADED';     payload: AssetLoadedPayload }
+    | { type: 'ITEM_TRANSFORM';   payload: ItemTransformPayload }
+    | { type: 'ERROR';            payload: ErrorPayload };
+

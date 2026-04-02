@@ -170,6 +170,32 @@ function areaToWire(id: string, area: Area, layer: Layer): WireArea | null {
     };
 }
 
+function externalAreaToWire(id: string, ea: any, layer: Layer): WireArea | null {
+    const vids = ea.vertices;
+    if (!vids || vids.length < 3) return null;
+
+    const perimeter: number[] = [];
+    for (const vid of vids) {
+        const v = layer.vertices[vid];
+        if (v) perimeter.push(v.x, v.y);
+    }
+    if (perimeter.length < 6) return null;
+
+    return {
+        id,
+        type: 'externalArea',
+        perimeter,
+        floorThickness: ea.properties?.thickness?.length ?? 100,
+        ceilingThickness: 0,
+        roomHeight: ea.properties?.height?.length ?? 0,
+        visible: ea.visible !== false,
+        floorVisible: true,
+        ceilVisible: false,
+        floorMaterial: ea.material,
+        ceilMaterial: null,
+    };
+}
+
 // ── SceneBridge ───────────────────────────────────────────────────────────────
 
 export class SceneBridge {
@@ -182,6 +208,7 @@ export class SceneBridge {
     private prevHoles: Record<string, Hole> = {};
     private prevItems: Record<string, Item> = {};
     private prevAreas: Record<string, Area> = {};
+    private prevExternalAreas: Record<string, any> = {};
 
     private prevLightingMode = 'day';
     private prevInteractionMode = 'EDIT';
@@ -380,12 +407,6 @@ export class SceneBridge {
 
         nextAreaIds.forEach(id => {
             const area = areas[id];
-
-            // Check both the area object AND any vertex it references.
-            // An area's perimeter is defined by vertex IDs; moving a vertex in
-            // the 2D editor does NOT mutate the area object — only the vertex
-            // object changes. Without this vertex check the area would never
-            // re-send and the 3D floor/ceiling slab would stay frozen.
             const areaChanged = area !== this.prevAreas[id];
             const vertexChanged = !areaChanged && (area.vertices as string[] | undefined)?.some(
                 (vid: string) => vertices[vid] !== this.prevVertices[vid],
@@ -395,6 +416,28 @@ export class SceneBridge {
                 const wire = areaToWire(id, area, layer);
                 if (!wire) return;
                 if (prevAreaIds.has(id)) updates.push({ id, changes: wire });
+                else adds.push(wire);
+            }
+        });
+
+        // ── External Areas ───────────────────────────────────────────────────
+        const externalAreas = layer.externalAreas || {};
+        const prevExtAreaIds = new Set(Object.keys(this.prevExternalAreas));
+        const nextExtAreaIds = new Set(Object.keys(externalAreas));
+
+        prevExtAreaIds.forEach(id => { if (!nextExtAreaIds.has(id)) removes.push(id); });
+
+        nextExtAreaIds.forEach(id => {
+            const ea = externalAreas[id];
+            const eaChanged = ea !== this.prevExternalAreas[id];
+            const vertexChanged = !eaChanged && (ea.vertices as string[] | undefined)?.some(
+                (vid: string) => vertices[vid] !== this.prevVertices[vid],
+            ) === true;
+
+            if (eaChanged || vertexChanged) {
+                const wire = externalAreaToWire(id, ea, layer);
+                if (!wire) return;
+                if (prevExtAreaIds.has(id)) updates.push({ id, changes: wire });
                 else adds.push(wire);
             }
         });
@@ -409,6 +452,7 @@ export class SceneBridge {
         this.prevHoles = holes;
         this.prevItems = items;
         this.prevAreas = areas;
+        this.prevExternalAreas = externalAreas;
     }
 
     // ── Full initial syncs ────────────────────────────────────────────────────
@@ -452,6 +496,7 @@ export class SceneBridge {
         this.prevHoles = {};
         this.prevItems = {};
         this.prevAreas = {};
+        this.prevExternalAreas = {};
         this._diffAndSend(useSceneStore.getState().activeLayer);
     }
 
@@ -494,16 +539,22 @@ export class SceneBridge {
     private _subscribeToWorkerMessages(): void {
         const unsubHit = RenderWorkerManager.onMessage('RAYCAST_HIT', (payload: RaycastHitPayload) => {
             const ui = useUIStore.getState();
+
             if (payload.wallId) {
                 ui.select('wall', payload.wallId);
-                if (payload.wallFaceCenter) {
-                    (window as any).__wallFaceCenterScreen = {
-                        x: payload.wallFaceCenter[0],
-                        y: payload.wallFaceCenter[1],
-                    };
-                }
+            } else if (payload.holeId) {
+                ui.select('hole', payload.holeId);
             } else if (payload.itemId) {
                 ui.select('item', payload.itemId);
+            } else if (payload.areaId) {
+                if (useSceneStore.getState().activeLayer?.externalAreas?.[payload.areaId]) {
+                    ui.select('external_area', payload.areaId);
+                } else {
+                    // Set placementMode so the toolbar shows "Floor Editor" vs "Ceiling Editor"
+                    ui.setPlacementMode(payload.isFloor ? 'FLOOR' : 'CEILING');
+                    // Select the area — SelectionContextMenu (3D) maps selectedType='area' → EntityType 'floor'
+                    ui.select('area', payload.areaId);
+                }
             } else {
                 ui.clearSelection();
             }
@@ -515,7 +566,29 @@ export class SceneBridge {
             this.receivingCameraSync = false;
         });
 
-        this.unsubscribers.push(unsubHit, unsubCam);
+        // ── Gizmo transform: only commit on final drag-end (isDragging=false) ──
+        // During dragging the worker moves the LOD live (0-copy, no store writes).
+        // On release we write back to sceneStore so the 2D plan stays in sync.
+        const unsubTransform = RenderWorkerManager.onMessage('ITEM_TRANSFORM', (payload) => {
+            if (payload.isDragging) return; // skip preview frames
+            const { itemId, position, rotationY } = payload;
+            // Convert metres → mm for sceneStore (which stores mm)
+            const x   = position[0] * 1000;
+            const y   = position[2] * 1000; // z in 3D = y in 2D plan
+            const alt = position[1] * 1000;
+            useSceneStore.getState().updateItem(itemId, {
+                x,
+                y,
+                rotation: -rotationY,           // sceneStore uses negated radians
+                properties: {
+                    // Merge altitude — keep existing props intact by spreading
+                    ...(useSceneStore.getState().activeLayer?.items?.[itemId]?.properties ?? {}),
+                    altitude: { length: alt },
+                },
+            });
+        });
+
+        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform);
     }
 
     // ── Input event proxying ──────────────────────────────────────────────────
@@ -547,7 +620,7 @@ export class SceneBridge {
                     canvasHeight: rect.height,
                 });
 
-                if (eventType === 'WHEEL') e.preventDefault();
+                if (eventType === 'WHEEL' || eventType === 'CONTEXT_MENU') e.preventDefault();
             };
             this._boundHandlers[eventType] = handler as EventListener;
             return { handler, options };
