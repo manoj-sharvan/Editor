@@ -217,7 +217,7 @@ class EditorWorker {
     // ── Joins are computed HERE, never on the main thread ─────────────────
     private activeJoins: Map<string, any> = new Map();
     // ── Precomputed component centers for O(1) dimension label updates ────
-    private componentCenters: Map<string, {cx: number, cy: number}> = new Map();
+    private componentCenters: Map<string, { cx: number, cy: number }> = new Map();
 
     private pendingImages = new Map<string, { resolve: (t: Texture) => void; reject: (e?: any) => void }>();
     private textureCache = new Map<string, Texture | Promise<Texture>>();
@@ -263,12 +263,12 @@ class EditorWorker {
             this.textPool.push(t);
         }
         const t = this.textPool[this.textPoolIdx++];
-        
+
         t.text = opts.text;
         t.style.fill = opts.fill;
         t.style.fontFamily = opts.fontFamily;
         if (opts.fontWeight) t.style.fontWeight = opts.fontWeight as any;
-        
+
         t.scale.set(opts.targetSize / 64);
         t.rotation = 0; // Reset rotation — pooled objects retain state from previous frame
         t.visible = true;
@@ -277,7 +277,7 @@ class EditorWorker {
 
     public handleDropItem(payload: { clientX: number, clientY: number, model: any }) {
         if (!this.pixiReady) return;
-        
+
         const sceneX = (payload.clientX - this.app.screen.width / 2 - this.ui.panX) / this.ui.zoom;
         const sceneY = (payload.clientY - this.app.screen.height / 2 - this.ui.panY) / this.ui.zoom;
 
@@ -285,9 +285,9 @@ class EditorWorker {
         const d = payload.model.asset3D?.dimension_Y || 600;
         const h = payload.model.asset3D?.dimension_Z || 800;
         const alt = payload.model.asset3D?.mounting_type === 'wall_mounted' ? 1200 : 0;
-        
-        const urlsToPass = payload.model.asset3D?.asset_urls ? 
-            (typeof payload.model.asset3D.asset_urls === 'string' ? JSON.parse(payload.model.asset3D.asset_urls) : payload.model.asset3D.asset_urls) 
+
+        const urlsToPass = payload.model.asset3D?.asset_urls ?
+            (typeof payload.model.asset3D.asset_urls === 'string' ? JSON.parse(payload.model.asset3D.asset_urls) : payload.model.asset3D.asset_urls)
             : undefined;
 
         self.postMessage({
@@ -406,7 +406,7 @@ class EditorWorker {
     private justCancelledChain = false;
 
     // External Area draw state
-    private externalAreaPoints: Array<{x: number; y: number; id?: string}> = [];
+    private externalAreaPoints: Array<{ x: number; y: number; id?: string }> = [];
 
     // Ortho tooltip suppression — once the user presses Shift during a drawing session,
     // hide the "Press shift key" tooltip for the rest of that session.
@@ -553,7 +553,7 @@ class EditorWorker {
             canvas: payload.canvas as any,
             width: Math.floor(payload.width || 100),
             height: Math.floor(payload.height || 100),
-            backgroundColor: payload.theme === 'dark' ? 0x080c18 : 0xffffff,
+            backgroundColor: payload.theme === 'dark' ? 0x080c18 : 0xEEF0F1,
             antialias: true,
             resolution: Math.floor(payload.resolution || 1),
             autoDensity: true,
@@ -1063,15 +1063,15 @@ class EditorWorker {
     }
 
     private vertexWallCount = new Map<string, number>();
-    
+
     private recomputeComponentCenters() {
         this.componentCenters.clear();
         this.vertexWallCount.clear();
-        
+
         const vMap = new Map<string, string[]>();
         const allWalls = this.activeLayer.lines;
         const allVerts = this.activeLayer.vertices;
-        
+
         for (const w of Object.values<any>(allWalls)) {
             for (const vid of w.vertices) {
                 if (!vMap.has(vid)) vMap.set(vid, []);
@@ -1084,7 +1084,7 @@ class EditorWorker {
 
         for (const wid of Object.keys(allWalls)) {
             if (visitedWalls.has(wid)) continue;
-            
+
             const compWalls: string[] = [];
             const compVerts = new Set<string>();
             const queue: string[] = [wid];
@@ -1095,7 +1095,7 @@ class EditorWorker {
                 compWalls.push(currId);
                 const w = allWalls[currId];
                 if (!w) continue;
-                
+
                 for (const vid of w.vertices) {
                     compVerts.add(vid);
                     const neighbors = vMap.get(vid) || [];
@@ -1164,7 +1164,7 @@ class EditorWorker {
             // permanently suppress the ortho tooltip for the rest of this session.
             if (e.type === 'keydown' && e.shiftKey) {
                 const isWallTool = this.ui.tool === 'wall';
-                const isEATool  = this.ui.tool === 'external_area';
+                const isEATool = this.ui.tool === 'external_area';
                 if (isWallTool || isEATool) {
                     // Set flag BEFORE re-evaluating pointer so the tooltip is hidden immediately
                     this._orthoShiftUsedOnce = true;
@@ -1195,7 +1195,7 @@ class EditorWorker {
         const raw = { x: sceneX, y: sceneY };
         // Keep an unsnapped copy for hit-testing (raw gets mutated by ortho/snap)
         const unsnapped = { x: sceneX, y: sceneY };
-        
+
         // --- Orthogonal Snap Logic ---
         let orthoGuide: import('../../../core/geometry/snapping').SnapGuide | undefined = undefined;
         let orthoStartX: number | undefined;
@@ -1219,29 +1219,29 @@ class EditorWorker {
 
         const isDrawingOrtho = orthoStartX !== undefined && orthoStartY !== undefined;
         if (isDrawingOrtho) {
-             const dx = raw.x - orthoStartX!;
-             const dy = raw.y - orthoStartY!;
-             const absDx = Math.abs(dx);
-             const absDy = Math.abs(dy);
-             const ORTHO_TOLERANCE = 15 / this.ui.zoom;
-             
-             if (e.shiftKey) {
-                 if (absDx < absDy) {
-                     raw.x = orthoStartX!;
-                     orthoGuide = { type: 'extension-x', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: orthoStartX!, y: raw.y }, point: { x: orthoStartX!, y: raw.y } } as any;
-                 } else {
-                     raw.y = orthoStartY!;
-                     orthoGuide = { type: 'extension-y', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: raw.x, y: orthoStartY! }, point: { x: raw.x, y: orthoStartY! } } as any;
-                 }
-             } else {
-                 if (absDx < ORTHO_TOLERANCE) {
-                     raw.x = orthoStartX!;
-                     orthoGuide = { type: 'extension-x', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: orthoStartX!, y: raw.y }, point: { x: orthoStartX!, y: raw.y } } as any;
-                 } else if (absDy < ORTHO_TOLERANCE) {
-                     raw.y = orthoStartY!;
-                     orthoGuide = { type: 'extension-y', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: raw.x, y: orthoStartY! }, point: { x: raw.x, y: orthoStartY! } } as any;
-                 }
-             }
+            const dx = raw.x - orthoStartX!;
+            const dy = raw.y - orthoStartY!;
+            const absDx = Math.abs(dx);
+            const absDy = Math.abs(dy);
+            const ORTHO_TOLERANCE = 15 / this.ui.zoom;
+
+            if (e.shiftKey) {
+                if (absDx < absDy) {
+                    raw.x = orthoStartX!;
+                    orthoGuide = { type: 'extension-x', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: orthoStartX!, y: raw.y }, point: { x: orthoStartX!, y: raw.y } } as any;
+                } else {
+                    raw.y = orthoStartY!;
+                    orthoGuide = { type: 'extension-y', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: raw.x, y: orthoStartY! }, point: { x: raw.x, y: orthoStartY! } } as any;
+                }
+            } else {
+                if (absDx < ORTHO_TOLERANCE) {
+                    raw.x = orthoStartX!;
+                    orthoGuide = { type: 'extension-x', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: orthoStartX!, y: raw.y }, point: { x: orthoStartX!, y: raw.y } } as any;
+                } else if (absDy < ORTHO_TOLERANCE) {
+                    raw.y = orthoStartY!;
+                    orthoGuide = { type: 'extension-y', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: raw.x, y: orthoStartY! }, point: { x: raw.x, y: orthoStartY! } } as any;
+                }
+            }
         }
         // -----------------------------
 
@@ -1289,7 +1289,7 @@ class EditorWorker {
             )) {
                 orthoGuide.end = { x: snapped.x, y: snapped.y };
                 orthoGuide.point = { x: snapped.x, y: snapped.y };
-                
+
                 snapped.guides = [orthoGuide, snapped.guide];
                 snapped.guide = {
                     type: 'intersection',
@@ -1590,22 +1590,22 @@ class EditorWorker {
             const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
             let pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
-            
+
             const item = this.activeLayer.items[this.dragState.id];
             const w = item.properties?.width?.length ?? 1000;
             const d = item.properties?.depth?.length ?? 600;
-            
+
             const snapRadius = Math.max(500, d + w);
             const nearWalls = this.spatialIdx.wallsInBox(
                 pos.x - snapRadius, pos.y - snapRadius,
                 pos.x + snapRadius, pos.y + snapRadius,
                 this.activeLayer
             );
-            
+
             // Re-use computeItemSnapping for magnetic rotation/snapping to walls
             const snap = computeItemSnapping(
                 pos.x, pos.y, item.rotation || 0, d, this.activeLayer as any, false, nearWalls);
-                
+
             this.activeLayer.items[this.dragState.id] = {
                 ...item, x: snap.x, y: snap.y, rotation: snap.rotation
             };
@@ -1840,7 +1840,7 @@ class EditorWorker {
             }
 
             // Apply delta to both vertices optimistically
-            const vertexMoves: Array<{id: string; x: number; y: number}> = [];
+            const vertexMoves: Array<{ id: string; x: number; y: number }> = [];
             const movedVertIds: string[] = [];
             for (const vId of this.dragState.vertexIds) {
                 const orig = this.dragState.origPositions.get(vId);
@@ -2139,7 +2139,7 @@ class EditorWorker {
                 );
 
                 // Also snap to points along inner/outer wall edges
-                const checkEdge = (a: {x: number; y: number}, b: {x: number; y: number}) => {
+                const checkEdge = (a: { x: number; y: number }, b: { x: number; y: number }) => {
                     const edx = b.x - a.x, edy = b.y - a.y;
                     const eLen2 = edx * edx + edy * edy;
                     if (eLen2 < 1) return;
@@ -2257,18 +2257,18 @@ class EditorWorker {
             if (!entry.label || !entry.label.visible) continue;
             const ea = this.activeLayer.externalAreas?.[eaId];
             if (!ea) continue;
-            
+
             for (let i = 1; i < entry.label.children.length; i++) {
                 const s = entry.label.children[i] as import('pixi.js').Text;
                 if (!s || !s.visible) continue;
-                
+
                 const edgeIndex = i - 1; // 0-based
-                
+
                 const labelX = s.position.x;
                 const labelY = s.position.y;
                 const hw = Math.max((s.width || 60 / this.ui.zoom) / 2, 20 / this.ui.zoom);
                 const hh = Math.max((s.height || 20 / this.ui.zoom) / 2, 15 / this.ui.zoom);
-                
+
                 const rot = s.rotation || 0;
                 const dx = x - labelX;
                 const dy = y - labelY;
@@ -2276,7 +2276,7 @@ class EditorWorker {
                 const sin = Math.sin(-rot);
                 const localX = dx * cos - dy * sin;
                 const localY = dx * sin + dy * cos;
-                
+
                 if (Math.abs(localX) <= hw && Math.abs(localY) <= hh) {
                     const dist = Math.hypot(dx, dy);
                     if (!bestCandidate || dist < bestCandidate.dist) {
@@ -2310,7 +2310,7 @@ class EditorWorker {
             v0 = this.activeLayer.vertices[wall.vertices[0]];
             v1 = this.activeLayer.vertices[wall.vertices[1]];
         }
-        
+
         if (!v0 || !v1) return false;
 
         const parsedValue = parseDimension(bestCandidate.labelText, this.ui.unit as any);
@@ -2349,7 +2349,7 @@ class EditorWorker {
         if (payload.wallId.startsWith('ext_')) {
             return this.handleConfirmExternalAreaDimensionEdit(payload);
         }
-        
+
         const wall = this.activeLayer.lines[payload.wallId];
         if (!wall) return;
         const origV0 = this.activeLayer.vertices[wall.vertices[0]];
@@ -2490,13 +2490,13 @@ class EditorWorker {
         if (parts.length < 3) return;
         const eaId = parts[1];
         const edgeIndex = parseInt(parts[2], 10);
-        
+
         const ea = this.activeLayer.externalAreas?.[eaId];
         if (!ea) return;
         const verts = ea.vertices as string[];
         const v0Id = verts[edgeIndex];
         const v1Id = verts[(edgeIndex + 1) % verts.length];
-        
+
         const origV0 = this.activeLayer.vertices[v0Id];
         const origV1 = this.activeLayer.vertices[v1Id];
         if (!origV0 || !origV1) return;
@@ -2511,7 +2511,7 @@ class EditorWorker {
         const uy = dy / currentLen;
 
         const moves: { id: string; x: number; y: number }[] = [];
-        
+
         if (payload.mode === 'end') {
             moves.push({ id: v1Id, x: origV1.x + ux * diffLocal, y: origV1.y + uy * diffLocal });
         } else if (payload.mode === 'start') {
@@ -3219,7 +3219,7 @@ class EditorWorker {
                     } else if (this.ui.selectedType === 'item') {
                         // Optimistically re-render item without highlight
                         const prevItem = this.ui.selectedId;
-                        this.ui.selectedId = null; 
+                        this.ui.selectedId = null;
                         this.redrawItem(prevItem);
                         this.ui.selectedId = hit.id; // restore
                     } else if (this.ui.selectedType === 'area') {
@@ -3295,7 +3295,7 @@ class EditorWorker {
                     // Start line drag — store original positions of both vertices
                     const wall = this.activeLayer.lines[hit.id];
                     if (wall) {
-                        const origPositions = new Map<string, {x: number; y: number}>();
+                        const origPositions = new Map<string, { x: number; y: number }>();
                         for (const vid of wall.vertices) {
                             const v = this.activeLayer.vertices[vid];
                             if (v) origPositions.set(vid, { x: v.x, y: v.y });
@@ -3561,7 +3561,7 @@ class EditorWorker {
             // Only commit to history if there was actual movement
             const noChange = dx === 0 && dy === 0;
             if (!noChange) {
-                const vertexMoves: Array<{id: string; x: number; y: number}> = [];
+                const vertexMoves: Array<{ id: string; x: number; y: number }> = [];
                 for (const vId of this.dragState.vertexIds) {
                     const orig = this.dragState.origPositions.get(vId);
                     if (!orig) continue;
@@ -3779,7 +3779,7 @@ class EditorWorker {
             const w = item.properties?.width?.length ?? 1000;
             const d = item.properties?.depth?.length ?? 600;
             const rot = item.rotation || 0;
-            
+
             // translate point to item local space
             const dx = x - ix;
             const dy = y - iy;
@@ -3787,7 +3787,7 @@ class EditorWorker {
             const sin = Math.sin(-rot);
             const lx = dx * cos - dy * sin;
             const ly = dx * sin + dy * cos;
-            
+
             if (Math.abs(lx) <= w / 2 && Math.abs(ly) <= d / 2) {
                 bestItemHit = { type: 'item', id: itemId };
                 break; // could pick the one with highest Z, but any is fine
@@ -3817,31 +3817,31 @@ class EditorWorker {
         const holeRadius = 10 / this.ui.zoom; // interaction padding
         for (const [_, wall] of Object.entries<any>(this.activeLayer.lines)) {
             if (!wall.holes || wall.holes.length === 0) continue;
-            
+
             const v0 = this.activeLayer.vertices[wall.vertices[0]];
             const v1 = this.activeLayer.vertices[wall.vertices[1]];
             if (!v0 || !v1) continue;
-            
+
             const dx = v1.x - v0.x;
             const dy = v1.y - v0.y;
             const len = Math.hypot(dx, dy);
             if (len === 0) continue;
             const nx = dx / len;
             const ny = dy / len;
-            
+
             for (const hid of wall.holes) {
                 const hole = this.activeLayer.holes[hid];
                 if (!hole) continue;
-                
+
                 const cx = v0.x + nx * hole.offset;
                 const cy = v0.y + ny * hole.offset;
-                
+
                 const hw = (hole.properties.width?.length ?? 900) / 2;
                 const ht = (hole.properties.thickness?.length ?? 200) / 2;
-                
+
                 const plx = (x - cx) * nx + (y - cy) * ny;
                 const ply = -(x - cx) * ny + (y - cy) * nx;
-                
+
                 if (Math.abs(plx) <= hw + holeRadius && Math.abs(ply) <= ht + holeRadius) {
                     return { type: 'hole', id: hid };
                 }
@@ -3851,25 +3851,25 @@ class EditorWorker {
         // Line check: find the CLOSEST wall to the click point among spatial candidates.
         // We use a liberal search radius for the spatial query to intersect thick walls,
         // then rigorously test against the actual wall thickness.
-        const searchRadius = 400 / this.ui.zoom; 
+        const searchRadius = 400 / this.ui.zoom;
         let bestWallId: string | null = null;
         let bestDist = Infinity;
-        
+
         for (const wid of this.spatialIdx.wallsNear(x, y, searchRadius)) {
             const wall = this.activeLayer.lines[wid];
             if (!wall) continue;
-            
+
             const snap = snapToWallLine({ x, y }, wall, this.activeLayer.vertices);
             if (snap) {
                 const d = Math.hypot(snap.x - x, snap.y - y);
-                
+
                 // Allow clicking anywhere inside the wall body + 10px margin
                 const thickHalf = (wall.properties?.thickness?.length ?? 200) / 2;
                 const hitThreshold = thickHalf + (10 / this.ui.zoom);
-                
-                if (d <= hitThreshold && d < bestDist) { 
-                    bestDist = d; 
-                    bestWallId = wid; 
+
+                if (d <= hitThreshold && d < bestDist) {
+                    bestDist = d;
+                    bestWallId = wid;
                 }
             }
         }
@@ -3929,7 +3929,7 @@ class EditorWorker {
                 if (d < minD) { minD = d; bestWall = wall; }
             }
         }
-        
+
         // Preserve existing custom dimensions and metadata if previewHole already exists!
         const existing = this.ui.previewHole || this.previewHole || {} as any;
         const w = existing.width || (this.ui.tool === 'door' ? 900 : 1200);
@@ -3938,7 +3938,7 @@ class EditorWorker {
         const assetId = existing.assetId;
         const name = existing.name;
         const asset_urls = existing.asset_urls;
-        
+
         if (bestWall) {
             const snap = snapToWallLine(raw, bestWall, this.activeLayer.vertices)!;
             const valid = validateHolePlacement(
@@ -3981,7 +3981,7 @@ class EditorWorker {
         const existingAssetId = this.previewItem?.assetId || this.ui.previewItem?.assetId;
         const existingAssetUrls = this.previewItem?.asset_urls || this.ui.previewItem?.asset_urls;
         const existingMounting = this.previewItem?.mounting_type || this.ui.previewItem?.mounting_type || 'layer';
-        
+
         // Pre-filter lines via spatial index before passing to O(n) helpers
         const snapRadius = Math.max(500, d + w);
         const nearWalls = this.spatialIdx.wallsInBox(
@@ -4002,10 +4002,10 @@ class EditorWorker {
             this.activeLayer as any, overlapWalls);
 
         // Robust mutation without overwriting fields with undefined via spread
-        if (!this.previewItem) { 
-            this.previewItem = { ...this.ui.previewItem } as any; 
+        if (!this.previewItem) {
+            this.previewItem = { ...this.ui.previewItem } as any;
         }
-        
+
         if (this.previewItem && typeof this.previewItem === 'object') {
             this.previewItem.x = snap.x;
             this.previewItem.y = snap.y;
@@ -4094,7 +4094,7 @@ class EditorWorker {
                 this.queueRedrawWall(h.line);
             }
         });
-        
+
         // Vertices (also redraw lines adjacent to moved vertices)
         Object.keys(patch.vertices ?? {}).forEach((id: string) => this.redrawVertex(id));
         patch.removed?.vertices?.forEach((id: string) => this.destroyVertex(id));
@@ -4199,7 +4199,7 @@ class EditorWorker {
         liveIds.forEach(id => this.queueRedrawWall(id));
     }
 
-        private syncExternalAreaPool() {
+    private syncExternalAreaPool() {
         const liveIds = new Set(Object.keys(this.activeLayer.externalAreas || {}));
         for (const id of this.externalAreaPool.keys()) { if (!liveIds.has(id)) this.destroyExternalArea(id); }
         liveIds.forEach(id => this.redrawExternalArea(id));
@@ -4225,7 +4225,7 @@ class EditorWorker {
 
     private renderQueue = new Set<string>();
     private renderRaf: number | null = null;
-    
+
     private queueRedrawWall(id: string) {
         this.renderQueue.add('wall:' + id);
     }
@@ -4246,13 +4246,13 @@ class EditorWorker {
 
         const start = performance.now();
         let processed = 0;
-        
+
         for (const taskId of this.renderQueue) {
             this.renderQueue.delete(taskId);
-            
+
             if (taskId.startsWith('wall:')) this.redrawWall(taskId.slice(5));
             else if (taskId.startsWith('area:')) this.redrawArea(taskId.slice(5));
-            
+
             processed++;
             // Bumped chunk limit to 500 walls/16ms to prevent 15 second load locks.
             // It will easily process 5,000 walls in ~10 frames (<200ms) and yield appropriately.
@@ -4655,15 +4655,15 @@ class EditorWorker {
                 (item as any).asset_urls?.SVG_URL,
                 (item as any).asset_urls?.thumbnail_url,
             ];
-            
+
             const rawUrl = urls.find(u => u && typeof u === 'string' && u.trim().length > 0) ?? null;
-            
+
             if (rawUrl) {
                 const url = getFullImageUrl(rawUrl);
-                
+
                 // Keep track of what we are loading so we don't reload endlessly or overwrite
                 (container as any).__loadingUrl = url;
-                
+
                 // Immediately show fallback geometry while loading
                 const fallbackGfx = new Graphics();
                 fallbackGfx.roundRect(-w / 2, -d / 2, w, d, 8)
@@ -4677,10 +4677,10 @@ class EditorWorker {
                 });
                 fallbackLbl.anchor.set(0.5);
                 container.addChild(fallbackLbl);
-                
+
                 // Async load via main thread proxy (supports SVGs + caches)
                 let texturePromise: Promise<Texture>;
-                
+
                 const cached = this.textureCache.get(url);
                 if (cached) {
                     // It's either a resolved Texture or an inflight Promise
@@ -4701,7 +4701,7 @@ class EditorWorker {
                     if (this.ui.editor2DMode !== 'presentation') return;
 
                     // Remove fallback
-                    while(container.children.length > 0) container.removeChildAt(0);
+                    while (container.children.length > 0) container.removeChildAt(0);
 
                     // Re-add selected outline if applicable
                     if (selected) {
@@ -4734,18 +4734,18 @@ class EditorWorker {
         // --- DRAW MODE (or fallback if presentation missing url) ---
         const gfx = new Graphics();
         gfx.roundRect(-w / 2, -d / 2, w, d, 8)
-            .fill({ 
-                color: selected ? 0xffffff : (this.ui.editor2DMode === 'presentation' ? 0xe8f4f1 : 0xa7d7c5), 
-                alpha: selected ? 0.9 : 0.8 
+            .fill({
+                color: selected ? 0xffffff : (this.ui.editor2DMode === 'presentation' ? 0xe8f4f1 : 0xa7d7c5),
+                alpha: selected ? 0.9 : 0.8
             })
             .stroke({ color: selected ? 0x24866b : 0x24866b, width: selected ? 4 : 2, alignment: 0 });
         container.addChild(gfx);
 
         const label = new Text({
             text: item.name || item.assetId || 'Item',
-            style: { 
-                fontSize: 14, 
-                fill: 0x000000, 
+            style: {
+                fontSize: 14,
+                fill: 0x000000,
                 fontFamily: 'Inter, sans-serif',
                 wordWrap: true,
                 wordWrapWidth: w - 10,
@@ -5055,12 +5055,12 @@ class EditorWorker {
             const anchors = selWall ? getFaceAnchors(selWall, this.activeLayer.vertices) : null;
             if (anchors) {
                 const align = selWall.properties.alignment;
-                const ptA = align === 'left'  ? anchors.leftStart
-                          : align === 'right' ? anchors.rightStart
-                          : anchors.refStart;
-                const ptB = align === 'left'  ? anchors.leftEnd
-                          : align === 'right' ? anchors.rightEnd
-                          : anchors.refEnd;
+                const ptA = align === 'left' ? anchors.leftStart
+                    : align === 'right' ? anchors.rightStart
+                        : anchors.refStart;
+                const ptB = align === 'left' ? anchors.leftEnd
+                    : align === 'right' ? anchors.rightEnd
+                        : anchors.refEnd;
 
                 const z = this.ui.zoom;
                 const dx = ptB.x - ptA.x, dy = ptB.y - ptA.y;
@@ -5171,7 +5171,7 @@ class EditorWorker {
                             const tickSize = 12 / z;
 
                             // Helper to draw a dimension segment
-                            const drawHoleDimSegment = (start: {x: number; y: number}, end: {x: number; y: number}, value: number, segType: 'start' | 'width' | 'end') => {
+                            const drawHoleDimSegment = (start: { x: number; y: number }, end: { x: number; y: number }, value: number, segType: 'start' | 'width' | 'end') => {
                                 const segColor = segType === 'width' ? HOLE_DIM_COLOR : HOLE_DIM_MUTED;
 
                                 // Dimension line
@@ -5656,7 +5656,7 @@ class EditorWorker {
                     this.overlayGfx.lineTo(p3x, p3y);
                     this.overlayGfx.lineTo(p4x, p4y);
                     this.overlayGfx.closePath();
-                    
+
                     this.overlayGfx.fill({ color: wallColor, alpha: 0.6 });
                     this.overlayGfx.stroke({ color: 0x00d4ff, width: 2 / this.ui.zoom, alpha: 0.8 });
 
@@ -5673,13 +5673,13 @@ class EditorWorker {
                         fontFamily: 'Nunito, sans-serif',
                         fontWeight: 'bold'
                     });
-                    
+
                     // Adjust position due to anchor.set(0.5) in pooled text
                     tooltipDims.position.set(
-                        this.mouse.x + 20 / this.ui.zoom + (tooltipDims.width || 0) / 2, 
+                        this.mouse.x + 20 / this.ui.zoom + (tooltipDims.width || 0) / 2,
                         this.mouse.y + 45 / this.ui.zoom + (tooltipDims.height || 0) / 2
                     );
-                    
+
                     this.overlayGfx.roundRect(this.mouse.x + 15 / this.ui.zoom, this.mouse.y + 40 / this.ui.zoom, tooltipDims.width + 10 / this.ui.zoom, tooltipDims.height + 10 / this.ui.zoom, 3 / this.ui.zoom)
                         .fill({ color: 0x4A90E2, alpha: 0.95 });
                 }
@@ -5814,10 +5814,10 @@ class EditorWorker {
                                 .lineTo(pts[3].x, pts[3].y)
                                 .closePath()
                                 .fill({ color: 0xFFFFFF, alpha: 0.95 });
+                        }
                     }
                 }
             }
-        }
         }
 
         // ---------------------------------------------------------------------
@@ -5834,7 +5834,7 @@ class EditorWorker {
         for (const guide of guidesToRender) {
             // Snap guides show when wall tool is active, external area drawing, OR during vertex drag
             if (!isWallTool && !isDraggingVertex && !isDrawingEA) continue;
-            
+
             // Intersection cross hairs should ONLY show when actively drawing to join lines
             if (guide.type.startsWith('edge-') && !isDrawing) continue;
 
@@ -5874,8 +5874,8 @@ class EditorWorker {
                 // Hide this label if it matches the current wall being drawn, 
                 // because DrawingDimensionInput already shows it.
                 // Also hide for external area drawing since DrawingDimensionInput handles it too.
-                const isWallGuide = isDrawing && 
-                    Math.abs(guide.start.x - this.drawStartX!) < 1 && 
+                const isWallGuide = isDrawing &&
+                    Math.abs(guide.start.x - this.drawStartX!) < 1 &&
                     Math.abs(guide.start.y - this.drawStartY!) < 1;
 
                 if (!isWallGuide && !isDrawingEA) {
@@ -5903,7 +5903,7 @@ class EditorWorker {
                     const rh = th / 2;
                     const pillPts = [
                         { x: -rw, y: -rh }, { x: rw, y: -rh },
-                        { x: rw, y: rh },  { x: -rw, y: rh }
+                        { x: rw, y: rh }, { x: -rw, y: rh }
                     ].map((p: { x: number; y: number }) => ({
                         x: midX + (p.x * cosA - p.y * sinA),
                         y: midY + (p.x * sinA + p.y * cosA)
@@ -6045,10 +6045,10 @@ class EditorWorker {
                 // Viewport bounds in scene space
                 const viewW = this.app.renderer.width / z;
                 const viewH = this.app.renderer.height / z;
-                const viewLeft   = -this.ui.panX / z;
-                const viewTop    = -this.ui.panY / z;
-                const viewRight  = viewLeft + viewW;
-                const viewBottom = viewTop  + viewH;
+                const viewLeft = -this.ui.panX / z;
+                const viewTop = -this.ui.panY / z;
+                const viewRight = viewLeft + viewW;
+                const viewBottom = viewTop + viewH;
 
                 const allVerts = [
                     ...(Object.values(this.activeLayer.vertices) as any[]),
@@ -6056,7 +6056,7 @@ class EditorWorker {
                 ];
 
                 // ── Pick at most ONE vertex per axis (the closest one within threshold) ──
-                let vertSnap:  { v: any; dx: number } | null = null; // drives vertical guide (same x)
+                let vertSnap: { v: any; dx: number } | null = null; // drives vertical guide (same x)
                 let horizSnap: { v: any; dy: number } | null = null; // drives horizontal guide (same y)
 
                 for (const v of allVerts) {
@@ -6083,7 +6083,7 @@ class EditorWorker {
                 if (vertSnap) {
                     const v = vertSnap.v;
                     const dashLen = 6 / z;
-                    const gapLen  = 4 / z;
+                    const gapLen = 4 / z;
                     let yy = viewTop;
                     while (yy < viewBottom) {
                         this.overlayGfx.moveTo(v.x, yy).lineTo(v.x, Math.min(yy + dashLen, viewBottom));
@@ -6098,7 +6098,7 @@ class EditorWorker {
                     const ly = (my + v.y) / 2;
                     txt.position.set(lx, ly);
                     const tw = (txt.height || 14 / z) + 8 / z;
-                    const th = (txt.width  || 30 / z) + 4 / z;
+                    const th = (txt.width || 30 / z) + 4 / z;
                     this.overlayGfx.roundRect(lx - tw / 2, ly - th / 2, tw, th, 3 / z).fill({ color: 0x0f766e, alpha: 0.9 });
                 }
 
@@ -6106,7 +6106,7 @@ class EditorWorker {
                 if (horizSnap) {
                     const v = horizSnap.v;
                     const dashLen = 6 / z;
-                    const gapLen  = 4 / z;
+                    const gapLen = 4 / z;
                     let xx = viewLeft;
                     while (xx < viewRight) {
                         this.overlayGfx.moveTo(xx, v.y).lineTo(Math.min(xx + dashLen, viewRight), v.y);
@@ -6119,7 +6119,7 @@ class EditorWorker {
                     const lx = (mx + v.x) / 2;
                     const ly = v.y - 16 / z;
                     txt.position.set(lx, ly);
-                    const tw = (txt.width  || 30 / z) + 8 / z;
+                    const tw = (txt.width || 30 / z) + 8 / z;
                     const th = (txt.height || 14 / z) + 4 / z;
                     this.overlayGfx.roundRect(lx - tw / 2, ly - th / 2, tw, th, 3 / z).fill({ color: 0x0f766e, alpha: 0.9 });
                 }
@@ -6149,7 +6149,7 @@ class EditorWorker {
             const dx = this.mouse.x - lastPt.x;
             const dy = this.mouse.y - lastPt.y;
             const dist = Math.hypot(dx, dy);
-            
+
             const sceneMidX = (lastPt.x + this.mouse.x) / 2;
             const sceneMidY = (lastPt.y + this.mouse.y) / 2;
             const screenMidX = sceneMidX * z + this.ui.panX;
@@ -6179,12 +6179,12 @@ class EditorWorker {
                     fontFamily: 'Nunito, sans-serif',
                     fontWeight: 'bold'
                 });
-                
+
                 tooltipDims.position.set(
-                    this.mouse.x + 20 / z + (tooltipDims.width || 0) / 2, 
+                    this.mouse.x + 20 / z + (tooltipDims.width || 0) / 2,
                     this.mouse.y + 45 / z + (tooltipDims.height || 0) / 2
                 );
-                
+
                 this.overlayGfx.roundRect(this.mouse.x + 15 / z, this.mouse.y + 40 / z, tooltipDims.width + 10 / z, tooltipDims.height + 10 / z, 3 / z)
                     .fill({ color: 0x4A90E2, alpha: 0.95 });
             }
@@ -6622,7 +6622,7 @@ class EditorWorker {
 
             // Helper: render a complete dimension annotation
             const drawDim = (
-                p1: {x: number; y: number}, p2: {x: number; y: number},
+                p1: { x: number; y: number }, p2: { x: number; y: number },
                 offset: number, color: number, labelColor: number, isPreview: boolean
             ) => {
                 const dx = p2.x - p1.x;
@@ -6843,7 +6843,7 @@ class EditorWorker {
                 const hw = this.previewHole.width / 2;
                 const ht = (this.previewHole.thickness || 200) / 2;
                 const angle = this.previewHole.angle || 0;
-                
+
                 const ux = Math.cos(angle);
                 const uy = Math.sin(angle);
                 const vx = -uy;
@@ -6865,11 +6865,11 @@ class EditorWorker {
         if (this.previewItem) {
             this.overlayGfx.position.set(this.previewItem.x, this.previewItem.y);
             this.overlayGfx.rotation = this.previewItem.rotation;
-            
+
             // Note: params.x and params.y are 0 from the UI store initially.
             // If they are 0, they draw relative to this translated position perfectly.
             drawItemPreview2D({ gfx: this.overlayGfx, ...this.previewItem, zoom: this.ui.zoom });
-            
+
             const textString = this.previewItem.name || (this.previewItem.mounting_type === 'wall_mounted' ? 'Line Mounted' : 'Layer Item');
             const lbl = this.getOverlayText({
                 text: textString,
@@ -6888,7 +6888,7 @@ class EditorWorker {
             const py = this.previewItem.y || 0;
             // The item drawing is centered at (px, py) relative to overlayGfx
             lbl.position.set(px, py);
-            
+
             // To prevent text from spinning with the item (optional but better legibility), we could invert rotation.
             // But if the box rotates, the wrapped text should probably rotate to stay inside it.
             lbl.rotation = 0;
