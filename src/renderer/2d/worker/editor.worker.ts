@@ -410,6 +410,109 @@ class EditorWorker {
     // hide the "Press shift key" tooltip for the rest of that session.
     private _orthoShiftUsedOnce = false;
 
+    // ── Measure tool state ──────────────────────────────────────────────────
+    private measureStart: { x: number; y: number } | null = null;
+    private measureEnd: { x: number; y: number } | null = null;
+    private measureFinalized = false;  // true when both points are placed
+
+    // ── Grid Line tool state ────────────────────────────────────────────────
+    // Placed guide lines: infinite lines through origin at angle
+    private gridLines: Array<{
+        id: string; origin: { x: number; y: number }; angle: number;
+        locked: boolean; visible: boolean;
+    }> = [];
+    private gridLineNextId = 1;
+    // Drawing state: null → click1 sets origin → click2 sets angle
+    private gridLineDrawOrigin: { x: number; y: number } | null = null;
+    private gridLineSelectedId: string | null = null;
+    private gridLineDragId: string | null = null;
+    private gridLineDragStart: { x: number; y: number } | null = null;
+    private gridLineDragOrigOrigin: { x: number; y: number } | null = null;
+    private gridLineHoveredId: string | null = null;
+    // Offset duplication: click on existing grid line to create parallel copy at a distance
+    private gridLineOffsetState: {
+        sourceLine: { id: string; origin: { x: number; y: number }; angle: number };
+        currentOffset: number;
+        inputValue: string;
+    } | null = null;
+
+    // ── Dimension tool state ────────────────────────────────────────────────
+    // Placed dimension annotations
+    private dimensions: Array<{
+        id: string;
+        p1: { x: number; y: number }; p2: { x: number; y: number };
+        offset: number; // perpendicular offset from the line p1→p2
+    }> = [];
+    private dimensionNextId = 1;
+    // Drawing phases: null → click1 sets p1 → click2 sets p2 → mousemove sets offset → click3 confirms
+    private dimDrawP1: { x: number; y: number } | null = null;
+    private dimDrawP2: { x: number; y: number } | null = null;
+    private dimDrawOffset = 0; // live offset during phase 3
+    private dimSelectedId: string | null = null;
+    private dimHoveredId: string | null = null;
+
+    // ── Undo / Redo stack for overlay items (grid lines + dimensions) ────
+    private overlayUndoStack: Array<{
+        gridLines: Array<{ id: string; origin: { x: number; y: number }; angle: number; locked: boolean; visible: boolean }>;
+        dimensions: Array<{ id: string; p1: { x: number; y: number }; p2: { x: number; y: number }; offset: number }>;
+    }> = [];
+    private overlayRedoStack: Array<{
+        gridLines: Array<{ id: string; origin: { x: number; y: number }; angle: number; locked: boolean; visible: boolean }>;
+        dimensions: Array<{ id: string; p1: { x: number; y: number }; p2: { x: number; y: number }; offset: number }>;
+    }> = [];
+    private readonly OVERLAY_MAX_UNDO = 50;
+
+    /** Snapshot current gridLines + dimensions onto the undo stack */
+    private pushOverlayUndo() {
+        this.overlayUndoStack.push({
+            gridLines: this.gridLines.map(g => ({ ...g, origin: { ...g.origin } })),
+            dimensions: this.dimensions.map(d => ({ ...d, p1: { ...d.p1 }, p2: { ...d.p2 } })),
+        });
+        if (this.overlayUndoStack.length > this.OVERLAY_MAX_UNDO) {
+            this.overlayUndoStack.shift();
+        }
+        // Any new action clears redo
+        this.overlayRedoStack.length = 0;
+        // Notify main thread so unified action stack records this
+        self.postMessage({ type: 'OVERLAY_ACTION_PUSHED' });
+    }
+
+    /** Undo last grid-line or dimension mutation */
+    handleOverlayUndo() {
+        const snapshot = this.overlayUndoStack.pop();
+        if (!snapshot) return;
+        // push current state onto redo
+        this.overlayRedoStack.push({
+            gridLines: this.gridLines.map(g => ({ ...g, origin: { ...g.origin } })),
+            dimensions: this.dimensions.map(d => ({ ...d, p1: { ...d.p1 }, p2: { ...d.p2 } })),
+        });
+        this.gridLines = snapshot.gridLines;
+        this.dimensions = snapshot.dimensions;
+        this.gridLineSelectedId = null;
+        this.gridLineHoveredId = null;
+        this.dimSelectedId = null;
+        this.dimHoveredId = null;
+        this.renderOverlay();
+    }
+
+    /** Redo last undone grid-line or dimension mutation */
+    handleOverlayRedo() {
+        const snapshot = this.overlayRedoStack.pop();
+        if (!snapshot) return;
+        // push current state onto undo
+        this.overlayUndoStack.push({
+            gridLines: this.gridLines.map(g => ({ ...g, origin: { ...g.origin } })),
+            dimensions: this.dimensions.map(d => ({ ...d, p1: { ...d.p1 }, p2: { ...d.p2 } })),
+        });
+        this.gridLines = snapshot.gridLines;
+        this.dimensions = snapshot.dimensions;
+        this.gridLineSelectedId = null;
+        this.gridLineHoveredId = null;
+        this.dimSelectedId = null;
+        this.dimHoveredId = null;
+        this.renderOverlay();
+    }
+
     // ── Spatial index — persistent, incrementally updated on each PATCH_FLOOR ─
     private spatialIdx = new WorkerSpatialIndex();
 
@@ -781,6 +884,29 @@ class EditorWorker {
                 this.drawStartX = undefined;
                 this.drawStartY = undefined;
             }
+            // Clear measure state when switching away from measure tool
+            if (prevTool === 'measure') {
+                this.measureStart = null;
+                this.measureEnd = null;
+                this.measureFinalized = false;
+            }
+            // Clear grid line drawing state when switching away
+            if (prevTool === 'gridLine') {
+                this.gridLineDrawOrigin = null;
+                this.gridLineSelectedId = null;
+                this.gridLineDragId = null;
+                this.gridLineDragStart = null;
+                this.gridLineDragOrigOrigin = null;
+                this.gridLineOffsetState = null;
+            }
+            // Clear dimension drawing state when switching away
+            if (prevTool === 'dimension') {
+                this.dimDrawP1 = null;
+                this.dimDrawP2 = null;
+                this.dimDrawOffset = 0;
+                this.dimSelectedId = null;
+                self.postMessage({ type: 'DIMENSION_TOOL_INPUT_CLEAR' });
+            }
         } else if (patch.previewItem !== undefined) {
             // Keep preview metadata perfectly in sync with UI store even without a tool switch.
             // When updateItemPreview runs later, it will use this existing metadata.
@@ -1065,6 +1191,8 @@ class EditorWorker {
         const sceneX = (e.clientX - this.ui.panX) / this.ui.zoom;
         const sceneY = (e.clientY - this.ui.panY) / this.ui.zoom;
         const raw = { x: sceneX, y: sceneY };
+        // Keep an unsnapped copy for hit-testing (raw gets mutated by ortho/snap)
+        const unsnapped = { x: sceneX, y: sceneY };
         
         // --- Orthogonal Snap Logic ---
         let orthoGuide: import('../../../core/geometry/snapping').SnapGuide | undefined = undefined;
@@ -1078,6 +1206,13 @@ class EditorWorker {
             const lastPt = this.externalAreaPoints[this.externalAreaPoints.length - 1];
             orthoStartX = lastPt.x;
             orthoStartY = lastPt.y;
+        } else if (this.ui.tool === 'measure' && this.measureStart && !this.measureFinalized) {
+            orthoStartX = this.measureStart.x;
+            orthoStartY = this.measureStart.y;
+        } else if (this.ui.tool === 'dimension' && this.dimDrawP1 && !this.dimDrawP2) {
+            // Ortho snap for dimension tool during phase 2 (setting endpoint)
+            orthoStartX = this.dimDrawP1.x;
+            orthoStartY = this.dimDrawP1.y;
         }
 
         const isDrawingOrtho = orthoStartX !== undefined && orthoStartY !== undefined;
@@ -1167,8 +1302,8 @@ class EditorWorker {
         this.mouse = { x: snapped.x, y: snapped.y, guide: snapped.guide, guides: snapped.guides, snappedVertexId: snapped.snappedVertexId };
 
         switch (e.type) {
-            case 'pointermove': this.handlePointerMove(e, raw); break;
-            case 'pointerdown': this.handlePointerDown(e, raw); break;
+            case 'pointermove': this.handlePointerMove(e, raw, unsnapped); break;
+            case 'pointerdown': this.handlePointerDown(e, raw, unsnapped); break;
             case 'pointerup': this.handlePointerUp(e); break;
             case 'pointercancel': this.handlePointerUp(e); break;
             case 'wheel': this.handleWheel(e); break;
@@ -1183,7 +1318,7 @@ class EditorWorker {
     // ─────────────────────────────────────────────────────────────────────
     // Pointer move — 100% local, no postMessage
     // ─────────────────────────────────────────────────────────────────────
-    private handlePointerMove(e: DomEventPayload, raw: { x: number; y: number }) {
+    private handlePointerMove(e: DomEventPayload, raw: { x: number; y: number }, unsnapped: { x: number; y: number }) {
         // Panning
         if (this.isPanning && this.dragState) {
             const dx = e.clientX - this.dragState.startX;
@@ -1270,6 +1405,36 @@ class EditorWorker {
                 payload: { id: this.dragState.id, dx, dy, done: false }
             });
             this.redrawExternalArea(this.dragState.id);
+            this.renderOverlay();
+            this.app.render();
+            return;
+        }
+
+        // ── Grid Line drag ────────────────────────────────────────────────
+        if (this.gridLineDragId && this.gridLineDragStart && this.gridLineDragOrigOrigin) {
+            const gl = this.gridLines.find(g => g.id === this.gridLineDragId);
+            if (gl) {
+                const dx = this.mouse.x - this.gridLineDragStart.x;
+                const dy = this.mouse.y - this.gridLineDragStart.y;
+                gl.origin = {
+                    x: this.gridLineDragOrigOrigin.x + dx,
+                    y: this.gridLineDragOrigOrigin.y + dy,
+                };
+            }
+            this.renderOverlay();
+            this.app.render();
+            return;
+        }
+
+        // ── Grid Line offset duplication — compute perpendicular distance ──
+        if (this.gridLineOffsetState) {
+            const src = this.gridLineOffsetState.sourceLine;
+            const rad = src.angle * (Math.PI / 180);
+            const perpX = -Math.sin(rad);
+            const perpY = Math.cos(rad);
+            const ex = this.mouse.x - src.origin.x;
+            const ey = this.mouse.y - src.origin.y;
+            this.gridLineOffsetState.currentOffset = ex * perpX + ey * perpY;
             this.renderOverlay();
             this.app.render();
             return;
@@ -1769,7 +1934,230 @@ class EditorWorker {
             self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
         }
 
+        // ── Dimension tool: compute perpendicular offset during phase 3 ──
+        if (this.ui.tool === 'dimension' && this.dimDrawP1 && this.dimDrawP2) {
+            const dx = this.dimDrawP2.x - this.dimDrawP1.x;
+            const dy = this.dimDrawP2.y - this.dimDrawP1.y;
+            const angle = Math.atan2(dy, dx);
+            const perpX = -Math.sin(angle);
+            const perpY = Math.cos(angle);
+            // Signed distance from the p1→p2 line to the cursor
+            const ex = this.mouse.x - this.dimDrawP1.x;
+            const ey = this.mouse.y - this.dimDrawP1.y;
+            this.dimDrawOffset = ex * perpX + ey * perpY;
+        }
+
+        // ── Dimension tool: send live preview distance during phase 2 (drawing to endpoint) ──
+        if (this.ui.tool === 'dimension' && this.dimDrawP1 && !this.dimDrawP2) {
+            const dist = Math.hypot(this.mouse.x - this.dimDrawP1.x, this.mouse.y - this.dimDrawP1.y);
+            const midSX = ((this.dimDrawP1.x + this.mouse.x) / 2) * this.ui.zoom + this.ui.panX;
+            const midSY = ((this.dimDrawP1.y + this.mouse.y) / 2) * this.ui.zoom + this.ui.panY;
+            const wallAngle = Math.atan2(this.mouse.y - this.dimDrawP1.y, this.mouse.x - this.dimDrawP1.x) * 180 / Math.PI;
+            self.postMessage({
+                type: 'DIMENSION_TOOL_INPUT_UPDATE',
+                payload: { lengthMm: dist, screenMidX: midSX, screenMidY: midSY, wallAngle }
+            });
+        }
+
+        // ── Grid line hover detection (works for ALL tools) ──
+        if (this.gridLines.length > 0 && !(this.ui.tool === 'gridLine' && this.gridLineDrawOrigin)) {
+            this.gridLineHoveredId = this.gridLineHitTest(unsnapped.x, unsnapped.y);
+        } else if (this.gridLineHoveredId) {
+            this.gridLineHoveredId = null;
+        }
+
+        // ── Dimension annotation hover detection (works for ALL tools) ──
+        if (this.dimensions.length > 0 && !(this.ui.tool === 'dimension' && this.dimDrawP1)) {
+            const prevHovered = this.dimHoveredId;
+            this.dimHoveredId = this.dimensionAnnotationHitTest(unsnapped.x, unsnapped.y);
+            if (this.dimHoveredId !== prevHovered) {
+                // Force re-render to update hover highlight
+            }
+        } else if (this.dimHoveredId) {
+            this.dimHoveredId = null;
+        }
+
         this.renderOverlay();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Grid Line hit-test — checks if a click point is near any existing grid line
+    // Uses perpendicular distance from point to the infinite line.
+    // Returns the id of the closest line within threshold, or null.
+    // ─────────────────────────────────────────────────────────────────────
+    private gridLineHitTest(px: number, py: number): string | null {
+        const threshold = 12 / this.ui.zoom;
+        let bestId: string | null = null;
+        let bestDist = Infinity;
+        for (const gl of this.gridLines) {
+            if (!gl.visible) continue;
+            const rad = gl.angle * (Math.PI / 180);
+            const dx = Math.cos(rad);
+            const dy = Math.sin(rad);
+            // Perpendicular distance = |cross product of direction and point-origin vector|
+            const ex = px - gl.origin.x;
+            const ey = py - gl.origin.y;
+            const dist = Math.abs(ex * dy - ey * dx);
+            if (dist < threshold && dist < bestDist) {
+                bestDist = dist;
+                bestId = gl.id;
+            }
+        }
+        return bestId;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Dimension hit-test — checks if a click is near any placed dimension line
+    // ─────────────────────────────────────────────────────────────────────
+    private dimensionAnnotationHitTest(px: number, py: number): string | null {
+        const threshold = 20 / this.ui.zoom;
+        let bestId: string | null = null;
+        let bestDist = Infinity;
+        for (const dim of this.dimensions) {
+            const dx = dim.p2.x - dim.p1.x;
+            const dy = dim.p2.y - dim.p1.y;
+            const dist0 = Math.hypot(dx, dy);
+            if (dist0 < 1) continue;
+            const angle = Math.atan2(dy, dx);
+            const perpX = -Math.sin(angle);
+            const perpY = Math.cos(angle);
+            // Offset endpoints (dimension line)
+            const dp1x = dim.p1.x + perpX * dim.offset;
+            const dp1y = dim.p1.y + perpY * dim.offset;
+            const dp2x = dim.p2.x + perpX * dim.offset;
+            const dp2y = dim.p2.y + perpY * dim.offset;
+
+            // Check distance to dimension line segment
+            const segDx = dp2x - dp1x;
+            const segDy = dp2y - dp1y;
+            const segLen2 = segDx * segDx + segDy * segDy;
+            if (segLen2 < 1) continue;
+            let t = ((px - dp1x) * segDx + (py - dp1y) * segDy) / segLen2;
+            t = Math.max(0, Math.min(1, t));
+            const closestX = dp1x + t * segDx;
+            const closestY = dp1y + t * segDy;
+            let d = Math.hypot(px - closestX, py - closestY);
+
+            // Also check distance to extension lines (from p1 to dp1, from p2 to dp2)
+            if (Math.abs(dim.offset) > 1) {
+                const checkExtLine = (ax: number, ay: number, bx: number, by: number) => {
+                    const edx = bx - ax, edy = by - ay;
+                    const eLen2 = edx * edx + edy * edy;
+                    if (eLen2 < 1) return Infinity;
+                    let et = ((px - ax) * edx + (py - ay) * edy) / eLen2;
+                    et = Math.max(0, Math.min(1, et));
+                    return Math.hypot(px - (ax + et * edx), py - (ay + et * edy));
+                };
+                d = Math.min(d, checkExtLine(dim.p1.x, dim.p1.y, dp1x, dp1y));
+                d = Math.min(d, checkExtLine(dim.p2.x, dim.p2.y, dp2x, dp2y));
+            }
+
+            // Also check distance to label area (midpoint of dimension line ± label radius)
+            const midX = (dp1x + dp2x) / 2;
+            const midY = (dp1y + dp2y) / 2;
+            const labelDist = Math.hypot(px - midX, py - midY);
+            const labelRadius = 30 / this.ui.zoom;
+            if (labelDist < labelRadius) d = Math.min(d, labelDist * 0.5); // favor label clicks
+
+            if (d < threshold && d < bestDist) {
+                bestDist = d;
+                bestId = dim.id;
+            }
+        }
+        return bestId;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Dimension snap: restrict snap to wall inner/outer corners and vertex
+    // positions (not arbitrary wall positions). Returns the snapped point
+    // and snap type, or null if no snap found.
+    // ─────────────────────────────────────────────────────────────────────
+    private dimensionSnapToWallEndpoints(px: number, py: number): { x: number; y: number; type: 'endpoint' | 'midpoint' | 'vertex' } | null {
+        const threshold = 25 / this.ui.zoom;
+        let bestDist = Infinity;
+        let bestPoint: { x: number; y: number; type: 'endpoint' | 'midpoint' | 'vertex' } | null = null;
+
+        // Collect all wall endpoint snap points using mitered join data (actual rendered corners)
+        const snapRadius = 150 / this.ui.zoom;
+        const nearWalls = this.spatialIdx.wallsInBox(
+            px - snapRadius, py - snapRadius,
+            px + snapRadius, py + snapRadius,
+            this.activeLayer
+        );
+
+        for (const wall of nearWalls) {
+            if (!wall) continue;
+
+            // Use mitered join data for actual wall polygon corners
+            const joinData = this.activeJoins.get(wall.id);
+            const candidates: Array<{ pt: { x: number; y: number }; type: 'endpoint' | 'midpoint' | 'vertex' }> = [];
+
+            if (joinData) {
+                // Mitered wall polygon corners (inner/outer at each end)
+                candidates.push(
+                    { pt: joinData.start.left, type: 'endpoint' },
+                    { pt: joinData.start.right, type: 'endpoint' },
+                    { pt: joinData.end.left, type: 'endpoint' },
+                    { pt: joinData.end.right, type: 'endpoint' },
+                );
+
+                // Midpoints of all four wall polygon edges
+                candidates.push(
+                    { pt: { x: (joinData.start.left.x + joinData.end.left.x) / 2, y: (joinData.start.left.y + joinData.end.left.y) / 2 }, type: 'midpoint' },
+                    { pt: { x: (joinData.start.right.x + joinData.end.right.x) / 2, y: (joinData.start.right.y + joinData.end.right.y) / 2 }, type: 'midpoint' },
+                    { pt: { x: (joinData.start.left.x + joinData.start.right.x) / 2, y: (joinData.start.left.y + joinData.start.right.y) / 2 }, type: 'midpoint' },
+                    { pt: { x: (joinData.end.left.x + joinData.end.right.x) / 2, y: (joinData.end.left.y + joinData.end.right.y) / 2 }, type: 'midpoint' },
+                );
+
+                // Also snap to points along inner/outer wall edges
+                const checkEdge = (a: {x: number; y: number}, b: {x: number; y: number}) => {
+                    const edx = b.x - a.x, edy = b.y - a.y;
+                    const eLen2 = edx * edx + edy * edy;
+                    if (eLen2 < 1) return;
+                    let t = ((px - a.x) * edx + (py - a.y) * edy) / eLen2;
+                    t = Math.max(0, Math.min(1, t));
+                    const cx = a.x + t * edx, cy = a.y + t * edy;
+                    const d = Math.hypot(px - cx, py - cy);
+                    if (d < threshold && d < bestDist) {
+                        let snapType: 'endpoint' | 'midpoint' | 'vertex' = 'endpoint';
+                        if (Math.abs(t - 0.5) <= 0.05) snapType = 'midpoint';
+                        else if (t <= 0.1 || t >= 0.9) snapType = 'endpoint';
+                        bestDist = d;
+                        bestPoint = { x: cx, y: cy, type: snapType };
+                    }
+                };
+                // Inner wall edge (left side)
+                checkEdge(joinData.start.left, joinData.end.left);
+                // Outer wall edge (right side)
+                checkEdge(joinData.start.right, joinData.end.right);
+            } else {
+                // Fallback to getFaceAnchors if no join data
+                const anchors = getFaceAnchors(wall, this.activeLayer.vertices);
+                if (!anchors) continue;
+                candidates.push(
+                    { pt: anchors.leftStart, type: 'endpoint' },
+                    { pt: anchors.rightStart, type: 'endpoint' },
+                    { pt: anchors.leftEnd, type: 'endpoint' },
+                    { pt: anchors.rightEnd, type: 'endpoint' },
+                );
+            }
+
+            // Vertex centers
+            const va = this.activeLayer.vertices[wall.vertices[0]];
+            const vb = this.activeLayer.vertices[wall.vertices[1]];
+            if (va) candidates.push({ pt: { x: va.x, y: va.y }, type: 'vertex' });
+            if (vb) candidates.push({ pt: { x: vb.x, y: vb.y }, type: 'vertex' });
+
+            for (const c of candidates) {
+                const d = Math.hypot(px - c.pt.x, py - c.pt.y);
+                if (d < threshold && d < bestDist) {
+                    bestDist = d;
+                    bestPoint = { x: c.pt.x, y: c.pt.y, type: c.type };
+                }
+            }
+        }
+
+        return bestPoint;
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -2162,6 +2550,65 @@ class EditorWorker {
     }
 
     public handleEscape() {
+        // ── Measure tool: clear measurement on Escape ──
+        if (this.ui.tool === 'measure' && (this.measureStart || this.measureFinalized)) {
+            this.measureStart = null;
+            this.measureEnd = null;
+            this.measureFinalized = false;
+            this.renderOverlay();
+            self.postMessage({ type: 'CANCEL_DRAW' });
+            return;
+        }
+
+        // ── Grid Line tool: cancel drawing or deselect ──
+        if (this.ui.tool === 'gridLine') {
+            if (this.gridLineOffsetState) {
+                // Cancel offset duplication
+                this.gridLineOffsetState = null;
+                this.gridLineSelectedId = null;
+                this.renderOverlay();
+                return;
+            }
+            if (this.gridLineDrawOrigin) {
+                // Cancel in-progress drawing
+                this.gridLineDrawOrigin = null;
+                this.renderOverlay();
+                return;
+            }
+            if (this.gridLineSelectedId) {
+                // Deselect
+                this.gridLineSelectedId = null;
+                this.renderOverlay();
+                return;
+            }
+        }
+
+        // ── Dimension tool: cancel current drawing phase ──
+        if (this.ui.tool === 'dimension') {
+            if (this.dimDrawP2) {
+                // Phase 3 → go back to phase 2
+                this.dimDrawP2 = null;
+                this.dimDrawOffset = 0;
+                self.postMessage({ type: 'DIMENSION_TOOL_INPUT_CLEAR' });
+                this.renderOverlay();
+                return;
+            }
+            if (this.dimDrawP1) {
+                // Phase 2 → go back to idle
+                this.dimDrawP1 = null;
+                this.dimDrawP2 = null;
+                this.dimDrawOffset = 0;
+                self.postMessage({ type: 'DIMENSION_TOOL_INPUT_CLEAR' });
+                this.renderOverlay();
+                return;
+            }
+            if (this.dimSelectedId) {
+                this.dimSelectedId = null;
+                this.renderOverlay();
+                return;
+            }
+        }
+
         if (this.ui.tool === 'wall' && this.drawStartId !== undefined) {
             // First press while actively drawing: cancel the current chain but stay in wall mode.
             // The user can start a new chain from a different point.
@@ -2212,8 +2659,58 @@ class EditorWorker {
         }
     }
 
-    private handlePointerDown(e: DomEventPayload, raw: { x: number; y: number }) {
-        // Right-click: cancel any active drawing
+    public handleDelete() {
+        // ── Grid Line: delete selected line ──
+        if (this.gridLineSelectedId) {
+            this.pushOverlayUndo();
+            this.gridLines = this.gridLines.filter(g => g.id !== this.gridLineSelectedId);
+            this.gridLineSelectedId = null;
+            this.renderOverlay();
+            return;
+        }
+        // ── Dimension: delete selected annotation (works for ANY tool) ──
+        if (this.dimSelectedId) {
+            this.pushOverlayUndo();
+            this.dimensions = this.dimensions.filter(d => d.id !== this.dimSelectedId);
+            this.dimSelectedId = null;
+            this.renderOverlay();
+            return;
+        }
+    }
+
+    public handleDeleteGridLineById(lineId: string) {
+        this.pushOverlayUndo();
+        this.gridLines = this.gridLines.filter(g => g.id !== lineId);
+        if (this.gridLineSelectedId === lineId) this.gridLineSelectedId = null;
+        if (this.gridLineOffsetState?.sourceLine.id === lineId) this.gridLineOffsetState = null;
+        this.renderOverlay();
+    }
+
+    public handleDeleteDimensionById(dimId: string) {
+        this.pushOverlayUndo();
+        this.dimensions = this.dimensions.filter(d => d.id !== dimId);
+        if (this.dimSelectedId === dimId) this.dimSelectedId = null;
+        this.renderOverlay();
+    }
+
+    public handleConfirmDimensionAnnotationEdit(payload: { dimId: string; newLengthMm: number }) {
+        const dim = this.dimensions.find(d => d.id === payload.dimId);
+        if (!dim) return;
+        this.pushOverlayUndo();
+        const dx = dim.p2.x - dim.p1.x;
+        const dy = dim.p2.y - dim.p1.y;
+        const currentLen = Math.hypot(dx, dy);
+        if (currentLen < 0.1) return;
+        // Scale the endpoint to match the new length
+        const scale = payload.newLengthMm / currentLen;
+        dim.p2 = {
+            x: dim.p1.x + dx * scale,
+            y: dim.p1.y + dy * scale,
+        };
+        this.renderOverlay();
+    }
+
+    private handlePointerDown(e: DomEventPayload, raw: { x: number; y: number }, unsnapped: { x: number; y: number }) {
         if (e.button === 2) {
             this.handleEscape();
             return;
@@ -2226,6 +2723,92 @@ class EditorWorker {
                 origPanX: this.ui.panX, origPanY: this.ui.panY
             };
             return;
+        }
+
+        // ── Universal grid line click (works for ANY tool) ────────────────
+        // If user clicks on a placed grid line, select it and show context menu
+        // regardless of active tool. Offset duplication only activates in gridLine mode.
+        if (this.gridLines.length > 0 && e.button === 0) {
+            const isGridDrawing = this.ui.tool === 'gridLine' && (this.gridLineDrawOrigin || this.gridLineOffsetState);
+            if (!isGridDrawing) {
+                const hitId = this.gridLineHitTest(unsnapped.x, unsnapped.y);
+                if (hitId) {
+                    this.gridLineSelectedId = hitId;
+                    const screenX = unsnapped.x * this.ui.zoom + this.ui.panX;
+                    const screenY = unsnapped.y * this.ui.zoom + this.ui.panY;
+                    self.postMessage({
+                        type: 'GRID_LINE_CONTEXT_MENU',
+                        payload: { lineId: hitId, screenX, screenY }
+                    });
+                    // Only start offset duplication if in gridLine tool mode
+                    if (this.ui.tool === 'gridLine') {
+                        const gl = this.gridLines.find(g => g.id === hitId);
+                        if (gl) {
+                            this.gridLineOffsetState = {
+                                sourceLine: { id: gl.id, origin: { ...gl.origin }, angle: gl.angle },
+                                currentOffset: 0,
+                                inputValue: '',
+                            };
+                            this.gridLineDrawOrigin = null;
+                        }
+                    }
+                    this.renderOverlay();
+                    return;
+                }
+                // Clicked empty space — deselect if something was selected
+                if (this.gridLineSelectedId) {
+                    this.gridLineSelectedId = null;
+                    this.renderOverlay();
+                }
+            }
+        }
+
+        // ── Universal dimension annotation click (works for ANY tool) ────────
+        // If user clicks on a placed dimension annotation, select it and show
+        // context menu + edit input regardless of active tool.
+        if (this.dimensions.length > 0 && e.button === 0) {
+            // Skip if dimension tool is actively drawing (handled separately below)
+            const isDimDrawing = this.ui.tool === 'dimension' && this.dimDrawP1;
+            if (!isDimDrawing) {
+                const hitId = this.dimensionAnnotationHitTest(unsnapped.x, unsnapped.y);
+                if (hitId) {
+                    this.dimSelectedId = hitId;
+                    const dim = this.dimensions.find(d => d.id === hitId)!;
+                    const angle = Math.atan2(dim.p2.y - dim.p1.y, dim.p2.x - dim.p1.x);
+                    const perpX = -Math.sin(angle);
+                    const perpY = Math.cos(angle);
+                    const dp1x = dim.p1.x + perpX * dim.offset;
+                    const dp1y = dim.p1.y + perpY * dim.offset;
+                    const dp2x = dim.p2.x + perpX * dim.offset;
+                    const dp2y = dim.p2.y + perpY * dim.offset;
+                    const midX = (dp1x + dp2x) / 2;
+                    const midY = (dp1y + dp2y) / 2;
+                    const screenX = midX * this.ui.zoom + this.ui.panX;
+                    const screenY = midY * this.ui.zoom + this.ui.panY;
+                    self.postMessage({
+                        type: 'DIMENSION_CONTEXT_MENU',
+                        payload: { dimId: hitId, screenX, screenY }
+                    });
+                    const dist = Math.hypot(dim.p2.x - dim.p1.x, dim.p2.y - dim.p1.y);
+                    self.postMessage({
+                        type: 'DIMENSION_ANNOTATION_EDIT_REQUEST',
+                        payload: {
+                            dimId: hitId,
+                            lengthMm: dist,
+                            screenMidX: screenX,
+                            screenMidY: screenY,
+                            wallAngle: angle * 180 / Math.PI,
+                        }
+                    });
+                    this.renderOverlay();
+                    return;
+                }
+                // Clicked empty space — deselect if something was selected
+                if (this.dimSelectedId) {
+                    this.dimSelectedId = null;
+                    this.renderOverlay();
+                }
+            }
         }
 
         if (this.ui.tool === 'wall') {
@@ -2305,6 +2888,142 @@ class EditorWorker {
 
             // Add point
             this.externalAreaPoints.push({ x: mx, y: my });
+            this.renderOverlay();
+            return;
+        }
+
+        // ── Measure tool: two-click measurement ────────────────────────────
+        if (this.ui.tool === 'measure') {
+            const mx = this.mouse.x;
+            const my = this.mouse.y;
+
+            if (!this.measureStart || this.measureFinalized) {
+                // First click: set start point (or restart after finalized)
+                this.measureStart = { x: mx, y: my };
+                this.measureEnd = null;
+                this.measureFinalized = false;
+            } else {
+                // Second click: finalize measurement
+                this.measureEnd = { x: mx, y: my };
+                this.measureFinalized = true;
+            }
+            this.renderOverlay();
+            return;
+        }
+
+        // ── Grid Line tool: two-click to place infinite guide line ──────────
+        if (this.ui.tool === 'gridLine') {
+            const mx = this.mouse.x;
+            const my = this.mouse.y;
+
+            // If in offset mode, clicking confirms the offset and places a parallel line
+            if (this.gridLineOffsetState) {
+                const src = this.gridLineOffsetState.sourceLine;
+                const offset = this.gridLineOffsetState.currentOffset;
+                if (Math.abs(offset) > 1) {
+                    this.pushOverlayUndo();
+                    const rad = src.angle * (Math.PI / 180);
+                    const perpX = -Math.sin(rad);
+                    const perpY = Math.cos(rad);
+                    const id = `gl_${this.gridLineNextId++}`;
+                    this.gridLines.push({
+                        id,
+                        origin: { x: src.origin.x + perpX * offset, y: src.origin.y + perpY * offset },
+                        angle: src.angle, locked: false, visible: true,
+                    });
+                }
+                this.gridLineOffsetState = null;
+                this.gridLineSelectedId = null;
+                this.renderOverlay();
+                return;
+            }
+
+            // Check if clicking on an existing grid line — handled by universal handler above
+            // (only reach here if no grid line was hit)
+            if (!this.gridLineDrawOrigin) {
+                // Deselect if clicking empty space (unless starting a new line)
+                if (this.gridLineSelectedId) {
+                    this.gridLineSelectedId = null;
+                }
+            }
+
+            if (!this.gridLineDrawOrigin) {
+                // First click: set origin
+                this.gridLineDrawOrigin = { x: mx, y: my };
+            } else {
+                // Second click: compute angle, place line
+                const dx = mx - this.gridLineDrawOrigin.x;
+                const dy = my - this.gridLineDrawOrigin.y;
+                let angle = Math.atan2(dy, dx) * (180 / Math.PI);
+                // Snap to 45-degree increments when Shift is held
+                if (e.shiftKey) {
+                    angle = Math.round(angle / 45) * 45;
+                }
+                // Auto-snap to orthogonal if very close
+                const rem = ((angle % 90) + 90) % 90;
+                if (rem < 5 || rem > 85) angle = Math.round(angle / 90) * 90;
+
+                const id = `gl_${this.gridLineNextId++}`;
+                this.pushOverlayUndo();
+                this.gridLines.push({
+                    id, origin: { ...this.gridLineDrawOrigin },
+                    angle, locked: false, visible: true,
+                });
+                this.gridLineDrawOrigin = null;
+            }
+            this.renderOverlay();
+            return;
+        }
+
+        // ── Dimension tool: 3-click (start → end → offset) ────────────────
+        if (this.ui.tool === 'dimension') {
+            const mx = this.mouse.x;
+            const my = this.mouse.y;
+
+            // Selection is handled by the universal handler above.
+            // Here we only handle drawing phases.
+
+            if (!this.dimDrawP1) {
+                // Phase 1: click to set start point — MUST snap to wall endpoint/vertex/midpoint
+                const snap = this.dimensionSnapToWallEndpoints(mx, my);
+                if (!snap) {
+                    // Not near a valid snap point — ignore click, show feedback
+                    this.renderOverlay();
+                    return;
+                }
+                this.dimDrawP1 = { x: snap.x, y: snap.y };
+                this.dimDrawP2 = null;
+                this.dimDrawOffset = 0;
+            } else if (!this.dimDrawP2) {
+                // Phase 2: click to set end point — also snap to wall endpoints
+                const snap = this.dimensionSnapToWallEndpoints(mx, my);
+                const p2 = snap ? { x: snap.x, y: snap.y } : { x: mx, y: my };
+                this.dimDrawP2 = p2;
+                this.dimDrawOffset = 0;
+                // Send live preview dimension label to main thread
+                const dist = Math.hypot(this.dimDrawP2.x - this.dimDrawP1.x, this.dimDrawP2.y - this.dimDrawP1.y);
+                const midSX = ((this.dimDrawP1.x + this.dimDrawP2.x) / 2) * this.ui.zoom + this.ui.panX;
+                const midSY = ((this.dimDrawP1.y + this.dimDrawP2.y) / 2) * this.ui.zoom + this.ui.panY;
+                const wallAngle = Math.atan2(this.dimDrawP2.y - this.dimDrawP1.y, this.dimDrawP2.x - this.dimDrawP1.x) * 180 / Math.PI;
+                self.postMessage({
+                    type: 'DIMENSION_TOOL_INPUT_UPDATE',
+                    payload: { lengthMm: dist, screenMidX: midSX, screenMidY: midSY, wallAngle }
+                });
+            } else {
+                // Phase 3: click to confirm offset and place dimension
+                const id = `dim_${this.dimensionNextId++}`;
+                this.pushOverlayUndo();
+                this.dimensions.push({
+                    id,
+                    p1: { ...this.dimDrawP1 },
+                    p2: { ...this.dimDrawP2 },
+                    offset: this.dimDrawOffset,
+                });
+                self.postMessage({ type: 'DIMENSION_TOOL_INPUT_CLEAR' });
+                this.dimDrawP1 = null;
+                this.dimDrawP2 = null;
+                this.dimDrawOffset = 0;
+            }
             this.renderOverlay();
             return;
         }
@@ -2618,6 +3337,15 @@ class EditorWorker {
     // ─────────────────────────────────────────────────────────────────────
     private handlePointerUp(e: DomEventPayload) {
         this.isPanning = false;
+
+        // ── Grid Line drag finalize ──
+        if (this.gridLineDragId) {
+            this.gridLineDragId = null;
+            this.gridLineDragStart = null;
+            this.gridLineDragOrigOrigin = null;
+            this.renderOverlay();
+        }
+
         if (this.dragState?.type === 'vertex') {
             const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
@@ -4161,6 +4889,29 @@ class EditorWorker {
         this.structurePool.delete(id);
     }
 
+    // ── Helper: draw a dashed line segment on overlayGfx ──
+    private drawDashedLine(
+        x1: number, y1: number, x2: number, y2: number,
+        dashLen: number, gapLen: number,
+        color: number, width: number, alpha: number
+    ) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 0.1) return;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        let t = 0;
+        while (t < dist) {
+            const end = Math.min(t + dashLen, dist);
+            this.overlayGfx
+                .moveTo(x1 + ux * t, y1 + uy * t)
+                .lineTo(x1 + ux * end, y1 + uy * end)
+                .stroke({ color, width, alpha });
+            t = end + gapLen;
+        }
+    }
+
     private syncStructurePool() {
         const liveIds = new Set(Object.keys(this.activeLayer.structures || {}));
         for (const id of this.structurePool.keys()) { if (!liveIds.has(id)) this.destroyStructure(id); }
@@ -5384,6 +6135,606 @@ class EditorWorker {
             }
         }
 
+        // ═══════════════════════════════════════════════════════════════════════
+        // MEASURE TOOL — crosshair, measurement line, distance label, snap
+        // ═══════════════════════════════════════════════════════════════════════
+        if (this.ui.tool === 'measure') {
+            const z = this.ui.zoom;
+            const mx = this.mouse.x;
+            const my = this.mouse.y;
+            const MEASURE_COLOR = 0xFF6B00; // orange
+            const MEASURE_ACCENT = 0x1E8F82; // teal for snap
+
+            // ── Crosshair cursor ──
+            if (!this.measureFinalized) {
+                const chSize = 16 / z;
+                const chGap = 4 / z;
+                // Horizontal
+                this.overlayGfx.moveTo(mx - chSize, my).lineTo(mx - chGap, my)
+                    .stroke({ color: MEASURE_COLOR, width: 1.5 / z, alpha: 0.9 });
+                this.overlayGfx.moveTo(mx + chGap, my).lineTo(mx + chSize, my)
+                    .stroke({ color: MEASURE_COLOR, width: 1.5 / z, alpha: 0.9 });
+                // Vertical
+                this.overlayGfx.moveTo(mx, my - chSize).lineTo(mx, my - chGap)
+                    .stroke({ color: MEASURE_COLOR, width: 1.5 / z, alpha: 0.9 });
+                this.overlayGfx.moveTo(mx, my + chGap).lineTo(mx, my + chSize)
+                    .stroke({ color: MEASURE_COLOR, width: 1.5 / z, alpha: 0.9 });
+                // Center dot
+                this.overlayGfx.circle(mx, my, 2 / z).fill({ color: MEASURE_COLOR });
+            }
+
+            // ── Snap indicator for walls/vertices under cursor ──
+            {
+                const snapR = 20 / z;
+                // Vertex snap
+                for (const vid of this.spatialIdx.vertsNear(mx, my, snapR)) {
+                    const v = this.activeLayer.vertices[vid];
+                    if (v && Math.hypot(v.x - mx, v.y - my) < snapR) {
+                        this.overlayGfx.circle(v.x, v.y, 6 / z)
+                            .stroke({ color: MEASURE_ACCENT, width: 2 / z });
+                        break;
+                    }
+                }
+            }
+
+            // ── Measurement line (start → cursor or start → end) ──
+            const startPt = this.measureStart;
+            const endPt = this.measureFinalized ? this.measureEnd : (startPt ? { x: mx, y: my } : null);
+
+            if (startPt && endPt) {
+                const dx = endPt.x - startPt.x;
+                const dy = endPt.y - startPt.y;
+                const dist = Math.hypot(dx, dy);
+
+                if (dist > 0.5) {
+                    const ux = dx / dist;
+                    const uy = dy / dist;
+
+                    // Perpendicular for tick marks
+                    const px = -uy;
+                    const py = ux;
+                    const tickLen = 8 / z;
+
+                    // Main measurement line
+                    this.overlayGfx.moveTo(startPt.x, startPt.y).lineTo(endPt.x, endPt.y)
+                        .stroke({ color: MEASURE_COLOR, width: 2 / z });
+
+                    // Tick marks at start
+                    this.overlayGfx.moveTo(startPt.x + px * tickLen, startPt.y + py * tickLen)
+                        .lineTo(startPt.x - px * tickLen, startPt.y - py * tickLen)
+                        .stroke({ color: MEASURE_COLOR, width: 2 / z });
+
+                    // Tick marks at end
+                    this.overlayGfx.moveTo(endPt.x + px * tickLen, endPt.y + py * tickLen)
+                        .lineTo(endPt.x - px * tickLen, endPt.y - py * tickLen)
+                        .stroke({ color: MEASURE_COLOR, width: 2 / z });
+
+                    // Arrowheads
+                    const arrowLen = 10 / z;
+                    const arrowW = 5 / z;
+                    // Start arrow (points backward from start)
+                    this.overlayGfx.beginPath();
+                    this.overlayGfx.moveTo(startPt.x, startPt.y);
+                    this.overlayGfx.lineTo(startPt.x + ux * arrowLen + px * arrowW, startPt.y + uy * arrowLen + py * arrowW);
+                    this.overlayGfx.lineTo(startPt.x + ux * arrowLen - px * arrowW, startPt.y + uy * arrowLen - py * arrowW);
+                    this.overlayGfx.closePath();
+                    this.overlayGfx.fill({ color: MEASURE_COLOR });
+                    // End arrow (points forward from end)
+                    this.overlayGfx.beginPath();
+                    this.overlayGfx.moveTo(endPt.x, endPt.y);
+                    this.overlayGfx.lineTo(endPt.x - ux * arrowLen + px * arrowW, endPt.y - uy * arrowLen + py * arrowW);
+                    this.overlayGfx.lineTo(endPt.x - ux * arrowLen - px * arrowW, endPt.y - uy * arrowLen - py * arrowW);
+                    this.overlayGfx.closePath();
+                    this.overlayGfx.fill({ color: MEASURE_COLOR });
+
+                    // Start & end dots
+                    this.overlayGfx.circle(startPt.x, startPt.y, 4 / z)
+                        .fill({ color: MEASURE_COLOR });
+                    this.overlayGfx.circle(endPt.x, endPt.y, 4 / z)
+                        .fill({ color: MEASURE_COLOR });
+
+                    // ── Distance label at midpoint ──
+                    const midX = (startPt.x + endPt.x) / 2;
+                    const midY = (startPt.y + endPt.y) / 2;
+                    const dimStr = formatDimension(dist, this.ui.unit as any);
+                    const lbl = this.getOverlayText({
+                        text: dimStr,
+                        targetSize: 13 / z,
+                        fill: 0xffffff,
+                        fontFamily: 'Inter, sans-serif',
+                        fontWeight: 'bold',
+                    });
+
+                    // Rotate text to align with line; flip if upside-down
+                    let textAngle = Math.atan2(dy, dx);
+                    if (textAngle > Math.PI / 2 || textAngle < -Math.PI / 2) textAngle += Math.PI;
+                    lbl.rotation = textAngle;
+                    // Offset label perpendicular to the line so it doesn't sit on top
+                    const labelOffset = 14 / z;
+                    lbl.position.set(midX + px * labelOffset, midY + py * labelOffset);
+
+                    // Background pill (rotated to match text)
+                    const ca = Math.cos(textAngle);
+                    const sa = Math.sin(textAngle);
+                    const padX = 8 / z;
+                    const padY = 4 / z;
+                    const halfW = lbl.width / 2 + padX;
+                    const halfH = lbl.height / 2 + padY;
+                    const cx = midX + px * labelOffset;
+                    const cy = midY + py * labelOffset;
+                    const bgCorners = [
+                        { x: cx - ca * halfW - sa * halfH, y: cy - sa * halfW + ca * halfH },
+                        { x: cx + ca * halfW - sa * halfH, y: cy + sa * halfW + ca * halfH },
+                        { x: cx + ca * halfW + sa * halfH, y: cy + sa * halfW - ca * halfH },
+                        { x: cx - ca * halfW + sa * halfH, y: cy - sa * halfW - ca * halfH },
+                    ];
+                    this.overlayGfx.beginPath();
+                    this.overlayGfx.moveTo(bgCorners[0].x, bgCorners[0].y);
+                    this.overlayGfx.lineTo(bgCorners[1].x, bgCorners[1].y);
+                    this.overlayGfx.lineTo(bgCorners[2].x, bgCorners[2].y);
+                    this.overlayGfx.lineTo(bgCorners[3].x, bgCorners[3].y);
+                    this.overlayGfx.closePath();
+                    this.overlayGfx.fill({ color: MEASURE_COLOR, alpha: 0.92 });
+                    this.overlayGfx.beginPath();
+                    this.overlayGfx.moveTo(bgCorners[0].x, bgCorners[0].y);
+                    this.overlayGfx.lineTo(bgCorners[1].x, bgCorners[1].y);
+                    this.overlayGfx.lineTo(bgCorners[2].x, bgCorners[2].y);
+                    this.overlayGfx.lineTo(bgCorners[3].x, bgCorners[3].y);
+                    this.overlayGfx.closePath();
+                    this.overlayGfx.stroke({ color: 0xffffff, width: 1 / z, alpha: 0.4 });
+                }
+            }
+
+            // ── Tooltip when measure tool is active but no start point ──
+            if (!startPt) {
+                const tipText = 'Click to start measuring';
+                const tipTxt = this.getOverlayText({
+                    text: tipText,
+                    targetSize: 11 / z,
+                    fill: 0xffffff,
+                    fontFamily: 'Nunito, sans-serif',
+                    fontWeight: 'bold',
+                });
+                const padX = 8 / z;
+                const padY = 5 / z;
+                const tw = tipTxt.width + padX * 2;
+                const th = tipTxt.height + padY * 2;
+                const tx = mx + 24 / z + tw / 2;
+                const ty = my + 28 / z + th / 2;
+                tipTxt.position.set(tx, ty);
+                this.overlayGfx
+                    .roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / z)
+                    .fill({ color: MEASURE_COLOR, alpha: 0.9 });
+            }
+
+            // ── "Click again to measure" tooltip after first click ──
+            if (startPt && !this.measureFinalized) {
+                const tipText = 'Click to set endpoint (Esc to cancel)';
+                const tipTxt = this.getOverlayText({
+                    text: tipText,
+                    targetSize: 10 / z,
+                    fill: 0xffffff,
+                    fontFamily: 'Nunito, sans-serif',
+                    fontWeight: '600',
+                });
+                const padX = 6 / z;
+                const padY = 3 / z;
+                const tw = tipTxt.width + padX * 2;
+                const th = tipTxt.height + padY * 2;
+                const tx = mx + 24 / z + tw / 2;
+                const ty = my - 20 / z - th / 2;
+                tipTxt.position.set(tx, ty);
+                this.overlayGfx
+                    .roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
+                    .fill({ color: 0x334155, alpha: 0.88 });
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════════════════
+        // GRID LINE TOOL — placed infinite guide lines + preview during drawing
+        // ═══════════════════════════════════════════════════════════════════════
+        {
+            const z = this.ui.zoom;
+            const mx = this.mouse.x;
+            const my = this.mouse.y;
+            // BIG extent for "infinite" lines — extend far past viewport
+            const W = this.app.renderer.width / z;
+            const H = this.app.renderer.height / z;
+            const BIG = Math.max(W, H) * 10 + 10000;
+
+            // ── Draw placed grid lines ──
+            for (const gl of this.gridLines) {
+                if (!gl.visible) continue;
+                const rad = gl.angle * (Math.PI / 180);
+                const dx = Math.cos(rad);
+                const dy = Math.sin(rad);
+                const x1 = gl.origin.x - dx * BIG;
+                const y1 = gl.origin.y - dy * BIG;
+                const x2 = gl.origin.x + dx * BIG;
+                const y2 = gl.origin.y + dy * BIG;
+
+                const isSelected = gl.id === this.gridLineSelectedId;
+                const isHovered = gl.id === this.gridLineHoveredId && !isSelected;
+                const color = isSelected ? 0x0084FF : isHovered ? 0x0084FF : 0x000000;
+                const width = (isSelected || isHovered) ? 3 / z : 1 / z;
+                const alpha = isSelected ? 1 : isHovered ? 0.85 : 0.7;
+
+                if (isSelected || isHovered) {
+                    // Solid line for selected
+                    this.overlayGfx.moveTo(x1, y1).lineTo(x2, y2)
+                        .stroke({ color, width, alpha });
+                } else {
+                    // Dashed line for default
+                    const dashLen = 8 / z;
+                    const gapLen = 6 / z;
+                    this.drawDashedLine(x1, y1, x2, y2, dashLen, gapLen, color, width, alpha);
+                }
+
+                // Origin dot (only when gridLine tool is active)
+                if (this.ui.tool === 'gridLine') {
+                    const dotColor = isSelected ? 0x0084FF : 0x888888;
+                    this.overlayGfx.circle(gl.origin.x, gl.origin.y, 4 / z)
+                        .fill({ color: dotColor });
+                }
+            }
+
+            // ── Preview line during drawing ──
+            if (this.ui.tool === 'gridLine' && this.gridLineDrawOrigin) {
+                const ox = this.gridLineDrawOrigin.x;
+                const oy = this.gridLineDrawOrigin.y;
+                const rawAngle = Math.atan2(my - oy, mx - ox) * (180 / Math.PI);
+                // Auto-snap to orthogonal if very close
+                const rem = ((rawAngle % 90) + 90) % 90;
+                const isOrtho = rem < 5 || rem > 85;
+                const previewColor = isOrtho ? 0x00FF00 : 0x888888;
+                const previewWidth = isOrtho ? 2 / z : 1 / z;
+                const previewAlpha = isOrtho ? 1 : 0.5;
+
+                const rad = rawAngle * (Math.PI / 180);
+                const dx = Math.cos(rad);
+                const dy = Math.sin(rad);
+                const x1 = ox - dx * BIG;
+                const y1 = oy - dy * BIG;
+                const x2 = ox + dx * BIG;
+                const y2 = oy + dy * BIG;
+
+                if (isOrtho) {
+                    this.overlayGfx.moveTo(x1, y1).lineTo(x2, y2)
+                        .stroke({ color: previewColor, width: previewWidth, alpha: previewAlpha });
+                } else {
+                    const dashLen = 6 / z;
+                    const gapLen = 4 / z;
+                    this.drawDashedLine(x1, y1, x2, y2, dashLen, gapLen, previewColor, previewWidth, previewAlpha);
+                }
+
+                // Origin crosshair
+                this.overlayGfx.circle(ox, oy, 5 / z)
+                    .stroke({ color: 0x1976D2, width: 2 / z });
+
+                // Tooltip
+                const tipText = 'Click to set direction (Shift for 45\u00B0 snap)';
+                const tipTxt = this.getOverlayText({
+                    text: tipText, targetSize: 10 / z,
+                    fill: 0xffffff, fontFamily: 'Nunito, sans-serif', fontWeight: '600',
+                });
+                const padX = 6 / z; const padY = 3 / z;
+                const tw = tipTxt.width + padX * 2;
+                const th = tipTxt.height + padY * 2;
+                const tx = mx + 24 / z + tw / 2;
+                const ty = my - 20 / z - th / 2;
+                tipTxt.position.set(tx, ty);
+                this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
+                    .fill({ color: 0x334155, alpha: 0.88 });
+            }
+
+            // ── "Click to place origin" tooltip when gridLine tool is active but no drawing ──
+            if (this.ui.tool === 'gridLine' && !this.gridLineDrawOrigin && !this.gridLineOffsetState) {
+                const tipText = this.gridLineSelectedId ? 'Click to select/drag, or click empty space for new line (Del to remove)' : 'Click to place guide line origin';
+                const tipTxt = this.getOverlayText({
+                    text: tipText, targetSize: 10 / z,
+                    fill: 0xffffff, fontFamily: 'Nunito, sans-serif', fontWeight: '600',
+                });
+                const padX = 6 / z; const padY = 3 / z;
+                const tw = tipTxt.width + padX * 2;
+                const th = tipTxt.height + padY * 2;
+                const tx = mx + 24 / z + tw / 2;
+                const ty = my + 28 / z + th / 2;
+                tipTxt.position.set(tx, ty);
+                this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
+                    .fill({ color: 0x334155, alpha: 0.88 });
+            }
+
+            // ── Grid Line offset duplication preview ──
+            if (this.ui.tool === 'gridLine' && this.gridLineOffsetState) {
+                const src = this.gridLineOffsetState.sourceLine;
+                const offset = this.gridLineOffsetState.currentOffset;
+                const rad = src.angle * (Math.PI / 180);
+                const dirX = Math.cos(rad);
+                const dirY = Math.sin(rad);
+                const perpX = -Math.sin(rad);
+                const perpY = Math.cos(rad);
+
+                // Ghost dashed line at offset position
+                const ghostOX = src.origin.x + perpX * offset;
+                const ghostOY = src.origin.y + perpY * offset;
+                const gx1 = ghostOX - dirX * BIG;
+                const gy1 = ghostOY - dirY * BIG;
+                const gx2 = ghostOX + dirX * BIG;
+                const gy2 = ghostOY + dirY * BIG;
+                const dashLen = 8 / z;
+                const gapLen = 6 / z;
+                this.drawDashedLine(gx1, gy1, gx2, gy2, dashLen, gapLen, 0x0084FF, 1.5 / z, 0.7);
+
+                // Arrow line from source to ghost (perpendicular)
+                // Project cursor onto the source line for the arrow origin
+                const t = (mx - src.origin.x) * dirX + (my - src.origin.y) * dirY;
+                const arrowStartX = src.origin.x + dirX * t;
+                const arrowStartY = src.origin.y + dirY * t;
+                const arrowEndX = arrowStartX + perpX * offset;
+                const arrowEndY = arrowStartY + perpY * offset;
+
+                // Draw arrow line (orange/yellow as in existing project)
+                this.overlayGfx.moveTo(arrowStartX, arrowStartY).lineTo(arrowEndX, arrowEndY)
+                    .stroke({ color: 0xFFA000, width: 2 / z });
+
+                // Arrow head
+                const aLen = 8 / z;
+                const aAngle = Math.atan2(arrowEndY - arrowStartY, arrowEndX - arrowStartX);
+                const ah1x = arrowEndX - aLen * Math.cos(aAngle - 0.4);
+                const ah1y = arrowEndY - aLen * Math.sin(aAngle - 0.4);
+                const ah2x = arrowEndX - aLen * Math.cos(aAngle + 0.4);
+                const ah2y = arrowEndY - aLen * Math.sin(aAngle + 0.4);
+                this.overlayGfx.moveTo(arrowEndX, arrowEndY).lineTo(ah1x, ah1y)
+                    .stroke({ color: 0xFFA000, width: 2 / z });
+                this.overlayGfx.moveTo(arrowEndX, arrowEndY).lineTo(ah2x, ah2y)
+                    .stroke({ color: 0xFFA000, width: 2 / z });
+
+                // Endpoints dots
+                this.overlayGfx.circle(arrowStartX, arrowStartY, 3.5 / z)
+                    .fill({ color: 0xFFA000 });
+                this.overlayGfx.circle(arrowEndX, arrowEndY, 3.5 / z)
+                    .fill({ color: 0x0084FF });
+
+                // Measurement label (white rect with blue border, blue text with distance)
+                const absDist = Math.abs(offset);
+                const distStr = formatDimension(absDist, this.ui.unit as any);
+                const labelMidX = (arrowStartX + arrowEndX) / 2;
+                const labelMidY = (arrowStartY + arrowEndY) / 2;
+
+                const lblFontSize = 12 / z;
+                const lbl = this.getOverlayText({
+                    text: distStr, targetSize: lblFontSize,
+                    fill: 0x0084FF, fontFamily: 'Inter, sans-serif', fontWeight: 'bold',
+                });
+                const lblPadX = 8 / z;
+                const lblPadY = 4 / z;
+                const lblW = lbl.width + lblPadX * 2;
+                const lblH = lbl.height + lblPadY * 2;
+                // White background with blue border
+                this.overlayGfx.roundRect(labelMidX - lblW / 2, labelMidY - lblH / 2, lblW, lblH, 4 / z)
+                    .fill({ color: 0xFFFFFF })
+                    .stroke({ color: 0x0084FF, width: 1 / z });
+                lbl.position.set(labelMidX, labelMidY);
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════════════════
+        // DIMENSION TOOL — placed annotations + preview during 3-phase drawing
+        // ═══════════════════════════════════════════════════════════════════════
+        {
+            const z = this.ui.zoom;
+            const mx = this.mouse.x;
+            const my = this.mouse.y;
+            const DIM_COLOR = 0x974C00; // dark brown for placed dimensions
+            const DIM_PREVIEW = 0x1979F7; // blue for preview
+            const DIM_SELECTED = 0x1979F7;
+            const DIM_HOVERED = 0x15F5BA; // teal/green for hover (matches existing project)
+
+            // Helper: render a complete dimension annotation
+            const drawDim = (
+                p1: {x: number; y: number}, p2: {x: number; y: number},
+                offset: number, color: number, labelColor: number, isPreview: boolean
+            ) => {
+                const dx = p2.x - p1.x;
+                const dy = p2.y - p1.y;
+                const dist = Math.hypot(dx, dy);
+                if (dist < 1) return;
+
+                const angle = Math.atan2(dy, dx);
+                const perpX = -Math.sin(angle);
+                const perpY = Math.cos(angle);
+                const dirX = dx / dist;
+                const dirY = dy / dist;
+
+                // Dimension line endpoints (offset from baseline)
+                const dp1x = p1.x + perpX * offset;
+                const dp1y = p1.y + perpY * offset;
+                const dp2x = p2.x + perpX * offset;
+                const dp2y = p2.y + perpY * offset;
+
+                const strokeW = 1 / z;
+                const tickSize = 4 / z;
+                const slashSize = tickSize * 1.5;
+
+                // Extension lines (from baseline points to dimension line)
+                if (Math.abs(offset) > 1) {
+                    // Extend extension lines slightly past the dimension line
+                    const ext = 4 / z * Math.sign(offset);
+                    this.overlayGfx.moveTo(p1.x, p1.y).lineTo(dp1x + perpX * ext, dp1y + perpY * ext)
+                        .stroke({ color, width: strokeW * 0.7, alpha: 0.6 });
+                    this.overlayGfx.moveTo(p2.x, p2.y).lineTo(dp2x + perpX * ext, dp2y + perpY * ext)
+                        .stroke({ color, width: strokeW * 0.7, alpha: 0.6 });
+                }
+
+                // Dimension line
+                this.overlayGfx.moveTo(dp1x, dp1y).lineTo(dp2x, dp2y)
+                    .stroke({ color, width: strokeW });
+
+                // Tick marks (diagonal slash at each end)
+                const drawTick = (px: number, py: number) => {
+                    const s1x = px - (dirX + perpX) * (slashSize / 2);
+                    const s1y = py - (dirY + perpY) * (slashSize / 2);
+                    const s2x = px + (dirX + perpX) * (slashSize / 2);
+                    const s2y = py + (dirY + perpY) * (slashSize / 2);
+                    this.overlayGfx.moveTo(s1x, s1y).lineTo(s2x, s2y)
+                        .stroke({ color, width: strokeW * 1.5 });
+                };
+                drawTick(dp1x, dp1y);
+                drawTick(dp2x, dp2y);
+
+                // Distance label at midpoint
+                const midX = (dp1x + dp2x) / 2;
+                const midY = (dp1y + dp2y) / 2;
+                const dimStr = formatDimension(dist, this.ui.unit as any);
+                const textGap = 10 / z;
+                // Position label on the side opposite to the offset
+                const labelOffX = -perpX * textGap;
+                const labelOffY = -perpY * textGap;
+
+                // Only show label if segment is long enough
+                const basePx = 12;
+                const screenFontSize = Math.min(16, Math.max(10, basePx * Math.pow(z, 0.25)));
+                const scaledFontSize = screenFontSize / z;
+                const approxTextWidth = dimStr.length * scaledFontSize * 0.6;
+                if (dist > approxTextWidth * 1.2) {
+                    const lbl = this.getOverlayText({
+                        text: isPreview ? `${dimStr}` : dimStr,
+                        targetSize: scaledFontSize,
+                        fill: labelColor,
+                        fontFamily: 'Inter, sans-serif',
+                        fontWeight: 'bold',
+                    });
+                    let textAngle = angle;
+                    if (textAngle > Math.PI / 2 || textAngle < -Math.PI / 2) textAngle += Math.PI;
+                    lbl.rotation = textAngle;
+                    lbl.position.set(midX + labelOffX, midY + labelOffY);
+                }
+            };
+
+            // ── Draw placed dimension annotations ──
+            for (const dim of this.dimensions) {
+                const isSelected = dim.id === this.dimSelectedId;
+                const isHovered = dim.id === this.dimHoveredId && !isSelected;
+                const color = isSelected ? DIM_SELECTED : isHovered ? DIM_HOVERED : DIM_COLOR;
+                const labelColor = isSelected ? DIM_SELECTED : isHovered ? DIM_HOVERED : 0x000000;
+                drawDim(dim.p1, dim.p2, dim.offset, color, labelColor, false);
+
+                // Draw selection/hover highlight: thicker line + endpoint circles
+                if (isSelected || isHovered) {
+                    const angle2 = Math.atan2(dim.p2.y - dim.p1.y, dim.p2.x - dim.p1.x);
+                    const pxS = -Math.sin(angle2);
+                    const pyS = Math.cos(angle2);
+                    const sdp1x = dim.p1.x + pxS * dim.offset;
+                    const sdp1y = dim.p1.y + pyS * dim.offset;
+                    const sdp2x = dim.p2.x + pxS * dim.offset;
+                    const sdp2y = dim.p2.y + pyS * dim.offset;
+                    const hlColor = isSelected ? DIM_SELECTED : DIM_HOVERED;
+                    // Highlight line
+                    this.overlayGfx.moveTo(sdp1x, sdp1y).lineTo(sdp2x, sdp2y)
+                        .stroke({ color: hlColor, width: 3 / z, alpha: 0.3 });
+                    // Endpoint circles
+                    this.overlayGfx.circle(sdp1x, sdp1y, 4 / z)
+                        .fill({ color: hlColor });
+                    this.overlayGfx.circle(sdp2x, sdp2y, 4 / z)
+                        .fill({ color: hlColor });
+                }
+            }
+
+            // ── Preview during drawing ──
+            if (this.ui.tool === 'dimension') {
+                // Draw snap indicators for nearby wall endpoints
+                const dimSnap = this.dimensionSnapToWallEndpoints(mx, my);
+                if (dimSnap) {
+                    const snapSize = 5 / z;
+                    if (dimSnap.type === 'endpoint' || dimSnap.type === 'vertex') {
+                        // Square indicator for endpoint
+                        this.overlayGfx.rect(dimSnap.x - snapSize, dimSnap.y - snapSize, snapSize * 2, snapSize * 2)
+                            .fill({ color: 0xFFFFFF })
+                            .stroke({ color: DIM_PREVIEW, width: 1.5 / z });
+                    } else if (dimSnap.type === 'midpoint') {
+                        // Triangle indicator for midpoint
+                        this.overlayGfx
+                            .moveTo(dimSnap.x, dimSnap.y - snapSize)
+                            .lineTo(dimSnap.x + snapSize, dimSnap.y + snapSize)
+                            .lineTo(dimSnap.x - snapSize, dimSnap.y + snapSize)
+                            .closePath()
+                            .fill({ color: 0xFFFFFF })
+                            .stroke({ color: DIM_PREVIEW, width: 1.5 / z });
+                    }
+                    // Snap type label
+                    const snapLabel = dimSnap.type === 'endpoint' ? 'Endpoint' : dimSnap.type === 'midpoint' ? 'Midpoint' : 'Vertex';
+                    const sLbl = this.getOverlayText({
+                        text: snapLabel, targetSize: 9 / z,
+                        fill: DIM_PREVIEW, fontFamily: 'Inter, sans-serif', fontWeight: '600',
+                    });
+                    sLbl.position.set(dimSnap.x, dimSnap.y + snapSize + 8 / z);
+                }
+
+                if (this.dimDrawP1 && !this.dimDrawP2) {
+                    // Phase 2: show preview line from p1 to cursor
+                    const previewP2 = { x: mx, y: my };
+                    drawDim(this.dimDrawP1, previewP2, 0, DIM_PREVIEW, 0x1E40AF, true);
+
+                    // Start point indicator
+                    this.overlayGfx.circle(this.dimDrawP1.x, this.dimDrawP1.y, 5 / z)
+                        .stroke({ color: DIM_PREVIEW, width: 2 / z });
+
+                    // Tooltip
+                    const tipTxt = this.getOverlayText({
+                        text: 'Click to set endpoint (Shift for ortho)', targetSize: 10 / z,
+                        fill: 0xffffff, fontFamily: 'Nunito, sans-serif', fontWeight: '600',
+                    });
+                    const padX = 6 / z; const padY = 3 / z;
+                    const tw = tipTxt.width + padX * 2;
+                    const th = tipTxt.height + padY * 2;
+                    const tx = mx + 24 / z + tw / 2;
+                    const ty = my - 20 / z - th / 2;
+                    tipTxt.position.set(tx, ty);
+                    this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
+                        .fill({ color: 0x334155, alpha: 0.88 });
+
+                } else if (this.dimDrawP1 && this.dimDrawP2) {
+                    // Phase 3: show dimension with live offset
+                    drawDim(this.dimDrawP1, this.dimDrawP2, this.dimDrawOffset, DIM_PREVIEW, 0x1E40AF, true);
+
+                    // Start + end point indicators
+                    this.overlayGfx.circle(this.dimDrawP1.x, this.dimDrawP1.y, 5 / z)
+                        .stroke({ color: DIM_PREVIEW, width: 2 / z });
+                    this.overlayGfx.circle(this.dimDrawP2.x, this.dimDrawP2.y, 5 / z)
+                        .stroke({ color: DIM_PREVIEW, width: 2 / z });
+
+                    // Tooltip
+                    const tipTxt = this.getOverlayText({
+                        text: 'Move to set offset, click to confirm (Esc to cancel)', targetSize: 10 / z,
+                        fill: 0xffffff, fontFamily: 'Nunito, sans-serif', fontWeight: '600',
+                    });
+                    const padX = 6 / z; const padY = 3 / z;
+                    const tw = tipTxt.width + padX * 2;
+                    const th = tipTxt.height + padY * 2;
+                    const tx = mx + 24 / z + tw / 2;
+                    const ty = my - 20 / z - th / 2;
+                    tipTxt.position.set(tx, ty);
+                    this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
+                        .fill({ color: 0x334155, alpha: 0.88 });
+
+                } else if (!this.dimDrawP1) {
+                    // Idle: show "Click on wall endpoint" tooltip
+                    const tipTxt = this.getOverlayText({
+                        text: dimSnap ? 'Click to set start point' : 'Move near a wall endpoint to start', targetSize: 10 / z,
+                        fill: 0xffffff, fontFamily: 'Nunito, sans-serif', fontWeight: '600',
+                    });
+                    const padX = 6 / z; const padY = 3 / z;
+                    const tw = tipTxt.width + padX * 2;
+                    const th = tipTxt.height + padY * 2;
+                    const tx = mx + 24 / z + tw / 2;
+                    const ty = my + 28 / z + th / 2;
+                    tipTxt.position.set(tx, ty);
+                    this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
+                        .fill({ color: 0x334155, alpha: 0.88 });
+                }
+            }
+        }
+
         // Hole preview
         if (this.previewHole) {
             if (this.previewHole.wallId && this.activeLayer.lines[this.previewHole.wallId]) {
@@ -5538,11 +6889,29 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
             case 'ESCAPE_KEY':
                 editor.handleEscape();
                 break;
+            case 'DELETE_KEY':
+                editor.handleDelete();
+                break;
             case 'CONFIRM_DIMENSION_EDIT':
                 editor.handleConfirmDimensionEdit(e.data.payload);
                 break;
             case 'CONFIRM_DRAWING_LENGTH':
                 editor.handleConfirmDrawingLength(e.data.payload.lengthMm);
+                break;
+            case 'GRID_LINE_DELETE_BY_ID':
+                editor.handleDeleteGridLineById(e.data.payload.lineId);
+                break;
+            case 'DIMENSION_DELETE_BY_ID':
+                editor.handleDeleteDimensionById(e.data.payload.dimId);
+                break;
+            case 'CONFIRM_DIMENSION_ANNOTATION_EDIT':
+                editor.handleConfirmDimensionAnnotationEdit(e.data.payload);
+                break;
+            case 'UNDO_OVERLAY':
+                editor.handleOverlayUndo();
+                break;
+            case 'REDO_OVERLAY':
+                editor.handleOverlayRedo();
                 break;
             case 'IMAGE_LOADED':
                 editor.handleImageLoaded(e.data.payload.id, e.data.payload.bitmap);

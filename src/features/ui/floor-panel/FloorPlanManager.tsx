@@ -318,7 +318,9 @@ interface FloorAccordionProps {
 
 const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
     floor, isSelected, isExpanded, onToggle, onSelect, onRename,
-    onDuplicate, onDelete, onDeleteRoom, onCopyRoom, onAltitudeChange, canDelete,
+    onDuplicate, onDelete, onDeleteRoom, 
+    // onCopyRoom, 
+    onAltitudeChange, canDelete,
 }) => {
     const [altDraft, setAltDraft] = useState(String(floor.altitude ?? 0));
     const [altFocused, setAltFocused] = useState(false);
@@ -394,11 +396,11 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                                             <span>{area.properties?.label || area.name || 'Unnamed Room'}</span>
                                         </div>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                            <Copy
+                                            {/* <Copy
                                                 size={12} color={ACCENT}
                                                 style={{ cursor: 'pointer', opacity: 0.6 }}
                                                 onClick={(e) => { e.stopPropagation(); onCopyRoom(area.id); }}
-                                            />
+                                            /> */}
                                             <Trash2
                                                 size={12} color="#EF4444"
                                                 style={{ cursor: 'pointer', opacity: 0.6 }}

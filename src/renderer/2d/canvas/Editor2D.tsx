@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
+import { pushAction } from '../../../store/actionStack';
 import { areaEngine } from '../../../core/engine/areaEngine';
 import type { DomEventPayload, PatchFloorPayload, PatchUIPayload, DimensionEditRequestPayload, DrawingDimensionUpdatePayload, HoleDimensionEditRequestPayload } from '../worker/types';
 import { v4 as uuid } from 'uuid';
@@ -9,6 +10,7 @@ import { DimensionEditOverlay } from '../components/DimensionEditOverlay';
 import { HoleDimensionEditOverlay } from '../components/HoleDimensionEditOverlay';
 import { DrawingDimensionInput } from '../components/DrawingDimensionInput';
 import { CameraOverlay2D } from '../components/CameraOverlay2D';
+import { formatDimension } from '../../../core/utils/units';
 // import { ZoomControls2D } from '../components/ZoomControls2D';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -103,6 +105,18 @@ export const Editor2D: React.FC = () => {
     const [dimensionEdit, setDimensionEdit] = useState<DimensionEditRequestPayload | null>(null);
     const [drawingDimension, setDrawingDimension] = useState<(DrawingDimensionUpdatePayload & { initialDigit?: string }) | null>(null);
     const [holeDimEdit, setHoleDimEdit] = useState<HoleDimensionEditRequestPayload | null>(null);
+
+    // ── Grid Line context menu state ──────────────────────────────────────────
+    const [gridLineMenu, setGridLineMenu] = useState<{ open: boolean; lineId: string | null; screenX: number; screenY: number }>({ open: false, lineId: null, screenX: 0, screenY: 0 });
+
+    // ── Dimension annotation context menu state ────────────────────────────────
+    const [dimMenu, setDimMenu] = useState<{ open: boolean; dimId: string | null; screenX: number; screenY: number }>({ open: false, dimId: null, screenX: 0, screenY: 0 });
+
+    // ── Dimension annotation editable label state ────────────────────────────
+    const [dimAnnotEdit, setDimAnnotEdit] = useState<{ dimId: string; lengthMm: number; screenMidX: number; screenMidY: number; wallAngle: number } | null>(null);
+
+    // ── Dimension tool live input state ───────────────────────────────────────
+    const [dimToolInput, setDimToolInput] = useState<{ lengthMm: number; screenMidX: number; screenMidY: number; wallAngle: number } | null>(null);
 
     // Scene store — subscribe directly (no activeJoins subscription)
     const addWallSmart = useSceneStore(s => s.addWallSmart);
@@ -498,6 +512,38 @@ export const Editor2D: React.FC = () => {
                     setDrawingDimension(null);
                     break;
 
+                case 'GRID_LINE_CONTEXT_MENU': {
+                    const { lineId, screenX, screenY } = data.payload;
+                    setGridLineMenu({ open: true, lineId, screenX, screenY });
+                    setDimMenu({ open: false, dimId: null, screenX: 0, screenY: 0 }); // close dim menu
+                    break;
+                }
+
+                case 'DIMENSION_TOOL_INPUT_UPDATE':
+                    setDimToolInput(data.payload);
+                    break;
+
+                case 'DIMENSION_TOOL_INPUT_CLEAR':
+                    setDimToolInput(null);
+                    break;
+
+                case 'DIMENSION_CONTEXT_MENU': {
+                    const { dimId, screenX, screenY } = data.payload;
+                    setDimMenu({ open: true, dimId, screenX, screenY });
+                    setGridLineMenu({ open: false, lineId: null, screenX: 0, screenY: 0 }); // close grid menu
+                    break;
+                }
+
+                case 'DIMENSION_ANNOTATION_EDIT_REQUEST': {
+                    setDimAnnotEdit(data.payload);
+                    break;
+                }
+
+                case 'OVERLAY_ACTION_PUSHED': {
+                    pushAction('overlay');
+                    break;
+                }
+
                 case 'LOAD_IMAGE_URL': {
                     const { id, url } = data.payload;
                     const img = new Image();
@@ -604,6 +650,30 @@ export const Editor2D: React.FC = () => {
             worker.postMessage({ type: 'PATCH_UI', payload: patch });
         });
         return () => unsubUI();
+    }, []);
+
+    // ── 3b. Overlay Undo/Redo — forward DOM events to worker ──────────
+    useEffect(() => {
+        const onUndo = () => workerRef.current?.postMessage({ type: 'UNDO_OVERLAY' });
+        const onRedo = () => workerRef.current?.postMessage({ type: 'REDO_OVERLAY' });
+        window.addEventListener('overlay-undo', onUndo);
+        window.addEventListener('overlay-redo', onRedo);
+        return () => {
+            window.removeEventListener('overlay-undo', onUndo);
+            window.removeEventListener('overlay-redo', onRedo);
+        };
+    }, []);
+
+    // ── 3c. Scene mutation tracking — record 'scene' actions in unified stack ──
+    useEffect(() => {
+        let prevPastLen = useSceneStore.getState().past.length;
+        const unsub = useSceneStore.subscribe((state) => {
+            if (state.past.length > prevPastLen) {
+                pushAction('scene');
+            }
+            prevPastLen = state.past.length;
+        });
+        return () => unsub();
     }, []);
 
     // ── 4. Resize Listener ──────────────────────────────────────────────────
@@ -766,6 +836,12 @@ export const Editor2D: React.FC = () => {
                 return;
             }
 
+            // Forward Delete/Backspace to worker for grid line & dimension deletion
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                workerRef.current?.postMessage({ type: 'DELETE_KEY' });
+                return;
+            }
+
             // Forward digit keys during wall drawing to trigger floating input
             const currentTool = useUIStore.getState().tool;
             if (/^\d$/.test(e.key) && currentTool === 'wall') {
@@ -781,11 +857,48 @@ export const Editor2D: React.FC = () => {
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [dimensionEdit, drawingDimension]);
 
+    // ── Close grid line context menu on outside click or tool change ──────
+    useEffect(() => {
+        if (!gridLineMenu.open) return;
+        const handleClickOutside = (e: MouseEvent) => {
+            // Check if clicked inside the context menu
+            const target = e.target as HTMLElement;
+            if (target.closest('[data-gridline-menu]')) return;
+            setGridLineMenu({ open: false, lineId: null, screenX: 0, screenY: 0 });
+        };
+        // Small delay so the original click doesn't immediately close it
+        const timer = setTimeout(() => {
+            window.addEventListener('pointerdown', handleClickOutside);
+        }, 50);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener('pointerdown', handleClickOutside);
+        };
+    }, [gridLineMenu.open]);
+
+    // ── Close dimension context menu on outside click or tool change ──────
+    useEffect(() => {
+        if (!dimMenu.open) return;
+        const handleClickOutside = (e: MouseEvent) => {
+            const target = e.target as HTMLElement;
+            if (target.closest('[data-dim-menu]') || target.closest('[data-dim-annot-edit]')) return;
+            setDimMenu({ open: false, dimId: null, screenX: 0, screenY: 0 });
+            setDimAnnotEdit(null);
+        };
+        const timer = setTimeout(() => {
+            window.addEventListener('pointerdown', handleClickOutside);
+        }, 50);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener('pointerdown', handleClickOutside);
+        };
+    }, [dimMenu.open]);
+
     // ── Cursor styling ──────────────────────────────────────────────────────
     let cursorStyle = 'default';
     if (tool === 'pan') {
         cursorStyle = 'grab';
-    } else if (['wall', 'area', 'door', 'window', 'item', 'measure', 'external_area'].includes(tool)) {
+    } else if (['wall', 'area', 'door', 'window', 'item', 'measure', 'external_area', 'gridLine', 'dimension'].includes(tool)) {
         cursorStyle = `url("data:image/svg+xml,%3Csvg width='64' height='64' viewBox='0 0 64 64' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cline x1='32' y1='0' x2='32' y2='64' stroke='%2329b0a1' stroke-width='1'/%3E%3Cline x1='0' y1='32' x2='64' y2='32' stroke='%2329b0a1' stroke-width='1'/%3E%3C/svg%3E") 32 32, crosshair`;
     }
 
@@ -905,6 +1018,254 @@ export const Editor2D: React.FC = () => {
             )}
             {/* <ZoomControls2D /> */}
             {viewMode === '3d' && <CameraOverlay2D />}
+
+            {/* ── Grid Line Context Menu (dark popup with delete) ── */}
+            {gridLineMenu.open && gridLineMenu.lineId && (
+                <div
+                    data-gridline-menu="true"
+                    style={{
+                        position: 'fixed',
+                        left: gridLineMenu.screenX,
+                        top: gridLineMenu.screenY,
+                        transform: 'translate(-50%, -120%)',
+                        zIndex: 10000,
+                        background: '#202020',
+                        borderRadius: 8,
+                        padding: '6px 8px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
+                        cursor: 'default',
+                    }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                >
+                    {/* Drag handle dots */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, opacity: 0.4, padding: '0 4px', cursor: 'grab' }}>
+                        <div style={{ display: 'flex', gap: 2 }}>
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                        </div>
+                        <div style={{ display: 'flex', gap: 2 }}>
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                        </div>
+                        <div style={{ display: 'flex', gap: 2 }}>
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                        </div>
+                    </div>
+                    {/* Delete button */}
+                    <button
+                        onClick={() => {
+                            if (gridLineMenu.lineId) {
+                                workerRef.current?.postMessage({
+                                    type: 'GRID_LINE_DELETE_BY_ID',
+                                    payload: { lineId: gridLineMenu.lineId }
+                                });
+                            }
+                            setGridLineMenu({ open: false, lineId: null, screenX: 0, screenY: 0 });
+                        }}
+                        style={{
+                            background: 'transparent',
+                            border: 'none',
+                            cursor: 'pointer',
+                            padding: '6px 8px',
+                            borderRadius: 6,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: '#fff',
+                        }}
+                        onMouseEnter={(e) => { (e.target as HTMLElement).style.background = '#333'; }}
+                        onMouseLeave={(e) => { (e.target as HTMLElement).style.background = 'transparent'; }}
+                        title="Delete grid line"
+                    >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                        </svg>
+                    </button>
+                </div>
+            )}
+
+            {/* ── Dimension Annotation Context Menu (dark popup with delete) ── */}
+            {dimMenu.open && dimMenu.dimId && (
+                <div
+                    data-dim-menu="true"
+                    style={{
+                        position: 'fixed',
+                        left: dimMenu.screenX,
+                        top: dimMenu.screenY,
+                        transform: 'translate(-50%, -120%)',
+                        zIndex: 10000,
+                        background: '#202020',
+                        borderRadius: 8,
+                        padding: '6px 8px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
+                        cursor: 'default',
+                    }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                >
+                    {/* Drag handle dots */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, opacity: 0.4, padding: '0 4px', cursor: 'grab' }}>
+                        <div style={{ display: 'flex', gap: 2 }}>
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                        </div>
+                        <div style={{ display: 'flex', gap: 2 }}>
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                        </div>
+                        <div style={{ display: 'flex', gap: 2 }}>
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                            <div style={{ width: 3, height: 3, borderRadius: '50%', background: '#aaa' }} />
+                        </div>
+                    </div>
+                    {/* Delete button */}
+                    <button
+                        onClick={() => {
+                            if (dimMenu.dimId) {
+                                workerRef.current?.postMessage({
+                                    type: 'DIMENSION_DELETE_BY_ID',
+                                    payload: { dimId: dimMenu.dimId }
+                                });
+                            }
+                            setDimMenu({ open: false, dimId: null, screenX: 0, screenY: 0 });
+                            setDimAnnotEdit(null);
+                        }}
+                        style={{
+                            background: 'transparent',
+                            border: 'none',
+                            cursor: 'pointer',
+                            padding: '6px 8px',
+                            borderRadius: 6,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: '#fff',
+                        }}
+                        onMouseEnter={(e) => { (e.target as HTMLElement).style.background = '#333'; }}
+                        onMouseLeave={(e) => { (e.target as HTMLElement).style.background = 'transparent'; }}
+                        title="Delete dimension"
+                    >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                        </svg>
+                    </button>
+                </div>
+            )}
+
+            {/* ── Dimension Annotation Editable Input ── */}
+            {dimAnnotEdit && (
+                <div
+                    data-dim-annot-edit="true"
+                    style={{
+                        position: 'fixed',
+                        left: dimAnnotEdit.screenMidX,
+                        top: dimAnnotEdit.screenMidY - 40,
+                        transform: 'translate(-50%, -100%)',
+                        zIndex: 10001,
+                    }}
+                    onMouseDown={(ev) => ev.stopPropagation()}
+                >
+                    <form
+                        onSubmit={(ev) => {
+                            ev.preventDefault();
+                            const input = (ev.target as HTMLFormElement).elements.namedItem('dimAnnotLen') as HTMLInputElement;
+                            const val = parseFloat(input.value);
+                            if (!isNaN(val) && val > 0 && dimAnnotEdit) {
+                                // Convert from display unit back to mm
+                                let newLenMm = val;
+                                if (unit === 'cm') newLenMm = val * 10;
+                                else if (unit === 'm') newLenMm = val * 1000;
+                                else if (unit === 'ft') newLenMm = val * 304.8;
+                                else if (unit === 'inch') newLenMm = val * 25.4;
+                                workerRef.current?.postMessage({
+                                    type: 'CONFIRM_DIMENSION_ANNOTATION_EDIT',
+                                    payload: { dimId: dimAnnotEdit.dimId, newLengthMm: newLenMm }
+                                });
+                            }
+                            setDimAnnotEdit(null);
+                        }}
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            background: 'white',
+                            borderRadius: 6,
+                            padding: '4px 8px',
+                            border: '1.5px solid #29B0A1',
+                            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                        }}
+                    >
+                        <input
+                            name="dimAnnotLen"
+                            type="text"
+                            autoFocus
+                            defaultValue={(() => {
+                                const len = dimAnnotEdit.lengthMm;
+                                if (unit === 'cm') return (len / 10).toFixed(1);
+                                if (unit === 'm') return (len / 1000).toFixed(2);
+                                if (unit === 'ft') return (len / 304.8).toFixed(2);
+                                if (unit === 'inch') return (len / 25.4).toFixed(1);
+                                return len.toFixed(0); // mm
+                            })()}
+                            onKeyDown={(ev) => {
+                                if (ev.key === 'Escape') {
+                                    setDimAnnotEdit(null);
+                                }
+                            }}
+                            style={{
+                                width: 60,
+                                border: 'none',
+                                outline: 'none',
+                                fontSize: 13,
+                                fontWeight: 600,
+                                color: '#29B0A1',
+                                fontFamily: 'Inter, sans-serif',
+                                textAlign: 'center',
+                                background: 'transparent',
+                            }}
+                        />
+                        <span style={{ color: '#666', fontWeight: 600, fontSize: 11 }}>
+                            {unit === 'mm' ? 'mm' : unit === 'cm' ? 'cm' : unit === 'm' ? 'm' : unit === 'ft' ? 'ft' : unit === 'inch' ? 'in' : 'mm'}
+                        </span>
+                    </form>
+                </div>
+            )}
+
+            {/* ── Dimension Tool Live Input Label ── */}
+            {dimToolInput && (
+                <div
+                    style={{
+                        position: 'fixed',
+                        left: dimToolInput.screenMidX,
+                        top: dimToolInput.screenMidY - 30,
+                        transform: 'translate(-50%, -50%)',
+                        zIndex: 4000,
+                        borderRadius: 4,
+                        padding: '3px 10px',
+                        border: '1.5px solid #29B0A1',
+                        backgroundColor: 'white',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                        pointerEvents: 'none',
+                        whiteSpace: 'nowrap',
+                    }}
+                >
+                    <span style={{ color: '#29B0A1', fontWeight: 600, fontSize: 13, fontFamily: 'Inter, sans-serif' }}>
+                        {formatDimension(dimToolInput.lengthMm, unit as any)}
+                    </span>
+                    <span style={{ color: '#666', fontWeight: 600, fontSize: 11, marginLeft: 2 }}>
+                        {unit === 'mm' ? 'mm' : unit === 'cm' ? 'cm' : unit === 'm' ? 'm' : unit === 'ft' ? 'ft' : unit === 'inch' ? 'in' : 'mm'}
+                    </span>
+                </div>
+            )}
         </div>
     );
 };

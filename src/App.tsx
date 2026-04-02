@@ -17,6 +17,7 @@ import { StatusBar } from './features/ui/StatusBar';
 
 import { useAutoAreaDetection } from './hooks/useAutoAreaDetection';
 import { FloatingToolbar } from './features/ui/EntityToolbar';
+import { popUndo, popRedo, suppressScenePush, unsuppressScenePush } from './store/actionStack';
 import { EditorDialogPlaceholder } from './features/ui/EditorDialogPlaceholder';
 import './styles/global.css';
 import './styles/editor.css';
@@ -257,13 +258,37 @@ const App: React.FC = () => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
                 e.preventDefault();
                 if (e.shiftKey) {
-                    useSceneStore.getState().redo();
+                    const action = popRedo();
+                    if (action === 'scene') {
+                        suppressScenePush();
+                        useSceneStore.getState().redo();
+                        unsuppressScenePush();
+                        queueMicrotask(unsuppressScenePush);
+                    } else if (action === 'overlay') {
+                        window.dispatchEvent(new Event('overlay-redo'));
+                    }
                 } else {
-                    useSceneStore.getState().undo();
+                    const action = popUndo();
+                    if (action === 'scene') {
+                        suppressScenePush();
+                        useSceneStore.getState().undo();
+                        unsuppressScenePush();
+                        queueMicrotask(unsuppressScenePush);
+                    } else if (action === 'overlay') {
+                        window.dispatchEvent(new Event('overlay-undo'));
+                    }
                 }
             } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
                 e.preventDefault();
-                useSceneStore.getState().redo();
+                const action = popRedo();
+                if (action === 'scene') {
+                    suppressScenePush();
+                    useSceneStore.getState().redo();
+                    unsuppressScenePush();
+                    queueMicrotask(unsuppressScenePush);
+                } else if (action === 'overlay') {
+                    window.dispatchEvent(new Event('overlay-redo'));
+                }
             }
         };
 

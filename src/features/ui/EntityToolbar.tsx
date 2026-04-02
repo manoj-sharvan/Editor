@@ -118,7 +118,7 @@ function buildFloorMenu(actions: ReturnType<typeof useEntityActions>, placementM
         editorLabel: isFloor ? 'Floor Editor' : 'Ceiling Editor',
         editorAction: isFloor ? actions.floorEditor : actions.ceilingEditor,
         buttons: [
-            <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => {})} />,
+            // <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => {})} />,
             <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => {})} />,
         ],
     };
