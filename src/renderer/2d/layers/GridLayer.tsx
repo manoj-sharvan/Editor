@@ -25,11 +25,11 @@ export function drawGrid(gfx: Graphics, opts: GridOptions): void {
 
     const majorAlpha = theme === 'dark' ? 0.10 : 0.50;   // adjust light theme alpha
     const minorAlpha = theme === 'dark' ? 0.04 : 0.35;   // adjust light theme alpha
-    const majorColor = theme === 'dark' ? 0x00d4ff : 0xFFFFFF; // change hex for light theme
-    const minorColor = theme === 'dark' ? 0x00d4ff : 0xE0E0E0; // change hex for light theme
+    const majorColor = theme === 'dark' ? 0x00d4ff : 0xffffff; // change hex for light theme
+    const minorColor = theme === 'dark' ? 0x00d4ff : 0xffffff; // change hex for light theme
 
     const majW = 0.8 / zoom;
-    const minW = 0.4 / zoom;
+    const minW = 0.5 / zoom;
 
     for (let x = startX; x <= endX; x += gridSize) {
         const major = x % (gridSize * 5) === 0;

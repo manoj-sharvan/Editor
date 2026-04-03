@@ -1,7 +1,96 @@
-import React from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
-import { formatDimension } from '../../../../core/utils/units';
+
+// ─── Unit types & conversion ────────────────────────────────────────────────
+// Internal unit is MM (the updated editor stores all lengths in millimeters)
+type DimUnit = 'M' | 'CM' | 'MM' | 'IN' | 'FT' | 'FT-IN';
+
+const convertFromMM = (mm: number, to: DimUnit): number => {
+    switch (to) {
+        case 'M': return mm / 1000;
+        case 'CM': return mm / 10;
+        case 'MM': return mm;
+        case 'IN': return mm / 25.4;
+        case 'FT': case 'FT-IN': return mm / 304.8;
+        default: return mm;
+    }
+};
+
+const convertToMM = (value: number, from: DimUnit): number => {
+    switch (from) {
+        case 'M': return value * 1000;
+        case 'CM': return value * 10;
+        case 'MM': return value;
+        case 'IN': return value * 25.4;
+        case 'FT': case 'FT-IN': return value * 304.8;
+        default: return value;
+    }
+};
+
+// ─── Field definitions per structure type ────────────────────────────────────
+const STRUCTURE_TYPE_FIELDS: Record<string, string[]> = {
+    squarecolumn: ['Width', 'Depth', 'Height', 'Angle', 'Levitation'],
+    circlecolumn: ['Width', 'Depth', 'Height', 'Angle', 'Levitation'],
+    beam: ['Width', 'Depth', 'Height', 'Angle', 'Levitation'],
+    flooropening: ['Width', 'Depth'],
+    niche: ['Width', 'Depth', 'Height', 'Levitation'],
+    flue: ['Width', 'Depth', 'Height', 'Levitation'],
+    partitionwall: ['Width', 'Depth', 'Height', 'Angle', 'Levitation'],
+    baywindowsill: ['Width', 'Depth', 'Height', 'Levitation'],
+    staircase: ['Width', 'Angle', 'Levitation', 'StepCount', 'Flight1Steps', 'Flight2Steps', 'RiserHeight', 'TreadDepth', 'LandingWidth', 'SpiralRadius'],
+    step: ['Width', 'Height', 'Depth', 'Angle', 'StepCount'],
+    ramp: ['Width', 'Height', 'Angle', 'slope', 'RunLength'],
+    falseceiling: ['Width', 'Depth', 'DropHeight'],
+};
+
+// Fields that shouldn't have unit conversion
+const NON_CONVERTIBLE = new Set(['StepCount', 'Flight1Steps', 'Flight2Steps', 'Angle', 'slope']);
+
+const FIELD_LABELS: Record<string, string> = {
+    Width: 'Width', Depth: 'Depth', Height: 'Height',
+    Angle: 'Angle', Levitation: 'Levitation',
+    StepCount: 'Step Count', Flight1Steps: 'Flight 1 Steps', Flight2Steps: 'Flight 2 Steps',
+    RiserHeight: 'Riser Height', TreadDepth: 'Tread Depth',
+    slope: 'Slope', DropHeight: 'Drop Height',
+    LandingWidth: 'Landing Width', SpiralRadius: 'Spiral Radius',
+    RunLength: 'Run Length',
+};
+
+const getFieldUnit = (key: string, unit: DimUnit): string => {
+    if (['StepCount', 'Flight1Steps', 'Flight2Steps'].includes(key)) return '';
+    if (key === 'Angle' || key === 'slope') return '\u00B0';
+    return unit;
+};
+
+// ─── Read value from Structure model (values stored in MM) ──────────────────
+function readFieldMM(s: any, key: string): number {
+    const props = s.properties;
+    const stair = props?.stair;
+    const f0 = stair?.flights?.[0];
+    const f1 = stair?.flights?.[1];
+    switch (key) {
+        case 'Width': return props?.width?.length ?? 0;
+        case 'Depth': return props?.depth?.length ?? 0;
+        case 'Height': return props?.height?.length ?? 0;
+        case 'Angle': return (s.rotation ?? 0) * 180 / Math.PI;
+        case 'Levitation': return props?.altitude?.length ?? 0;
+        case 'StepCount': return f0?.step_count ?? 0;
+        case 'Flight1Steps': return f0?.step_count ?? 0;
+        case 'Flight2Steps': return f1?.step_count ?? 0;
+        case 'RiserHeight': return f0?.riser_height ?? 0;
+        case 'TreadDepth': return f0?.tread_depth ?? 0;
+        case 'LandingWidth': return f0?.landing_length ?? 0;
+        case 'SpiralRadius': return stair?.spiral_radius ?? 0;
+        case 'slope': return props?.slope ?? 0;
+        case 'RunLength': return props?.run_length?.length ?? 0;
+        case 'DropHeight': return props?.drop_height?.length ?? 0;
+        default: return 0;
+    }
+}
+
+// ─── Styles ─────────────────────────────────────────────────────────────────
+const ACCENT = '#29B0A1';
 
 interface StructurePropertiesSectionProps {
     selectedId: string;
@@ -15,102 +104,234 @@ interface StructurePropertiesSectionProps {
 }
 
 export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProps> = ({
-    selectedId, t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle, unit
+    selectedId, t,
 }) => {
     const selection = useSceneStore(s => s.activeLayer.structures?.[selectedId]);
     const updateStructure = useSceneStore(s => s.updateStructure);
 
+    const dimUnit: DimUnit = 'MM';
+    const [localVals, setLocalVals] = useState<Record<string, string | null>>({});
+    const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    // Clean up on unmount
+    useEffect(() => () => { if (debounceRef.current) clearTimeout(debounceRef.current); }, []);
+
     if (!selection) return null;
 
     const sType = selection.structure_type || 'squarecolumn';
-    const structureLabel = sType.replace(/([a-z])([A-Z])/g, '$1 $2')
-        .replace(/^./, c => c.toUpperCase());
+    const stairType = selection.properties?.stair?.stair_type || 'straight';
+    const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(stairType);
+
+    // Filter fields for this structure type
+    const allowedFields = STRUCTURE_TYPE_FIELDS[sType] || ['Width', 'Depth', 'Height', 'Angle', 'Levitation'];
+    const visibleFields = allowedFields.filter(key => {
+        if (sType === 'staircase') {
+            if (isMultiFlight && key === 'StepCount') return false;
+            if (!isMultiFlight && (key === 'Flight1Steps' || key === 'Flight2Steps')) return false;
+        }
+        return true;
+    });
+
+    // ─── Get display value ────────────────────────────────────────────────
+    const getDisplayValue = (key: string): string => {
+        if (localVals[key] !== undefined && localVals[key] !== null) return localVals[key]!;
+        const mm = readFieldMM(selection, key);
+        if (NON_CONVERTIBLE.has(key)) return String(Math.round(mm * 100) / 100);
+        const converted = convertFromMM(mm, dimUnit);
+        return String(Math.round(converted * 100) / 100);
+    };
+
+    // ─── Apply changes to structure model ────────────────────────────────
+    const applyChange = useCallback((key: string, valueCm: number) => {
+        const props = { ...selection.properties };
+        const stair = props.stair ? { ...props.stair } : undefined;
+
+        switch (key) {
+            case 'Width': props.width = { length: valueCm }; break;
+            case 'Depth': props.depth = { length: valueCm }; break;
+            case 'Height': props.height = { length: valueCm }; break;
+            case 'Angle':
+                updateStructure(selectedId, { rotation: valueCm * Math.PI / 180 });
+                return;
+            case 'Levitation': props.altitude = { length: valueCm }; break;
+            case 'slope': props.slope = valueCm; break;
+            case 'RunLength': props.run_length = { length: valueCm }; break;
+            case 'DropHeight': props.drop_height = { length: valueCm }; break;
+            case 'StepCount':
+            case 'Flight1Steps':
+            case 'Flight2Steps':
+            case 'RiserHeight':
+            case 'TreadDepth':
+            case 'LandingWidth':
+            case 'SpiralRadius': {
+                if (!stair) break;
+                const flights = stair.flights?.map((f: any) => ({ ...f })) || [];
+                if (key === 'StepCount' && flights[0]) flights[0].step_count = Math.round(valueCm);
+                if (key === 'Flight1Steps' && flights[0]) flights[0].step_count = Math.round(valueCm);
+                if (key === 'Flight2Steps' && flights[1]) flights[1].step_count = Math.round(valueCm);
+                if (key === 'RiserHeight') flights.forEach((f: any) => f.riser_height = valueCm);
+                if (key === 'TreadDepth') flights.forEach((f: any) => f.tread_depth = valueCm);
+                if (key === 'LandingWidth') flights.forEach((f: any) => f.landing_length = valueCm);
+                if (key === 'SpiralRadius') stair.spiral_radius = valueCm;
+                stair.flights = flights;
+                // Derive height/depth
+                const totalSteps = flights.reduce((sum: number, f: any) => sum + (f.step_count || 0), 0);
+                const derivedH = totalSteps * (flights[0]?.riser_height || 0);
+                const derivedD = totalSteps * (flights[0]?.tread_depth || 0);
+                if (derivedH > 0) props.height = { length: derivedH };
+                if (derivedD > 0) props.depth = { length: derivedD };
+                props.stair = stair;
+                break;
+            }
+        }
+        updateStructure(selectedId, { properties: props });
+    }, [selection, selectedId, updateStructure]);
+
+    // ─── Input handler ───────────────────────────────────────────────────
+    const handleFieldChange = (key: string, raw: string) => {
+        setLocalVals(prev => ({ ...prev, [key]: raw }));
+        if (raw === '' || isNaN(parseFloat(raw))) return;
+        const cleanVal = raw.endsWith('.') ? raw + '0' : raw;
+        const parsed = parseFloat(cleanVal);
+        const mm = NON_CONVERTIBLE.has(key) ? parsed : convertToMM(parsed, dimUnit);
+        const rounded = Math.round(mm * 100) / 100;
+
+        if (debounceRef.current) clearTimeout(debounceRef.current);
+        debounceRef.current = setTimeout(() => applyChange(key, rounded), 150);
+    };
+
+    const handleFieldBlur = (key: string) => {
+        setLocalVals(prev => ({ ...prev, [key]: null }));
+    };
+
+    // ─── Toggle handlers ─────────────────────────────────────────────────
+    const handleBottomTypeChange = (val: 'flat' | 'stepped') => {
+        if (!selection.properties?.stair) return;
+        const stair = { ...selection.properties.stair, bottom_type: val };
+        updateStructure(selectedId, { properties: { ...selection.properties, stair } });
+    };
+
+    const handleTurnDirectionChange = (val: 'left' | 'right') => {
+        if (!selection.properties?.stair) return;
+        const stair = { ...selection.properties.stair, turn_direction: val };
+        updateStructure(selectedId, { properties: { ...selection.properties, stair } });
+    };
+
+    const bottomType = selection.properties?.stair?.bottom_type || 'stepped';
+    const turnDirection = selection.properties?.stair?.turn_direction || 'left';
+
+    // ─── Shared styles ───────────────────────────────────────────────────
+    const fieldLabelSx: React.CSSProperties = {
+        fontSize: '11px', color: '#474646', display: 'block',
+        marginBottom: '4px', fontWeight: 600,
+    };
+
+    const inputSx: React.CSSProperties = {
+        width: '100%', fontSize: '12px', padding: '6px 8px',
+        border: `1px solid ${t.inputBorder}`, borderRadius: '4px',
+        boxSizing: 'border-box', background: t.inputBg, color: t.floorItemText,
+        outline: 'none',
+    };
+
+    const toggleBtnBase: React.CSSProperties = {
+        flex: 1, border: `1px solid ${t.inputBorder}`, borderRadius: '4px',
+        padding: '5px 0', fontSize: '11px', fontWeight: 600, cursor: 'pointer',
+        textAlign: 'center', transition: 'all 0.15s',
+    };
 
     return (
-        <>
-            <div style={rowStyle}>
-                <label style={labelStyle}>ModelID</label>
-                <span style={{ fontSize: '10px', background: t.inputBg, padding: '2px 6px', borderRadius: '4px', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', color: t.floorItemText }}>
-                    {structureLabel}
-                </span>
-            </div>
-            <div style={{ marginTop: '8px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <label style={{ fontSize: '9px', color: t.labelColor, fontWeight: 600 }}>Wi</label>
-                    <input
-                        type="number" value={selection.properties?.width?.length ?? 500}
-                        onChange={(e) => updateStructure(selectedId, { properties: { ...selection.properties, width: { length: Number(e.target.value) } } })}
-                        style={{ width: '100%', fontSize: '11px', padding: '4px 6px', border: `1px solid ${t.inputBorder}`, borderRadius: '4px', boxSizing: 'border-box', background: t.inputBg, color: t.floorItemText }}
-                    />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {/* ── Dimension fields ── */}
+            {visibleFields.map(key => (
+                <div key={key} style={{ marginTop: '2px' }}>
+                    <label style={fieldLabelSx}>{FIELD_LABELS[key] || key}</label>
+                    <div style={{ position: 'relative' }}>
+                        <input
+                            type="number"
+                            value={getDisplayValue(key)}
+                            onChange={e => handleFieldChange(key, e.target.value)}
+                            onBlur={() => handleFieldBlur(key)}
+                            step={NON_CONVERTIBLE.has(key) ? '1' : '0.01'}
+                            min="0"
+                            style={inputSx}
+                        />
+                        {getFieldUnit(key, dimUnit) && (
+                            <span style={{
+                                position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)',
+                                fontSize: '11px', color: '#888', fontWeight: 500, pointerEvents: 'none',
+                            }}>
+                                {getFieldUnit(key, dimUnit)}
+                            </span>
+                        )}
+                    </div>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <label style={{ fontSize: '9px', color: t.labelColor, fontWeight: 600 }}>De</label>
-                    <input
-                        type="number" value={selection.properties?.depth?.length ?? 500}
-                        onChange={(e) => updateStructure(selectedId, { properties: { ...selection.properties, depth: { length: Number(e.target.value) } } })}
-                        style={{ width: '100%', fontSize: '11px', padding: '4px 6px', border: `1px solid ${t.inputBorder}`, borderRadius: '4px', boxSizing: 'border-box', background: t.inputBg, color: t.floorItemText }}
-                    />
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <label style={{ fontSize: '9px', color: t.labelColor, fontWeight: 600 }}>He</label>
-                    <input
-                        type="number" value={selection.properties?.height?.length ?? 3048}
-                        onChange={(e) => updateStructure(selectedId, { properties: { ...selection.properties, height: { length: Number(e.target.value) } } })}
-                        style={{ width: '100%', fontSize: '11px', padding: '4px 6px', border: `1px solid ${t.inputBorder}`, borderRadius: '4px', boxSizing: 'border-box', background: t.inputBg, color: t.floorItemText }}
-                    />
-                </div>
-            </div>
+            ))}
 
-            <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />
+            {/* ── Staircase: Bottom Type toggle ── */}
+            {sType === 'staircase' && (
+                <div style={{ marginTop: '6px' }}>
+                    <label style={fieldLabelSx}>Bottom Type</label>
+                    <div style={{ display: 'flex', gap: '0' }}>
+                        <button
+                            onClick={() => handleBottomTypeChange('flat')}
+                            style={{
+                                ...toggleBtnBase,
+                                borderTopRightRadius: 0, borderBottomRightRadius: 0,
+                                background: bottomType === 'flat' ? ACCENT : '#fff',
+                                color: bottomType === 'flat' ? '#fff' : '#474646',
+                                borderColor: bottomType === 'flat' ? ACCENT : t.inputBorder,
+                            }}
+                        >
+                            Flat
+                        </button>
+                        <button
+                            onClick={() => handleBottomTypeChange('stepped')}
+                            style={{
+                                ...toggleBtnBase,
+                                borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: 'none',
+                                background: bottomType === 'stepped' ? ACCENT : '#fff',
+                                color: bottomType === 'stepped' ? '#fff' : '#474646',
+                                borderColor: bottomType === 'stepped' ? ACCENT : t.inputBorder,
+                            }}
+                        >
+                            Stepped
+                        </button>
+                    </div>
+                </div>
+            )}
 
-            <div style={rowStyle}>
-                <label style={labelStyle}>Pos X</label>
-                <div style={inputWrapperStyle}>
-                    <input
-                        type="range" min="0" max="20000" step="10"
-                        value={selection.x}
-                        onChange={(e) => updateStructure(selectedId, { x: Number(e.target.value) })}
-                        style={rangeInputStyle}
-                    />
+            {/* ── Staircase: Turn Direction toggle (multi-flight only) ── */}
+            {sType === 'staircase' && isMultiFlight && (
+                <div style={{ marginTop: '6px' }}>
+                    <label style={fieldLabelSx}>Turn Direction</label>
+                    <div style={{ display: 'flex', gap: '0' }}>
+                        <button
+                            onClick={() => handleTurnDirectionChange('left')}
+                            style={{
+                                ...toggleBtnBase,
+                                borderTopRightRadius: 0, borderBottomRightRadius: 0,
+                                background: turnDirection === 'left' ? ACCENT : '#fff',
+                                color: turnDirection === 'left' ? '#fff' : '#474646',
+                                borderColor: turnDirection === 'left' ? ACCENT : t.inputBorder,
+                            }}
+                        >
+                            Left
+                        </button>
+                        <button
+                            onClick={() => handleTurnDirectionChange('right')}
+                            style={{
+                                ...toggleBtnBase,
+                                borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: 'none',
+                                background: turnDirection === 'right' ? ACCENT : '#fff',
+                                color: turnDirection === 'right' ? '#fff' : '#474646',
+                                borderColor: turnDirection === 'right' ? ACCENT : t.inputBorder,
+                            }}
+                        >
+                            Right
+                        </button>
+                    </div>
                 </div>
-                <span style={valStyle}>{formatDimension(selection.x, unit)}</span>
-            </div>
-            <div style={rowStyle}>
-                <label style={labelStyle}>Pos Y</label>
-                <div style={inputWrapperStyle}>
-                    <input
-                        type="range" min="0" max="20000" step="10"
-                        value={selection.y}
-                        onChange={(e) => updateStructure(selectedId, { y: Number(e.target.value) })}
-                        style={rangeInputStyle}
-                    />
-                </div>
-                <span style={valStyle}>{formatDimension(selection.y, unit)}</span>
-            </div>
-            <div style={rowStyle}>
-                <label style={labelStyle}>Alt</label>
-                <div style={inputWrapperStyle}>
-                    <input
-                        type="range" min="0" max="4000" step="10"
-                        value={selection.properties?.altitude?.length ?? 0}
-                        onChange={(e) => updateStructure(selectedId, { properties: { ...selection.properties, altitude: { length: Number(e.target.value) } } })}
-                        style={rangeInputStyle}
-                    />
-                </div>
-                <span style={valStyle}>{formatDimension(selection.properties?.altitude?.length ?? 0, unit)}</span>
-            </div>
-            <div style={rowStyle}>
-                <label style={labelStyle}>Rot</label>
-                <div style={inputWrapperStyle}>
-                    <input
-                        type="range" min="0" max={Math.PI * 2} step={0.01}
-                        value={selection.rotation ?? 0}
-                        onChange={(e) => updateStructure(selectedId, { rotation: Number(e.target.value) })}
-                        style={rangeInputStyle}
-                    />
-                </div>
-                <span style={valStyle}>{Math.round(((selection.rotation ?? 0) * 180) / Math.PI)}{'\u00B0'}</span>
-            </div>
-        </>
+            )}
+        </div>
     );
 };
