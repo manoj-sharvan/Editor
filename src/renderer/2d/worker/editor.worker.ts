@@ -1,5 +1,5 @@
 import './mockDOM';
-import { Application, Container, Graphics, Text, TextStyle, Sprite, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Text, TextStyle, Sprite, Texture, TilingSprite } from 'pixi.js';
 
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import RBush from 'rbush';
@@ -27,7 +27,7 @@ import {
 // Graphics pool entry types
 // ─────────────────────────────────────────────────────────────────────────────
 interface WallPoolEntry { gfx: Graphics; label: Container | null }
-interface AreaPoolEntry { gfx: Graphics; label: Container | null }
+interface AreaPoolEntry { gfx: Graphics; label: Container | null; texContainer?: Container | null; __texUrl?: string | null }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WorkerSpatialIndex
@@ -775,6 +775,9 @@ class EditorWorker {
         if (prevMode !== this.ui.editor2DMode) {
             for (const id of Object.keys(this.activeLayer.items)) {
                 this.redrawItem(id);
+            }
+            for (const id of Object.keys(this.activeLayer.areas)) {
+                this.redrawArea(id);
             }
             this.scheduleRender(false);
             return;
@@ -4555,7 +4558,7 @@ class EditorWorker {
         if (!entry) {
             const gfx = new Graphics();
             this.areasC.addChild(gfx);
-            entry = { gfx, label: null };
+            entry = { gfx, label: null, texContainer: null, __texUrl: null };
             this.areaPool.set(id, entry);
         }
         entry.gfx.clear();
@@ -4564,6 +4567,115 @@ class EditorWorker {
             lines: this.activeLayer.lines,
             isSelected: this.ui.selectedId === id, zoom: this.ui.zoom,
         });
+
+        // ── Presentation mode: load floor material texture ──────────────
+        const isPresentationMode = this.ui.editor2DMode === 'presentation';
+        const rawMapUrl = area.floor_properties?.material?.mapUrl;
+        const isFloorVisible = area.floor_properties?.isvisible ?? true;
+
+        if (isPresentationMode && rawMapUrl && isFloorVisible) {
+            const url = getFullImageUrl(rawMapUrl);
+
+            // Only reload if the URL changed
+            if (entry.__texUrl !== url) {
+                // Clean up previous texture container
+                if (entry.texContainer) {
+                    entry.texContainer.destroy({ children: true });
+                    entry.texContainer = null;
+                }
+                entry.__texUrl = url;
+
+                // Load texture via the same pipeline used by items
+                let texturePromise: Promise<Texture>;
+                const cached = this.textureCache.get(url);
+                if (cached) {
+                    texturePromise = cached instanceof Texture ? Promise.resolve(cached) : cached;
+                } else {
+                    const txId = 'area_' + id + '_' + url;
+                    texturePromise = new Promise<Texture>((resolve, reject) => {
+                        this.pendingImages.set(txId, { resolve, reject });
+                        self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
+                    });
+                    this.textureCache.set(url, texturePromise);
+                }
+
+                texturePromise.then((texture: Texture) => {
+                    const currentEntry = this.areaPool.get(id);
+                    if (!currentEntry || currentEntry.__texUrl !== url) return;
+                    if (this.ui.editor2DMode !== 'presentation') return;
+
+                    const currentArea = this.activeLayer.areas[id];
+                    if (!currentArea) return;
+
+                    const pts = currentArea.vertices
+                        .map((vid: string) => this.activeLayer.vertices[vid])
+                        .filter(Boolean);
+                    if (pts.length < 3) return;
+
+                    // Compute bounding box of the polygon
+                    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                    for (const p of pts) {
+                        if (p.x < minX) minX = p.x;
+                        if (p.y < minY) minY = p.y;
+                        if (p.x > maxX) maxX = p.x;
+                        if (p.y > maxY) maxY = p.y;
+                    }
+                    const bw = maxX - minX;
+                    const bh = maxY - minY;
+                    if (bw <= 0 || bh <= 0) return;
+
+                    // Create a mask from the polygon shape
+                    const maskGfx = new Graphics();
+                    maskGfx.moveTo(pts[0].x, pts[0].y);
+                    for (let i = 1; i < pts.length; i++) maskGfx.lineTo(pts[i].x, pts[i].y);
+                    maskGfx.closePath();
+                    maskGfx.fill({ color: 0xffffff });
+
+                    // Create tiling sprite for repeating texture
+                    const tileSize = 1000; // 1 meter tile in mm
+                    const ts = new TilingSprite({
+                        texture,
+                        width: bw,
+                        height: bh,
+                        tileScale: { x: tileSize / texture.width, y: tileSize / texture.height },
+                    });
+                    ts.position.set(minX, minY);
+                    ts.alpha = 0.85;
+
+                    const texC = new Container();
+                    texC.addChild(ts);
+                    texC.mask = maskGfx;
+                    texC.addChild(maskGfx);
+
+                    // Insert texture container just before the gfx (so gfx stroke renders on top)
+                    const gfxIndex = this.areasC.getChildIndex(currentEntry.gfx);
+                    this.areasC.addChildAt(texC, gfxIndex);
+                    currentEntry.texContainer = texC;
+
+                    // Make the flat color fill transparent since texture covers it
+                    currentEntry.gfx.clear();
+                    drawArea2D(currentEntry.gfx, {
+                        area: currentArea,
+                        vertices: this.activeLayer.vertices,
+                        lines: this.activeLayer.lines,
+                        isSelected: this.ui.selectedId === id,
+                        zoom: this.ui.zoom,
+                        textureApplied: true,
+                    });
+
+                    this.scheduleRender(true);
+                }).catch(() => {
+                    // Failed to load — keep the flat color fallback
+                });
+            }
+        } else {
+            // Not in presentation mode or no mapUrl — clean up texture if present
+            if (entry.texContainer) {
+                entry.texContainer.destroy({ children: true });
+                entry.texContainer = null;
+                entry.__texUrl = null;
+            }
+        }
 
         if (!entry.label) {
             const lbl = makeAreaLabel(this.ui.zoom);
@@ -4578,6 +4690,7 @@ class EditorWorker {
         if (!entry) return;
         entry.gfx.destroy();
         entry.label?.destroy();
+        if (entry.texContainer) entry.texContainer.destroy({ children: true });
         this.areaPool.delete(id);
     }
 
