@@ -24,8 +24,8 @@ import type {
 } from './protocol';
 
 import { RenderSceneManager } from './RenderSceneManager';
-import { WorkerLightingManager } from './WorkerLightingManager';
-import { workerAssetCache } from './WorkerAssetCache';
+import { WorkerLightingManager } from './lighting/WorkerLightingManager';
+import { workerAssetCache } from './managers/common/WorkerAssetCache';
 import { setKTX2Loader } from '../../../core/engine/TextureManager';
 
 // ── State ─────────────────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { workerAssetCache } from '../WorkerAssetCache';
-import type { WireHole } from '../protocol';
-import { sc, disposeObject } from './Utils';
+import { workerAssetCache } from '../common/WorkerAssetCache';
+import type { WireHole } from '../../protocol';
+import { sc, disposeObject } from '../common/Utils';
 
 export class HoleManager {
     private wallHoleModels = new Map<string, THREE.Object3D[]>();
@@ -21,11 +21,11 @@ export class HoleManager {
             const url = hole.glbUrl;
             const pose = this._computeHolePose(footprint, hole);
 
-            workerAssetCache.load(url).then(model => {
+            workerAssetCache.load(url).then((model: THREE.Object3D) => {
                 if (hasWall(wallId)) {
                     this._placeHoleModel(wallId, model, hole, pose);
                 }
-            }).catch(err => {
+            }).catch((err: any) => {
                 console.error('[HoleManager] Hole GLB failed:', url, err);
             });
         }

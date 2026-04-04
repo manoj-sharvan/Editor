@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import type { HoleManager } from './HoleManager';
-import type { WallManager } from './WallManager';
-import type { AreaManager } from './AreaManager';
+import type { HoleManager } from '../holes/HoleManager';
+import type { WallManager } from '../walls/WallManager';
+import type { AreaManager } from '../areas/AreaManager';
+import type { ExternalAreaManager } from '../areas/ExternalAreaManager';
 
 export class HighlightManager {
     private _outlines = new Map<string, LineSegments2>();
@@ -21,14 +22,14 @@ export class HighlightManager {
     private readonly wallManager: WallManager;
     private readonly holeManager: HoleManager;
     private readonly areaManager: AreaManager;
-    private readonly externalAreaManager: any; // Using any or importing ExternalAreaManager
+    private readonly externalAreaManager: ExternalAreaManager;
 
     constructor(
         scene: THREE.Scene,
         wallManager: WallManager,
         holeManager: HoleManager,
         areaManager: AreaManager,
-        externalAreaManager: any
+        externalAreaManager: ExternalAreaManager
     ) {
         this.scene = scene;
         this.wallManager = wallManager;

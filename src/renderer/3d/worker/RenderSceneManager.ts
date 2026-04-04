@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import type { WireWall, WireItem, WireArea, WireEntityUpdate } from './protocol';
-import { AreaManager } from './managers/AreaManager';
-import { ExternalAreaManager } from './managers/ExternalAreaManager';
-import { ItemManager } from './managers/ItemManager';
-import { WallManager } from './managers/WallManager';
-import { HoleManager } from './managers/HoleManager';
-import { HighlightManager } from './managers/HighlightManager';
-import { sc } from './managers/Utils';
+import { AreaManager } from './managers/areas/AreaManager';
+import { ExternalAreaManager } from './managers/areas/ExternalAreaManager';
+import { ItemManager } from './managers/assets/ItemManager';
+import { WallManager } from './managers/walls/WallManager';
+import { HoleManager } from './managers/holes/HoleManager';
+import { HighlightManager } from './managers/common/HighlightManager';
+import { sc } from './managers/common/Utils';
 
 export class RenderSceneManager {
     readonly scene = new THREE.Scene();
@@ -100,7 +100,7 @@ export class RenderSceneManager {
 
         // ── Holes ──────────────────────────────────────────────────
         const holeObjects: THREE.Object3D[] = [];
-        this.holeManager.getHoleModels().forEach(list => list.forEach(g => holeObjects.push(g)));
+        this.holeManager.getHoleModels().forEach((list: THREE.Object3D[]) => list.forEach((g: THREE.Object3D) => holeObjects.push(g)));
         const holeHits = this._raycaster.intersectObjects(holeObjects, true);
         if (holeHits.length > 0) {
             let obj: THREE.Object3D | null = holeHits[0].object;
@@ -130,7 +130,7 @@ export class RenderSceneManager {
 
         // ── Items ──────────────────────────────────────────────────
         const itemObjects: THREE.Object3D[] = [];
-        this.itemManager.getItems().forEach(lod => itemObjects.push(lod));
+        this.itemManager.getItems().forEach((lod: THREE.LOD) => itemObjects.push(lod));
         const itemHits = this._raycaster.intersectObjects(itemObjects, true);
         if (itemHits.length > 0) {
             let obj: THREE.Object3D | null = itemHits[0].object;
