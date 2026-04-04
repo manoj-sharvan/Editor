@@ -86,9 +86,9 @@ export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
                     value={selection.properties.alignment}
                     onChange={(e) => changeWallAlignment(selectedId, e.target.value as 'center' | 'left' | 'right')}
                 >
+                    <option value="left">Internal</option>
                     <option value="center">Center</option>
-                    <option value="left">Left</option>
-                    <option value="right">Right</option>
+                    <option value="right">External</option>                    
                 </select>
             </div>
 

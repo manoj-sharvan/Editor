@@ -1,5 +1,5 @@
 import './mockDOM';
-import { Application, Container, Graphics, Text, TextStyle, Sprite, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Text, TextStyle, Sprite, Texture, TilingSprite } from 'pixi.js';
 
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import RBush from 'rbush';
@@ -27,7 +27,7 @@ import {
 // Graphics pool entry types
 // ─────────────────────────────────────────────────────────────────────────────
 interface WallPoolEntry { gfx: Graphics; label: Container | null }
-interface AreaPoolEntry { gfx: Graphics; label: Container | null }
+interface AreaPoolEntry { gfx: Graphics; label: Container | null; texContainer?: Container | null; __texUrl?: string | null }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WorkerSpatialIndex
@@ -532,6 +532,8 @@ class EditorWorker {
     private renderLightOnly = false; // if true, next scheduled render skips pool rebuilds
     private lastLabelZoom = 1;        // track last zoom used for label layout
     private labelRefreshTimer: any = null; // debounce timer for post-zoom label refresh
+    private lastStructZoom = 1;       // track last zoom used for structure stroke widths
+    private structRefreshTimer: any = null; // debounce timer for post-zoom structure redraw
 
     // ── Hole dimension label positions (populated by renderOverlay, used for click detection) ──
     private holeDimLabels: Array<{
@@ -553,7 +555,7 @@ class EditorWorker {
             canvas: payload.canvas as any,
             width: Math.floor(payload.width || 100),
             height: Math.floor(payload.height || 100),
-            backgroundColor: payload.theme === 'dark' ? 0x080c18 : 0xEEF0F1,
+            backgroundColor: payload.theme === 'dark' ? 0x080c18 : 0xe0e3e5,
             antialias: true,
             resolution: Math.floor(payload.resolution || 1),
             autoDensity: true,
@@ -776,6 +778,9 @@ class EditorWorker {
             for (const id of Object.keys(this.activeLayer.items)) {
                 this.redrawItem(id);
             }
+            for (const id of Object.keys(this.activeLayer.areas)) {
+                this.redrawArea(id);
+            }
             this.scheduleRender(false);
             return;
         }
@@ -840,6 +845,16 @@ class EditorWorker {
 
             toRedrawVerts.forEach(id => this.redrawVertex(id));
             toRedrawWalls.forEach(id => this.redrawWall(id));
+
+            // ── Redraw structures on selection change so blue highlight is
+            //    removed (prev) or applied (new) ──────────────────────────────
+            if (prevSelectedType === 'structure' && prevSelectedId && this.activeLayer.structures?.[prevSelectedId]) {
+                this.redrawStructure(prevSelectedId);
+            }
+            if (this.ui.selectedType === 'structure' && this.ui.selectedId && this.activeLayer.structures?.[this.ui.selectedId]) {
+                this.redrawStructure(this.ui.selectedId);
+            }
+
             this.renderFrame();
             return;
         }
@@ -1020,6 +1035,11 @@ class EditorWorker {
             this.applyLabelVisibilityThresholds();
             this.scheduleLabelsRefreshAfterZoom();
         }
+        // Redraw structures when zoom changes so stroke widths stay constant screen-size
+        if (this.ui.zoom !== this.lastStructZoom) {
+            this.lastStructZoom = this.ui.zoom;
+            this.scheduleStructureRefreshAfterZoom();
+        }
         this.renderOverlay();
         this.app.render();
     }
@@ -1060,6 +1080,17 @@ class EditorWorker {
             this.refreshAllLabels();
             if (this.pixiReady) this.app.render();
         }, 200); // 200ms ensures it only regenerates heavy text geometry after zooming COMPLETELY STOPS
+    }
+
+    // Debounced structure redraw after zoom — keeps stroke widths constant screen-size
+    private scheduleStructureRefreshAfterZoom() {
+        if (this.structRefreshTimer) clearTimeout(this.structRefreshTimer);
+        this.structRefreshTimer = setTimeout(() => {
+            this.structRefreshTimer = null;
+            this.syncStructurePool();
+            this.syncItemPool();
+            if (this.pixiReady) this.app.render();
+        }, 150);
     }
 
     private vertexWallCount = new Map<string, number>();
@@ -3222,6 +3253,11 @@ class EditorWorker {
                         this.ui.selectedId = null;
                         this.redrawItem(prevItem);
                         this.ui.selectedId = hit.id; // restore
+                    } else if (this.ui.selectedType === 'structure') {
+                        const prevStruct = this.ui.selectedId;
+                        this.ui.selectedId = null;
+                        this.redrawStructure(prevStruct);
+                        this.ui.selectedId = hit.id; // restore
                     } else if (this.ui.selectedType === 'area') {
                         const prevArea = this.activeLayer.areas[this.ui.selectedId];
                         if (prevArea) {
@@ -3258,6 +3294,8 @@ class EditorWorker {
                     }
                 } else if (hit.type === 'item') {
                     this.redrawItem(hit.id);
+                } else if (hit.type === 'structure') {
+                    this.redrawStructure(hit.id);
                 } else if (hit.type === 'external_area') {
                     this.redrawExternalArea(hit.id);
                 }
@@ -3354,6 +3392,11 @@ class EditorWorker {
                                 }
                             }
                         }
+                    } else if (this.ui.selectedType === 'structure') {
+                        const prevStructId = this.ui.selectedId;
+                        this.ui.selectedId = null;
+                        this.ui.selectedType = null;
+                        this.redrawStructure(prevStructId);
                     } else if (this.ui.selectedType === 'external_area') {
                         const prevExtId = this.ui.selectedId;
                         this.ui.selectedId = null;
@@ -3691,8 +3734,8 @@ class EditorWorker {
         if (this.ui.selectedType === 'structure' && this.ui.selectedId) {
             const struct = this.activeLayer.structures?.[this.ui.selectedId];
             if (struct && !struct.isLock) {
-                const sw = struct.properties?.width?.length ?? 500;
-                const sd = struct.properties?.depth?.length ?? 500;
+                const bounds = this.getStructureLocalBounds(struct);
+                const bcx = (bounds.minX + bounds.maxX) / 2;
                 const sx = struct.x ?? 0;
                 const sy = struct.y ?? 0;
                 const rot = struct.rotation ?? 0;
@@ -3701,18 +3744,18 @@ class EditorWorker {
                 const handleOffset = 30 / z;
 
                 // Rotation handle (top-center above bounding box)
-                const rhx = sx + 0 * cosR - (-sd / 2 - handleOffset) * sinR;
-                const rhy = sy + 0 * sinR + (-sd / 2 - handleOffset) * cosR;
+                const rhx = sx + bcx * cosR - (bounds.minY - handleOffset) * sinR;
+                const rhy = sy + bcx * sinR + (bounds.minY - handleOffset) * cosR;
                 if (Math.hypot(x - rhx, y - rhy) <= handleRadius) {
                     return { type: 'structure_rotate', id: this.ui.selectedId };
                 }
 
                 // Corner resize handles
                 const corners = [
-                    { lx: -sw / 2, ly: -sd / 2, side: 'top-left' },
-                    { lx: sw / 2, ly: -sd / 2, side: 'top-right' },
-                    { lx: sw / 2, ly: sd / 2, side: 'bottom-right' },
-                    { lx: -sw / 2, ly: sd / 2, side: 'bottom-left' },
+                    { lx: bounds.minX, ly: bounds.minY, side: 'top-left' },
+                    { lx: bounds.maxX, ly: bounds.minY, side: 'top-right' },
+                    { lx: bounds.maxX, ly: bounds.maxY, side: 'bottom-right' },
+                    { lx: bounds.minX, ly: bounds.maxY, side: 'bottom-left' },
                 ];
                 for (const c of corners) {
                     const cx = sx + c.lx * cosR - c.ly * sinR;
@@ -3795,12 +3838,10 @@ class EditorWorker {
         }
         if (bestItemHit) return bestItemHit;
 
-        // Structure check: bounding box hit-test with rotation
+        // Structure check: bounding box hit-test with rotation (uses actual bounds for multi-flight)
         for (const [structId, struct] of Object.entries<any>(this.activeLayer.structures || {})) {
             const sx = struct.x || 0;
             const sy = struct.y || 0;
-            const w = struct.properties?.width?.length ?? 500;
-            const d = struct.properties?.depth?.length ?? 500;
             const rot = struct.rotation || 0;
             const dx = x - sx;
             const dy = y - sy;
@@ -3808,7 +3849,8 @@ class EditorWorker {
             const sin = Math.sin(-rot);
             const lx = dx * cos - dy * sin;
             const ly = dx * sin + dy * cos;
-            if (Math.abs(lx) <= w / 2 && Math.abs(ly) <= d / 2) {
+            const bounds = this.getStructureLocalBounds(struct);
+            if (lx >= bounds.minX && lx <= bounds.maxX && ly >= bounds.minY && ly <= bounds.maxY) {
                 return { type: 'structure', id: structId };
             }
         }
@@ -4555,7 +4597,7 @@ class EditorWorker {
         if (!entry) {
             const gfx = new Graphics();
             this.areasC.addChild(gfx);
-            entry = { gfx, label: null };
+            entry = { gfx, label: null, texContainer: null, __texUrl: null };
             this.areaPool.set(id, entry);
         }
         entry.gfx.clear();
@@ -4564,6 +4606,115 @@ class EditorWorker {
             lines: this.activeLayer.lines,
             isSelected: this.ui.selectedId === id, zoom: this.ui.zoom,
         });
+
+        // ── Presentation mode: load floor material texture ──────────────
+        const isPresentationMode = this.ui.editor2DMode === 'presentation';
+        const rawMapUrl = area.floor_properties?.material?.mapUrl;
+        const isFloorVisible = area.floor_properties?.isvisible ?? true;
+
+        if (isPresentationMode && rawMapUrl && isFloorVisible) {
+            const url = getFullImageUrl(rawMapUrl);
+
+            // Only reload if the URL changed
+            if (entry.__texUrl !== url) {
+                // Clean up previous texture container
+                if (entry.texContainer) {
+                    entry.texContainer.destroy({ children: true });
+                    entry.texContainer = null;
+                }
+                entry.__texUrl = url;
+
+                // Load texture via the same pipeline used by items
+                let texturePromise: Promise<Texture>;
+                const cached = this.textureCache.get(url);
+                if (cached) {
+                    texturePromise = cached instanceof Texture ? Promise.resolve(cached) : cached;
+                } else {
+                    const txId = 'area_' + id + '_' + url;
+                    texturePromise = new Promise<Texture>((resolve, reject) => {
+                        this.pendingImages.set(txId, { resolve, reject });
+                        self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
+                    });
+                    this.textureCache.set(url, texturePromise);
+                }
+
+                texturePromise.then((texture: Texture) => {
+                    const currentEntry = this.areaPool.get(id);
+                    if (!currentEntry || currentEntry.__texUrl !== url) return;
+                    if (this.ui.editor2DMode !== 'presentation') return;
+
+                    const currentArea = this.activeLayer.areas[id];
+                    if (!currentArea) return;
+
+                    const pts = currentArea.vertices
+                        .map((vid: string) => this.activeLayer.vertices[vid])
+                        .filter(Boolean);
+                    if (pts.length < 3) return;
+
+                    // Compute bounding box of the polygon
+                    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                    for (const p of pts) {
+                        if (p.x < minX) minX = p.x;
+                        if (p.y < minY) minY = p.y;
+                        if (p.x > maxX) maxX = p.x;
+                        if (p.y > maxY) maxY = p.y;
+                    }
+                    const bw = maxX - minX;
+                    const bh = maxY - minY;
+                    if (bw <= 0 || bh <= 0) return;
+
+                    // Create a mask from the polygon shape
+                    const maskGfx = new Graphics();
+                    maskGfx.moveTo(pts[0].x, pts[0].y);
+                    for (let i = 1; i < pts.length; i++) maskGfx.lineTo(pts[i].x, pts[i].y);
+                    maskGfx.closePath();
+                    maskGfx.fill({ color: 0xffffff });
+
+                    // Create tiling sprite for repeating texture
+                    const tileSize = 1000; // 1 meter tile in mm
+                    const ts = new TilingSprite({
+                        texture,
+                        width: bw,
+                        height: bh,
+                        tileScale: { x: tileSize / texture.width, y: tileSize / texture.height },
+                    });
+                    ts.position.set(minX, minY);
+                    ts.alpha = 0.85;
+
+                    const texC = new Container();
+                    texC.addChild(ts);
+                    texC.mask = maskGfx;
+                    texC.addChild(maskGfx);
+
+                    // Insert texture container just before the gfx (so gfx stroke renders on top)
+                    const gfxIndex = this.areasC.getChildIndex(currentEntry.gfx);
+                    this.areasC.addChildAt(texC, gfxIndex);
+                    currentEntry.texContainer = texC;
+
+                    // Make the flat color fill transparent since texture covers it
+                    currentEntry.gfx.clear();
+                    drawArea2D(currentEntry.gfx, {
+                        area: currentArea,
+                        vertices: this.activeLayer.vertices,
+                        lines: this.activeLayer.lines,
+                        isSelected: this.ui.selectedId === id,
+                        zoom: this.ui.zoom,
+                        textureApplied: true,
+                    });
+
+                    this.scheduleRender(true);
+                }).catch(() => {
+                    // Failed to load — keep the flat color fallback
+                });
+            }
+        } else {
+            // Not in presentation mode or no mapUrl — clean up texture if present
+            if (entry.texContainer) {
+                entry.texContainer.destroy({ children: true });
+                entry.texContainer = null;
+                entry.__texUrl = null;
+            }
+        }
 
         if (!entry.label) {
             const lbl = makeAreaLabel(this.ui.zoom);
@@ -4578,6 +4729,7 @@ class EditorWorker {
         if (!entry) return;
         entry.gfx.destroy();
         entry.label?.destroy();
+        if (entry.texContainer) entry.texContainer.destroy({ children: true });
         this.areaPool.delete(id);
     }
 
@@ -4787,132 +4939,378 @@ class EditorWorker {
         const selected = this.ui.selectedId === id;
         const sType = struct.structure_type || 'squarecolumn';
 
-        const gfx = new Graphics();
-        this.drawStructureShape(gfx, sType, w, d, selected);
-        container.addChild(gfx);
-
-        const labelText = this.getStructureLabel(sType);
-        const label = new Text({
-            text: labelText,
-            style: {
-                fontSize: 12,
-                fill: 0x1E8F82,
-                fontFamily: 'Inter, sans-serif',
-                align: 'center',
-            }
-        });
-        label.anchor.set(0.5);
-        label.position.set(0, -d / 2 - 14);
-        container.addChild(label);
+        const z = this.ui.zoom;
+        // Use two Graphics layers so step lines are always on top of fills
+        const gfxFill = new Graphics();
+        const gfxLines = new Graphics();
+        this.drawStructureShape(gfxFill, sType, w, d, selected, struct, gfxLines, z);
+        container.addChild(gfxFill);
+        container.addChild(gfxLines);
 
         container.position.set(struct.x ?? 0, struct.y ?? 0);
         container.rotation = struct.rotation ?? 0;
         container.scale.set(struct.flipX ? -1 : 1, struct.flipZ ? -1 : 1);
     }
 
-    private drawStructureShape(gfx: Graphics, sType: string, w: number, d: number, selected: boolean) {
-        const strokeColor = selected ? 0x24866b : 0x1E8F82;
-        const strokeWidth = selected ? 4 : 2;
+    /**
+     * Compute the local-space bounding box for a structure, accounting for
+     * multi-flight staircases whose second flight extends beyond (w x d).
+     * Returns { minX, minY, maxX, maxY } in the structure's local space.
+     */
+    private getStructureLocalBounds(struct: any): { minX: number; minY: number; maxX: number; maxY: number } {
+        const w = Math.abs(struct.properties?.width?.length ?? 500);
+        const d = Math.abs(struct.properties?.depth?.length ?? 500);
+        const sType = struct.structure_type || 'squarecolumn';
+
+        if (sType !== 'staircase') {
+            return { minX: -w / 2, minY: -d / 2, maxX: w / 2, maxY: d / 2 };
+        }
+
+        const stairType = struct.properties?.stair?.stair_type || 'straight';
+        const flight1 = struct.properties?.stair?.flights?.[0];
+        const flight2 = struct.properties?.stair?.flights?.[1];
+        const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(stairType);
+
+        const f1Count = flight1?.step_count || 10;
+        const f2Count = flight2?.step_count || 10;
+        const stepCount = isMultiFlight ? (f1Count + f2Count) : f1Count;
+
+        const treadDepth = (flight1?.tread_depth && flight1.tread_depth > 0) ? flight1.tread_depth : null;
+        const effectiveD = treadDepth !== null ? stepCount * treadDepth : d;
+        const stepDepth = effectiveD / stepCount;
+
+        const turnDir = struct.properties?.stair?.turn_direction || 'left';
+        const turnSign = turnDir === 'left' ? 1 : -1;
+
+        const f1Steps = isMultiFlight ? f1Count : stepCount;
+        const f2Steps = isMultiFlight ? f2Count : 0;
+        const f1D = f1Steps * stepDepth;
+        const f2D = f2Steps * stepDepth;
+
+        // Start with flight 1 bounds
+        let minX = -w / 2, maxX = w / 2;
+        let minY = -effectiveD / 2, maxY = -effectiveD / 2 + f1D;
+
+        if (stairType === 'straight') {
+            maxY = effectiveD / 2;
+        } else if (stairType === 'l_shaped') {
+            const customLanding = flight1?.landing_length || 0;
+            const landingLen = w + customLanding;
+            // Landing extends flight 1 bottom
+            maxY = -effectiveD / 2 + f1D + landingLen;
+
+            // Flight 2 is rotated 90 degrees at the side
+            const f2X = turnSign * w / 2;
+            const f2Y = -effectiveD / 2 + f1D + landingLen - w / 2;
+            const angle = turnSign * -Math.PI / 2;
+            // Compute rotated flight 2 corners
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            const f2corners = [
+                { x: f2X + cos * (-w / 2) - sin * 0, y: f2Y + sin * (-w / 2) + cos * 0 },
+                { x: f2X + cos * (w / 2) - sin * 0, y: f2Y + sin * (w / 2) + cos * 0 },
+                { x: f2X + cos * (w / 2) - sin * f2D, y: f2Y + sin * (w / 2) + cos * f2D },
+                { x: f2X + cos * (-w / 2) - sin * f2D, y: f2Y + sin * (-w / 2) + cos * f2D },
+            ];
+            for (const c of f2corners) {
+                minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x);
+                minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
+            }
+        } else if (stairType === 'u_shaped') {
+            const customLanding = flight1?.landing_length || 0;
+            const landingLen = w;
+            const landingGap = customLanding;
+            const landingWidth = w * 2 + landingGap;
+            // Landing
+            const landingX = turnSign === 1 ? -w / 2 : -w / 2 - w - landingGap;
+            minX = Math.min(minX, landingX);
+            maxX = Math.max(maxX, landingX + landingWidth);
+            maxY = Math.max(maxY, -effectiveD / 2 + f1D + landingLen);
+
+            // Flight 2 (rotated 180 degrees)
+            const f2X = turnSign * (w + landingGap);
+            const f2Y = -effectiveD / 2 + f1D;
+            // 180 deg rotation: corners offset from origin
+            const f2corners = [
+                { x: f2X + w / 2, y: f2Y }, { x: f2X - w / 2, y: f2Y },
+                { x: f2X - w / 2, y: f2Y - f2D }, { x: f2X + w / 2, y: f2Y - f2D },
+            ];
+            for (const c of f2corners) {
+                minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x);
+                minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
+            }
+        } else if (stairType === 'winder') {
+            const landingLen = w;
+            maxY = Math.max(maxY, -effectiveD / 2 + f1D + landingLen);
+
+            // Flight 2 same as l_shaped
+            const f2X = turnSign * w / 2;
+            const f2Y = -effectiveD / 2 + f1D + w / 2;
+            const angle = turnSign * -Math.PI / 2;
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            const f2corners = [
+                { x: f2X + cos * (-w / 2) - sin * 0, y: f2Y + sin * (-w / 2) + cos * 0 },
+                { x: f2X + cos * (w / 2) - sin * 0, y: f2Y + sin * (w / 2) + cos * 0 },
+                { x: f2X + cos * (w / 2) - sin * f2D, y: f2Y + sin * (w / 2) + cos * f2D },
+                { x: f2X + cos * (-w / 2) - sin * f2D, y: f2Y + sin * (-w / 2) + cos * f2D },
+            ];
+            for (const c of f2corners) {
+                minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x);
+                minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
+            }
+        } else {
+            maxY = effectiveD / 2;
+        }
+
+        return { minX, minY, maxX, maxY };
+    }
+
+    private drawStructureShape(gfx: Graphics, sType: string, w: number, d: number, selected: boolean, struct?: any, stepGfx?: Graphics, zoom: number = 1) {
+        const z = zoom;
+        const strokeColor = selected ? 0x00a1ff : 0x000000;
+        const strokeWidth = (selected ? 2 : 1) / z;
+        // Use a separate Graphics for step/detail lines so they render on top of fills
+        const lineGfx = stepGfx || gfx;
 
         switch (sType) {
             case 'circlecolumn': {
-                const radius = Math.min(w, d) / 2;
+                const radius = w / 2;
                 gfx.circle(0, 0, radius)
-                    .fill({ color: selected ? 0x99d6ef : 0xfff3e0, alpha: selected ? 0.6 : 1 })
+                    .fill({ color: selected ? 0x00a1ff : 0x585959, alpha: selected ? 0.4 : 1 })
                     .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
                 break;
             }
             case 'beam': {
                 gfx.rect(-w / 2, -d / 2, w, d)
-                    .fill({ color: 0xe0f2f0, alpha: 0.4 })
+                    .fill({ color: 0x474747, alpha: 0.1 })
                     .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
-                // Dashed inner lines
-                const dashLen = Math.min(w, d) * 0.15;
-                for (let i = -w / 2 + dashLen; i < w / 2; i += dashLen * 2) {
-                    gfx.moveTo(i, -d / 2).lineTo(Math.min(i + dashLen, w / 2), -d / 2)
-                        .stroke({ color: strokeColor, width: 1 });
+                const dashLen = 5 / z;
+                const gap = 5 / z;
+                for (let x = -w / 2; x < w / 2; x += dashLen + gap) {
+                    const endX = Math.min(x + dashLen, w / 2);
+                    lineGfx.moveTo(x, -d / 2).lineTo(endX, -d / 2)
+                        .stroke({ color: strokeColor, width: 0.5 / z });
+                    lineGfx.moveTo(x, d / 2).lineTo(endX, d / 2)
+                        .stroke({ color: strokeColor, width: 0.5 / z });
                 }
                 break;
             }
             case 'flooropening': {
                 gfx.rect(-w / 2, -d / 2, w, d)
-                    .fill({ color: 0xfff3e0, alpha: 0.3 })
-                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
-                // X-cross
-                gfx.moveTo(-w / 2, -d / 2).lineTo(w / 2, d / 2)
-                    .stroke({ color: strokeColor, width: 1 });
-                gfx.moveTo(w / 2, -d / 2).lineTo(-w / 2, d / 2)
-                    .stroke({ color: strokeColor, width: 1 });
+                    .fill({ color: 0xffffff, alpha: 0.2 })
+                    .stroke({ color: selected ? 0x00a1ff : 0x333333, width: strokeWidth, alignment: 0 });
+                lineGfx.moveTo(-w / 2, -d / 2).lineTo(w / 2, d / 2)
+                    .stroke({ color: selected ? 0x00a1ff : 0x333333, width: 1 / z });
+                lineGfx.moveTo(w / 2, -d / 2).lineTo(-w / 2, d / 2)
+                    .stroke({ color: selected ? 0x00a1ff : 0x333333, width: 1 / z });
+                break;
+            }
+            case 'niche': {
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: selected ? 0x00a1ff : 0xb4b4b4, alpha: selected ? 0.2 : 0.3 })
+                    .stroke({ color: selected ? 0x00a1ff : 0x888888, width: strokeWidth, alignment: 0 });
                 break;
             }
             case 'staircase': {
-                gfx.rect(-w / 2, -d / 2, w, d)
-                    .fill({ color: 0xe8f5e9, alpha: 0.5 })
-                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
-                // Draw step lines
-                const stepCount = 8;
-                const stepH = d / stepCount;
-                for (let i = 1; i < stepCount; i++) {
-                    const y = -d / 2 + i * stepH;
-                    gfx.moveTo(-w / 2, y).lineTo(w / 2, y)
-                        .stroke({ color: strokeColor, width: 1 });
+                const stairType = struct?.properties?.stair?.stair_type || 'straight';
+                const flight1 = struct?.properties?.stair?.flights?.[0];
+                const flight2 = struct?.properties?.stair?.flights?.[1];
+                const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(stairType);
+
+                const f1Count = flight1?.step_count || 10;
+                const f2Count = flight2?.step_count || 10;
+                const stepCount = isMultiFlight ? (f1Count + f2Count) : f1Count;
+
+                const treadDepth = (flight1?.tread_depth && flight1.tread_depth > 0) ? flight1.tread_depth : null;
+                const effectiveD = treadDepth !== null ? stepCount * treadDepth : d;
+                const stepDepth = effectiveD / stepCount;
+
+                const turnDir = struct?.properties?.stair?.turn_direction || 'left';
+                const turnSign = turnDir === 'left' ? 1 : -1;
+
+                const f1Steps = isMultiFlight ? f1Count : stepCount;
+                const f2Steps = isMultiFlight ? f2Count : 0;
+
+                const f1D = f1Steps * stepDepth;
+                const f2D = f2Steps * stepDepth;
+
+                const fillBase = 0xc8c8c8;
+                const fillAlpha = 0.4;
+                const fillLanding = 0xb4b4b4;
+                const fillLandingAlpha = 0.5;
+                const strkColor = selected ? 0x00a1ff : 0x333333;
+                const stepStrokeW = 0.5 / z;
+
+                // Draw step lines onto the separate lineGfx layer so they appear above fills
+                const drawSteps = (numSteps: number, stepW: number, stepL: number, offsetX: number, offsetY: number) => {
+                    for (let i = 1; i < numSteps; i++) {
+                        const y = offsetY + (stepL / numSteps) * i;
+                        lineGfx.moveTo(offsetX - stepW / 2, y).lineTo(offsetX + stepW / 2, y)
+                            .stroke({ color: 0x666666, width: stepStrokeW });
+                    }
+                };
+
+                // Helper: transform a point by rotation angle around an origin
+                const transformPt = (ox: number, oy: number, angle: number, px: number, py: number): [number, number] => {
+                    const cos = Math.cos(angle);
+                    const sin = Math.sin(angle);
+                    return [ox + cos * px - sin * py, oy + sin * px + cos * py];
+                };
+
+                // Helper: draw a rotated rectangle (fill on gfx) with steps (on lineGfx)
+                const drawRotatedFlight = (ox: number, oy: number, angle: number, fw: number, fd: number, steps: number) => {
+                    const [x0, y0] = transformPt(ox, oy, angle, -fw / 2, 0);
+                    const [x1, y1] = transformPt(ox, oy, angle, fw / 2, 0);
+                    const [x2, y2] = transformPt(ox, oy, angle, fw / 2, fd);
+                    const [x3, y3] = transformPt(ox, oy, angle, -fw / 2, fd);
+                    gfx.moveTo(x0, y0).lineTo(x1, y1).lineTo(x2, y2).lineTo(x3, y3).closePath()
+                        .fill({ color: fillBase, alpha: fillAlpha })
+                        .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+                    // Step lines on separate layer
+                    for (let i = 1; i < steps; i++) {
+                        const sy = (fd / steps) * i;
+                        const [sx0, sy0] = transformPt(ox, oy, angle, -fw / 2, sy);
+                        const [sx1, sy1] = transformPt(ox, oy, angle, fw / 2, sy);
+                        lineGfx.moveTo(sx0, sy0).lineTo(sx1, sy1)
+                            .stroke({ color: 0x666666, width: stepStrokeW });
+                    }
+                };
+
+                if (stairType === 'straight') {
+                    gfx.rect(-w / 2, -effectiveD / 2, w, effectiveD)
+                        .fill({ color: fillBase, alpha: fillAlpha })
+                        .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+                    drawSteps(f1Steps, w, effectiveD, 0, -effectiveD / 2);
+                } else if (stairType === 'l_shaped') {
+                    const customLanding = (flight1?.landing_length || 0);
+                    const landingLen = w + customLanding;
+
+                    // Flight 1
+                    gfx.rect(-w / 2, -effectiveD / 2, w, f1D)
+                        .fill({ color: fillBase, alpha: fillAlpha })
+                        .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+                    drawSteps(f1Steps, w, f1D, 0, -effectiveD / 2);
+
+                    // Landing
+                    gfx.rect(-w / 2, -effectiveD / 2 + f1D, w, landingLen)
+                        .fill({ color: fillLanding, alpha: fillLandingAlpha })
+                        .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+
+                    // Flight 2 (rotated 90 degrees)
+                    const f2X = turnSign * w / 2;
+                    const f2Y = -effectiveD / 2 + f1D + landingLen - w / 2;
+                    const angle = turnSign * -Math.PI / 2;
+                    drawRotatedFlight(f2X, f2Y, angle, w, f2D, f2Steps);
+                } else if (stairType === 'u_shaped') {
+                    const customLanding = (flight1?.landing_length || 0);
+                    const landingLen = w;
+                    const landingGap = customLanding;
+                    const landingWidth = w * 2 + landingGap;
+
+                    // Flight 1
+                    gfx.rect(-w / 2, -effectiveD / 2, w, f1D)
+                        .fill({ color: fillBase, alpha: fillAlpha })
+                        .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+                    drawSteps(f1Steps, w, f1D, 0, -effectiveD / 2);
+
+                    // Landing
+                    const landingX = turnSign === 1 ? -w / 2 : -w / 2 - w - landingGap;
+                    gfx.rect(landingX, -effectiveD / 2 + f1D, landingWidth, landingLen)
+                        .fill({ color: fillLanding, alpha: fillLandingAlpha })
+                        .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+
+                    // Flight 2 (rotated 180 degrees - running back)
+                    const f2X = turnSign * (w + landingGap);
+                    const f2Y = -effectiveD / 2 + f1D;
+                    drawRotatedFlight(f2X, f2Y, Math.PI, w, f2D, f2Steps);
+                } else if (stairType === 'winder') {
+                    const landingLen = w;
+
+                    // Flight 1
+                    gfx.rect(-w / 2, -effectiveD / 2, w, f1D)
+                        .fill({ color: fillBase, alpha: fillAlpha })
+                        .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+                    drawSteps(f1Steps, w, f1D, 0, -effectiveD / 2);
+
+                    // Landing with pie wedge diagonals
+                    gfx.rect(-w / 2, -effectiveD / 2 + f1D, w, landingLen)
+                        .fill({ color: fillLanding, alpha: fillLandingAlpha })
+                        .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+                    lineGfx.moveTo(-w / 2, -effectiveD / 2 + f1D).lineTo(w / 2, -effectiveD / 2 + f1D + w)
+                        .stroke({ color: 0x888888, width: 0.5 / z });
+                    lineGfx.moveTo(w / 2, -effectiveD / 2 + f1D).lineTo(-w / 2, -effectiveD / 2 + f1D + w)
+                        .stroke({ color: 0x888888, width: 0.5 / z });
+
+                    // Flight 2 (rotated 90 degrees)
+                    const f2X = turnSign * w / 2;
+                    const f2Y = -effectiveD / 2 + f1D + w / 2;
+                    const angle = turnSign * -Math.PI / 2;
+                    drawRotatedFlight(f2X, f2Y, angle, w, f2D, f2Steps);
+                } else {
+                    gfx.rect(-w / 2, -d / 2, w, d)
+                        .fill({ color: 0xc8c8c8, alpha: 0.3 })
+                        .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
                 }
-                // Arrow
-                gfx.moveTo(0, d / 2 - 10).lineTo(0, -d / 2 + 10)
-                    .stroke({ color: strokeColor, width: 1.5 });
-                gfx.moveTo(-8, -d / 2 + 20).lineTo(0, -d / 2 + 10).lineTo(8, -d / 2 + 20)
-                    .stroke({ color: strokeColor, width: 1.5 });
                 break;
             }
             case 'step': {
                 gfx.rect(-w / 2, -d / 2, w, d)
-                    .fill({ color: 0xe8f5e9, alpha: 0.5 })
-                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
-                const stepCount = 5;
+                    .fill({ color: 0xdcdcdc, alpha: 0.3 })
+                    .stroke({ color: selected ? 0x00a1ff : 0x333333, width: strokeWidth, alignment: 0 });
+                const stepCount = struct?.properties?.stair?.flights?.[0]?.step_count || 5;
                 const stepH = d / stepCount;
                 for (let i = 1; i < stepCount; i++) {
                     const y = -d / 2 + i * stepH;
-                    gfx.moveTo(-w / 2, y).lineTo(w / 2, y)
-                        .stroke({ color: strokeColor, width: 1 });
+                    lineGfx.moveTo(-w / 2, y).lineTo(w / 2, y)
+                        .stroke({ color: 0x555555, width: 0.5 / z });
                 }
                 break;
             }
             case 'ramp': {
                 gfx.rect(-w / 2, -d / 2, w, d)
-                    .fill({ color: 0xfff9c4, alpha: 0.4 })
-                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
-                // Arrow triangle
-                gfx.moveTo(-w * 0.2, d * 0.2)
-                    .lineTo(0, -d * 0.3)
-                    .lineTo(w * 0.2, d * 0.2)
-                    .stroke({ color: strokeColor, width: 1.5 });
+                    .fill({ color: 0xb4b4b4, alpha: 0.2 })
+                    .stroke({ color: selected ? 0x00a1ff : 0x555555, width: strokeWidth, alignment: 0 });
+                // Arrow triangle pointing down
+                lineGfx.moveTo(0, d / 2)
+                    .lineTo(-w / 4, d / 4)
+                    .lineTo(w / 4, d / 4)
+                    .closePath()
+                    .fill({ color: 0x888888, alpha: 1 });
                 break;
             }
             case 'falseceiling': {
                 gfx.rect(-w / 2, -d / 2, w, d)
-                    .fill({ color: 0xf3e5f5, alpha: 0.3 })
-                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
-                // Dashed border
-                const inset = Math.min(w, d) * 0.1;
-                gfx.rect(-w / 2 + inset, -d / 2 + inset, w - inset * 2, d - inset * 2)
-                    .stroke({ color: strokeColor, width: 1 });
+                    .fill({ color: 0xf0f0f0, alpha: 0.4 })
+                    .stroke({ color: selected ? 0x00a1ff : 0xaaaaaa, width: strokeWidth, alignment: 0 });
                 break;
             }
             case 'flue': {
+                // Outer rectangle with solid fill
                 gfx.rect(-w / 2, -d / 2, w, d)
-                    .fill({ color: 0xefebe9, alpha: 0.5 })
-                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
-                // Inner rectangle
-                const insetX = w * 0.2;
-                const insetY = d * 0.2;
-                gfx.rect(-w / 2 + insetX, -d / 2 + insetY, w - insetX * 2, d - insetY * 2)
-                    .stroke({ color: strokeColor, width: 1 });
+                    .fill({ color: 0xD3D3D3, alpha: 1 })
+                    .stroke({ color: selected ? 0x00a1ff : 0x333333, width: strokeWidth, alignment: 0 });
+                // Inner rectangle outline (half size)
+                lineGfx.rect(-w / 4, -d / 4, w / 2, d / 2)
+                    .stroke({ color: 0x666666, width: 0.5 / z });
+                break;
+            }
+            case 'partitionwall': {
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: selected ? 0x00a1ff : 0xEEEEEE, alpha: selected ? 0.3 : 1 })
+                    .stroke({ color: selected ? 0x00a1ff : 0x333333, width: strokeWidth, alignment: 0 });
+                break;
+            }
+            case 'baywindowsill': {
+                gfx.rect(-w / 2, 0, w, d)
+                    .fill({ color: 0xdcdcdc, alpha: 0.5 })
+                    .stroke({ color: selected ? 0x00a1ff : 0x444444, width: strokeWidth, alignment: 0 });
                 break;
             }
             default: {
-                // squarecolumn, partitionwall, etc.
+                // squarecolumn and any unknown
                 gfx.rect(-w / 2, -d / 2, w, d)
-                    .fill({ color: selected ? 0x99d6ef : 0xfff3e0, alpha: selected ? 0.7 : 1 })
+                    .fill({ color: selected ? 0x00a1ff : 0x585959, alpha: selected ? 0.4 : 1 })
                     .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
                 break;
             }
@@ -5539,8 +5937,7 @@ class EditorWorker {
             const struct = this.activeLayer.structures?.[this.ui.selectedId];
             if (struct) {
                 const z = this.ui.zoom;
-                const sw = struct.properties?.width?.length ?? 500;
-                const sd = struct.properties?.depth?.length ?? 500;
+                const bounds = this.getStructureLocalBounds(struct);
                 const sx = struct.x ?? 0;
                 const sy = struct.y ?? 0;
                 const rot = struct.rotation ?? 0;
@@ -5549,10 +5946,10 @@ class EditorWorker {
 
                 const STRUCT_COLOR = 0x29B0A1;
 
-                // Selection rectangle
+                // Selection rectangle using actual bounds
                 const corners = [
-                    { lx: -sw / 2, ly: -sd / 2 }, { lx: sw / 2, ly: -sd / 2 },
-                    { lx: sw / 2, ly: sd / 2 }, { lx: -sw / 2, ly: sd / 2 },
+                    { lx: bounds.minX, ly: bounds.minY }, { lx: bounds.maxX, ly: bounds.minY },
+                    { lx: bounds.maxX, ly: bounds.maxY }, { lx: bounds.minX, ly: bounds.maxY },
                 ];
                 const worldCorners = corners.map(c => ({
                     x: sx + c.lx * cosR - c.ly * sinR,
@@ -5570,10 +5967,11 @@ class EditorWorker {
 
                     // Rotation handle above top-center
                     const handleOffset = 30 / z;
-                    const topCenterX = sx + 0 * cosR - (-sd / 2) * sinR;
-                    const topCenterY = sy + 0 * sinR + (-sd / 2) * cosR;
-                    const rotHandleX = sx + 0 * cosR - (-sd / 2 - handleOffset) * sinR;
-                    const rotHandleY = sy + 0 * sinR + (-sd / 2 - handleOffset) * cosR;
+                    const bcx = (bounds.minX + bounds.maxX) / 2;
+                    const topCenterX = sx + bcx * cosR - bounds.minY * sinR;
+                    const topCenterY = sy + bcx * sinR + bounds.minY * cosR;
+                    const rotHandleX = sx + bcx * cosR - (bounds.minY - handleOffset) * sinR;
+                    const rotHandleY = sy + bcx * sinR + (bounds.minY - handleOffset) * cosR;
                     this.overlayGfx.moveTo(topCenterX, topCenterY).lineTo(rotHandleX, rotHandleY)
                         .stroke({ color: STRUCT_COLOR, width: 1 / z });
                     this.overlayGfx.circle(rotHandleX, rotHandleY, handleRadius)

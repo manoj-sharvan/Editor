@@ -323,23 +323,89 @@ export const Editor2D: React.FC = () => {
                 case 'COMMIT_STRUCTURE': {
                     const st = useUIStore.getState();
                     const ps = st.previewStructure;
+                    const sType = ps?.structure_type || data.payload.structure_type;
+                    const stairSub = ps?.stair_subtype;
+
+                    // Build properties with type-specific defaults (all in MM)
+                    const baseProps: any = {
+                        width: { length: ps?.width || 500 },
+                        depth: { length: ps?.depth || 500 },
+                        height: { length: ps?.height || 3048 },
+                        altitude: { length: ps?.altitude || 0 },
+                    };
+
+                    // Add stair properties for staircases (values in MM)
+                    if (sType === 'staircase') {
+                        const isMultiFlight = stairSub && ['l_shaped', 'u_shaped', 'winder'].includes(stairSub);
+                        baseProps.stair = {
+                            total_height: 3048,
+                            stair_type: stairSub || 'straight',
+                            width: ps?.width || 1000,
+                            flights: isMultiFlight ? [
+                                { id: 'flight-1', step_count: 6, riser_height: 152.4, tread_depth: 254, width: ps?.width || 1000, direction: 'forward' },
+                                { id: 'flight-2', step_count: 6, riser_height: 152.4, tread_depth: 254, width: ps?.width || 1000, direction: 'left' },
+                            ] : [
+                                { id: 'flight-1', step_count: 12, riser_height: 152.4, tread_depth: 254, width: ps?.width || 1000, direction: 'forward' },
+                            ],
+                            auto_calculate_steps: true,
+                            bottom_type: 'stepped',
+                            turn_direction: 'left',
+                        };
+                    }
+
+                    // Add step properties (values in MM)
+                    if (sType === 'step') {
+                        baseProps.stair = {
+                            total_height: 750,
+                            stair_type: 'straight',
+                            width: ps?.width || 1000,
+                            flights: [
+                                { id: 'flight-1', step_count: 5, riser_height: 150, tread_depth: 250, width: ps?.width || 1000, direction: 'forward' },
+                            ],
+                            auto_calculate_steps: true,
+                        };
+                    }
+
+                    // Add ramp properties (slope in degrees, run_length in MM)
+                    if (sType === 'ramp') {
+                        baseProps.slope = 10;
+                        baseProps.run_length = { length: 2000 };
+                    }
+
+                    // Add false ceiling properties (values in MM)
+                    if (sType === 'falseceiling') {
+                        baseProps.drop_height = { length: 200 };
+                        baseProps.pattern_type = 'coffered';
+                    }
+
+                    // Build materials
+                    const defaultMat = { color: '#999999', repeat: [1, 1] as [number, number] };
+                    let materials: any = undefined;
+                    if (sType === 'squarecolumn' || sType === 'circlecolumn') materials = { Column: defaultMat };
+                    else if (sType === 'beam') materials = { Beam: defaultMat };
+                    else if (sType === 'staircase') materials = {
+                        StaircaseTop: defaultMat, StaircaseBottom: defaultMat, StaircaseSides: defaultMat,
+                        LandingTop: defaultMat, LandingBottom: defaultMat, LandingSides: defaultMat,
+                    };
+                    else if (sType === 'step') materials = { Step: defaultMat };
+                    else if (sType === 'ramp') materials = { Ramp: defaultMat };
+                    else if (sType === 'falseceiling') materials = {
+                        'False Ceiling': { ...defaultMat, color: '#ffb87a' },
+                        'Drop Section': defaultMat,
+                    };
+
                     addStructure({
                         ...data.payload,
                         type: 'structure',
-                        structure_type: ps?.structure_type || data.payload.structure_type,
+                        structure_type: sType,
                         visible: true,
                         selected: false,
                         prototype: 'structures',
                         flipX: false,
                         flipZ: false,
                         offset: 0,
-                        properties: data.payload.properties || {
-                            width: { length: ps?.width || 500 },
-                            depth: { length: ps?.depth || 500 },
-                            height: { length: ps?.height || 3048 },
-                            altitude: { length: ps?.altitude || 0 },
-                        },
-                        materials: data.payload.materials,
+                        properties: data.payload.properties || baseProps,
+                        materials: data.payload.materials || materials,
                     });
                     st.clearSelection();
                     st.setTool('select');

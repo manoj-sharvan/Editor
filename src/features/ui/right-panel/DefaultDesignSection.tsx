@@ -78,9 +78,9 @@ export const DefaultDesignSection: React.FC<DefaultDesignSectionProps> = memo(({
                         background: t.panelBg, color: t.floorItemText
                     }}
                 >
+                    <option value="left">Internal</option>
                     <option value="center">Center</option>
-                    <option value="left">Left</option>
-                    <option value="right">Right</option>
+                    <option value="right">External</option>                    
                 </select>
             </div>
         </CollapsibleSection>

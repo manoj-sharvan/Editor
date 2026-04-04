@@ -9,6 +9,7 @@ interface Area2DParams {
     lines: Record<string, Line>;
     isSelected: boolean;
     zoom: number;
+    textureApplied?: boolean;
 }
 
 /**
@@ -21,7 +22,7 @@ interface Area2DParams {
  * and acute angles.
  */
 export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
-    const { area, vertices, isSelected, zoom } = params;
+    const { area, vertices, isSelected, zoom, textureApplied } = params;
 
     const pts = area.vertices
         .map((vid) => vertices[vid])
@@ -45,7 +46,7 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
     gfx.closePath();
 
     if (isVisible) {
-        gfx.fill({ color: fillColor, alpha: 0.53 });
+        gfx.fill({ color: fillColor, alpha: textureApplied ? 0 : 0.53 });
         if (isSelected) {
             gfx.fill({ color: 0x00d4ff, alpha: 0.2 });
         }
