@@ -32,8 +32,8 @@
 
 export type LODLevel = 0 | 1 | 2; // 0=proxy, 1=low, 2=high
 
-export const LOD_NEAR_M = 8;   // < 8 m  → want HIGH LOD
-export const LOD_MID_M  = 20;  // < 20 m → want LOW LOD
+export const LOD_NEAR_M = 20;   // < 8 m  → want HIGH LOD
+export const LOD_MID_M  = 40;  // < 20 m → want LOW LOD
 // >= 20 m → proxy is fine
 
 export interface LODState {

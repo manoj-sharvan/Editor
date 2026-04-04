@@ -175,6 +175,11 @@ export class WorkerAssetCache {
 
         let urlStr = source;
         if (!source.startsWith('http')) {
+            // Local test room assets
+            if (source.startsWith('/src/TestRoom/')) {
+                return source;
+            }
+
             const basePath = (import.meta.env.VITE_BLOB_BASE_URL as string | undefined)
                 ?? 'https://zrealtystoragedev.blob.core.windows.net/';
             const base   = basePath.endsWith('/') ? basePath : `${basePath}/`;

@@ -102,7 +102,7 @@ class _RenderWorkerManager {
         this._transferred.add(canvas);
         const offscreen = canvas.transferControlToOffscreen();
 
-        const w = initialSize?.width  ?? (canvas.offsetWidth  || canvas.clientWidth  || 800);
+        const w = initialSize?.width ?? (canvas.offsetWidth || canvas.clientWidth || 800);
         const h = initialSize?.height ?? (canvas.offsetHeight || canvas.clientHeight || 600);
 
         const msg: WorkerInMessage = {

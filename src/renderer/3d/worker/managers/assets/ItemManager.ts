@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { workerAssetCache } from '../WorkerAssetCache';
-import type { WireItem, WireEntityUpdate } from '../protocol';
+import { workerAssetCache } from '../common/WorkerAssetCache';
+import type { WireItem, WireEntityUpdate } from '../../protocol';
 
 const LOD_PROXY_DIST = 12;  // metres
 const LOD_HIDE_DIST = 45;   // metres
@@ -108,8 +108,8 @@ export class ItemManager {
 
         const lod = new THREE.LOD();
         lod.name = `item-${data.id}`;
-        lod.position.set(...data.position);
-        lod.rotation.set(...data.rotation);
+        lod.position.set(data.position[0], data.position[1], data.position[2]);
+        lod.rotation.set(data.rotation[0], data.rotation[1], data.rotation[2]);
         lod.scale.set(data.scale[0], data.scale[1], data.scale[2]);
         lod.userData = { ...data };
         lod.add(placeholder);
@@ -117,13 +117,13 @@ export class ItemManager {
         this.scene.add(lod);
         this.items.set(data.id, lod);
 
-        workerAssetCache.load(data.glbUrl).then(model => {
+        workerAssetCache.load(data.glbUrl).then((model: THREE.Object3D) => {
             if (this.items.get(data.id) !== lod) return;
             lod.remove(placeholder);
             phGeo.dispose();
             phMat.dispose();
             this._attachLODLevels(lod, model, data);
-        }).catch(err => {
+        }).catch((err: any) => {
             console.error('[ItemManager] Item GLB failed:', data.glbUrl, err);
         });
     }
@@ -176,9 +176,9 @@ export class ItemManager {
         if (!lod) return;
         const ch = update.changes as Partial<WireItem>;
 
-        if (ch.position) lod.position.set(...ch.position);
-        if (ch.rotation) lod.rotation.set(...ch.rotation);
-        if (ch.scale) lod.scale.set(...ch.scale);
+        if (ch.position) lod.position.set(ch.position[0], ch.position[1], ch.position[2]);
+        if (ch.rotation) lod.rotation.set(ch.rotation[0], ch.rotation[1], ch.rotation[2]);
+        if (ch.scale) lod.scale.set(ch.scale[0], ch.scale[1], ch.scale[2]);
         if (ch.visible !== undefined) lod.visible = ch.visible;
         Object.assign(lod.userData, ch);
 

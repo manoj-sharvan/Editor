@@ -1,5 +1,5 @@
-import type { WireHole } from '../protocol';
-import { sc, normalInline, emptyBuffers, type GeoBuffers, EPS } from './Utils';
+import type { WireHole } from '../../protocol';
+import { sc, normalInline, emptyBuffers, type GeoBuffers, EPS } from '../common/Utils';
 
 export function buildWallGeometry(points: number[], height: number, holes: WireHole[]): GeoBuffers {
     if (points.length < 8) return emptyBuffers();
@@ -57,9 +57,9 @@ export function buildWallGeometry(points: number[], height: number, holes: WireH
         if (Math.abs(dotO) > 1e-6) { const t = ((mx - p0x) * ux + (mz - p0z) * uz) / dotO; ox = p0x + t * odx; oz = p0z + t * odz; }
         const idx2v = p2x - p3x, idz = p2z - p3z;
         const dotI = idx2v * ux + idz * uz;
-        let ix = mx, mzI = mz;
-        if (Math.abs(dotI) > 1e-6) { const t = ((mx - p3x) * ux + (mz - p3z) * uz) / dotI; ix = p3x + t * idx2v; mzI = p3z + t * idz; }
-        return { ox, oz, ix, iz: mzI };
+        let ix = mx, iz = mz;
+        if (Math.abs(dotI) > 1e-6) { const t = ((mx - p3x) * ux + (mz - p3z) * uz) / dotI; ix = p3x + t * idx2v; iz = p3z + t * idz; }
+        return { ox, oz, ix, iz };
     };
 
     const buildBlock = (

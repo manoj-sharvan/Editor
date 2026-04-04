@@ -7,9 +7,9 @@
  */
 
 import * as THREE from 'three';
-import type { WireArea, WireEntityUpdate } from '../protocol';
-import { sc } from './Utils';
-import { workerTextureCache } from './WorkerTextureCache';
+import type { WireArea, WireEntityUpdate } from '../../protocol';
+import { sc } from '../common/Utils';
+import { workerTextureCache } from '../common/WorkerTextureCache';
 
 interface MatCfg {
     color?: string;

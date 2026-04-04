@@ -9,6 +9,7 @@ import { SelectionPropertiesSection } from './SelectionPropertiesSection';
 import { FloorsSection } from './FloorsSection';
 import { DefaultDesignSection } from './DefaultDesignSection';
 import { ViewSettingsSection } from './ViewSettingsSection';
+import { TestAssetsSection } from './TestAssetsSection';
 
 export const RightPanel: React.FC = () => {
     const appTheme = useUIStore(s => s.theme);
@@ -116,6 +117,7 @@ export const RightPanel: React.FC = () => {
                     {/* ─────── SECTIONS ─────── */}
                     <SelectionPropertiesSection t={t} rowStyle={rowStyle} labelStyle={labelStyle} inputWrapperStyle={inputWrapperStyle} rangeInputStyle={rangeInputStyle} valStyle={valStyle} />
                     <FloorsSection t={t} />
+                    <TestAssetsSection t={t} />
                     <DefaultDesignSection t={t} rowStyle={rowStyle} labelStyle={labelStyle} inputWrapperStyle={inputWrapperStyle} rangeInputStyle={rangeInputStyle} valStyle={valStyle} />
                     <ViewSettingsSection t={t} rowStyle={rowStyle} labelStyle={labelStyle} />
                 </div>

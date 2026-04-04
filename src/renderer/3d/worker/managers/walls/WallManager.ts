@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import type { WireWall, WireEntityUpdate } from '../protocol';
-import { applyBuffers, makeMaterial, sc } from './Utils';
+import type { WireWall, WireEntityUpdate } from '../../protocol';
+import { applyBuffers, makeMaterial, sc } from '../common/Utils';
 import { buildWallGeometry } from './WallBuilder';
-import type { HoleManager } from './HoleManager';
+import type { HoleManager } from '../holes/HoleManager';
 
 // ── Inline material factory (avoids importing materialManager which pulls idb-keyval) ──
 function _wallMat(color: string, roughness = 0.85): THREE.MeshStandardMaterial {
@@ -95,7 +95,7 @@ export class WallManager {
         this.walls.set(data.id, mesh);
         if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
 
-        this.holeManager.loadHoleModels(data.id, data.footprint, data.holes ?? [], (id) => this.walls.has(id));
+        this.holeManager.loadHoleModels(data.id, data.footprint, data.holes ?? [], (id: string) => this.walls.has(id));
     }
 
     updateWall(update: WireEntityUpdate): void {
@@ -130,7 +130,7 @@ export class WallManager {
             this.holeManager.removeHoleModels(update.id);
             const footprint = (ch.footprint ?? prev.footprint) ?? [];
             const holes = (ch.holes ?? prev.holes) ?? [];
-            this.holeManager.loadHoleModels(update.id, footprint, holes, (id) => this.walls.has(id));
+            this.holeManager.loadHoleModels(update.id, footprint, holes, (id: string) => this.walls.has(id));
         }
     }
 
