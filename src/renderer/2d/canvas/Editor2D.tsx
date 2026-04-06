@@ -271,17 +271,26 @@ export const Editor2D: React.FC = () => {
                 }
 
 
-                case 'COMMIT_HOLE':
+                case 'COMMIT_HOLE': {
+                    // Detect hole subtype from name for proper type assignment
+                    const holeName = (data.payload.name || '').toLowerCase();
+                    let holeType = data.payload.type || 'door';
+                    if (holeName.includes('opening')) holeType = 'opening';
+                    else if (holeName.includes('sliding')) holeType = 'sliding';
+                    else if (holeName.includes('window')) holeType = 'window';
+
+                    const isWindowLike = holeType === 'window';
                     addHole(data.payload.wallId, {
                         ...data.payload,
+                        type: holeType,
                         line: data.payload.wallId,
                         flipX: false,
                         flipZ: false,
                         properties: {
                             width: { length: data.payload.width },
                             height: { length: data.payload.height },
-                            altitude: { length: data.payload.type === 'door' ? 0 : 900 },
-                            thickness: { length: data.payload.thickness || 200 }
+                            altitude: { length: isWindowLike ? 900 : 0 },
+                            thickness: { length: data.payload.thickness || 228.6 }
                         },
                         assetId: data.payload.assetId || undefined,
                         name: data.payload.name || undefined,
@@ -290,6 +299,7 @@ export const Editor2D: React.FC = () => {
                     useUIStore.getState().clearSelection();
                     useUIStore.getState().setTool('select');
                     break;
+                }
 
                 case 'COMMIT_ITEM': {
                     const st = useUIStore.getState();

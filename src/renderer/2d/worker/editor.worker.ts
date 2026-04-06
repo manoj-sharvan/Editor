@@ -4197,12 +4197,14 @@ class EditorWorker {
 
         // Preserve existing custom dimensions and metadata if previewHole already exists!
         const existing = this.ui.previewHole || this.previewHole || {} as any;
-        const w = existing.width || (this.ui.tool === 'door' ? 900 : 1200);
-        const h = existing.height || (this.ui.tool === 'door' ? 2100 : 1100);
-        const t = existing.thickness || 200;
+        const w = existing.width || (this.ui.tool === 'door' ? 813 : 1120);
+        const h = existing.height || (this.ui.tool === 'door' ? 2032 : 1800);
+        const t = existing.thickness || 228.6;
         const assetId = existing.assetId;
         const name = existing.name;
         const asset_urls = existing.asset_urls;
+        // Preserve subtype (sliding, opening, etc.) from existing preview if available
+        const holeType = existing.type || this.ui.tool;
 
         if (bestWall) {
             const snap = snapToWallLine(raw, bestWall, this.activeLayer.vertices)!;
@@ -4210,7 +4212,7 @@ class EditorWorker {
                 snap.wallLen, bestWall.holes, snap.offset, w, this.activeLayer.holes);
             this.previewHole = {
                 wallId: bestWall.id, offset: snap.offset, valid,
-                type: this.ui.tool as any, width: w,
+                type: holeType, width: w,
                 height: h,
                 thickness: Math.max(t, bestWall.properties.thickness.length),
                 angle: Math.atan2(
@@ -4227,7 +4229,7 @@ class EditorWorker {
             // Floating preview (user moving mouse, but not snapped to a wall)
             this.previewHole = {
                 wallId: undefined, offset: 0, valid: false,
-                type: this.ui.tool as any, width: w,
+                type: holeType, width: w,
                 height: h,
                 thickness: t,
                 angle: 0, // default horizontal orientation
