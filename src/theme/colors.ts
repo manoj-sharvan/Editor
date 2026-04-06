@@ -29,8 +29,8 @@ export const colors: PaletteOptions = {
     success: { main: '#34C759' },
     divider: 'rgba(0, 0, 0, 0.08)',
     canvas: {
-        background: '#ffffff',
-        grid: '#e2e8f0', // Lighter grid
+        background: '#f0f0f0',
+        grid: '#ffffff', // White grid lines to match 3D view
         selection: '#29B0A1', // Teal selection
         wall: '#333333',
         room: 'rgba(41, 176, 161, 0.1)',

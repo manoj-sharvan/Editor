@@ -71,8 +71,8 @@ const plannerTheme = createTheme({
     divider: 'rgba(0, 0, 0, 0.12)',
     // Custom colors for Planner 5D
     canvas: {
-      background: '#ffffff',
-      grid: '#e0e0e0',
+      background: '#f0f0f0',
+      grid: '#ffffff',
       selection: '#0066ff',
       wall: '#333333',
       room: 'rgba(41, 176, 161, 0.1)',
