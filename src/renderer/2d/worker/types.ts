@@ -21,6 +21,7 @@ export type WorkerMessageType =
     | 'CONFIRM_DIMENSION_ANNOTATION_EDIT' // main → worker: user confirmed new dimension annotation length
     | 'UNDO_OVERLAY'   // main → worker: undo last grid-line / dimension action
     | 'REDO_OVERLAY'   // main → worker: redo last undone grid-line / dimension action
+    | 'LOAD_OVERLAY_DATA'  // main → worker: load saved grid lines + dimensions from project
     | 'IMAGE_LOADED'
     | 'IMAGE_ERROR';
 
@@ -56,7 +57,8 @@ export type WorkerOutboundType =
     | 'DIMENSION_TOOL_INPUT_CLEAR'  // worker → main: clear dimension preview label
     | 'DIMENSION_CONTEXT_MENU'     // worker → main: show context menu for dimension annotation
     | 'DIMENSION_ANNOTATION_EDIT_REQUEST'  // worker → main: user clicked dim label, show editable input
-    | 'OVERLAY_ACTION_PUSHED';  // worker → main: overlay undo stack was pushed (for unified action ordering)
+    | 'OVERLAY_ACTION_PUSHED'  // worker → main: overlay undo stack was pushed (for unified action ordering)
+    | 'SYNC_OVERLAY_DATA';  // worker → main: sync grid lines + dimensions data for project save
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 export interface WorkerMessage {

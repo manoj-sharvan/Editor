@@ -275,6 +275,66 @@ class EditorWorker {
         return t;
     }
 
+    /**
+     * Draw a tooltip pill (rounded rect + text) near the cursor.
+     * Uses manual character-based measurement so dimensions stay correct
+     * across all zoom levels (avoids stale PixiJS text-metric caches).
+     */
+    private drawTooltipPill(opts: {
+        text: string;
+        /** Unsnapped world-space cursor position */
+        cx: number; cy: number;
+        /** Current zoom */
+        z: number;
+        /** Pill background colour */
+        bgColor: number;
+        bgAlpha?: number;
+        /** Optional border */
+        borderColor?: number;
+        borderWidth?: number;
+        borderAlpha?: number;
+        /** Place below cursor (default) or above */
+        above?: boolean;
+        fontSize?: number;
+        fontFamily?: string;
+        fontWeight?: string;
+    }) {
+        const z = opts.z;
+        const fontSize = (opts.fontSize ?? 11) / z;
+        const charW = fontSize * 0.6;           // average character width
+        const lineH = fontSize * 1.25;          // line height
+        const padX = 8 / z;
+        const padY = 5 / z;
+        const tw = opts.text.length * charW + padX * 2;
+        const th = lineH + padY * 2;
+
+        let tx: number, ty: number;
+        if (opts.above) {
+            tx = opts.cx + 24 / z + tw / 2;
+            ty = opts.cy - 20 / z - th / 2;
+        } else {
+            tx = opts.cx + 24 / z + tw / 2;
+            ty = opts.cy + 28 / z + th / 2;
+        }
+
+        // Background pill
+        this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / z)
+            .fill({ color: opts.bgColor, alpha: opts.bgAlpha ?? 0.9 });
+        if (opts.borderColor !== undefined) {
+            this.overlayGfx.stroke({ color: opts.borderColor, width: (opts.borderWidth ?? 1) / z, alpha: opts.borderAlpha ?? 0.8 });
+        }
+
+        // Text (centered in pill)
+        const txt = this.getOverlayText({
+            text: opts.text,
+            targetSize: fontSize,
+            fill: 0xffffff,
+            fontFamily: opts.fontFamily ?? 'Nunito, sans-serif',
+            fontWeight: opts.fontWeight ?? 'bold',
+        });
+        txt.position.set(tx, ty);
+    }
+
     public handleDropItem(payload: { clientX: number, clientY: number, model: any }) {
         if (!this.pixiReady) return;
 
@@ -444,6 +504,7 @@ class EditorWorker {
         id: string;
         p1: { x: number; y: number }; p2: { x: number; y: number };
         offset: number; // perpendicular offset from the line p1→p2
+        dimensionType: 'linear' | 'aligned';
     }> = [];
     private dimensionNextId = 1;
     // Drawing phases: null → click1 sets p1 → click2 sets p2 → mousemove sets offset → click3 confirms
@@ -452,15 +513,20 @@ class EditorWorker {
     private dimDrawOffset = 0; // live offset during phase 3
     private dimSelectedId: string | null = null;
     private dimHoveredId: string | null = null;
+    // Drag state for moving dimensions
+    private dimDragId: string | null = null;
+    private dimDragStart: { x: number; y: number } | null = null;
+    private dimDragOrigP1: { x: number; y: number } | null = null;
+    private dimDragOrigP2: { x: number; y: number } | null = null;
 
     // ── Undo / Redo stack for overlay items (grid lines + dimensions) ────
     private overlayUndoStack: Array<{
         gridLines: Array<{ id: string; origin: { x: number; y: number }; angle: number; locked: boolean; visible: boolean }>;
-        dimensions: Array<{ id: string; p1: { x: number; y: number }; p2: { x: number; y: number }; offset: number }>;
+        dimensions: Array<{ id: string; p1: { x: number; y: number }; p2: { x: number; y: number }; offset: number; dimensionType: 'linear' | 'aligned' }>;
     }> = [];
     private overlayRedoStack: Array<{
         gridLines: Array<{ id: string; origin: { x: number; y: number }; angle: number; locked: boolean; visible: boolean }>;
-        dimensions: Array<{ id: string; p1: { x: number; y: number }; p2: { x: number; y: number }; offset: number }>;
+        dimensions: Array<{ id: string; p1: { x: number; y: number }; p2: { x: number; y: number }; offset: number; dimensionType: 'linear' | 'aligned' }>;
     }> = [];
     private readonly OVERLAY_MAX_UNDO = 50;
 
@@ -494,6 +560,7 @@ class EditorWorker {
         this.gridLineHoveredId = null;
         this.dimSelectedId = null;
         this.dimHoveredId = null;
+        this.syncOverlayData();
         this.renderOverlay();
     }
 
@@ -512,6 +579,72 @@ class EditorWorker {
         this.gridLineHoveredId = null;
         this.dimSelectedId = null;
         this.dimHoveredId = null;
+        this.syncOverlayData();
+        this.renderOverlay();
+    }
+
+    /** Sync current gridLines + dimensions data to main thread for project saving */
+    private syncOverlayData() {
+        const dimensionMap: Record<string, any> = {};
+        for (const d of this.dimensions) {
+            dimensionMap[d.id] = {
+                id: d.id,
+                p1: { ...d.p1 },
+                p2: { ...d.p2 },
+                offset: d.offset,
+                dimensionType: (d as any).dimensionType || 'aligned',
+            };
+        }
+        const gridLineMap: Record<string, any> = {};
+        for (const g of this.gridLines) {
+            gridLineMap[g.id] = {
+                id: g.id,
+                origin: { ...g.origin },
+                angle: g.angle,
+                locked: g.locked,
+                visible: g.visible,
+            };
+        }
+        self.postMessage({
+            type: 'SYNC_OVERLAY_DATA',
+            payload: { Dimension: dimensionMap, GridLine: gridLineMap }
+        });
+    }
+
+    /** Load saved overlay data (gridLines + dimensions) from project */
+    handleLoadOverlayData(payload: { Dimension?: Record<string, any>; GridLine?: Record<string, any> }) {
+        if (payload.Dimension) {
+            this.dimensions = Object.values(payload.Dimension).map((d: any) => ({
+                id: d.id,
+                p1: { x: d.p1.x, y: d.p1.y },
+                p2: { x: d.p2.x, y: d.p2.y },
+                offset: d.offset || 0,
+                dimensionType: d.dimensionType || 'aligned',
+            }));
+            // Update next ID counter
+            let maxId = 0;
+            for (const d of this.dimensions) {
+                const match = d.id.match(/dim_(\d+)/);
+                if (match) maxId = Math.max(maxId, parseInt(match[1]));
+            }
+            this.dimensionNextId = maxId + 1;
+        }
+        if (payload.GridLine) {
+            this.gridLines = Object.values(payload.GridLine).map((g: any) => ({
+                id: g.id,
+                origin: { x: g.origin.x, y: g.origin.y },
+                angle: g.angle,
+                locked: g.locked ?? false,
+                visible: g.visible ?? true,
+            }));
+            // Update next ID counter
+            let maxId = 0;
+            for (const g of this.gridLines) {
+                const match = g.id.match(/gl_(\d+)/);
+                if (match) maxId = Math.max(maxId, parseInt(match[1]));
+            }
+            this.gridLineNextId = maxId + 1;
+        }
         this.renderOverlay();
     }
 
@@ -922,6 +1055,10 @@ class EditorWorker {
                 this.dimDrawP2 = null;
                 this.dimDrawOffset = 0;
                 this.dimSelectedId = null;
+                this.dimDragId = null;
+                this.dimDragStart = null;
+                this.dimDragOrigP1 = null;
+                this.dimDragOrigP2 = null;
                 self.postMessage({ type: 'DIMENSION_TOOL_INPUT_CLEAR' });
             }
         } else if (patch.previewItem !== undefined) {
@@ -1349,6 +1486,34 @@ class EditorWorker {
     }
 
     // ─────────────────────────────────────────────────────────────────────
+    // Returns true when a draw or drag operation is active.
+    // During these operations, existing canvas entities (walls, rooms,
+    // items, holes, dimensions, grid lines) should NOT be selectable or
+    // hoverable — only snapping / magnetic behaviour remains.
+    // ─────────────────────────────────────────────────────────────────────
+    private get isDrawingOrDragging(): boolean {
+        // Any drag in progress (vertex, item, structure, wall/line, hole, external_area, rotate, resize…)
+        if (this.dragState) return true;
+        // Wall drawing chain active
+        if (this.ui.tool === 'wall' && this.drawStartId !== undefined) return true;
+        // External-area polygon drawing
+        if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) return true;
+        // Door / window preview placement
+        if ((this.ui.tool === 'door' || this.ui.tool === 'window') && this.previewHole?.valid) return true;
+        // Item preview placement
+        if (this.ui.tool === 'item' && this.previewItem) return true;
+        // Structure preview placement
+        if (this.ui.tool === 'structure' && this.previewStructure) return true;
+        // Measure tool in progress
+        if (this.ui.tool === 'measure' && (this as any).measureP1) return true;
+        // Grid line drawing / offset duplication
+        if (this.ui.tool === 'gridLine' && (this.gridLineDrawOrigin || this.gridLineOffsetState)) return true;
+        // Dimension annotation drawing
+        if (this.ui.tool === 'dimension' && this.dimDrawP1) return true;
+        return false;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
     // Pointer move — 100% local, no postMessage
     // ─────────────────────────────────────────────────────────────────────
     private handlePointerMove(e: DomEventPayload, raw: { x: number; y: number }, unsnapped: { x: number; y: number }) {
@@ -1453,6 +1618,20 @@ class EditorWorker {
                     x: this.gridLineDragOrigOrigin.x + dx,
                     y: this.gridLineDragOrigOrigin.y + dy,
                 };
+            }
+            this.renderOverlay();
+            this.app.render();
+            return;
+        }
+
+        // ── Dimension drag ────────────────────────────────────────────────
+        if (this.dimDragId && this.dimDragStart && this.dimDragOrigP1 && this.dimDragOrigP2) {
+            const dim = this.dimensions.find(d => d.id === this.dimDragId);
+            if (dim) {
+                const dx = this.mouse.x - this.dimDragStart.x;
+                const dy = this.mouse.y - this.dimDragStart.y;
+                dim.p1 = { x: this.dimDragOrigP1.x + dx, y: this.dimDragOrigP1.y + dy };
+                dim.p2 = { x: this.dimDragOrigP2.x + dx, y: this.dimDragOrigP2.y + dy };
             }
             this.renderOverlay();
             this.app.render();
@@ -1942,7 +2121,9 @@ class EditorWorker {
         }
 
         // ── External area hover detection — show vertex dots on hover ──
-        {
+        // Skip hover detection while drawing/dragging to avoid accidental
+        // highlights; only snapping / magnetic behaviour stays active.
+        if (!this.isDrawingOrDragging) {
             let newHoveredEA: string | null = null;
             for (const [eaId, ea] of Object.entries<any>(this.activeLayer.externalAreas || {})) {
                 const verts = (ea.vertices as string[])
@@ -1966,6 +2147,11 @@ class EditorWorker {
                 if (prev) this.redrawExternalArea(prev);
                 if (newHoveredEA) this.redrawExternalArea(newHoveredEA);
             }
+        } else if (this.hoveredExternalAreaId) {
+            // Clear any lingering hover when a draw/drag starts
+            const prev = this.hoveredExternalAreaId;
+            this.hoveredExternalAreaId = null;
+            this.redrawExternalArea(prev);
         }
 
         // ── Drawing dimension update for floating input ──────────────────
@@ -2019,15 +2205,15 @@ class EditorWorker {
             });
         }
 
-        // ── Grid line hover detection (works for ALL tools) ──
-        if (this.gridLines.length > 0 && !(this.ui.tool === 'gridLine' && this.gridLineDrawOrigin)) {
+        // ── Grid line hover detection (skip during drawing/dragging) ──
+        if (!this.isDrawingOrDragging && this.gridLines.length > 0 && !(this.ui.tool === 'gridLine' && this.gridLineDrawOrigin)) {
             this.gridLineHoveredId = this.gridLineHitTest(unsnapped.x, unsnapped.y);
         } else if (this.gridLineHoveredId) {
             this.gridLineHoveredId = null;
         }
 
-        // ── Dimension annotation hover detection (works for ALL tools) ──
-        if (this.dimensions.length > 0 && !(this.ui.tool === 'dimension' && this.dimDrawP1)) {
+        // ── Dimension annotation hover detection (skip during drawing/dragging) ──
+        if (!this.isDrawingOrDragging && this.dimensions.length > 0 && !(this.ui.tool === 'dimension' && this.dimDrawP1)) {
             const prevHovered = this.dimHoveredId;
             this.dimHoveredId = this.dimensionAnnotationHitTest(unsnapped.x, unsnapped.y);
             if (this.dimHoveredId !== prevHovered) {
@@ -2046,7 +2232,7 @@ class EditorWorker {
     // Returns the id of the closest line within threshold, or null.
     // ─────────────────────────────────────────────────────────────────────
     private gridLineHitTest(px: number, py: number): string | null {
-        const threshold = 12 / this.ui.zoom;
+        const threshold = 3 / this.ui.zoom;
         let bestId: string | null = null;
         let bestDist = Infinity;
         for (const gl of this.gridLines) {
@@ -2070,7 +2256,7 @@ class EditorWorker {
     // Dimension hit-test — checks if a click is near any placed dimension line
     // ─────────────────────────────────────────────────────────────────────
     private dimensionAnnotationHitTest(px: number, py: number): string | null {
-        const threshold = 20 / this.ui.zoom;
+        const threshold = 3 / this.ui.zoom;
         let bestId: string | null = null;
         let bestDist = Infinity;
         for (const dim of this.dimensions) {
@@ -2743,6 +2929,7 @@ class EditorWorker {
         this.gridLines = this.gridLines.filter(g => g.id !== lineId);
         if (this.gridLineSelectedId === lineId) this.gridLineSelectedId = null;
         if (this.gridLineOffsetState?.sourceLine.id === lineId) this.gridLineOffsetState = null;
+        this.syncOverlayData();
         this.renderOverlay();
     }
 
@@ -2750,6 +2937,7 @@ class EditorWorker {
         this.pushOverlayUndo();
         this.dimensions = this.dimensions.filter(d => d.id !== dimId);
         if (this.dimSelectedId === dimId) this.dimSelectedId = null;
+        this.syncOverlayData();
         this.renderOverlay();
     }
 
@@ -2767,6 +2955,7 @@ class EditorWorker {
             x: dim.p1.x + dx * scale,
             y: dim.p1.y + dy * scale,
         };
+        this.syncOverlayData();
         this.renderOverlay();
     }
 
@@ -2785,10 +2974,10 @@ class EditorWorker {
             return;
         }
 
-        // ── Universal grid line click (works for ANY tool) ────────────────
-        // If user clicks on a placed grid line, select it and show context menu
-        // regardless of active tool. Offset duplication only activates in gridLine mode.
-        if (this.gridLines.length > 0 && e.button === 0) {
+        // ── Universal grid line click (skip during drawing/dragging) ────────────────
+        // If user clicks on a placed grid line, select it and start drag for moving.
+        // Offset duplication only activates in gridLine mode.
+        if (!this.isDrawingOrDragging && this.gridLines.length > 0 && e.button === 0) {
             const isGridDrawing = this.ui.tool === 'gridLine' && (this.gridLineDrawOrigin || this.gridLineOffsetState);
             if (!isGridDrawing) {
                 const hitId = this.gridLineHitTest(unsnapped.x, unsnapped.y);
@@ -2811,6 +3000,15 @@ class EditorWorker {
                             };
                             this.gridLineDrawOrigin = null;
                         }
+                    } else {
+                        // Start drag for moving the grid line
+                        const gl = this.gridLines.find(g => g.id === hitId);
+                        if (gl && !gl.locked) {
+                            this.pushOverlayUndo();
+                            this.gridLineDragId = hitId;
+                            this.gridLineDragStart = { x: unsnapped.x, y: unsnapped.y };
+                            this.gridLineDragOrigOrigin = { ...gl.origin };
+                        }
                     }
                     this.renderOverlay();
                     return;
@@ -2823,10 +3021,10 @@ class EditorWorker {
             }
         }
 
-        // ── Universal dimension annotation click (works for ANY tool) ────────
-        // If user clicks on a placed dimension annotation, select it and show
-        // context menu + edit input regardless of active tool.
-        if (this.dimensions.length > 0 && e.button === 0) {
+        // ── Universal dimension annotation click (skip during drawing/dragging) ────────
+        // If user clicks on a placed dimension annotation, select it, show
+        // context menu + edit input, and start drag for moving.
+        if (!this.isDrawingOrDragging && this.dimensions.length > 0 && e.button === 0) {
             // Skip if dimension tool is actively drawing (handled separately below)
             const isDimDrawing = this.ui.tool === 'dimension' && this.dimDrawP1;
             if (!isDimDrawing) {
@@ -2860,6 +3058,12 @@ class EditorWorker {
                             wallAngle: angle * 180 / Math.PI,
                         }
                     });
+                    // Start drag for moving the dimension
+                    this.pushOverlayUndo();
+                    this.dimDragId = hitId;
+                    this.dimDragStart = { x: unsnapped.x, y: unsnapped.y };
+                    this.dimDragOrigP1 = { ...dim.p1 };
+                    this.dimDragOrigP2 = { ...dim.p2 };
                     this.renderOverlay();
                     return;
                 }
@@ -3006,6 +3210,7 @@ class EditorWorker {
                 }
                 this.gridLineOffsetState = null;
                 this.gridLineSelectedId = null;
+                this.syncOverlayData();
                 this.renderOverlay();
                 return;
             }
@@ -3043,6 +3248,7 @@ class EditorWorker {
                 });
                 this.gridLineDrawOrigin = null;
             }
+            this.syncOverlayData();
             this.renderOverlay();
             return;
         }
@@ -3090,11 +3296,13 @@ class EditorWorker {
                     p1: { ...this.dimDrawP1 },
                     p2: { ...this.dimDrawP2 },
                     offset: this.dimDrawOffset,
+                    dimensionType: 'aligned',
                 });
                 self.postMessage({ type: 'DIMENSION_TOOL_INPUT_CLEAR' });
                 this.dimDrawP1 = null;
                 this.dimDrawP2 = null;
                 this.dimDrawOffset = 0;
+                this.syncOverlayData();
             }
             this.renderOverlay();
             return;
@@ -3110,6 +3318,10 @@ class EditorWorker {
                 };
                 return;
             }
+
+            // If a drag is already in progress, skip all selection / hit-test logic.
+            // Only snapping and magnetic behaviour remain active during drags.
+            if (this.dragState) return;
 
             // ── Dimension label click detection ──────────────────────────────
             // First check hole dimension labels (if a hole is selected)
@@ -3432,6 +3644,17 @@ class EditorWorker {
             this.gridLineDragId = null;
             this.gridLineDragStart = null;
             this.gridLineDragOrigOrigin = null;
+            this.syncOverlayData();
+            this.renderOverlay();
+        }
+
+        // ── Dimension drag finalize ──
+        if (this.dimDragId) {
+            this.dimDragId = null;
+            this.dimDragStart = null;
+            this.dimDragOrigP1 = null;
+            this.dimDragOrigP2 = null;
+            this.syncOverlayData();
             this.renderOverlay();
         }
 
@@ -5438,6 +5661,14 @@ class EditorWorker {
 
         this.overlayGfx.clear();
 
+        // Raw (unsnapped) cursor position in world coords — used for tooltip
+        // placement so tooltips always follow the actual CSS cursor regardless
+        // of grid/vertex snapping.
+        const cursorWorld = {
+            x: (this.screenMouse.x - this.ui.panX) / this.ui.zoom,
+            y: (this.screenMouse.y - this.ui.panY) / this.ui.zoom,
+        };
+
         // Snap guides and vertices are rendered AFTER the wall preview
         // to ensure they are always visible on top of everything.
 
@@ -5990,26 +6221,12 @@ class EditorWorker {
 
         // ── Pre-draw tooltip: wall tool active, no drawing started yet ──
         if (this.ui.tool === 'wall' && this.drawStartId === undefined) {
-            const z = this.ui.zoom;
-            const tipText = 'Click left to Start Draw( Esc or Right click to End)';
-            const tipTxt = this.getOverlayText({
-                text: tipText,
-                targetSize: 11 / z,
-                fill: 0xffffff,
-                fontFamily: 'Nunito, sans-serif',
-                fontWeight: 'bold',
+            this.drawTooltipPill({
+                text: 'Click left to Start Draw( Esc or Right click to End)',
+                cx: cursorWorld.x, cy: cursorWorld.y, z: this.ui.zoom,
+                bgColor: 0x1a1a2e, bgAlpha: 0.92,
+                borderColor: 0x4A90E2, borderAlpha: 0.8,
             });
-            const padX = 8 / z;
-            const padY = 5 / z;
-            const tw = tipTxt.width + padX * 2;
-            const th = tipTxt.height + padY * 2;
-            const tx = this.mouse.x + 20 / z + tw / 2;
-            const ty = this.mouse.y + 30 / z + th / 2;
-            tipTxt.position.set(tx, ty);
-            this.overlayGfx
-                .roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / z)
-                .fill({ color: 0x1a1a2e, alpha: 0.92 })
-                .stroke({ color: 0x4A90E2, width: 1 / z, alpha: 0.8 });
         }
 
         // Live wall preview line (pure local — zero round-trips)
@@ -6063,23 +6280,11 @@ class EditorWorker {
 
                 // Ortho Drawing Tooltip — hide once Shift has been used this session
                 if (!this._orthoShiftUsedOnce) {
-                    const tooltipText = "Press shift key to enable Orthodrawing";
-                    const tooltipDims = this.getOverlayText({
-                        text: tooltipText,
-                        targetSize: 11 / this.ui.zoom,
-                        fill: 0xffffff,
-                        fontFamily: 'Nunito, sans-serif',
-                        fontWeight: 'bold'
+                    this.drawTooltipPill({
+                        text: 'Press shift key to enable Orthodrawing',
+                        cx: cursorWorld.x, cy: cursorWorld.y, z: this.ui.zoom,
+                        bgColor: 0x4A90E2, bgAlpha: 0.95,
                     });
-
-                    // Adjust position due to anchor.set(0.5) in pooled text
-                    tooltipDims.position.set(
-                        this.mouse.x + 20 / this.ui.zoom + (tooltipDims.width || 0) / 2,
-                        this.mouse.y + 45 / this.ui.zoom + (tooltipDims.height || 0) / 2
-                    );
-
-                    this.overlayGfx.roundRect(this.mouse.x + 15 / this.ui.zoom, this.mouse.y + 40 / this.ui.zoom, tooltipDims.width + 10 / this.ui.zoom, tooltipDims.height + 10 / this.ui.zoom, 3 / this.ui.zoom)
-                        .fill({ color: 0x4A90E2, alpha: 0.95 });
                 }
 
                 // Render angle if extending from an existing wall
@@ -6405,26 +6610,12 @@ class EditorWorker {
 
         // ── Pre-draw tooltip: external_area tool active, no points placed yet ──
         if (this.ui.tool === 'external_area' && this.externalAreaPoints.length === 0) {
-            const z = this.ui.zoom;
-            const tipText = 'Click left to Start Draw( Esc or Right click to End)';
-            const tipTxt = this.getOverlayText({
-                text: tipText,
-                targetSize: 11 / z,
-                fill: 0xffffff,
-                fontFamily: 'Nunito, sans-serif',
-                fontWeight: 'bold',
+            this.drawTooltipPill({
+                text: 'Click left to Start Draw( Esc or Right click to End)',
+                cx: cursorWorld.x, cy: cursorWorld.y, z: this.ui.zoom,
+                bgColor: 0x1a1a2e, bgAlpha: 0.92,
+                borderColor: 0x4A90E2, borderAlpha: 0.8,
             });
-            const padX = 8 / z;
-            const padY = 5 / z;
-            const tw = tipTxt.width + padX * 2;
-            const th = tipTxt.height + padY * 2;
-            const tx = this.mouse.x + 20 / z + tw / 2;
-            const ty = this.mouse.y + 30 / z + th / 2;
-            tipTxt.position.set(tx, ty);
-            this.overlayGfx
-                .roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / z)
-                .fill({ color: 0x1a1a2e, alpha: 0.92 })
-                .stroke({ color: 0x4A90E2, width: 1 / z, alpha: 0.8 });
         }
 
         // External Area drawing preview (in-progress polygon)
@@ -6569,22 +6760,11 @@ class EditorWorker {
 
             // Ortho Drawing Tooltip for External Areas — hide once Shift has been used this session
             if (!this._orthoShiftUsedOnce) {
-                const tooltipText = "Press shift key to enable Orthodrawing";
-                const tooltipDims = this.getOverlayText({
-                    text: tooltipText,
-                    targetSize: 11 / z,
-                    fill: 0xffffff,
-                    fontFamily: 'Nunito, sans-serif',
-                    fontWeight: 'bold'
+                this.drawTooltipPill({
+                    text: 'Press shift key to enable Orthodrawing',
+                    cx: cursorWorld.x, cy: cursorWorld.y, z: this.ui.zoom,
+                    bgColor: 0x4A90E2, bgAlpha: 0.95,
                 });
-
-                tooltipDims.position.set(
-                    this.mouse.x + 20 / z + (tooltipDims.width || 0) / 2,
-                    this.mouse.y + 45 / z + (tooltipDims.height || 0) / 2
-                );
-
-                this.overlayGfx.roundRect(this.mouse.x + 15 / z, this.mouse.y + 40 / z, tooltipDims.width + 10 / z, tooltipDims.height + 10 / z, 3 / z)
-                    .fill({ color: 0x4A90E2, alpha: 0.95 });
             }
         }
 
@@ -6597,24 +6777,6 @@ class EditorWorker {
             const my = this.mouse.y;
             const MEASURE_COLOR = 0xFF6B00; // orange
             const MEASURE_ACCENT = 0x1E8F82; // teal for snap
-
-            // ── Crosshair cursor ──
-            if (!this.measureFinalized) {
-                const chSize = 16 / z;
-                const chGap = 4 / z;
-                // Horizontal
-                this.overlayGfx.moveTo(mx - chSize, my).lineTo(mx - chGap, my)
-                    .stroke({ color: MEASURE_COLOR, width: 1.5 / z, alpha: 0.9 });
-                this.overlayGfx.moveTo(mx + chGap, my).lineTo(mx + chSize, my)
-                    .stroke({ color: MEASURE_COLOR, width: 1.5 / z, alpha: 0.9 });
-                // Vertical
-                this.overlayGfx.moveTo(mx, my - chSize).lineTo(mx, my - chGap)
-                    .stroke({ color: MEASURE_COLOR, width: 1.5 / z, alpha: 0.9 });
-                this.overlayGfx.moveTo(mx, my + chGap).lineTo(mx, my + chSize)
-                    .stroke({ color: MEASURE_COLOR, width: 1.5 / z, alpha: 0.9 });
-                // Center dot
-                this.overlayGfx.circle(mx, my, 2 / z).fill({ color: MEASURE_COLOR });
-            }
 
             // ── Snap indicator for wall endpoints/corners/vertices under cursor ──
             {
@@ -6775,46 +6937,21 @@ class EditorWorker {
 
             // ── Tooltip when measure tool is active but no start point ──
             if (!startPt) {
-                const tipText = 'Click to start measuring';
-                const tipTxt = this.getOverlayText({
-                    text: tipText,
-                    targetSize: 11 / z,
-                    fill: 0xffffff,
-                    fontFamily: 'Nunito, sans-serif',
-                    fontWeight: 'bold',
+                this.drawTooltipPill({
+                    text: 'Click to start measuring',
+                    cx: cursorWorld.x, cy: cursorWorld.y, z,
+                    bgColor: MEASURE_COLOR, bgAlpha: 0.9,
                 });
-                const padX = 8 / z;
-                const padY = 5 / z;
-                const tw = tipTxt.width + padX * 2;
-                const th = tipTxt.height + padY * 2;
-                const tx = mx + 24 / z + tw / 2;
-                const ty = my + 28 / z + th / 2;
-                tipTxt.position.set(tx, ty);
-                this.overlayGfx
-                    .roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / z)
-                    .fill({ color: MEASURE_COLOR, alpha: 0.9 });
             }
 
             // ── "Click again to measure" tooltip after first click ──
             if (startPt && !this.measureFinalized) {
-                const tipText = 'Click to set endpoint (Esc to cancel)';
-                const tipTxt = this.getOverlayText({
-                    text: tipText,
-                    targetSize: 10 / z,
-                    fill: 0xffffff,
-                    fontFamily: 'Nunito, sans-serif',
-                    fontWeight: '600',
+                this.drawTooltipPill({
+                    text: 'Click to set endpoint (Esc to cancel)',
+                    cx: cursorWorld.x, cy: cursorWorld.y, z,
+                    bgColor: 0x334155, bgAlpha: 0.88,
+                    above: true, fontSize: 10, fontWeight: '600',
                 });
-                const padX = 6 / z;
-                const padY = 3 / z;
-                const tw = tipTxt.width + padX * 2;
-                const th = tipTxt.height + padY * 2;
-                const tx = mx + 24 / z + tw / 2;
-                const ty = my - 20 / z - th / 2;
-                tipTxt.position.set(tx, ty);
-                this.overlayGfx
-                    .roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
-                    .fill({ color: 0x334155, alpha: 0.88 });
             }
         }
 
@@ -6843,7 +6980,9 @@ class EditorWorker {
 
                 const isSelected = gl.id === this.gridLineSelectedId;
                 const isHovered = gl.id === this.gridLineHoveredId && !isSelected;
-                const color = isSelected ? 0x0084FF : isHovered ? 0x0084FF : 0x000000;
+                const GL_GREEN = 0x2ECC71;  // green for selected/hovered grid lines
+                const GL_DEFAULT = this.ui.theme === 'dark' ? 0x5DADE2 : 0x555555;
+                const color = isSelected ? GL_GREEN : isHovered ? GL_GREEN : GL_DEFAULT;
                 const width = (isSelected || isHovered) ? 3 / z : 1 / z;
                 const alpha = isSelected ? 1 : isHovered ? 0.85 : 0.7;
 
@@ -6860,7 +6999,7 @@ class EditorWorker {
 
                 // Origin dot (only when gridLine tool is active)
                 if (this.ui.tool === 'gridLine') {
-                    const dotColor = isSelected ? 0x0084FF : 0x888888;
+                    const dotColor = isSelected ? 0x2ECC71 : 0x888888;
                     this.overlayGfx.circle(gl.origin.x, gl.origin.y, 4 / z)
                         .fill({ color: dotColor });
                 }
@@ -6874,9 +7013,9 @@ class EditorWorker {
                 // Auto-snap to orthogonal if very close
                 const rem = ((rawAngle % 90) + 90) % 90;
                 const isOrtho = rem < 5 || rem > 85;
-                const previewColor = isOrtho ? 0x00FF00 : 0x888888;
+                const previewColor = isOrtho ? 0x82E0AA : 0x888888;  // light green
                 const previewWidth = isOrtho ? 2 / z : 1 / z;
-                const previewAlpha = isOrtho ? 1 : 0.5;
+                const previewAlpha = isOrtho ? 0.9 : 0.5;
 
                 const rad = rawAngle * (Math.PI / 180);
                 const dx = Math.cos(rad);
@@ -6886,50 +7025,35 @@ class EditorWorker {
                 const x2 = ox + dx * BIG;
                 const y2 = oy + dy * BIG;
 
-                if (isOrtho) {
-                    this.overlayGfx.moveTo(x1, y1).lineTo(x2, y2)
-                        .stroke({ color: previewColor, width: previewWidth, alpha: previewAlpha });
-                } else {
-                    const dashLen = 6 / z;
-                    const gapLen = 4 / z;
+                // Always draw as dashed/dotted line
+                {
+                    const dashLen = isOrtho ? 8 / z : 6 / z;
+                    const gapLen = isOrtho ? 6 / z : 4 / z;
                     this.drawDashedLine(x1, y1, x2, y2, dashLen, gapLen, previewColor, previewWidth, previewAlpha);
                 }
 
                 // Origin crosshair
                 this.overlayGfx.circle(ox, oy, 5 / z)
-                    .stroke({ color: 0x1976D2, width: 2 / z });
+                    .stroke({ color: 0x2ECC71, width: 2 / z });
 
                 // Tooltip
-                const tipText = 'Click to set direction (Shift for 45\u00B0 snap)';
-                const tipTxt = this.getOverlayText({
-                    text: tipText, targetSize: 10 / z,
-                    fill: 0xffffff, fontFamily: 'Nunito, sans-serif', fontWeight: '600',
+                this.drawTooltipPill({
+                    text: 'Click to set direction (Shift for 45\u00B0 snap)',
+                    cx: cursorWorld.x, cy: cursorWorld.y, z,
+                    bgColor: 0x334155, bgAlpha: 0.88,
+                    above: true, fontSize: 10, fontWeight: '600',
                 });
-                const padX = 6 / z; const padY = 3 / z;
-                const tw = tipTxt.width + padX * 2;
-                const th = tipTxt.height + padY * 2;
-                const tx = mx + 24 / z + tw / 2;
-                const ty = my - 20 / z - th / 2;
-                tipTxt.position.set(tx, ty);
-                this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
-                    .fill({ color: 0x334155, alpha: 0.88 });
             }
 
             // ── "Click to place origin" tooltip when gridLine tool is active but no drawing ──
             if (this.ui.tool === 'gridLine' && !this.gridLineDrawOrigin && !this.gridLineOffsetState) {
                 const tipText = this.gridLineSelectedId ? 'Click to select/drag, or click empty space for new line (Del to remove)' : 'Click to place guide line origin';
-                const tipTxt = this.getOverlayText({
-                    text: tipText, targetSize: 10 / z,
-                    fill: 0xffffff, fontFamily: 'Nunito, sans-serif', fontWeight: '600',
+                this.drawTooltipPill({
+                    text: tipText,
+                    cx: cursorWorld.x, cy: cursorWorld.y, z,
+                    bgColor: 0x334155, bgAlpha: 0.88,
+                    fontSize: 10, fontWeight: '600',
                 });
-                const padX = 6 / z; const padY = 3 / z;
-                const tw = tipTxt.width + padX * 2;
-                const th = tipTxt.height + padY * 2;
-                const tx = mx + 24 / z + tw / 2;
-                const ty = my + 28 / z + th / 2;
-                tipTxt.position.set(tx, ty);
-                this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
-                    .fill({ color: 0x334155, alpha: 0.88 });
             }
 
             // ── Grid Line offset duplication preview ──
@@ -6951,7 +7075,7 @@ class EditorWorker {
                 const gy2 = ghostOY + dirY * BIG;
                 const dashLen = 8 / z;
                 const gapLen = 6 / z;
-                this.drawDashedLine(gx1, gy1, gx2, gy2, dashLen, gapLen, 0x0084FF, 1.5 / z, 0.7);
+                this.drawDashedLine(gx1, gy1, gx2, gy2, dashLen, gapLen, 0x2ECC71, 1.5 / z, 0.7);
 
                 // Arrow line from source to ghost (perpendicular)
                 // Project cursor onto the source line for the arrow origin
@@ -6981,9 +7105,9 @@ class EditorWorker {
                 this.overlayGfx.circle(arrowStartX, arrowStartY, 3.5 / z)
                     .fill({ color: 0xFFA000 });
                 this.overlayGfx.circle(arrowEndX, arrowEndY, 3.5 / z)
-                    .fill({ color: 0x0084FF });
+                    .fill({ color: 0x2ECC71 });
 
-                // Measurement label (white rect with blue border, blue text with distance)
+                // Measurement label (white rect with green border, green text with distance)
                 const absDist = Math.abs(offset);
                 const distStr = formatDimension(absDist, this.ui.unit as any);
                 const labelMidX = (arrowStartX + arrowEndX) / 2;
@@ -6992,16 +7116,16 @@ class EditorWorker {
                 const lblFontSize = 12 / z;
                 const lbl = this.getOverlayText({
                     text: distStr, targetSize: lblFontSize,
-                    fill: 0x0084FF, fontFamily: 'Inter, sans-serif', fontWeight: 'bold',
+                    fill: 0x2ECC71, fontFamily: 'Inter, sans-serif', fontWeight: 'bold',
                 });
                 const lblPadX = 8 / z;
                 const lblPadY = 4 / z;
                 const lblW = lbl.width + lblPadX * 2;
                 const lblH = lbl.height + lblPadY * 2;
-                // White background with blue border
+                // White background with green border
                 this.overlayGfx.roundRect(labelMidX - lblW / 2, labelMidY - lblH / 2, lblW, lblH, 4 / z)
                     .fill({ color: 0xFFFFFF })
-                    .stroke({ color: 0x0084FF, width: 1 / z });
+                    .stroke({ color: 0x2ECC71, width: 1 / z });
                 lbl.position.set(labelMidX, labelMidY);
             }
         }
@@ -7013,9 +7137,9 @@ class EditorWorker {
             const z = this.ui.zoom;
             const mx = this.mouse.x;
             const my = this.mouse.y;
-            const DIM_COLOR = 0x974C00; // dark brown for placed dimensions
-            const DIM_PREVIEW = 0x1979F7; // blue for preview
-            const DIM_SELECTED = 0x1979F7;
+            const DIM_COLOR = this.ui.theme === 'dark' ? 0xE8A838 : 0x974C00; // golden/brown for placed dimensions
+            const DIM_PREVIEW = this.ui.theme === 'dark' ? 0x5DADE2 : 0x1979F7; // blue for preview
+            const DIM_SELECTED = this.ui.theme === 'dark' ? 0x5DADE2 : 0x1979F7;
             const DIM_HOVERED = 0x15F5BA; // teal/green for hover (matches existing project)
 
             // Helper: render a complete dimension annotation
@@ -7168,18 +7292,12 @@ class EditorWorker {
                         .stroke({ color: DIM_PREVIEW, width: 2 / z });
 
                     // Tooltip
-                    const tipTxt = this.getOverlayText({
-                        text: 'Click to set endpoint (Shift for ortho)', targetSize: 10 / z,
-                        fill: 0xffffff, fontFamily: 'Nunito, sans-serif', fontWeight: '600',
+                    this.drawTooltipPill({
+                        text: 'Click to set endpoint (Shift for ortho)',
+                        cx: cursorWorld.x, cy: cursorWorld.y, z,
+                        bgColor: 0x334155, bgAlpha: 0.88,
+                        above: true, fontSize: 10, fontWeight: '600',
                     });
-                    const padX = 6 / z; const padY = 3 / z;
-                    const tw = tipTxt.width + padX * 2;
-                    const th = tipTxt.height + padY * 2;
-                    const tx = mx + 24 / z + tw / 2;
-                    const ty = my - 20 / z - th / 2;
-                    tipTxt.position.set(tx, ty);
-                    this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
-                        .fill({ color: 0x334155, alpha: 0.88 });
 
                 } else if (this.dimDrawP1 && this.dimDrawP2) {
                     // Phase 3: show dimension with live offset
@@ -7192,33 +7310,21 @@ class EditorWorker {
                         .stroke({ color: DIM_PREVIEW, width: 2 / z });
 
                     // Tooltip
-                    const tipTxt = this.getOverlayText({
-                        text: 'Move to set offset, click to confirm (Esc to cancel)', targetSize: 10 / z,
-                        fill: 0xffffff, fontFamily: 'Nunito, sans-serif', fontWeight: '600',
+                    this.drawTooltipPill({
+                        text: 'Move to set offset, click to confirm (Esc to cancel)',
+                        cx: cursorWorld.x, cy: cursorWorld.y, z,
+                        bgColor: 0x334155, bgAlpha: 0.88,
+                        above: true, fontSize: 10, fontWeight: '600',
                     });
-                    const padX = 6 / z; const padY = 3 / z;
-                    const tw = tipTxt.width + padX * 2;
-                    const th = tipTxt.height + padY * 2;
-                    const tx = mx + 24 / z + tw / 2;
-                    const ty = my - 20 / z - th / 2;
-                    tipTxt.position.set(tx, ty);
-                    this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
-                        .fill({ color: 0x334155, alpha: 0.88 });
 
                 } else if (!this.dimDrawP1) {
                     // Idle: show "Click on wall endpoint" tooltip
-                    const tipTxt = this.getOverlayText({
-                        text: dimSnap ? 'Click to set start point' : 'Move near a wall endpoint to start', targetSize: 10 / z,
-                        fill: 0xffffff, fontFamily: 'Nunito, sans-serif', fontWeight: '600',
+                    this.drawTooltipPill({
+                        text: dimSnap ? 'Click to set start point' : 'Move near a wall endpoint to start',
+                        cx: cursorWorld.x, cy: cursorWorld.y, z,
+                        bgColor: 0x334155, bgAlpha: 0.88,
+                        fontSize: 10, fontWeight: '600',
                     });
-                    const padX = 6 / z; const padY = 3 / z;
-                    const tw = tipTxt.width + padX * 2;
-                    const th = tipTxt.height + padY * 2;
-                    const tx = mx + 24 / z + tw / 2;
-                    const ty = my + 28 / z + th / 2;
-                    tipTxt.position.set(tx, ty);
-                    this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 3 / z)
-                        .fill({ color: 0x334155, alpha: 0.88 });
                 }
             }
         }
@@ -7400,6 +7506,9 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
                 break;
             case 'REDO_OVERLAY':
                 editor.handleOverlayRedo();
+                break;
+            case 'LOAD_OVERLAY_DATA':
+                editor.handleLoadOverlayData(e.data.payload);
                 break;
             case 'IMAGE_LOADED':
                 editor.handleImageLoaded(e.data.payload.id, e.data.payload.bitmap);
