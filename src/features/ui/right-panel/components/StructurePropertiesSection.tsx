@@ -1,31 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
+import { type Unit, toDisplay, toInternal } from '../../../../core/utils/units';
 
-// ─── Unit types & conversion ────────────────────────────────────────────────
-// Internal unit is MM (the updated editor stores all lengths in millimeters)
-type DimUnit = 'M' | 'CM' | 'MM' | 'IN' | 'FT' | 'FT-IN';
-
-const convertFromMM = (mm: number, to: DimUnit): number => {
-    switch (to) {
-        case 'M': return mm / 1000;
-        case 'CM': return mm / 10;
-        case 'MM': return mm;
-        case 'IN': return mm / 25.4;
-        case 'FT': case 'FT-IN': return mm / 304.8;
-        default: return mm;
-    }
-};
-
-const convertToMM = (value: number, from: DimUnit): number => {
-    switch (from) {
-        case 'M': return value * 1000;
-        case 'CM': return value * 10;
-        case 'MM': return value;
-        case 'IN': return value * 25.4;
-        case 'FT': case 'FT-IN': return value * 304.8;
-        default: return value;
-    }
+// ─── Unit label mapping ─────────────────────────────────────────────────────
+const UNIT_LABELS: Record<Unit, string> = {
+    mm: 'MM', cm: 'CM', m: 'M', ft: 'FT', inch: 'IN',
 };
 
 // ─── Field definitions per structure type ────────────────────────────────────
@@ -57,10 +37,10 @@ const FIELD_LABELS: Record<string, string> = {
     RunLength: 'Run Length',
 };
 
-const getFieldUnit = (key: string, unit: DimUnit): string => {
+const getFieldUnit = (key: string, unit: Unit): string => {
     if (['StepCount', 'Flight1Steps', 'Flight2Steps'].includes(key)) return '';
     if (key === 'Angle' || key === 'slope') return '\u00B0';
-    return unit;
+    return UNIT_LABELS[unit];
 };
 
 // ─── Read value from Structure model (values stored in MM) ──────────────────
@@ -100,16 +80,15 @@ interface StructurePropertiesSectionProps {
     inputWrapperStyle: React.CSSProperties;
     rangeInputStyle: React.CSSProperties;
     valStyle: React.CSSProperties;
-    unit: any;
+    unit: Unit;
 }
 
 export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProps> = ({
-    selectedId, t,
+    selectedId, t, unit,
 }) => {
     const selection = useSceneStore(s => s.activeLayer.structures?.[selectedId]);
     const updateStructure = useSceneStore(s => s.updateStructure);
 
-    const dimUnit: DimUnit = 'MM';
     const [localVals, setLocalVals] = useState<Record<string, string | null>>({});
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -137,7 +116,7 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
         if (localVals[key] !== undefined && localVals[key] !== null) return localVals[key]!;
         const mm = readFieldMM(selection, key);
         if (NON_CONVERTIBLE.has(key)) return String(Math.round(mm * 100) / 100);
-        const converted = convertFromMM(mm, dimUnit);
+        const converted = toDisplay(mm, unit);
         return String(Math.round(converted * 100) / 100);
     };
 
@@ -193,7 +172,7 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
         if (raw === '' || isNaN(parseFloat(raw))) return;
         const cleanVal = raw.endsWith('.') ? raw + '0' : raw;
         const parsed = parseFloat(cleanVal);
-        const mm = NON_CONVERTIBLE.has(key) ? parsed : convertToMM(parsed, dimUnit);
+        const mm = NON_CONVERTIBLE.has(key) ? parsed : toInternal(parsed, unit);
         const rounded = Math.round(mm * 100) / 100;
 
         if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -255,12 +234,12 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
                             min="0"
                             style={inputSx}
                         />
-                        {getFieldUnit(key, dimUnit) && (
+                        {getFieldUnit(key, unit) && (
                             <span style={{
                                 position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)',
                                 fontSize: '11px', color: '#888', fontWeight: 500, pointerEvents: 'none',
                             }}>
-                                {getFieldUnit(key, dimUnit)}
+                                {getFieldUnit(key, unit)}
                             </span>
                         )}
                     </div>
