@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure } from '../core/models/Scene';
+import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure, ProjectTool } from '../core/models/Scene';
 import type { MaterialConfig } from '../core/models/Item';
 import { wallEngine } from '../core/engine/wallEngine';
 import { areaEngine } from '../core/engine/areaEngine';
@@ -85,6 +85,7 @@ interface SceneStore {
     moveVertex: (id: string, x: number, y: number, silent?: boolean) => void;
     moveVertices: (moves: Array<{ id: string; x: number; y: number }>, silent?: boolean) => void;
     importProject: (project: Project) => void;
+    setToolData: (toolData: ProjectTool) => void;
 
     // Transient cached adjacency map for 3D lines (avoids O(N^2) hook loops)
     getConnectedWalls: (vIds: string[]) => Record<string, Line>;
@@ -604,6 +605,25 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             activeLayer: p.layers[floorId],
             past: [],
             future: []
+        });
+    },
+
+    setToolData: (toolData: ProjectTool) => {
+        const state = get();
+        const layerId = state.project.selectedLayer;
+        // Update the layer's Tool data directly in project.layers
+        // without changing activeLayer reference (avoids triggering PATCH_FLOOR)
+        set({
+            project: {
+                ...state.project,
+                layers: {
+                    ...state.project.layers,
+                    [layerId]: {
+                        ...state.project.layers[layerId],
+                        tool: toolData
+                    }
+                }
+            }
         });
     },
 

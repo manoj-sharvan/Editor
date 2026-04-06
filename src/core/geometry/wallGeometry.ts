@@ -583,8 +583,24 @@ export function computeJoins(
 }
 
 export interface WallChunk { pts: number[]; }
-export interface HoleRender { id: string; type: 'door' | 'window'; angle: number; width: number; hinge: Pt; topL: Pt; topR: Pt; botL: Pt; botR: Pt; flipX: boolean; flipZ: boolean; }
+export interface HoleRender { id: string; type: 'door' | 'window' | 'sliding' | 'opening'; angle: number; width: number; hinge: Pt; topL: Pt; topR: Pt; botL: Pt; botR: Pt; flipX: boolean; flipZ: boolean; name?: string; }
 export interface WallRender { chunks: WallChunk[]; holes: HoleRender[]; }
+
+/** Resolve hole subtype from type+name strings, matching existing project logic */
+function resolveHoleType(h: Hole): HoleRender['type'] {
+    const t = `${h.type || ''} ${h.name || ''}`.toLowerCase();
+    if (t.includes('opening')) return 'opening';
+    if (t.includes('sliding')) return 'sliding';
+    if (t.includes('window') || (h.properties.height.length > 0 && h.properties.altitude.length > 30)) {
+        if (!t.includes('opening')) return 'window';
+    }
+    if (t.includes('door') || (h.properties.height.length >= 180 && h.properties.altitude.length <= 30)) {
+        return 'door';
+    }
+    // Fallback: use stored type
+    if (h.type === 'window') return 'window';
+    return 'door';
+}
 
 export function computeWallRender(
     wall: Line,
@@ -643,7 +659,7 @@ export function computeWallRender(
     return {
         chunks,
         holes: wallHoles.map(h => ({
-            id: h.id, type: h.type as any, angle, width: h.properties.width.length,
+            id: h.id, type: resolveHoleType(h), angle, width: h.properties.width.length,
             hinge: leftAt(h.offset - h.properties.width.length / 2),
             topL: leftAt(h.offset - h.properties.width.length / 2),
             topR: leftAt(h.offset + h.properties.width.length / 2),
@@ -651,6 +667,7 @@ export function computeWallRender(
             botR: rightAt(h.offset + h.properties.width.length / 2),
             flipX: h.flipX ?? false,
             flipZ: h.flipZ ?? false,
+            name: h.name,
         }))
     };
 }

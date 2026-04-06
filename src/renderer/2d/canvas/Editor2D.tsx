@@ -222,6 +222,13 @@ export const Editor2D: React.FC = () => {
             }
         });
 
+        // Load saved overlay data (dimensions + grid lines) from active layer if available
+        if (initialFloor.tool) {
+            worker.postMessage({
+                type: 'LOAD_OVERLAY_DATA',
+                payload: initialFloor.tool
+            });
+        }
 
         // ── Worker → Main message handler ───────────────────────────────────
         worker.onmessage = (e: MessageEvent<any>) => {
@@ -264,17 +271,26 @@ export const Editor2D: React.FC = () => {
                 }
 
 
-                case 'COMMIT_HOLE':
+                case 'COMMIT_HOLE': {
+                    // Detect hole subtype from name for proper type assignment
+                    const holeName = (data.payload.name || '').toLowerCase();
+                    let holeType = data.payload.type || 'door';
+                    if (holeName.includes('opening')) holeType = 'opening';
+                    else if (holeName.includes('sliding')) holeType = 'sliding';
+                    else if (holeName.includes('window')) holeType = 'window';
+
+                    const isWindowLike = holeType === 'window';
                     addHole(data.payload.wallId, {
                         ...data.payload,
+                        type: holeType,
                         line: data.payload.wallId,
                         flipX: false,
                         flipZ: false,
                         properties: {
                             width: { length: data.payload.width },
                             height: { length: data.payload.height },
-                            altitude: { length: data.payload.type === 'door' ? 0 : 900 },
-                            thickness: { length: data.payload.thickness || 200 }
+                            altitude: { length: isWindowLike ? 900 : 0 },
+                            thickness: { length: data.payload.thickness || 228.6 }
                         },
                         assetId: data.payload.assetId || undefined,
                         name: data.payload.name || undefined,
@@ -283,6 +299,7 @@ export const Editor2D: React.FC = () => {
                     useUIStore.getState().clearSelection();
                     useUIStore.getState().setTool('select');
                     break;
+                }
 
                 case 'COMMIT_ITEM': {
                     const st = useUIStore.getState();
@@ -610,6 +627,12 @@ export const Editor2D: React.FC = () => {
                     break;
                 }
 
+                case 'SYNC_OVERLAY_DATA': {
+                    const { setToolData } = useSceneStore.getState();
+                    setToolData(data.payload);
+                    break;
+                }
+
                 case 'LOAD_IMAGE_URL': {
                     const { id, url } = data.payload;
                     const img = new Image();
@@ -650,10 +673,34 @@ export const Editor2D: React.FC = () => {
         // without going through React's render cycle.
         const prevFloorRef = { current: useSceneStore.getState().activeLayer };
         const prevSelectedRef = { current: useSceneStore.getState().project.selectedLayer };
+        const prevProjectRef = { current: useSceneStore.getState().project };
 
         const unsubFloor = useSceneStore.subscribe((state) => {
             const newFloor: Layer = state.activeLayer;
             const prevFloor: Layer = prevFloorRef.current;
+
+            // Detect project import (project reference changed entirely)
+            if (state.project !== prevProjectRef.current) {
+                prevProjectRef.current = state.project;
+                const worker = workerRef.current;
+                if (worker) {
+                    // Load overlay data from the active layer of the imported project
+                    const activeLayer = state.project.layers[state.project.selectedLayer];
+                    if (activeLayer?.tool) {
+                        worker.postMessage({
+                            type: 'LOAD_OVERLAY_DATA',
+                            payload: activeLayer.tool
+                        });
+                    } else {
+                        // Clear overlay data if new project has none
+                        worker.postMessage({
+                            type: 'LOAD_OVERLAY_DATA',
+                            payload: { Dimension: {}, GridLine: {} }
+                        });
+                    }
+                }
+            }
+
             if (newFloor === prevFloor) return;
             prevFloorRef.current = newFloor;
             const worker = workerRef.current;
@@ -673,6 +720,21 @@ export const Editor2D: React.FC = () => {
                     : null;
                 // Also send cross-floor vertices for snapping on layer switch
                 patch.crossFloorVertices = collectCrossFloorVertices(state.project);
+
+                // Load overlay data (dimensions + grid lines) for the new layer
+                const newLayer = state.project.layers[newSelected];
+                if (newLayer?.tool) {
+                    worker.postMessage({
+                        type: 'LOAD_OVERLAY_DATA',
+                        payload: newLayer.tool
+                    });
+                } else {
+                    // Clear overlay data when switching to a layer with none
+                    worker.postMessage({
+                        type: 'LOAD_OVERLAY_DATA',
+                        payload: { Dimension: {}, GridLine: {} }
+                    });
+                }
             }
 
             worker.postMessage({ type: 'PATCH_FLOOR', payload: patch });

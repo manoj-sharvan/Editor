@@ -11,13 +11,75 @@ interface DoorsWindowsSectionProps {
 
 export const DoorsWindowsSection: React.FC<DoorsWindowsSectionProps> = ({ onClose }) => {
     const setTool = useUIStore((s) => s.setTool);
-    const select = useUIStore((s) => s.select);
+    const setPreviewHole = useUIStore((s) => s.setPreviewHole);
     const [expanded, setExpanded] = useState(true);
 
-    const handleOpeningClick = () => {
-        // Map Opening to a window hole-punch with a generic identifier
+    const handleDoorClick = () => {
+        setTool('door');
+        setPreviewHole({
+            wallId: null,
+            offset: 0,
+            valid: false,
+            type: 'door',
+            width: 813,
+            height: 2032,
+            thickness: 228.6,
+            angle: 0,
+            wallLen: 0,
+            assetId: '6',
+            name: 'Single Door',
+            asset_urls: {
+                SVG_URL: 'https://zrealtystoragedev.blob.core.windows.net/asset-library/Doors/Door/Svg_Door.svg',
+                GLB_File_URL: 'glb-assets/Door/Default_Door/Closed_Door/DoorClosed_LP.glb',
+                thumbnail_url: 'https://zrealtystoragedev.blob.core.windows.net/asset-library/Doors/Door/Thumbnail_Door.webp',
+            },
+        });
+        onClose();
+    };
+
+    const handleWindowClick = () => {
         setTool('window');
-        select('item', 'box-opening-asset-id');
+        setPreviewHole({
+            wallId: null,
+            offset: 0,
+            valid: false,
+            type: 'window',
+            width: 1120,
+            height: 1800,
+            thickness: 228.6,
+            angle: 0,
+            wallLen: 0,
+            assetId: '106',
+            name: 'Bedroom Window',
+            asset_urls: {
+                SVG_URL: 'https://zrealtystoragedev.blob.core.windows.net/asset-library/Windows/Bedroom_Window/BedroomWindow.svg',
+                GLB_File_URL: 'glb-assets/Window/Windows/BedroomWindow_LP.glb',
+                thumbnail_url: null,
+            },
+        });
+        onClose();
+    };
+
+    const handleOpeningClick = () => {
+        setTool('door');
+        setPreviewHole({
+            wallId: null,
+            offset: 0,
+            valid: false,
+            type: 'opening',
+            width: 1530,
+            height: 2360,
+            thickness: 228.6,
+            angle: 0,
+            wallLen: 0,
+            assetId: '168',
+            name: 'Opening',
+            asset_urls: {
+                SVG_URL: 'https://zrealtystoragedev.blob.core.windows.net/asset-library/Opening/OpeningWall/Svg_Opening%20door.svg',
+                GLB_File_URL: 'glb-assets/Door/Default_Opening/Opening/Opening_LP.glb',
+                thumbnail_url: 'https://zrealtystoragedev.blob.core.windows.net/asset-library/Opening/OpeningWall/Thumbnail_Opening.webp',
+            },
+        });
         onClose();
     };
 
@@ -31,12 +93,12 @@ export const DoorsWindowsSection: React.FC<DoorsWindowsSectionProps> = ({ onClos
                 <PopoverItem
                     icon={<DoorSingleIcon />}
                     label="Door"
-                    onClick={() => { setTool('door'); onClose(); }}
+                    onClick={handleDoorClick}
                 />
                 <PopoverItem
-                    icon={<DoorSingleIcon />} // In actual ZRealty it uses window asset, let's substitute
+                    icon={<DoorSingleIcon />}
                     label="Window"
-                    onClick={() => { setTool('window'); onClose(); }}
+                    onClick={handleWindowClick}
                 />
                 <PopoverItem
                     icon={<StructureBoxOpeningIcon />}

@@ -64,7 +64,7 @@ interface UIStore {
         wallId: string | null;
         offset: number;
         valid: boolean;
-        type: 'door' | 'window';
+        type: 'door' | 'window' | 'sliding' | 'opening';
         width: number;
         height: number;
         thickness: number;
@@ -358,14 +358,28 @@ export const useUIStore = create<UIStore>((set) => ({
     setPreviewItem: (p) => set({ previewItem: p }),
     setPreviewItemAndTool: (p) => set(() => {
         if (p && p.slug === 'hole') {
+            // Detect hole subtype from name/type for correct 2D rendering
+            const nameLabel = `${p.name || ''}`.toLowerCase();
+            let holeType: 'door' | 'window' | 'sliding' | 'opening' = 'door';
+            let toolType: Tool2D = 'door';
+            if (nameLabel.includes('opening')) {
+                holeType = 'opening';
+                toolType = 'door';
+            } else if (nameLabel.includes('sliding')) {
+                holeType = 'sliding';
+                toolType = 'door';
+            } else if (nameLabel.includes('window')) {
+                holeType = 'window';
+                toolType = 'window';
+            }
             return {
                 previewItem: null,
-                tool: 'door',
+                tool: toolType,
                 previewHole: {
                     wallId: null,
                     offset: 0,
                     valid: true,
-                    type: 'door',
+                    type: holeType,
                     width: p.width,
                     height: p.height,
                     thickness: p.depth,
