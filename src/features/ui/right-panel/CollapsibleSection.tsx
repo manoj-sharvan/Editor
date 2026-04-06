@@ -8,10 +8,11 @@ interface CollapsibleSectionProps {
     defaultOpen?: boolean;
     children: ReactNode;
     t: ThemeTokens;
+    headerRight?: ReactNode;
 }
 
 export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
-    title, icon, defaultOpen = false, children, t
+    title, icon, defaultOpen = false, children, t, headerRight
 }) => {
     const [isOpen, setIsOpen] = useState(defaultOpen);
 
@@ -48,9 +49,17 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
                     letterSpacing: '0.6px'
                 }}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
                     {icon}
                     <span>{title}</span>
+                    {headerRight && (
+                        <div 
+                            onClick={(e) => e.stopPropagation()} 
+                            style={{ marginLeft: 'auto', marginRight: '8px', display: 'flex' }}
+                        >
+                            {headerRight}
+                        </div>
+                    )}
                 </div>
                 {isOpen ? (
                     <ChevronDown

@@ -13,6 +13,7 @@ import { SettingsModal } from '../../ui/components/SettingsModal';
 import { ViewModeSelector } from './components/ViewModeSelector';
 import { CanvasToolbar } from './components/CanvasToolbar';
 import { modelService } from '../../services/modelService';
+import { RenderTopBar } from './RenderTopBar';
 
 // --- Custom Components extracted from ZRealty3DEditor ---
 
@@ -30,19 +31,24 @@ CommonIconButton.displayName = 'CommonIconButton';
 
 
 export const TopBar: React.FC = () => {
-    const { viewMode, theme: appThemeMode, toggleTheme, lightingMode, toggleLightingMode, editor2DMode, setEditor2DMode } = useUIStore();
+    const { 
+        viewMode, theme: appThemeMode, toggleTheme, 
+        lightingMode, toggleLightingMode, 
+        editor2DMode, setEditor2DMode, 
+        interactionMode3D 
+    } = useUIStore();
     const { project, undo, redo, importProject } = useSceneStore();
     const theme = useTheme();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
 
 
-    // Reset to draw mode whenever user switches to 3D
+    // Reset to draw mode whenever user switches to 3D and is NOT in RENDER mode
     useEffect(() => {
-        if (viewMode === '3d' && editor2DMode !== 'draw') {
+        if (viewMode === '3d' && (interactionMode3D === 'EDIT' || interactionMode3D === 'WALK') && editor2DMode !== 'draw') {
             setEditor2DMode('draw');
         }
-    }, [viewMode, editor2DMode, setEditor2DMode]);
+    }, [viewMode, editor2DMode, setEditor2DMode, interactionMode3D]);
 
     const handleUndo = useCallback(() => {
         const action = popUndo();
@@ -97,6 +103,10 @@ export const TopBar: React.FC = () => {
         reader.readAsText(file);
         e.target.value = '';
     };
+
+    if (viewMode === '3d' && interactionMode3D === 'RENDER') {
+        return <RenderTopBar />;
+    }
 
     return (
         <Box

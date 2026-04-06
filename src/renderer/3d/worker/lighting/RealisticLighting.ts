@@ -55,7 +55,7 @@ export class RealisticLighting {
         this.assetGroup.visible = visible;
     }
 
-    update(timeOfDay: 'day' | 'night', renderer: THREE.WebGLRenderer): void {
+    update(timeOfDay: 'day' | 'night', renderer: THREE.WebGLRenderer, sunAzimuth: number, sunAltitude: number, _nightLightOn: boolean): void {
         const isDay = timeOfDay === 'day';
         
         if (isDay) {
@@ -64,8 +64,13 @@ export class RealisticLighting {
             this.hemi.intensity = 0.25;
             this.sky.visible = true;
             renderer.toneMappingExposure = 0.85;
-            // Environment intensity would be handled by scene.environmentIntensity in Three.js r163+
-            // Here we assume standard materials or manual update if using older Three.js
+
+            // Update sun position using azimuth and altitude
+            const phi = THREE.MathUtils.degToRad(90 - sunAltitude);
+            const theta = THREE.MathUtils.degToRad(sunAzimuth);
+            const sunPos = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+            this.sky.material.uniforms['sunPosition'].value.copy(sunPos);
+            // WorkerLightingManager will handle translating this direction based on camera pos
         } else {
             this.sun.intensity = 0.0;
             this.ambient.intensity = 0.01;

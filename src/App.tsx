@@ -10,9 +10,11 @@ const Scene3D = lazy(() => import('./renderer/3d/scene/Scene3D').then(m => ({ de
 
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
 import { Toolbar } from './features/ui/left-panel/Toolbar';
+import { RenderWalkSidebar } from './features/ui/left-panel/RenderWalkSidebar';
 import { TopBar } from './features/ui/TopBar';
 import { RightPanel } from './features/ui/right-panel/RightPanel';
 import { CanvasControls } from './features/ui/canvascontrols/CanvasControls';
+import { RenderAspectOverlay } from './features/ui/canvascontrols/RenderAspectOverlay';
 import { StatusBar } from './features/ui/StatusBar';
 
 import { useAutoAreaDetection } from './hooks/useAutoAreaDetection';
@@ -25,7 +27,6 @@ import './styles/editor.css';
 import { Maximize2, Minimize2 } from 'lucide-react';
 
 const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => void; children: React.ReactNode }> = ({ active, label, onExpand, children }) => {
-    const rightPanelOpen = useUIStore(s => s.rightPanelOpen);
     const previewExpanded = useUIStore(s => s.previewExpanded);
     const togglePreviewExpanded = useUIStore(s => s.togglePreviewExpanded);
     const previewHeight = useUIStore(s => s.previewHeight);
@@ -53,7 +54,8 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
     const inactiveStyle: React.CSSProperties = {
         position: 'fixed',
         top: HEADER_HEIGHT,
-        right: rightPanelOpen ? 0 : -PANEL_WIDTH,
+        // Always visible at right:0 when expanded — independent of rightPanelOpen
+        right: previewExpanded ? 0 : -PANEL_WIDTH - 10,
         width: PANEL_WIDTH,
         height: dynamicHeight,
         zIndex: 1750,
@@ -127,8 +129,15 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
                 </div>
             )}
 
-            {/* Canvas Container */}
-            <div style={{ flex: 1, position: 'relative', pointerEvents: 'auto', opacity: active || previewExpanded ? 1 : 0, transition: 'opacity 0.2s', overflow: 'hidden' }}>
+            {/* Canvas Container — always visible when active OR when preview panel is expanded */}
+            <div style={{
+                flex: 1,
+                position: 'relative',
+                pointerEvents: 'auto',
+                overflow: 'hidden',
+                // Keep opacity:1 always so the GL canvas renders correctly
+                opacity: 1,
+            }}>
                 {children}
             </div>
 
@@ -304,6 +313,7 @@ const App: React.FC = () => {
 
                 <main className="main-layout">
                     {(viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) && <Toolbar />}
+                    {viewMode === '3d' && (interactionMode3D === 'WALK' || interactionMode3D === 'RENDER') && <RenderWalkSidebar />}
 
                     <div className="viewport">
                         {/* 2D Canvas Layer - ALWAYS MOUNTED */}
@@ -335,12 +345,15 @@ const App: React.FC = () => {
                                 </SceneErrorBoundary>
                             </Suspense>
                         </DockedPreview>
+
+                        {/* Aspect Ratio Render Overlay */}
+                        <RenderAspectOverlay />
                     </div>
 
                     <CanvasControls />
                     <FloatingToolbar />
                     <EditorDialogPlaceholder />
-                    {(viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) && <RightPanel />}
+                    {(viewMode === '2d' || viewMode === '3d') && <RightPanel />}
                 </main>
 
                 <StatusBar />

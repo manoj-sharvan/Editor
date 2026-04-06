@@ -31,6 +31,7 @@ import { SelectionContextMenu } from '../../../features/ui/EntityToolbar';
 export const OffscreenScene3D: React.FC = () => {
     const canvasRef       = useRef<HTMLCanvasElement>(null);
     const bridgeRef       = useRef<SceneBridge | null>(null);
+    const [workerReady, setWorkerReady] = React.useState(false);
     const workerReadyRef  = useRef(false);
 
     const viewMode        = useUIStore(s => s.viewMode);
@@ -47,8 +48,9 @@ export const OffscreenScene3D: React.FC = () => {
         if (!canvas) return;
 
         const dpr  = Math.min(window.devicePixelRatio ?? 1, 2);
-        const cssW = canvas.offsetWidth  || canvas.clientWidth  || 800;
-        const cssH = canvas.offsetHeight || canvas.clientHeight || 600;
+        // Use actual canvas size; fall back to the default preview panel dimensions
+        const cssW = canvas.offsetWidth  || canvas.clientWidth  || 290;
+        const cssH = canvas.offsetHeight || canvas.clientHeight || 216; // 260 panel - 44 header
         const w    = Math.round(cssW * dpr);
         const h    = Math.round(cssH * dpr);
 
@@ -58,29 +60,48 @@ export const OffscreenScene3D: React.FC = () => {
         // ── READY handler ──────────────────────────────────────────────────
         const unsubReady = RenderWorkerManager.onMessage('READY', () => {
             workerReadyRef.current = true;
-            if (useUIStore.getState().viewMode === '3d') {
-                const d  = Math.min(window.devicePixelRatio ?? 1, 2);
-                const w2 = Math.round((canvas.offsetWidth  || 800) * d);
-                const h2 = Math.round((canvas.offsetHeight || 600) * d);
-                RenderWorkerManager.resize(w2, h2, d);
-                RenderWorkerManager.send('RENDER_CONTROL', { action: 'start' });
-            }
+            setWorkerReady(true);
+            const currentViewMode = useUIStore.getState().viewMode;
+            // Delay one frame so the DOM layout has settled and canvas has real dimensions
+            requestAnimationFrame(() => {
+                const d = Math.min(window.devicePixelRatio ?? 1, 2);
+                const w2 = Math.round((canvas.offsetWidth  || 290) * d);
+                const h2 = Math.round((canvas.offsetHeight || 216) * d);
+                if (w2 > 0 && h2 > 0) RenderWorkerManager.resize(w2, h2, d);
+
+                if (currentViewMode === '3d') {
+                    RenderWorkerManager.send('RENDER_CONTROL', { action: 'start' });
+                } else {
+                    // Start in preview mode — throttled, edit lighting
+                    RenderWorkerManager.send('RENDER_CONTROL', { action: 'preview' });
+                    RenderWorkerManager.send('LIGHTING_UPDATE', { mode: 'EDIT' });
+                }
+            });
         });
 
         // ── StrictMode reuse ───────────────────────────────────────────────
         if (RenderWorkerManager.isReady()) {
             workerReadyRef.current = true;
-            if (useUIStore.getState().viewMode === '3d') {
-                const d  = Math.min(window.devicePixelRatio ?? 1, 2);
-                const w2 = Math.round((canvas.offsetWidth  || 800) * d);
-                const h2 = Math.round((canvas.offsetHeight || 600) * d);
-                RenderWorkerManager.resize(w2, h2, d);
-                RenderWorkerManager.send('RENDER_CONTROL', { action: 'start' });
-            }
+            setWorkerReady(true);
+            const currentViewMode = useUIStore.getState().viewMode;
+            // Delay one frame so DOM has settled before reading canvas dimensions
+            requestAnimationFrame(() => {
+                const d = Math.min(window.devicePixelRatio ?? 1, 2);
+                const w2 = Math.round((canvas.offsetWidth  || 290) * d);
+                const h2 = Math.round((canvas.offsetHeight || 216) * d);
+                if (w2 > 0 && h2 > 0) RenderWorkerManager.resize(w2, h2, d);
+
+                if (currentViewMode === '3d') {
+                    RenderWorkerManager.send('RENDER_CONTROL', { action: 'start' });
+                } else {
+                    RenderWorkerManager.send('RENDER_CONTROL', { action: 'preview' });
+                    RenderWorkerManager.send('LIGHTING_UPDATE', { mode: 'EDIT' });
+                }
+            });
         }
 
         // ── Bridge (Zustand → worker delta diffs) ─────────────────────────
-        const bridge = new SceneBridge(canvas);
+        const bridge = new SceneBridge();
         bridge.start();
         bridgeRef.current = bridge;
 
@@ -92,8 +113,11 @@ export const OffscreenScene3D: React.FC = () => {
                     const d = Math.min(window.devicePixelRatio ?? 1, 2);
                     RenderWorkerManager.resize(Math.round(width * d), Math.round(height * d), d);
                 }
+                // If height is 0 but width is valid (collapsed panel), skip resize \u2014
+                // the worker keeps its last valid size until the panel re-expands.
             }
         });
+        // Observe the canvas PARENT so we get the container dimensions, not CSS canvas size
         resizeObserver.observe(canvas.parentElement ?? canvas);
 
         return () => {
@@ -109,8 +133,10 @@ export const OffscreenScene3D: React.FC = () => {
 
     // ── Pause/resume on viewMode change ──────────────────────────────────────
     useEffect(() => {
-        if (!workerReadyRef.current) return;
+        if (!workerReady) return;
+        
         if (viewMode === '3d') {
+            // Full-speed mode: resize canvas to actual display size, full 60fps loop
             const canvas = canvasRef.current;
             if (canvas) {
                 const d = Math.min(window.devicePixelRatio ?? 1, 2);
@@ -121,10 +147,17 @@ export const OffscreenScene3D: React.FC = () => {
                 );
             }
             RenderWorkerManager.send('RENDER_CONTROL', { action: 'start' });
+            RenderWorkerManager.send('CAMERA_UPDATE', { mode: interactionMode } as any);
+            // Restore interaction-mode-appropriate lighting when going full 3D
+            RenderWorkerManager.send('LIGHTING_UPDATE', { mode: interactionMode });
         } else {
-            RenderWorkerManager.send('RENDER_CONTROL', { action: 'stop' });
+            // Preview mode: keep loop alive at ~10fps, force edit lighting (no shadows)
+            RenderWorkerManager.send('RENDER_CONTROL', { action: 'preview' });
+            // FORCE camera to EDIT mode so user can rotate/zoom the preview
+            RenderWorkerManager.send('CAMERA_UPDATE', { mode: 'EDIT' } as any);
+            RenderWorkerManager.send('LIGHTING_UPDATE', { mode: 'EDIT' });
         }
-    }, [viewMode]);
+    }, [viewMode, interactionMode, workerReady]);
 
     // ── Mode switching → send to worker ──────────────────────────────────────
     useEffect(() => {

@@ -210,26 +210,6 @@ export const ViewModeSelector: React.FC = () => {
                         Walk Mode
                     </Typography>
                 </MenuItem>
-                <MenuItem 
-                    selected={interactionMode3D === 'PANORAMA'} 
-                    onClick={() => { setInteractionMode3D('PANORAMA'); handleClose(); }}
-                    sx={{ gap: 1.5 }}
-                >
-                    <Globe size={16} color={interactionMode3D === 'PANORAMA' ? activeColor : idleGray} />
-                    <Typography variant="body2" sx={{ fontWeight: interactionMode3D === 'PANORAMA' ? 700 : 500 }}>
-                        Panorama Mode
-                    </Typography>
-                </MenuItem>
-                <MenuItem 
-                    selected={interactionMode3D === 'RENDER'} 
-                    onClick={() => { setInteractionMode3D('RENDER'); handleClose(); }}
-                    sx={{ gap: 1.5 }}
-                >
-                    <Camera size={16} color={interactionMode3D === 'RENDER' ? activeColor : idleGray} />
-                    <Typography variant="body2" sx={{ fontWeight: interactionMode3D === 'RENDER' ? 700 : 500 }}>
-                        Render Mode
-                    </Typography>
-                </MenuItem>
             </Menu>
         </Box>
     );
