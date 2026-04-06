@@ -124,12 +124,18 @@ export interface SceneUpdatePayload {
 // ── CAMERA UPDATE ─────────────────────────────────────────────────────────────
 
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
+export type CameraType = 'PERSPECTIVE' | 'WALK' | 'TOP';
 
 export interface CameraUpdatePayload {
-    position: [number, number, number];
-    target: [number, number, number];
+    position?: [number, number, number];
+    target?: [number, number, number];
     fov?: number;
     mode?: InteractionMode3D;
+    cameraType?: CameraType;       // view configuration type (PERSPECTIVE / WALK / TOP)
+    clipping?: number;             // near clip distance in mm
+    tilt?: number;                 // vertical angle in degrees (UI panel)
+    correction?: boolean;          // 2-point perspective lens shift
+    height?: number;               // camera altitude in mm (UI panel)
 }
 
 // ── LIGHTING UPDATE ───────────────────────────────────────────────────────────
@@ -148,6 +154,9 @@ export interface LightingUpdatePayload {
     quality?: 'LOW' | 'HIGH';
     performanceMode?: 'LOW' | 'BALANCED' | 'HIGH';
     assetLightMetas?: AssetLightMetaWire[];
+    sunAzimuth?: number;
+    sunAltitude?: number;
+    nightLightOn?: boolean;
 }
 
 // ── ASSET LOAD ────────────────────────────────────────────────────────────────
@@ -161,7 +170,7 @@ export interface AssetLoadPayload {
 // ── RENDER CONTROL ────────────────────────────────────────────────────────────
 
 export interface RenderControlPayload {
-    action: 'start' | 'stop' | 'resize';
+    action: 'start' | 'stop' | 'resize' | 'preview';
     size?: { width: number; height: number };
     dpr?: number;
 }
@@ -275,5 +284,7 @@ export type WorkerOutMessage =
     | { type: 'CAMERA_SYNC';      payload: CameraSyncPayload }
     | { type: 'ASSET_LOADED';     payload: AssetLoadedPayload }
     | { type: 'ITEM_TRANSFORM';   payload: ItemTransformPayload }
+    | { type: 'SELECT_ENTITY';    payload: { id: string; type: string; faceIndex?: number } }
+    | { type: 'CLEAR_SELECTION';  payload: {} }
     | { type: 'ERROR';            payload: ErrorPayload };
 

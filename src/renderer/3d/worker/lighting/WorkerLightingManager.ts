@@ -33,6 +33,10 @@ export class WorkerLightingManager {
 
     private mode: InteractionMode3D = 'EDIT';
     private timeOfDay: 'day' | 'night' = 'day';
+    
+    private sunAzimuth = 225;
+    private sunAltitude = 45;
+    private nightLightOn = true;
 
     constructor(scene: THREE.Scene) {
         this.scene = scene;
@@ -49,6 +53,9 @@ export class WorkerLightingManager {
         if (p.lightingMode !== undefined && p.lightingMode !== this.timeOfDay) {
             this.timeOfDay = p.lightingMode;
         }
+        if (p.sunAzimuth !== undefined) this.sunAzimuth = p.sunAzimuth;
+        if (p.sunAltitude !== undefined) this.sunAltitude = p.sunAltitude;
+        if (p.nightLightOn !== undefined) this.nightLightOn = p.nightLightOn;
         if (p.assetLightMetas !== undefined) {
             this._rebuildAssetLights(p.assetLightMetas);
         }
@@ -80,7 +87,7 @@ export class WorkerLightingManager {
         if (isEdit) {
             renderer.toneMappingExposure = 1.0;
         } else {
-            this.realLights.update(this.timeOfDay, renderer);
+            this.realLights.update(this.timeOfDay, renderer, this.sunAzimuth, this.sunAltitude, this.nightLightOn);
             const sun = this.realLights.getSun();
             if (sun.visible && sun.intensity > 0) {
                 sun.position.copy(camera.position).add(_sunOffset);
@@ -100,13 +107,15 @@ export class WorkerLightingManager {
         _projMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
         _frustum.setFromProjectionMatrix(_projMatrix);
 
+        // Correctly update distances using the light reference inside distCache (since distCache is sorted/shuffled)
         for (let i = 0; i < num; i++) {
-            const l = this.assetLights[i];
+            const entry = this.distCache[i];
+            const l = entry.light;
             l.getWorldPosition(_tempPos);
             const distSq = _tempPos.distanceToSquared(camera.position);
             const inView = _frustum.containsPoint(_tempPos);
-            this.distCache[i].dist = inView ? distSq : distSq * 4;
-            this.distCache[i].index = i;
+            entry.dist = inView ? distSq : distSq * 4;
+            entry.index = i;
         }
 
         const sortLimit = Math.min(num, limit + 4);
@@ -123,14 +132,15 @@ export class WorkerLightingManager {
         }
 
         const isNight = this.timeOfDay === 'night';
-        const globalScale = isNight ? 1.0 : 0.4;
+        // Day mode: completely off (0.0). Night mode: on if user enabled.
+        const globalScale = isNight ? (this.nightLightOn ? 1.0 : 0.0) : 0.0;
 
         for (let i = 0; i < num; i++) {
             const entry = this.distCache[i];
             const light = entry.light;
             const dist = Math.sqrt(entry.dist);
 
-            if (i < limit && dist < MAX_DIST_IN_VIEW) {
+            if (i < limit && dist < MAX_DIST_IN_VIEW && globalScale > 0) {
                 light.visible = true;
                 const decay = Math.max(0, 1 - (dist / MAX_DIST_IN_VIEW));
                 light.intensity = BASE_INTENSITY * globalScale * Math.pow(decay, 2);

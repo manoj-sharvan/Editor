@@ -262,8 +262,8 @@ export const areaEngine = {
         area.vertices.forEach(vid => {
             const v = layer.vertices[vid];
             if (v) {
-                v.x += dx;
-                v.y += dy;
+                // Ensure reference change by cloning the vertex
+                layer.vertices[vid] = { ...v, x: v.x + dx, y: v.y + dy };
             }
         });
     },

@@ -20,6 +20,7 @@ import { BuildToolsContent } from './buildTools/BuildToolsContent';
 import { ToolbarPopover } from './ToolbarPopover';
 import { ModelsPanel } from './models';
 import { FloorPlanManager } from '../floor-panel';
+import { RenderOptionsContent } from './RenderOptionsContent';
 
 // ============================================
 
@@ -369,7 +370,7 @@ export const Toolbar: React.FC = () => {
                 {activePopoverId === 'models' && <ModelsPanel onClose={() => setActivePopoverId(null)} />}
                 {activePopoverId === 'layer-plan' && <FloorPlanManager variant="full" />}
                 {activePopoverId === 'ai-inspiration' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">AI Inspiration coming soon!</Typography></Box>}
-                {activePopoverId === 'render' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Render options coming soon!</Typography></Box>}
+                {activePopoverId === 'render' && <RenderOptionsContent onClose={() => setActivePopoverId(null)} />}
                 {activePopoverId === 'vastu' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Vastu analysis module.</Typography></Box>}
                 {activePopoverId === 'cost' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Real-time cost estimation.</Typography></Box>}
                 {activePopoverId === 'export-plan' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Export plan formats.</Typography></Box>}
