@@ -294,11 +294,11 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
             />
-            {/* Zoom controls */}
+            {/* Zoom controls — pill style matching main editor */}
             <div style={zoomControlStyle}>
-                <button onClick={handleZoomOut} style={zoomBtnStyle} aria-label="Zoom out"><ZoomOut style={{ fontSize: 18 }} /></button>
-                <span style={{ fontSize: 12, color: '#6b7280', minWidth: 40, textAlign: 'center' }}>{zoomDisplay}%</span>
-                <button onClick={handleZoomIn} style={zoomBtnStyle} aria-label="Zoom in"><ZoomIn style={{ fontSize: 18 }} /></button>
+                <button onClick={handleZoomOut} style={zoomBtnStyle} aria-label="Zoom out"><ZoomOut style={{ fontSize: 16 }} /></button>
+                <span style={{ fontWeight: 600, fontSize: 11, color: '#29B0A1', minWidth: 40, textAlign: 'center', fontFamily: 'Inter, sans-serif' }}>{zoomDisplay}%</span>
+                <button onClick={handleZoomIn} style={zoomBtnStyle} aria-label="Zoom in"><ZoomIn style={{ fontSize: 16 }} /></button>
             </div>
         </div>
     );
@@ -428,21 +428,21 @@ const zoomControlStyle: React.CSSProperties = {
     right: 16,
     display: 'flex',
     alignItems: 'center',
-    gap: 4,
-    background: '#fff',
-    borderRadius: 8,
-    padding: '4px 8px',
-    boxShadow: '0 1px 4px rgba(0,0,0,0.12)',
-    border: '1px solid #e5e7eb',
+    background: '#ffffff',
+    borderRadius: 24,
+    padding: '2px 8px',
+    boxShadow: '0px 2px 8px rgba(0, 0, 0, 0.1)',
+    border: '1px solid #E5E7EB',
 };
 
 const zoomBtnStyle: React.CSSProperties = {
-    background: 'none',
+    background: 'transparent',
     border: 'none',
     cursor: 'pointer',
-    padding: 4,
+    padding: 6,
     display: 'flex',
     alignItems: 'center',
-    color: '#6b7280',
-    borderRadius: 4,
+    justifyContent: 'center',
+    color: '#29B0A1',
+    transition: 'color 0.2s',
 };

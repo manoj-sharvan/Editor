@@ -50,8 +50,8 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
                     <ArrowBack style={{ fontSize: 18 }} />
                 </button>
                 <div style={{ paddingLeft: 8 }}>
-                    <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#1E293B', fontFamily: "'Nunito', sans-serif", marginBottom: 4 }}>Textures</div>
-                    <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#64748B' }}>Select texture and color</div>
+                    <div style={{ fontSize: '1.1rem', fontWeight: 900, color: '#1E293B', fontFamily: "'Nunito', sans-serif", marginBottom: 2 }}>Material Editor</div>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748B' }}>Select texture and color</div>
                 </div>
             </div>
 
@@ -77,14 +77,14 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
             {/* Scrollable content area */}
             <div style={scrollAreaStyle}>
                 {activeTab === 'textures' ? (
-                    <div style={{ padding: 24 }}>
+                    <div style={{ padding: '12px 16px' }}>
                         <TextureCategorySelector
                             selectedCategoryId={selectedCategoryId}
                             onSelect={handleCategorySelect}
                         />
 
                         {/* Divider */}
-                        <div style={{ borderTop: '1px solid rgba(0,0,0,0.12)', margin: '20px 0' }} />
+                        <div style={{ borderTop: '1px solid rgba(0,0,0,0.12)', margin: '10px 0' }} />
 
                         <TextureGrid
                             selectedTextureId={selectedTextureId}
@@ -92,9 +92,9 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
                         />
 
                         {/* Color section at bottom */}
-                        <div style={{ marginTop: 24 }}>
+                        <div style={{ marginTop: 16 }}>
                             <div style={sectionLabelStyle}>Color</div>
-                            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                            <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                                 <input
                                     type="color"
                                     value={currentMaterial.color ? `#${currentMaterial.color.replace('#', '')}` : '#333333'}
@@ -106,8 +106,8 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
                         </div>
                     </div>
                 ) : (
-                    <div style={{ padding: 24 }}>
-                        <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#64748B', marginBottom: 16 }}>
+                    <div style={{ padding: '12px 16px' }}>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748B', marginBottom: 12 }}>
                             Select a color for the surface
                         </div>
                         <input
@@ -132,8 +132,8 @@ const ToggleBtn: React.FC<{ active: boolean; label: string; onClick: () => void 
         onClick={onClick}
         style={{
             flex: 1,
-            padding: '8px 0',
-            fontSize: '0.875rem',
+            padding: '6px 0',
+            fontSize: '0.8rem',
             fontWeight: 600,
             color: active ? '#fff' : '#64748B',
             background: active ? '#29B0A1' : 'transparent',
@@ -159,9 +159,9 @@ const TabBtn: React.FC<{ active: boolean; label: string; onClick: () => void }> 
             borderBottom: active ? '3px solid #29B0A1' : '3px solid transparent',
             color: active ? '#29B0A1' : '#64748B',
             fontWeight: active ? 700 : 600,
-            fontSize: '0.875rem',
-            padding: '12px 0',
-            minHeight: 48,
+            fontSize: '0.8rem',
+            padding: '8px 0',
+            minHeight: 36,
             cursor: 'pointer',
             transition: 'color 0.2s, border-color 0.2s',
             textTransform: 'none' as const,
@@ -190,7 +190,7 @@ const panelStyle: React.CSSProperties = {
 const headerStyle: React.CSSProperties = {
     display: 'flex',
     alignItems: 'center',
-    padding: '24px 24px 24px 16px',
+    padding: '14px 16px',
     borderBottom: '1px solid #E5E7EB',
 };
 
@@ -212,7 +212,7 @@ const backBtnStyle: React.CSSProperties = {
 };
 
 const sectionStyle: React.CSSProperties = {
-    padding: 16,
+    padding: '10px 16px',
     borderBottom: '1px solid #E5E7EB',
 };
 
@@ -220,7 +220,7 @@ const sectionLabelStyle: React.CSSProperties = {
     fontSize: '0.75rem',
     fontWeight: 600,
     color: '#64748B',
-    marginBottom: 8,
+    marginBottom: 6,
     display: 'block',
 };
 
