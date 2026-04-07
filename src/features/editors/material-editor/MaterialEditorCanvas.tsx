@@ -8,7 +8,7 @@ import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import { ZoomIn, ZoomOut } from '@mui/icons-material';
 
 interface MaterialEditorCanvasProps {
-    wall: Line;
+    element: Line;
     vertices: Record<string, Vertex>;
     unit: Unit;
     side: 'inner' | 'outer';
@@ -17,15 +17,15 @@ interface MaterialEditorCanvasProps {
 }
 
 /**
- * 2D wall face canvas rendered with native Canvas2D.
- * Shows the wall rectangle (width x height) with dimension annotations.
+ * 2D surface canvas rendered with native Canvas2D.
+ * Shows the surface rectangle (width x height) with dimension annotations.
  * Uses computeJoins() to get miter-resolved inner/outer face widths,
  * matching the existing project's approach.
  *
  * Performance: All drawing is in a single rAF; no React re-renders during zoom/pan.
  */
 export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.memo(({
-    wall,
+    element,
     vertices,
     unit,
     side,
@@ -43,39 +43,39 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     const hiddenImgRef = useRef<HTMLImageElement>(null);
     const [textureLoaded, setTextureLoaded] = useState(0);
 
-    // Compute wall face dimensions using miter joins (matching existing project)
+    // Compute surface dimensions using miter joins (matching existing project)
     // inner_properties = right geometric side, outer_properties = left geometric side
-    const wallMetrics = useMemo(() => {
-        const va = vertices[wall.vertices[0]];
-        const vb = vertices[wall.vertices[1]];
+    const surfaceMetrics = useMemo(() => {
+        const va = vertices[element.vertices[0]];
+        const vb = vertices[element.vertices[1]];
         if (!va || !vb) return { innerWidthMm: 1000, outerWidthMm: 1000, heightMm: 2800 };
 
         const dx = vb.x - va.x;
         const dy = vb.y - va.y;
         const centerWidth = Math.sqrt(dx * dx + dy * dy);
-        const heightMm = wall.properties.height.length;
+        const heightMm = element.properties.height.length;
 
-        // Compute miter joins for all walls to get actual face corner positions
+        // Compute miter joins for all lines to get actual face corner positions
         const joins = computeJoins(allLines, vertices);
-        const wallJoin = joins.get(wall.id);
-        if (!wallJoin) {
+        const elementJoin = joins.get(element.id);
+        if (!elementJoin) {
             return { innerWidthMm: centerWidth, outerWidthMm: centerWidth, heightMm };
         }
 
         // inner_properties = right side -> distance between start.right and end.right
-        const rdx = wallJoin.end.right.x - wallJoin.start.right.x;
-        const rdy = wallJoin.end.right.y - wallJoin.start.right.y;
+        const rdx = elementJoin.end.right.x - elementJoin.start.right.x;
+        const rdy = elementJoin.end.right.y - elementJoin.start.right.y;
         const innerWidthMm = Math.sqrt(rdx * rdx + rdy * rdy);
 
         // outer_properties = left side -> distance between start.left and end.left
-        const ldx = wallJoin.end.left.x - wallJoin.start.left.x;
-        const ldy = wallJoin.end.left.y - wallJoin.start.left.y;
+        const ldx = elementJoin.end.left.x - elementJoin.start.left.x;
+        const ldy = elementJoin.end.left.y - elementJoin.start.left.y;
         const outerWidthMm = Math.sqrt(ldx * ldx + ldy * ldy);
 
         return { innerWidthMm, outerWidthMm, heightMm };
-    }, [wall.id, wall.vertices, wall.properties.height.length, vertices, allLines]);
+    }, [element.id, element.vertices, element.properties.height.length, vertices, allLines]);
 
-    const material = side === 'inner' ? wall.inner_properties.material : wall.outer_properties.material;
+    const material = side === 'inner' ? element.inner_properties.material : element.outer_properties.material;
     const fillColor = material.color ? `#${material.color.replace('#', '')}` : '#b0b0b0';
     const textureUrl = material.map || '';
 
@@ -86,10 +86,10 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     );
 
     // The face width shown on canvas depends on selected side
-    const faceWidthMm = side === 'inner' ? wallMetrics.innerWidthMm : wallMetrics.outerWidthMm;
-    const faceHeightMm = wallMetrics.heightMm;
+    const faceWidthMm = side === 'inner' ? surfaceMetrics.innerWidthMm : surfaceMetrics.outerWidthMm;
+    const faceHeightMm = surfaceMetrics.heightMm;
     // Use max face width for consistent scale so height stays visually constant when switching sides
-    const maxFaceWidthMm = Math.max(wallMetrics.innerWidthMm, wallMetrics.outerWidthMm);
+    const maxFaceWidthMm = Math.max(surfaceMetrics.innerWidthMm, surfaceMetrics.outerWidthMm);
 
     // When the hidden img loads, bump textureLoaded to trigger a canvas redraw
     const handleTextureImgLoad = useCallback(() => {
@@ -134,7 +134,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         // White lines: major at alpha 1.0, minor at alpha 0.65
         drawGrid(ctx, w, h);
 
-        // Calculate wall rect to fit nicely with padding
+        // Calculate surface rect to fit nicely with padding
         // Use maxFaceWidthMm for scale so height stays visually constant across sides
         const paddingH = 120;
         const paddingV = 80;
@@ -150,7 +150,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         const rx = cx - rectW / 2;
         const ry = cy - rectH / 2;
 
-        // Shadow effect (draw first, behind the wall)
+        // Shadow effect (draw first, behind the surface)
         ctx.save();
         ctx.shadowColor = 'rgba(0,0,0,0.15)';
         ctx.shadowBlur = 16;
@@ -160,7 +160,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         ctx.fillRect(rx, ry, rectW, rectH);
         ctx.restore();
 
-        // Wall fill — texture image or solid color
+        // Surface fill — texture image or solid color
         const texImg = hiddenImgRef.current;
         if (texImg && texImg.complete && texImg.naturalWidth > 0 && resolvedTextureUrl) {
             ctx.save();
@@ -168,15 +168,12 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             ctx.rect(rx, ry, rectW, rectH);
             ctx.clip();
 
-            // Tile using drawImage (matching existing project's fillPatternImage + fillPatternScale)
-            // Existing project: fillPatternScale = 1.0 / repeat (inverse relationship)
-            // repeat=1 → scale=1.0 (natural size), repeat=2 → scale=0.5 (smaller tiles, more repeats)
-            const repeatX = Number.isFinite(material.repeatX) && material.repeatX! > 0 ? material.repeatX! : 1;
-            const repeatY = Number.isFinite(material.repeatY) && material.repeatY! > 0 ? material.repeatY! : 1;
-            const texScaleX = 1.0 / repeatX;
-            const texScaleY = 1.0 / repeatY;
-            const tileW = Math.max(texImg.naturalWidth * texScaleX, 10);
-            const tileH = Math.max(texImg.naturalHeight * texScaleY, 10);
+            // Tile using drawImage — repeatX/Y = physical tile size in mm
+            // numberOfTiles = wallWidthMm / tileSizeMm → tilePixels = rectW / numberOfTiles
+            const tileSizeXMm = Number.isFinite(material.repeatX) && material.repeatX! > 0 ? material.repeatX! : faceWidthMm;
+            const tileSizeYMm = Number.isFinite(material.repeatY) && material.repeatY! > 0 ? material.repeatY! : faceHeightMm;
+            const tileW = Math.max(rectW * (tileSizeXMm / faceWidthMm), 4);
+            const tileH = Math.max(rectH * (tileSizeYMm / faceHeightMm), 4);
             for (let tx = rx; tx < rx + rectW; tx += tileW) {
                 for (let ty = ry; ty < ry + rectH; ty += tileH) {
                     const dw = Math.min(tileW, rx + rectW - tx);
@@ -193,7 +190,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             ctx.fillRect(rx, ry, rectW, rectH);
         }
 
-        // Wall border
+        // Surface border
         ctx.strokeStyle = side === 'inner' ? '#29B0A1' : '#64748B';
         ctx.lineWidth = 2;
         ctx.strokeRect(rx, ry, rectW, rectH);

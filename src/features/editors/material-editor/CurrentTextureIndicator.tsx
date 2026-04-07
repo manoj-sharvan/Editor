@@ -9,8 +9,7 @@ interface CurrentTextureIndicatorProps {
 }
 
 /**
- * Draggable floating pill showing the current wall texture.
- * Matches the existing editor's "Current Wall Texture (outer)" indicator.
+ * Draggable floating pill showing the current surface texture.
  */
 export const CurrentTextureIndicator: React.FC<CurrentTextureIndicatorProps> = React.memo(({
     material,
@@ -72,7 +71,7 @@ export const CurrentTextureIndicator: React.FC<CurrentTextureIndicatorProps> = R
             >
                 <DragIndicator style={{ fontSize: 16, color: '#9ca3af' }} />
                 <span style={{ fontSize: 13, fontWeight: 500, color: '#374151', flex: 1 }}>
-                    Current Wall Texture ({sideLabel})
+                    Current Texture ({sideLabel})
                 </span>
                 <button
                     onClick={() => setCollapsed(c => !c)}

@@ -6,7 +6,7 @@ import type { Vertex } from '../../../core/models/Vertex';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
 
 interface MaterialEditorRightPanelProps {
-    wall: Line;
+    element: Line;
     vertices: Record<string, Vertex>;
     unit: Unit;
     side: 'inner' | 'outer';
@@ -20,7 +20,7 @@ interface MaterialEditorRightPanelProps {
 }
 
 export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> = React.memo(({
-    wall,
+    element,
     vertices,
     unit,
     side,
@@ -34,38 +34,36 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
 }) => {
     // Compute face width using miter joins (matching canvas)
     const widthLabel = useMemo(() => {
-        const va = vertices[wall.vertices[0]];
-        const vb = vertices[wall.vertices[1]];
+        const va = vertices[element.vertices[0]];
+        const vb = vertices[element.vertices[1]];
         if (!va || !vb) return '—';
         const dx = vb.x - va.x;
         const dy = vb.y - va.y;
         const centerWidth = Math.sqrt(dx * dx + dy * dy);
 
         const joins = computeJoins(allLines, vertices);
-        const wallJoin = joins.get(wall.id);
-        if (!wallJoin) return formatDimension(centerWidth, unit);
+        const elementJoin = joins.get(element.id);
+        if (!elementJoin) return formatDimension(centerWidth, unit);
 
         if (side === 'inner') {
-            // inner_properties = right side
-            const rdx = wallJoin.end.right.x - wallJoin.start.right.x;
-            const rdy = wallJoin.end.right.y - wallJoin.start.right.y;
+            const rdx = elementJoin.end.right.x - elementJoin.start.right.x;
+            const rdy = elementJoin.end.right.y - elementJoin.start.right.y;
             return formatDimension(Math.sqrt(rdx * rdx + rdy * rdy), unit);
         } else {
-            // outer_properties = left side
-            const ldx = wallJoin.end.left.x - wallJoin.start.left.x;
-            const ldy = wallJoin.end.left.y - wallJoin.start.left.y;
+            const ldx = elementJoin.end.left.x - elementJoin.start.left.x;
+            const ldy = elementJoin.end.left.y - elementJoin.start.left.y;
             return formatDimension(Math.sqrt(ldx * ldx + ldy * ldy), unit);
         }
-    }, [wall.id, wall.vertices, vertices, unit, side, allLines]);
+    }, [element.id, element.vertices, vertices, unit, side, allLines]);
 
     const heightLabel = useMemo(
-        () => formatDimension(wall.properties.height.length, unit),
-        [wall.properties.height.length, unit],
+        () => formatDimension(element.properties.height.length, unit),
+        [element.properties.height.length, unit],
     );
 
     const thicknessLabel = useMemo(
-        () => formatDimension(wall.properties.thickness.length, unit),
-        [wall.properties.thickness.length, unit],
+        () => formatDimension(element.properties.thickness.length, unit),
+        [element.properties.thickness.length, unit],
     );
 
     const handleWidthChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -89,15 +87,15 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
             {/* Header */}
             <div style={headerStyle}>
                 <div style={{ fontSize: 16, fontWeight: 700, color: '#1f2937' }}>Properties</div>
-                <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>Adjust wall properties</div>
+                <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>Adjust surface properties</div>
             </div>
 
-            {/* Wall info */}
+            {/* Element info */}
             <div style={sectionStyle}>
                 <InfoRow label="Width" value={widthLabel} />
                 <InfoRow label="Height" value={heightLabel} />
                 <InfoRow label="Thickness" value={thicknessLabel} />
-                <InfoRow label="Surface" value={side === 'inner' ? 'Side 1 (Inner)' : 'Side 2 (Outer)'} />
+                <InfoRow label="Surface" value={side === 'inner' ? 'Inner' : 'Outer'} />
             </div>
 
             {/* Texture Repeat — Width & Depth */}

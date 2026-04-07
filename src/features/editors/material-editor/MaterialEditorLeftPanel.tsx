@@ -6,23 +6,24 @@ import type { LineMaterial } from '../../../core/models/Line';
 import { ArrowBack } from '@mui/icons-material';
 
 interface MaterialEditorLeftPanelProps {
-    wallSide: WallSide;
-    onWallSideChange: (side: WallSide) => void;
     currentMaterial: LineMaterial;
     onTextureSelect: (texture: TextureLibraryItem) => void;
     onColorChange: (color: string) => void;
     onColorClear: () => void;
     onClose: () => void;
+    /** Present only in 2D mode — when provided, the side toggle is shown */
+    side?: WallSide;
+    onSideChange?: (side: WallSide) => void;
 }
 
 export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = React.memo(({
-    wallSide,
-    onWallSideChange,
     currentMaterial,
     onTextureSelect,
     onColorChange,
     onColorClear,
     onClose,
+    side,
+    onSideChange,
 }) => {
     const [activeTab, setActiveTab] = useState<TextureTab>('textures');
     const [selectedTextureId, setSelectedTextureId] = useState<number | null>(null);
@@ -54,14 +55,16 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
                 </div>
             </div>
 
-            {/* Wall Side Toggle */}
-            <div style={sectionStyle}>
-                <div style={sectionLabelStyle}>Wall Side</div>
-                <div style={toggleGroupStyle}>
-                    <ToggleBtn active={wallSide === 'inner'} label="Side 1 (Inner)" onClick={() => onWallSideChange('inner')} />
-                    <ToggleBtn active={wallSide === 'outer'} label="Side 2 (Outer)" onClick={() => onWallSideChange('outer')} />
+            {/* Side Toggle — shown only in 2D mode */}
+            {onSideChange && side && (
+                <div style={sectionStyle}>
+                    <div style={sectionLabelStyle}>Surface Side</div>
+                    <div style={toggleGroupStyle}>
+                        <ToggleBtn active={side === 'inner'} label="Side 1 (Inner)" onClick={() => onSideChange('inner')} />
+                        <ToggleBtn active={side === 'outer'} label="Side 2 (Outer)" onClick={() => onSideChange('outer')} />
+                    </div>
                 </div>
-            </div>
+            )}
 
             {/* Textures / Color Tabs */}
             <div style={{ borderBottom: '1px solid #E5E7EB' }}>
@@ -105,7 +108,7 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
                 ) : (
                     <div style={{ padding: 24 }}>
                         <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#64748B', marginBottom: 16 }}>
-                            Select a color for the wall
+                            Select a color for the surface
                         </div>
                         <input
                             type="color"

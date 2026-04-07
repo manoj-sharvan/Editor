@@ -7,17 +7,10 @@ export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'wi
 export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'structure' | 'face' | 'hole' | null;
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
-export type CameraType = 'PERSPECTIVE' | 'WALK' | 'TOP';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
 export type PlacementMode = 'FLOOR' | 'CEILING';
 export type Editor2DMode = 'draw' | 'presentation';
 export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'structure' | 'hole' | 'external_area' | null;
-export type EditorDialogType = 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'replace_model' | null;
-
-export interface EditorDialogState {
-    type: EditorDialogType;
-    entityId: string | null;
-}
 
 export interface VisibilitySettings {
     floor: boolean;
@@ -55,7 +48,6 @@ interface UIStore {
     hideCeilingFromAbove: boolean;
     showFloorList: boolean;
     rightPanelOpen: boolean;
-    leftPanelOpen: boolean;
     previewExpanded: boolean;
     previewHeight: number;
     previewWidth: number;
@@ -132,39 +124,12 @@ interface UIStore {
         entityId: string | null;
     };
 
-    // Camera properties (UI panel controls)
-    cameraFOV: number;
-    cameraClipping: number;
-    cameraHeight: number;
-    cameraTilt: number;
-    cameraProjection: 'perspective' | 'orthogonal';
-    cameraCorrection: boolean;
-    // Render mode camera type selection (PERSPECTIVE / WALK / TOP)
-    renderCameraType: CameraType;
-
-    setCameraFOV: (v: number) => void;
-    setCameraClipping: (v: number) => void;
-    setCameraHeight: (v: number) => void;
-    setCameraTilt: (v: number) => void;
-    setCameraProjection: (v: 'perspective' | 'orthogonal') => void;
-    setCameraCorrection: (v: boolean) => void;
-    setRenderCameraType: (v: CameraType) => void;
-
-    // Advanced Lighting & Render Settings
-    sunAzimuth: number;    // 0 to 360 degrees
-    sunAltitude: number;   // 0 to 90 degrees
-    nightLightOn: boolean;
-    renderAspectRatio: '16:9' | '4:3' | '3:4' | '1:1';
-    renderResolution: '1K' | '2K' | '4K' | '8K';
-    
-    setSunAzimuth: (v: number) => void;
-    setSunAltitude: (v: number) => void;
-    setNightLightOn: (v: boolean) => void;
-    setRenderAspectRatio: (v: '16:9' | '4:3' | '3:4' | '1:1') => void;
-    setRenderResolution: (v: '1K' | '2K' | '4K' | '8K') => void;
-
     // Editor dialog state
-    editorDialog: EditorDialogState;
+    editorDialog: {
+        type: 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'replace_model' | null;
+        entityId: string | null;
+        side: 'inner' | 'outer' | null;
+    };
 
     // Actions
     setViewMode: (m: '2d' | '3d') => void;
@@ -186,7 +151,6 @@ interface UIStore {
     toggleCeilingHideFromAbove: () => void;
     toggleFloorList: () => void;
     toggleRightPanel: () => void;
-    toggleLeftPanel: () => void;
     togglePreviewExpanded: () => void;
     setPreviewHeight: (h: number) => void;
     setPreviewWidth: (w: number) => void;
@@ -211,7 +175,7 @@ interface UIStore {
     setEditor2DMode: (m: Editor2DMode) => void;
     showFloatingToolbar: (type: FloatingToolbarType, entityId: string | null, position: { x: number; y: number } | null) => void;
     hideFloatingToolbar: () => void;
-    openEditorDialog: (type: EditorDialogType, entityId: string) => void;
+    openEditorDialog: (type: UIStore['editorDialog']['type'], entityId: string, side?: 'inner' | 'outer') => void;
     closeEditorDialog: () => void;
 }
 
@@ -268,6 +232,7 @@ export const useUIStore = create<UIStore>((set) => ({
     editorDialog: {
         type: null,
         entityId: null,
+        side: null,
     },
     zoom: BASE_ZOOM,
     panX: 0,
@@ -280,7 +245,6 @@ export const useUIStore = create<UIStore>((set) => ({
     hideCeilingFromAbove: true,
     showFloorList: true,
     rightPanelOpen: false,
-    leftPanelOpen: true,
     previewExpanded: true,
     previewHeight: 260,
     previewWidth: 290,
@@ -290,33 +254,6 @@ export const useUIStore = create<UIStore>((set) => ({
     activePopoverId: null,
     isDraggingModel: false,
     assetLightMetas: [],
-    cameraFOV: 60,
-    cameraClipping: 100,
-    cameraHeight: 2808,
-    cameraTilt: 10,
-    cameraProjection: 'perspective',
-    cameraCorrection: false,
-    renderCameraType: 'PERSPECTIVE',
-    
-    sunAzimuth: 225,
-    sunAltitude: 45,
-    nightLightOn: true,
-    renderAspectRatio: '16:9',
-    renderResolution: '2K',
-
-    setCameraFOV: (v) => set({ cameraFOV: v }),
-    setCameraClipping: (v) => set({ cameraClipping: v }),
-    setCameraHeight: (v) => set({ cameraHeight: v }),
-    setCameraTilt: (v) => set({ cameraTilt: v }),
-    setCameraProjection: (v) => set({ cameraProjection: v }),
-    setCameraCorrection: (v) => set({ cameraCorrection: v }),
-    setRenderCameraType: (v) => set({ renderCameraType: v }),
-    
-    setSunAzimuth: (v) => set({ sunAzimuth: v }),
-    setSunAltitude: (v) => set({ sunAltitude: v }),
-    setNightLightOn: (v) => set({ nightLightOn: v }),
-    setRenderAspectRatio: (v) => set({ renderAspectRatio: v }),
-    setRenderResolution: (v) => set({ renderResolution: v }),
 
     setViewMode: (m) => set({ viewMode: m }),
     setInteractionMode3D: (m) => set({ interactionMode3D: m }),
@@ -342,7 +279,6 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleCeilingHideFromAbove: () => set((s) => ({ hideCeilingFromAbove: !s.hideCeilingFromAbove })),
     toggleFloorList: () => set((s) => ({ showFloorList: !s.showFloorList })),
     toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
-    toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
     togglePreviewExpanded: () => set((s) => ({ previewExpanded: !s.previewExpanded })),
     setPreviewHeight: (h) => set({ previewHeight: Math.max(100, Math.min(1200, h)) }),
     setPreviewWidth: (w) => set({ previewWidth: Math.max(290, Math.min(1200, w)) }),
@@ -427,10 +363,10 @@ export const useUIStore = create<UIStore>((set) => ({
     hideFloatingToolbar: () => set({
         floatingToolbar: { type: null, position: null, entityId: null }
     }),
-    openEditorDialog: (type, entityId) => set({
-        editorDialog: { type, entityId }
+    openEditorDialog: (type, entityId, side) => set({
+        editorDialog: { type, entityId, side: side ?? null }
     }),
     closeEditorDialog: () => set({
-        editorDialog: { type: null, entityId: null }
+        editorDialog: { type: null, entityId: null, side: null }
     }),
 }));

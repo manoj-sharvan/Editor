@@ -14,7 +14,7 @@ export const wallEngine = {
         const alignment = opts.properties?.alignment ?? 'center';
         const bearingType = opts.properties?.bearingType ?? false;
 
-        const defaultMat = { code: 'DEFAULT', color, roughness: 0.8, metalness: 0, repeatX: 1, repeatY: 1 };
+        const defaultMat = { code: 'DEFAULT', color, roughness: 0.8, metalness: 0, repeatX: 0, repeatY: 0 };
 
         layer.lines[id] = {
             id,

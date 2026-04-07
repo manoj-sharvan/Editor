@@ -140,6 +140,8 @@ export function runCollinearMerge(layer: Layer, targetVertIds?: string[]): void 
                     color: w1.properties.color,
                     roughness: 0.8,
                     metalness: 0,
+                    repeatX: 0,
+                    repeatY: 0,
                 };
                 layer.lines[mid] = {
                     id: mid,
@@ -300,6 +302,8 @@ export function addWallWithIntersections(
                 color: opts.color,
                 roughness: 0.8,
                 metalness: 0,
+                repeatX: 0,
+                repeatY: 0,
             };
             layer.lines[wid] = {
                 id: wid,

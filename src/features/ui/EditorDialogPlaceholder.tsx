@@ -16,15 +16,16 @@ const dialogTitles: Record<string, string> = {
 export const EditorDialogPlaceholder: React.FC = React.memo(() => {
     const dialogType = useUIStore(s => s.editorDialog.type);
     const entityId = useUIStore(s => s.editorDialog.entityId);
+    const dialogSide = useUIStore(s => s.editorDialog.side);
     const close = useUIStore(s => s.closeEditorDialog);
 
     if (!dialogType) return null;
 
-    // Render the real Wall Editor when available
+    // Render the real Material Editor when available
     if (dialogType === 'wall_editor' && entityId) {
         return (
             <Suspense fallback={<EditorLoadingFallback />}>
-                <MaterialEditor wallId={entityId} onClose={close} />
+                <MaterialEditor elementId={entityId} side={dialogSide} onClose={close} />
             </Suspense>
         );
     }
