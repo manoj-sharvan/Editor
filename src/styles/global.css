@@ -168,6 +168,12 @@ body,
     opacity: 1;
 }
 
+/* Skeleton loading animation for editor panels */
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+}
+
 /* Push canvas and main layout above the footer */
 .app-shell {
     display: flex;

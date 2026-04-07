@@ -1,0 +1,123 @@
+import React, { useCallback } from 'react';
+import { useTextureStore } from '../../../store/textureStore';
+import type { TextureLibraryItem } from './editorTypes';
+
+interface TextureGridProps {
+    selectedTextureId: number | null;
+    onSelect: (texture: TextureLibraryItem) => void;
+}
+
+/**
+ * 2-column grid of texture thumbnails with lazy loading.
+ * Shared across Wall/Floor/Ceiling/Material editors.
+ */
+export const TextureGrid: React.FC<TextureGridProps> = React.memo(({ selectedTextureId, onSelect }) => {
+    const items = useTextureStore(s => s.libraryItems);
+    const loading = useTextureStore(s => s.libraryLoading);
+
+    if (loading) {
+        return (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '4px 0' }}>
+                {[0, 1, 2, 3].map(i => (
+                    <div key={i} style={{ aspectRatio: '1', borderRadius: 8, background: '#e5e7eb', animation: 'pulse 1.5s infinite' }} />
+                ))}
+            </div>
+        );
+    }
+
+    if (!items.length) {
+        return <div style={{ padding: '16px 0', textAlign: 'center', fontSize: 12, color: '#9ca3af' }}>No textures available</div>;
+    }
+
+    return (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '4px 0' }}>
+            {items.map(tex => (
+                <TextureGridItem
+                    key={tex.textureLibrary_Id}
+                    texture={tex}
+                    isSelected={tex.textureLibrary_Id === selectedTextureId}
+                    onSelect={onSelect}
+                />
+            ))}
+        </div>
+    );
+});
+
+TextureGrid.displayName = 'TextureGrid';
+
+/* ── Single grid item (memoized to prevent re-renders on peer selection) ── */
+
+const TextureGridItem: React.FC<{
+    texture: TextureLibraryItem;
+    isSelected: boolean;
+    onSelect: (t: TextureLibraryItem) => void;
+}> = React.memo(({ texture, isSelected, onSelect }) => {
+    const handleClick = useCallback(() => onSelect(texture), [texture, onSelect]);
+    const thumbUrl = resolveThumbUrl(texture.thumbnailIcon || '');
+
+    return (
+        <button
+            onClick={handleClick}
+            style={{
+                position: 'relative',
+                aspectRatio: '1',
+                borderRadius: 8,
+                overflow: 'hidden',
+                border: isSelected ? '2.5px solid #29B0A1' : '1.5px solid #e5e7eb',
+                cursor: 'pointer',
+                padding: 0,
+                background: '#f3f4f6',
+                transition: 'border-color 0.15s, transform 0.1s',
+            }}
+            title={texture.textureLibraryName}
+        >
+            {thumbUrl ? (
+                <img
+                    src={thumbUrl}
+                    alt={texture.textureLibraryName}
+                    loading="lazy"
+                    decoding="async"
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
+            ) : (
+                <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: '#9ca3af' }}>
+                    {texture.textureLibraryName}
+                </div>
+            )}
+            {isSelected && (
+                <div style={{
+                    position: 'absolute',
+                    top: 4,
+                    right: 4,
+                    width: 18,
+                    height: 18,
+                    borderRadius: '50%',
+                    background: '#29B0A1',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                }}>
+                    <svg width="10" height="8" viewBox="0 0 10 8" fill="none">
+                        <path d="M1 3.5L3.5 6L9 1" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                </div>
+            )}
+        </button>
+    );
+});
+
+TextureGridItem.displayName = 'TextureGridItem';
+
+function resolveThumbUrl(url: string): string {
+    if (!url) return '';
+    if (url.startsWith('http') || url.startsWith('blob:') || url.startsWith('data:')) {
+        const key = import.meta.env.VITE_BLOB_KEY || '';
+        if (key && url.startsWith('http') && !url.includes('sig=')) return `${url}${key}`;
+        return url;
+    }
+    const base = import.meta.env.VITE_BLOB_BASE_URL || '';
+    const key = import.meta.env.VITE_BLOB_KEY || '';
+    const b = base.endsWith('/') ? base : `${base}/`;
+    const r = url.startsWith('/') ? url.substring(1) : url;
+    return `${b}${r}${key}`;
+}

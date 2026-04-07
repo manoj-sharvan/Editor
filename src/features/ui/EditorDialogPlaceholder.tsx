@@ -1,5 +1,9 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { useUIStore } from '../../store/uiStore';
+
+const WallEditor = lazy(() =>
+    import('../editors/wall-editor/WallEditor').then(m => ({ default: m.WallEditor }))
+);
 
 const dialogTitles: Record<string, string> = {
     wall_editor: 'Wall Editor',
@@ -16,6 +20,16 @@ export const EditorDialogPlaceholder: React.FC = React.memo(() => {
 
     if (!dialogType) return null;
 
+    // Render the real Wall Editor when available
+    if (dialogType === 'wall_editor' && entityId) {
+        return (
+            <Suspense fallback={<EditorLoadingFallback />}>
+                <WallEditor wallId={entityId} onClose={close} />
+            </Suspense>
+        );
+    }
+
+    // Placeholder for editors not yet implemented
     const title = dialogTitles[dialogType] ?? dialogType;
 
     return (
@@ -81,3 +95,27 @@ export const EditorDialogPlaceholder: React.FC = React.memo(() => {
 });
 
 EditorDialogPlaceholder.displayName = 'EditorDialogPlaceholder';
+
+const EditorLoadingFallback: React.FC = () => (
+    <div style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 20000,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'rgba(0, 0, 0, 0.5)',
+        backdropFilter: 'blur(2px)',
+    }}>
+        <div style={{
+            background: '#fff',
+            borderRadius: 12,
+            padding: '24px 40px',
+            fontSize: 14,
+            color: '#374151',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
+        }}>
+            Loading editor...
+        </div>
+    </div>
+);

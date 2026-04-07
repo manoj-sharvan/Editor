@@ -201,6 +201,15 @@ class EditorWorker {
     private wallsC!: Container;
     private dimLabelsC!: Container;
     private overlayGfx!: Graphics;
+    private gridLinesOverlayGfx!: Graphics;
+    private gridLinesDirty = true;
+    private _lastGLZoom = 0;
+    private _lastGLTool = '';
+    private _lastGLSelectedId: string | null = null;
+    private _lastGLHoveredId: string | null = null;
+    private _lastGLCount = -1;
+    private _lastGLVersion = 0;
+    private _glVersion = 0;
     private vertsC!: Container;
 
     // ── Local layer copy (worker-owned, updated via PATCH_FLOOR) ──────────
@@ -555,6 +564,7 @@ class EditorWorker {
             dimensions: this.dimensions.map(d => ({ ...d, p1: { ...d.p1 }, p2: { ...d.p2 } })),
         });
         this.gridLines = snapshot.gridLines;
+        this._glVersion++;
         this.dimensions = snapshot.dimensions;
         this.gridLineSelectedId = null;
         this.gridLineHoveredId = null;
@@ -574,6 +584,7 @@ class EditorWorker {
             dimensions: this.dimensions.map(d => ({ ...d, p1: { ...d.p1 }, p2: { ...d.p2 } })),
         });
         this.gridLines = snapshot.gridLines;
+        this._glVersion++;
         this.dimensions = snapshot.dimensions;
         this.gridLineSelectedId = null;
         this.gridLineHoveredId = null;
@@ -645,6 +656,7 @@ class EditorWorker {
             }
             this.gridLineNextId = maxId + 1;
         }
+        this._glVersion++;
         this.renderOverlay();
     }
 
@@ -737,6 +749,10 @@ class EditorWorker {
         this.overlayGfx = new Graphics();
         this.overlayGfx.zIndex = 6;
         this.rootC.addChild(this.overlayGfx);
+
+        this.gridLinesOverlayGfx = new Graphics();
+        this.gridLinesOverlayGfx.zIndex = 5.5; // between dimLabels and overlay
+        this.rootC.addChild(this.gridLinesOverlayGfx);
 
         this.vertsC = new Container();
         this.vertsC.zIndex = 7;
@@ -1177,6 +1193,7 @@ class EditorWorker {
             this.lastStructZoom = this.ui.zoom;
             this.scheduleStructureRefreshAfterZoom();
         }
+        this.renderGridLinesLayer();
         this.renderOverlay();
         this.app.render();
     }
@@ -1619,6 +1636,7 @@ class EditorWorker {
                     y: this.gridLineDragOrigOrigin.y + dy,
                 };
             }
+            this._glVersion++;
             this.renderOverlay();
             this.app.render();
             return;
@@ -2224,6 +2242,7 @@ class EditorWorker {
         }
 
         this.renderOverlay();
+        this.app.render();
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -2910,6 +2929,7 @@ class EditorWorker {
         if (this.gridLineSelectedId) {
             this.pushOverlayUndo();
             this.gridLines = this.gridLines.filter(g => g.id !== this.gridLineSelectedId);
+            this._glVersion++;
             this.gridLineSelectedId = null;
             this.renderOverlay();
             return;
@@ -2927,6 +2947,7 @@ class EditorWorker {
     public handleDeleteGridLineById(lineId: string) {
         this.pushOverlayUndo();
         this.gridLines = this.gridLines.filter(g => g.id !== lineId);
+        this._glVersion++;
         if (this.gridLineSelectedId === lineId) this.gridLineSelectedId = null;
         if (this.gridLineOffsetState?.sourceLine.id === lineId) this.gridLineOffsetState = null;
         this.syncOverlayData();
@@ -3210,6 +3231,7 @@ class EditorWorker {
                 }
                 this.gridLineOffsetState = null;
                 this.gridLineSelectedId = null;
+                this._glVersion++;
                 this.syncOverlayData();
                 this.renderOverlay();
                 return;
@@ -3248,6 +3270,7 @@ class EditorWorker {
                 });
                 this.gridLineDrawOrigin = null;
             }
+            this._glVersion++;
             this.syncOverlayData();
             this.renderOverlay();
             return;
@@ -3644,6 +3667,7 @@ class EditorWorker {
             this.gridLineDragId = null;
             this.gridLineDragStart = null;
             this.gridLineDragOrigOrigin = null;
+            this._glVersion++;
             this.syncOverlayData();
             this.renderOverlay();
         }
@@ -4448,6 +4472,8 @@ class EditorWorker {
         this.syncItemPool();
         this.syncStructurePool();
 
+        this.gridLinesDirty = true; // force redraw on full renderAll
+        this.renderGridLinesLayer();
         this.renderOverlay();
         this.app.render();
         this.scheduleProcessQueue();
@@ -5567,27 +5593,60 @@ class EditorWorker {
         this.structurePool.delete(id);
     }
 
-    // ── Helper: draw a dashed line segment on overlayGfx ──
+    // ── Helper: draw a dashed line segment on a given Graphics target ──
     private drawDashedLine(
         x1: number, y1: number, x2: number, y2: number,
         dashLen: number, gapLen: number,
-        color: number, width: number, alpha: number
+        color: number, width: number, alpha: number,
+        target?: Graphics
     ) {
+        const gfx = target ?? this.overlayGfx;
         const dx = x2 - x1;
         const dy = y2 - y1;
         const dist = Math.hypot(dx, dy);
         if (dist < 0.1) return;
         const ux = dx / dist;
         const uy = dy / dist;
+        const strokeStyle = { color, width, alpha }; // cached outside loop
         let t = 0;
         while (t < dist) {
             const end = Math.min(t + dashLen, dist);
-            this.overlayGfx
+            gfx
                 .moveTo(x1 + ux * t, y1 + uy * t)
                 .lineTo(x1 + ux * end, y1 + uy * end)
-                .stroke({ color, width, alpha });
+                .stroke(strokeStyle);
             t = end + gapLen;
         }
+    }
+
+    // ── Helper: clip an infinite line (origin + direction) to a viewport rect ──
+    // Returns clipped { x1,y1, x2,y2 } or null if entirely outside.
+    private clipLineToViewport(
+        ox: number, oy: number, dx: number, dy: number,
+        vl: number, vt: number, vr: number, vb: number
+    ): { x1: number; y1: number; x2: number; y2: number } | null {
+        let tMin = -1e8, tMax = 1e8;
+        if (Math.abs(dx) > 0.0001) {
+            const t1 = (vl - ox) / dx;
+            const t2 = (vr - ox) / dx;
+            tMin = Math.max(tMin, Math.min(t1, t2));
+            tMax = Math.min(tMax, Math.max(t1, t2));
+        } else if (ox < vl || ox > vr) {
+            return null;
+        }
+        if (Math.abs(dy) > 0.0001) {
+            const t1 = (vt - oy) / dy;
+            const t2 = (vb - oy) / dy;
+            tMin = Math.max(tMin, Math.min(t1, t2));
+            tMax = Math.min(tMax, Math.max(t1, t2));
+        } else if (oy < vt || oy > vb) {
+            return null;
+        }
+        if (tMin > tMax) return null;
+        return {
+            x1: ox + dx * tMin, y1: oy + dy * tMin,
+            x2: ox + dx * tMax, y2: oy + dy * tMax,
+        };
     }
 
     private syncStructurePool() {
@@ -5653,10 +5712,99 @@ class EditorWorker {
     }
 
     // ─────────────────────────────────────────────────────────────────────
+    // Grid Lines Layer — static placed grid lines, redrawn only when dirty
+    // Viewport-clipped for performance. NOT redrawn on every mouse move.
+    // ─────────────────────────────────────────────────────────────────────
+    private renderGridLinesLayer() {
+        if (!this.pixiReady || !this.gridLinesOverlayGfx) return;
+
+        // Auto-detect state changes that require a redraw
+        const toolActive = this.ui.tool === 'gridLine';
+        if (
+            this.ui.zoom !== this._lastGLZoom ||
+            (toolActive ? 'gridLine' : '') !== this._lastGLTool ||
+            this.gridLineSelectedId !== this._lastGLSelectedId ||
+            this.gridLineHoveredId !== this._lastGLHoveredId ||
+            this.gridLines.length !== this._lastGLCount ||
+            this._glVersion !== this._lastGLVersion
+        ) {
+            this.gridLinesDirty = true;
+        }
+
+        if (!this.gridLinesDirty) return;
+        this.gridLinesDirty = false;
+
+        // Snapshot last-rendered state
+        this._lastGLZoom = this.ui.zoom;
+        this._lastGLTool = toolActive ? 'gridLine' : '';
+        this._lastGLSelectedId = this.gridLineSelectedId;
+        this._lastGLHoveredId = this.gridLineHoveredId;
+        this._lastGLCount = this.gridLines.length;
+        this._lastGLVersion = this._glVersion;
+
+        const gfx = this.gridLinesOverlayGfx;
+        gfx.clear();
+
+        if (this.gridLines.length === 0) return;
+
+        const z = this.ui.zoom;
+
+        // Viewport bounds in scene-space (with generous padding)
+        const pad = 200 / z; // extra padding so lines don't pop in at edges
+        const viewLeft   = -this.ui.panX / z - pad;
+        const viewTop    = -this.ui.panY / z - pad;
+        const viewRight  = viewLeft + this.app.renderer.width / z + pad * 2;
+        const viewBottom = viewTop + this.app.renderer.height / z + pad * 2;
+
+        for (const gl of this.gridLines) {
+            if (!gl.visible) continue;
+            const rad = gl.angle * (Math.PI / 180);
+            const dx = Math.cos(rad);
+            const dy = Math.sin(rad);
+
+            const isSelected = gl.id === this.gridLineSelectedId;
+            const isHovered = gl.id === this.gridLineHoveredId && !isSelected;
+            const GL_GREEN = 0x2ECC71;
+            const GL_DEFAULT = this.ui.theme === 'dark' ? 0x5DADE2 : 0x555555;
+            const color = isSelected ? GL_GREEN : isHovered ? GL_GREEN : GL_DEFAULT;
+            const width = (isSelected || isHovered) ? 3 / z : 1 / z;
+            const alpha = isSelected ? 1 : isHovered ? 0.85 : 0.7;
+
+            if (isSelected || isHovered) {
+                // Solid line — clip to viewport
+                const clipped = this.clipLineToViewport(gl.origin.x, gl.origin.y, dx, dy, viewLeft, viewTop, viewRight, viewBottom);
+                if (clipped) {
+                    gfx.moveTo(clipped.x1, clipped.y1).lineTo(clipped.x2, clipped.y2)
+                        .stroke({ color, width, alpha });
+                }
+            } else {
+                // Dashed line — clip to viewport, then draw dashes
+                const clipped = this.clipLineToViewport(gl.origin.x, gl.origin.y, dx, dy, viewLeft, viewTop, viewRight, viewBottom);
+                if (clipped) {
+                    const dashLen = 8 / z;
+                    const gapLen = 6 / z;
+                    this.drawDashedLine(clipped.x1, clipped.y1, clipped.x2, clipped.y2, dashLen, gapLen, color, width, alpha, gfx);
+                }
+            }
+
+            // Origin dot (only when gridLine tool is active)
+            if (toolActive) {
+                const dotColor = isSelected ? 0x2ECC71 : 0x888888;
+                gfx.circle(gl.origin.x, gl.origin.y, 4 / z)
+                    .fill({ color: dotColor });
+            }
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
     // Overlay — always local, always up-to-date at 60 FPS
     // ─────────────────────────────────────────────────────────────────────
     private renderOverlay() {
         if (!this.pixiReady) return;
+
+        // Ensure static grid lines layer is up-to-date.
+        // The dirty check inside makes this a no-op during wall drawing.
+        this.renderGridLinesLayer();
 
         // Reset object pools
         this.resetOverlayTexts();
@@ -6969,43 +7117,8 @@ class EditorWorker {
             const H = this.app.renderer.height / z;
             const BIG = Math.max(W, H) * 10 + 10000;
 
-            // ── Draw placed grid lines ──
-            for (const gl of this.gridLines) {
-                if (!gl.visible) continue;
-                const rad = gl.angle * (Math.PI / 180);
-                const dx = Math.cos(rad);
-                const dy = Math.sin(rad);
-                const x1 = gl.origin.x - dx * BIG;
-                const y1 = gl.origin.y - dy * BIG;
-                const x2 = gl.origin.x + dx * BIG;
-                const y2 = gl.origin.y + dy * BIG;
-
-                const isSelected = gl.id === this.gridLineSelectedId;
-                const isHovered = gl.id === this.gridLineHoveredId && !isSelected;
-                const GL_GREEN = 0x2ECC71;  // green for selected/hovered grid lines
-                const GL_DEFAULT = this.ui.theme === 'dark' ? 0x5DADE2 : 0x555555;
-                const color = isSelected ? GL_GREEN : isHovered ? GL_GREEN : GL_DEFAULT;
-                const width = (isSelected || isHovered) ? 3 / z : 1 / z;
-                const alpha = isSelected ? 1 : isHovered ? 0.85 : 0.7;
-
-                if (isSelected || isHovered) {
-                    // Solid line for selected
-                    this.overlayGfx.moveTo(x1, y1).lineTo(x2, y2)
-                        .stroke({ color, width, alpha });
-                } else {
-                    // Dashed line for default
-                    const dashLen = 8 / z;
-                    const gapLen = 6 / z;
-                    this.drawDashedLine(x1, y1, x2, y2, dashLen, gapLen, color, width, alpha);
-                }
-
-                // Origin dot (only when gridLine tool is active)
-                if (this.ui.tool === 'gridLine') {
-                    const dotColor = isSelected ? 0x2ECC71 : 0x888888;
-                    this.overlayGfx.circle(gl.origin.x, gl.origin.y, 4 / z)
-                        .fill({ color: dotColor });
-                }
-            }
+            // ── Placed grid lines are rendered on a separate static layer ──
+            // (see renderGridLinesLayer — NOT redrawn on every mouse move)
 
             // ── Preview line during drawing ──
             if (this.ui.tool === 'gridLine' && this.gridLineDrawOrigin) {
