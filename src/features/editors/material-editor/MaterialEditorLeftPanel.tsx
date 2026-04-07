@@ -5,7 +5,7 @@ import type { TextureCategory, TextureLibraryItem, WallSide, TextureTab } from '
 import type { LineMaterial } from '../../../core/models/Line';
 import { ArrowBack } from '@mui/icons-material';
 
-interface WallEditorLeftPanelProps {
+interface MaterialEditorLeftPanelProps {
     wallSide: WallSide;
     onWallSideChange: (side: WallSide) => void;
     currentMaterial: LineMaterial;
@@ -15,7 +15,7 @@ interface WallEditorLeftPanelProps {
     onClose: () => void;
 }
 
-export const WallEditorLeftPanel: React.FC<WallEditorLeftPanelProps> = React.memo(({
+export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = React.memo(({
     wallSide,
     onWallSideChange,
     currentMaterial,
@@ -120,7 +120,7 @@ export const WallEditorLeftPanel: React.FC<WallEditorLeftPanelProps> = React.mem
     );
 });
 
-WallEditorLeftPanel.displayName = 'WallEditorLeftPanel';
+MaterialEditorLeftPanel.displayName = 'MaterialEditorLeftPanel';
 
 /* ── Sub-components ── */
 

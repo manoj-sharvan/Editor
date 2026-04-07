@@ -1,29 +1,33 @@
 import React, { useCallback, useMemo } from 'react';
-import type { Line, LineMaterial } from '../../../core/models/Line';
-import { formatDimension } from '../../../core/utils/units';
+import type { Line } from '../../../core/models/Line';
+import { formatDimension, toDisplay } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import type { Vertex } from '../../../core/models/Vertex';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
 
-interface WallEditorRightPanelProps {
+interface MaterialEditorRightPanelProps {
     wall: Line;
     vertices: Record<string, Vertex>;
     unit: Unit;
     side: 'inner' | 'outer';
-    textureScale: number;
-    onTextureScaleChange: (val: number) => void;
+    repeatX: number;
+    repeatY: number;
+    onRepeatXChange: (val: number) => void;
+    onRepeatYChange: (val: number) => void;
     onReset: () => void;
     onFinish: () => void;
     allLines: Record<string, Line>;
 }
 
-export const WallEditorRightPanel: React.FC<WallEditorRightPanelProps> = React.memo(({
+export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> = React.memo(({
     wall,
     vertices,
     unit,
     side,
-    textureScale,
-    onTextureScaleChange,
+    repeatX,
+    repeatY,
+    onRepeatXChange,
+    onRepeatYChange,
     onReset,
     onFinish,
     allLines,
@@ -64,9 +68,21 @@ export const WallEditorRightPanel: React.FC<WallEditorRightPanelProps> = React.m
         [wall.properties.thickness.length, unit],
     );
 
-    const handleScaleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-        onTextureScaleChange(Number(e.target.value));
-    }, [onTextureScaleChange]);
+    const handleWidthChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+        const val = Number(e.target.value);
+        if (Number.isFinite(val) && val > 0) onRepeatXChange(val);
+    }, [onRepeatXChange]);
+
+    const handleDepthChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+        const val = Number(e.target.value);
+        if (Number.isFinite(val) && val > 0) onRepeatYChange(val);
+    }, [onRepeatYChange]);
+
+    // Convert internal mm values to display unit for the inputs
+    const displayRepeatX = toDisplay(repeatX, unit);
+    const displayRepeatY = toDisplay(repeatY, unit);
+
+    const unitLabel = unit === 'inch' ? 'in' : unit === 'ft' ? 'ft' : unit;
 
     return (
         <div style={panelStyle}>
@@ -84,21 +100,37 @@ export const WallEditorRightPanel: React.FC<WallEditorRightPanelProps> = React.m
                 <InfoRow label="Surface" value={side === 'inner' ? 'Side 1 (Inner)' : 'Side 2 (Outer)'} />
             </div>
 
-            {/* Texture Scale slider */}
+            {/* Texture Repeat — Width & Depth */}
             <div style={sectionStyle}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <span style={labelStyle}>Texture Scale</span>
-                    <span style={valStyle}>{textureScale}%</span>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#1f2937', marginBottom: 12 }}>Texture Repeat</div>
+                <div style={{ marginBottom: 12 }}>
+                    <span style={{ ...labelStyle, display: 'block', marginBottom: 4 }}>Width</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <input
+                            type="number"
+                            value={parseFloat(displayRepeatX.toFixed(2))}
+                            onChange={handleWidthChange}
+                            min={0.01}
+                            step={unit === 'm' ? 0.01 : unit === 'cm' ? 0.1 : 1}
+                            style={inputStyle}
+                        />
+                        <span style={unitLabelStyle}>{unitLabel}</span>
+                    </div>
                 </div>
-                <input
-                    type="range"
-                    min={10}
-                    max={200}
-                    step={5}
-                    value={textureScale}
-                    onChange={handleScaleChange}
-                    style={{ width: '100%', accentColor: '#29B0A1', height: 4 }}
-                />
+                <div>
+                    <span style={{ ...labelStyle, display: 'block', marginBottom: 4 }}>Depth</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <input
+                            type="number"
+                            value={parseFloat(displayRepeatY.toFixed(2))}
+                            onChange={handleDepthChange}
+                            min={0.01}
+                            step={unit === 'm' ? 0.01 : unit === 'cm' ? 0.1 : 1}
+                            style={inputStyle}
+                        />
+                        <span style={unitLabelStyle}>{unitLabel}</span>
+                    </div>
+                </div>
             </div>
 
             {/* Spacer */}
@@ -113,7 +145,7 @@ export const WallEditorRightPanel: React.FC<WallEditorRightPanelProps> = React.m
     );
 });
 
-WallEditorRightPanel.displayName = 'WallEditorRightPanel';
+MaterialEditorRightPanel.displayName = 'MaterialEditorRightPanel';
 
 const InfoRow: React.FC<{ label: string; value: string }> = React.memo(({ label, value }) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -154,10 +186,23 @@ const labelStyle: React.CSSProperties = {
     fontWeight: 500,
 };
 
-const valStyle: React.CSSProperties = {
+const inputStyle: React.CSSProperties = {
+    flex: 1,
+    padding: '8px 10px',
+    fontSize: 13,
+    border: '1px solid #d1d5db',
+    borderRadius: 6,
+    outline: 'none',
+    color: '#1f2937',
+    fontFamily: "'Nunito', sans-serif",
+    background: '#f9fafb',
+};
+
+const unitLabelStyle: React.CSSProperties = {
     fontSize: 12,
-    color: '#29B0A1',
+    color: '#6b7280',
     fontWeight: 600,
+    minWidth: 24,
 };
 
 const footerStyle: React.CSSProperties = {

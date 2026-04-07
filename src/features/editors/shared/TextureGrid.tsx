@@ -1,5 +1,6 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef, useState, useEffect } from 'react';
 import { useTextureStore } from '../../../store/textureStore';
+import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import type { TextureLibraryItem } from './editorTypes';
 
 interface TextureGridProps {
@@ -8,7 +9,8 @@ interface TextureGridProps {
 }
 
 /**
- * 2-column grid of texture thumbnails with lazy loading.
+ * 2-column grid of texture thumbnails with IntersectionObserver-based lazy loading.
+ * Images only load when they scroll into view within the left panel.
  * Shared across Wall/Floor/Ceiling/Material editors.
  */
 export const TextureGrid: React.FC<TextureGridProps> = React.memo(({ selectedTextureId, onSelect }) => {
@@ -45,7 +47,7 @@ export const TextureGrid: React.FC<TextureGridProps> = React.memo(({ selectedTex
 
 TextureGrid.displayName = 'TextureGrid';
 
-/* ── Single grid item (memoized to prevent re-renders on peer selection) ── */
+/* ── Single grid item with IntersectionObserver lazy loading ── */
 
 const TextureGridItem: React.FC<{
     texture: TextureLibraryItem;
@@ -53,10 +55,32 @@ const TextureGridItem: React.FC<{
     onSelect: (t: TextureLibraryItem) => void;
 }> = React.memo(({ texture, isSelected, onSelect }) => {
     const handleClick = useCallback(() => onSelect(texture), [texture, onSelect]);
-    const thumbUrl = resolveThumbUrl(texture.thumbnailIcon || '');
+    const itemRef = useRef<HTMLButtonElement>(null);
+    const [isVisible, setIsVisible] = useState(false);
+
+    // IntersectionObserver: only set isVisible=true once element enters viewport
+    useEffect(() => {
+        const el = itemRef.current;
+        if (!el) return;
+
+        const observer = new IntersectionObserver(
+            ([entry]) => {
+                if (entry.isIntersecting) {
+                    setIsVisible(true);
+                    observer.unobserve(el);
+                }
+            },
+            { rootMargin: '100px' },
+        );
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, []);
+
+    const thumbUrl = isVisible ? getFullImageUrl(texture.thumbnailIcon || '') : '';
 
     return (
         <button
+            ref={itemRef}
             onClick={handleClick}
             style={{
                 position: 'relative',
@@ -71,7 +95,7 @@ const TextureGridItem: React.FC<{
             }}
             title={texture.textureLibraryName}
         >
-            {thumbUrl ? (
+            {isVisible && thumbUrl ? (
                 <img
                     src={thumbUrl}
                     alt={texture.textureLibraryName}
@@ -107,17 +131,3 @@ const TextureGridItem: React.FC<{
 });
 
 TextureGridItem.displayName = 'TextureGridItem';
-
-function resolveThumbUrl(url: string): string {
-    if (!url) return '';
-    if (url.startsWith('http') || url.startsWith('blob:') || url.startsWith('data:')) {
-        const key = import.meta.env.VITE_BLOB_KEY || '';
-        if (key && url.startsWith('http') && !url.includes('sig=')) return `${url}${key}`;
-        return url;
-    }
-    const base = import.meta.env.VITE_BLOB_BASE_URL || '';
-    const key = import.meta.env.VITE_BLOB_KEY || '';
-    const b = base.endsWith('/') ? base : `${base}/`;
-    const r = url.startsWith('/') ? url.substring(1) : url;
-    return `${b}${r}${key}`;
-}

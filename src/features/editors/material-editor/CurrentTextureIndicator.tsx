@@ -1,5 +1,6 @@
 import React, { useRef, useState, useCallback } from 'react';
 import type { LineMaterial } from '../../../core/models/Line';
+import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import { DragIndicator, ExpandLess } from '@mui/icons-material';
 
 interface CurrentTextureIndicatorProps {
@@ -91,7 +92,7 @@ export const CurrentTextureIndicator: React.FC<CurrentTextureIndicatorProps> = R
                     <div style={{
                         width: 40, height: 40,
                         borderRadius: 8,
-                        background: hasTexture ? `url(${resolveUrl(material.map!)}) center/cover` : color,
+                        background: hasTexture ? `url(${getFullImageUrl(material.map!)}) center/cover` : color,
                         border: '1px solid #e5e7eb',
                         flexShrink: 0,
                     }} />
@@ -105,12 +106,3 @@ export const CurrentTextureIndicator: React.FC<CurrentTextureIndicatorProps> = R
 });
 
 CurrentTextureIndicator.displayName = 'CurrentTextureIndicator';
-
-function resolveUrl(url: string): string {
-    if (!url || url.startsWith('http') || url.startsWith('blob:') || url.startsWith('data:')) return url;
-    const base = import.meta.env.VITE_BLOB_BASE_URL || '';
-    const key = import.meta.env.VITE_BLOB_KEY || '';
-    const b = base.endsWith('/') ? base : `${base}/`;
-    const r = url.startsWith('/') ? url.substring(1) : url;
-    return `${b}${r}${key}`;
-}

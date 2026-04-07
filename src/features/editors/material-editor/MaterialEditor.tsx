@@ -3,18 +3,19 @@ import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import type { LineMaterial } from '../../../core/models/Line';
 import type { TextureLibraryItem, WallSide } from '../shared/editorTypes';
-import { WallEditorLeftPanel } from './WallEditorLeftPanel';
-import { WallEditorCanvas } from './WallEditorCanvas';
-import { WallEditorRightPanel } from './WallEditorRightPanel';
+import { toDisplay, toInternal } from '../../../core/utils/units';
+import { MaterialEditorLeftPanel } from './MaterialEditorLeftPanel';
+import { MaterialEditorCanvas } from './MaterialEditorCanvas';
+import { MaterialEditorRightPanel } from './MaterialEditorRightPanel';
 import { CurrentTextureIndicator } from './CurrentTextureIndicator';
 
-interface WallEditorProps {
+interface MaterialEditorProps {
     wallId: string;
     onClose: () => void;
 }
 
 /**
- * Full-screen Wall Editor dialog.
+ * Full-screen Material Editor dialog.
  *
  * Architecture for performance:
  *  - Uses Zustand selectors (not full store) to minimise re-renders
@@ -23,7 +24,7 @@ interface WallEditorProps {
  *  - Components are React.memo'd with stable callbacks
  *  - Initial material snapshot stored in ref for Reset
  */
-export const WallEditor: React.FC<WallEditorProps> = React.memo(({ wallId, onClose }) => {
+export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ wallId, onClose }) => {
     const wall = useSceneStore(useCallback(s => s.activeLayer.lines[wallId], [wallId]));
     const vertices = useSceneStore(s => s.activeLayer.vertices);
     const allLines = useSceneStore(s => s.activeLayer.lines);
@@ -31,7 +32,6 @@ export const WallEditor: React.FC<WallEditorProps> = React.memo(({ wallId, onClo
     const unit = useUIStore(s => s.unit);
 
     const [side, setSide] = useState<WallSide>('outer');
-    const [textureScale, setTextureScale] = useState(100);
 
     // Snapshot for reset
     const initialRef = useRef<{ inner: LineMaterial; outer: LineMaterial } | null>(null);
@@ -50,30 +50,23 @@ export const WallEditor: React.FC<WallEditorProps> = React.memo(({ wallId, onClo
     }, [wall, side]);
 
     const handleTextureSelect = useCallback((tex: TextureLibraryItem) => {
-        // Find base/diffuse texture URL matching existing project's getBaseTexture logic.
-        // Priority: low_Resolution_Url (existing project uses this) > high_Resolution_Url > thumbnailIcon
+        // Find base/diffuse texture URL from low_Resolution_Url only (matching existing project)
         const baseKeywords = ['base', 'basecolor', 'diffuse', 'albedo', 'diff', 'color'];
         let mapUrl = '';
 
-        // Try low_Resolution_Url first (matches existing project)
-        const urlArrays = [
-            tex.low_Resolution_Url,
-            tex.high_Resolution_Url,
-        ];
-        for (const urls of urlArrays) {
-            if (mapUrl) break;
-            if (Array.isArray(urls) && urls.length > 0) {
-                const baseUrl = urls.find((u: string) => {
-                    const lower = u.toLowerCase();
-                    return baseKeywords.some(k => lower.includes(k));
-                });
-                mapUrl = baseUrl || urls[0];
-            }
+        // Use low_Resolution_Url only (existing project uses this)
+        if (Array.isArray(tex.low_Resolution_Url) && tex.low_Resolution_Url.length > 0) {
+            const baseUrl = tex.low_Resolution_Url.find((u: string) => {
+                const lower = u.toLowerCase();
+                return baseKeywords.some(k => lower.includes(k));
+            });
+            mapUrl = baseUrl || tex.low_Resolution_Url[0];
         }
         // Fallback to thumbnail if no texture URL found
         if (!mapUrl) mapUrl = tex.thumbnailIcon || '';
 
-        const repeatX = tex.scale ? 1 / tex.scale : 1;
+        const scaleVal = Number(tex.scale);
+        const repeatX = Number.isFinite(scaleVal) && scaleVal > 0 ? 1 / scaleVal : 1;
         const prop = side === 'inner' ? 'inner_properties' : 'outer_properties';
         updateWall(wallId, {
             [prop]: {
@@ -116,32 +109,37 @@ export const WallEditor: React.FC<WallEditorProps> = React.memo(({ wallId, onClo
         });
     }, [wallId, side, updateWall, currentMaterial]);
 
+    // Update repeatX when user changes Width input (value is in display unit, stored as mm internally)
+    const handleRepeatXChange = useCallback((displayVal: number) => {
+        const mmVal = toInternal(displayVal, unit);
+        if (!Number.isFinite(mmVal) || mmVal <= 0) return;
+        const prop = side === 'inner' ? 'inner_properties' : 'outer_properties';
+        updateWall(wallId, {
+            [prop]: { material: { ...currentMaterial, repeatX: mmVal } },
+        });
+    }, [wallId, side, updateWall, currentMaterial, unit]);
+
+    // Update repeatY when user changes Depth input (value is in display unit, stored as mm internally)
+    const handleRepeatYChange = useCallback((displayVal: number) => {
+        const mmVal = toInternal(displayVal, unit);
+        if (!Number.isFinite(mmVal) || mmVal <= 0) return;
+        const prop = side === 'inner' ? 'inner_properties' : 'outer_properties';
+        updateWall(wallId, {
+            [prop]: { material: { ...currentMaterial, repeatY: mmVal } },
+        });
+    }, [wallId, side, updateWall, currentMaterial, unit]);
+
     const handleReset = useCallback(() => {
         if (!initialRef.current) return;
         updateWall(wallId, {
             inner_properties: { material: { ...initialRef.current.inner } },
             outer_properties: { material: { ...initialRef.current.outer } },
         });
-        setTextureScale(100);
     }, [wallId, updateWall]);
 
     const handleFinish = useCallback(() => {
-        // Apply texture scale if non-default
-        if (textureScale !== 100) {
-            const scale = textureScale / 100;
-            const prop = side === 'inner' ? 'inner_properties' : 'outer_properties';
-            updateWall(wallId, {
-                [prop]: {
-                    material: {
-                        ...currentMaterial,
-                        repeatX: (currentMaterial.repeatX ?? 1) * scale,
-                        repeatY: (currentMaterial.repeatY ?? 1) * scale,
-                    },
-                },
-            });
-        }
         onClose();
-    }, [wallId, side, textureScale, updateWall, currentMaterial, onClose]);
+    }, [onClose]);
 
     // Escape key to close
     useEffect(() => {
@@ -164,7 +162,7 @@ export const WallEditor: React.FC<WallEditorProps> = React.memo(({ wallId, onClo
         <div style={overlayStyle}>
             <div style={editorShellStyle} onClick={e => e.stopPropagation()}>
                 {/* Left Panel */}
-                <WallEditorLeftPanel
+                <MaterialEditorLeftPanel
                     wallSide={side}
                     onWallSideChange={setSide}
                     currentMaterial={currentMaterial}
@@ -180,7 +178,7 @@ export const WallEditor: React.FC<WallEditorProps> = React.memo(({ wallId, onClo
                         material={currentMaterial}
                         sideLabel={side === 'inner' ? 'inner' : 'outer'}
                     />
-                    <WallEditorCanvas
+                    <MaterialEditorCanvas
                         wall={wall}
                         vertices={vertices}
                         unit={unit}
@@ -190,13 +188,15 @@ export const WallEditor: React.FC<WallEditorProps> = React.memo(({ wallId, onClo
                 </div>
 
                 {/* Right Panel */}
-                <WallEditorRightPanel
+                <MaterialEditorRightPanel
                     wall={wall}
                     vertices={vertices}
                     unit={unit}
                     side={side}
-                    textureScale={textureScale}
-                    onTextureScaleChange={setTextureScale}
+                    repeatX={Number.isFinite(currentMaterial.repeatX) ? currentMaterial.repeatX! : 1}
+                    repeatY={Number.isFinite(currentMaterial.repeatY) ? currentMaterial.repeatY! : 1}
+                    onRepeatXChange={handleRepeatXChange}
+                    onRepeatYChange={handleRepeatYChange}
                     onReset={handleReset}
                     onFinish={handleFinish}
                     allLines={allLines}
@@ -206,7 +206,7 @@ export const WallEditor: React.FC<WallEditorProps> = React.memo(({ wallId, onClo
     );
 });
 
-WallEditor.displayName = 'WallEditor';
+MaterialEditor.displayName = 'MaterialEditor';
 
 /* ── Styles ── */
 

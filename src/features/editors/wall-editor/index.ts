@@ -1,1 +1,0 @@
-export { WallEditor } from './WallEditor';

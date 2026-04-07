@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useCallback } from 'react';
 import { useTextureStore } from '../../../store/textureStore';
+import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import type { TextureCategory } from './editorTypes';
 
 interface TextureCategorySelectorProps {
@@ -128,16 +129,15 @@ export const TextureCategorySelector: React.FC<TextureCategorySelectorProps> = R
 TextureCategorySelector.displayName = 'TextureCategorySelector';
 
 function resolveThumbUrl(url: string): string {
-    if (url.startsWith('http') || url.startsWith('blob:') || url.startsWith('data:')) {
-        const key = import.meta.env.VITE_BLOB_KEY || '';
-        if (key && url.startsWith('http') && !url.includes('sig=')) return `${url}${key}`;
-        return url;
-    }
-    const base = import.meta.env.VITE_BLOB_BASE_URL || '';
-    const key = import.meta.env.VITE_BLOB_KEY || '';
-    const b = base.endsWith('/') ? base : `${base}/`;
-    const r = url.startsWith('/') ? url.substring(1) : url;
-    return `${b}${r}${key}`;
+    return getFullImageUrl(url);
+}
+
+/**
+ * @deprecated Use `getFullImageUrl` from `core/utils/imageUtils` directly.
+ * Kept temporarily for backward compatibility with existing imports.
+ */
+export function resolveBlobUrl(url: string): string {
+    return getFullImageUrl(url);
 }
 
 const navBtnStyle: React.CSSProperties = {

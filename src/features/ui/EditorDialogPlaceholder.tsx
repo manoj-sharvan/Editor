@@ -1,8 +1,8 @@
 import React, { Suspense, lazy } from 'react';
 import { useUIStore } from '../../store/uiStore';
 
-const WallEditor = lazy(() =>
-    import('../editors/wall-editor/WallEditor').then(m => ({ default: m.WallEditor }))
+const MaterialEditor = lazy(() =>
+    import('../editors/material-editor/MaterialEditor').then(m => ({ default: m.MaterialEditor }))
 );
 
 const dialogTitles: Record<string, string> = {
@@ -24,7 +24,7 @@ export const EditorDialogPlaceholder: React.FC = React.memo(() => {
     if (dialogType === 'wall_editor' && entityId) {
         return (
             <Suspense fallback={<EditorLoadingFallback />}>
-                <WallEditor wallId={entityId} onClose={close} />
+                <MaterialEditor wallId={entityId} onClose={close} />
             </Suspense>
         );
     }

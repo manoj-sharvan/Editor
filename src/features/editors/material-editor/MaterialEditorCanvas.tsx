@@ -4,9 +4,10 @@ import type { Vertex } from '../../../core/models/Vertex';
 import { formatDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
+import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import { ZoomIn, ZoomOut } from '@mui/icons-material';
 
-interface WallEditorCanvasProps {
+interface MaterialEditorCanvasProps {
     wall: Line;
     vertices: Record<string, Vertex>;
     unit: Unit;
@@ -23,7 +24,7 @@ interface WallEditorCanvasProps {
  *
  * Performance: All drawing is in a single rAF; no React re-renders during zoom/pan.
  */
-export const WallEditorCanvas: React.FC<WallEditorCanvasProps> = React.memo(({
+export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.memo(({
     wall,
     vertices,
     unit,
@@ -37,8 +38,10 @@ export const WallEditorCanvas: React.FC<WallEditorCanvasProps> = React.memo(({
     const isPanning = useRef(false);
     const panStart = useRef({ x: 0, y: 0, px: 0, py: 0 });
     const rafId = useRef(0);
-    const textureImgRef = useRef<HTMLImageElement | null>(null);
-    const textureUrlRef = useRef<string>('');
+
+    // Hidden <img> element for texture loading — uses the same loading pipeline as CSS backgrounds
+    const hiddenImgRef = useRef<HTMLImageElement>(null);
+    const [textureLoaded, setTextureLoaded] = useState(0);
 
     // Compute wall face dimensions using miter joins (matching existing project)
     // inner_properties = right geometric side, outer_properties = left geometric side
@@ -76,46 +79,26 @@ export const WallEditorCanvas: React.FC<WallEditorCanvasProps> = React.memo(({
     const fillColor = material.color ? `#${material.color.replace('#', '')}` : '#b0b0b0';
     const textureUrl = material.map || '';
 
+    // Resolve the texture URL for loading
+    const resolvedTextureUrl = useMemo(
+        () => (textureUrl ? getFullImageUrl(textureUrl) : ''),
+        [textureUrl],
+    );
+
     // The face width shown on canvas depends on selected side
     const faceWidthMm = side === 'inner' ? wallMetrics.innerWidthMm : wallMetrics.outerWidthMm;
     const faceHeightMm = wallMetrics.heightMm;
+    // Use max face width for consistent scale so height stays visually constant when switching sides
+    const maxFaceWidthMm = Math.max(wallMetrics.innerWidthMm, wallMetrics.outerWidthMm);
 
-    // Load texture image when map URL changes
-    // Uses simple Image loading (no crossOrigin) — canvas becomes tainted but
-    // we only use drawImage, never getImageData/toBlob, so taint is fine.
-    useEffect(() => {
-        if (!textureUrl) {
-            textureImgRef.current = null;
-            textureUrlRef.current = '';
-            return;
-        }
-        const resolvedUrl = resolveTextureUrl(textureUrl);
-        if (resolvedUrl === textureUrlRef.current && textureImgRef.current) return;
+    // When the hidden img loads, bump textureLoaded to trigger a canvas redraw
+    const handleTextureImgLoad = useCallback(() => {
+        setTextureLoaded(v => v + 1);
+    }, []);
 
-        let cancelled = false;
-        textureUrlRef.current = resolvedUrl;
-        textureImgRef.current = null;
-
-        const img = new Image();
-        // Do NOT set crossOrigin — Azure Blob Storage may not return CORS headers
-        // and we only need drawImage (tainted canvas is OK for our use case)
-        img.onload = () => {
-            if (cancelled) return;
-            textureImgRef.current = img;
-            cancelAnimationFrame(rafId.current);
-            rafId.current = requestAnimationFrame(drawRef.current);
-        };
-        img.onerror = () => {
-            if (cancelled) return;
-            console.error('[WallEditorCanvas] Failed to load texture image', resolvedUrl);
-            // Try thumbnailIcon fallback — if the URL was a high-res/low-res path,
-            // we can try without blob key as last resort
-            textureImgRef.current = null;
-        };
-        img.src = resolvedUrl;
-
-        return () => { cancelled = true; };
-    }, [textureUrl]);
+    const handleTextureImgError = useCallback(() => {
+        console.error('[MaterialEditorCanvas] Failed to load texture image', resolvedTextureUrl);
+    }, [resolvedTextureUrl]);
 
     // Drawing function (runs on rAF, NOT in React render)
     const drawRef = useRef<() => void>(() => {});
@@ -152,11 +135,12 @@ export const WallEditorCanvas: React.FC<WallEditorCanvasProps> = React.memo(({
         drawGrid(ctx, w, h);
 
         // Calculate wall rect to fit nicely with padding
+        // Use maxFaceWidthMm for scale so height stays visually constant across sides
         const paddingH = 120;
         const paddingV = 80;
         const availW = w - paddingH * 2;
         const availH = h - paddingV * 2;
-        const scaleBase = Math.min(availW / faceWidthMm, availH / faceHeightMm) * 0.85;
+        const scaleBase = Math.min(availW / maxFaceWidthMm, availH / faceHeightMm) * 0.85;
         const scale = scaleBase * zoom;
 
         const rectW = faceWidthMm * scale;
@@ -177,17 +161,20 @@ export const WallEditorCanvas: React.FC<WallEditorCanvasProps> = React.memo(({
         ctx.restore();
 
         // Wall fill — texture image or solid color
-        const texImg = textureImgRef.current;
-        if (texImg && texImg.complete && texImg.naturalWidth > 0) {
+        const texImg = hiddenImgRef.current;
+        if (texImg && texImg.complete && texImg.naturalWidth > 0 && resolvedTextureUrl) {
             ctx.save();
             ctx.beginPath();
             ctx.rect(rx, ry, rectW, rectH);
             ctx.clip();
 
             // Tile using drawImage (matching existing project's fillPatternImage + fillPatternScale)
-            // Existing project default scale = 0.2 when no repeat is stored
-            const texScaleX = material.repeatX != null ? material.repeatX : 0.2;
-            const texScaleY = material.repeatY != null ? material.repeatY : 0.2;
+            // Existing project: fillPatternScale = 1.0 / repeat (inverse relationship)
+            // repeat=1 → scale=1.0 (natural size), repeat=2 → scale=0.5 (smaller tiles, more repeats)
+            const repeatX = Number.isFinite(material.repeatX) && material.repeatX! > 0 ? material.repeatX! : 1;
+            const repeatY = Number.isFinite(material.repeatY) && material.repeatY! > 0 ? material.repeatY! : 1;
+            const texScaleX = 1.0 / repeatX;
+            const texScaleY = 1.0 / repeatY;
             const tileW = Math.max(texImg.naturalWidth * texScaleX, 10);
             const tileH = Math.max(texImg.naturalHeight * texScaleY, 10);
             for (let tx = rx; tx < rx + rectW; tx += tileW) {
@@ -227,7 +214,7 @@ export const WallEditorCanvas: React.FC<WallEditorCanvasProps> = React.memo(({
         drawDimensionLine(ctx, rx - 24, ry, rx - 24, ry + rectH, heightLabel, 'vertical');
         // Right dimension
         drawDimensionLine(ctx, rx + rectW + 24, ry, rx + rectW + 24, ry + rectH, heightLabel, 'vertical');
-    }, [faceWidthMm, faceHeightMm, fillColor, unit, material, side]);
+    }, [faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, unit, material, side, resolvedTextureUrl, textureLoaded]);
 
     // Keep drawRef in sync so the texture onload callback sees latest draw
     drawRef.current = draw;
@@ -289,6 +276,17 @@ export const WallEditorCanvas: React.FC<WallEditorCanvasProps> = React.memo(({
 
     return (
         <div ref={containerRef} style={containerStyle}>
+            {/* Hidden img for texture loading — uses browser's native pipeline (same as CSS backgrounds) */}
+            {resolvedTextureUrl && (
+                <img
+                    ref={hiddenImgRef}
+                    src={resolvedTextureUrl}
+                    onLoad={handleTextureImgLoad}
+                    onError={handleTextureImgError}
+                    style={hiddenImgStyle}
+                    alt=""
+                />
+            )}
             <canvas
                 ref={canvasRef}
                 style={{ width: '100%', height: '100%', cursor: isPanning.current ? 'grabbing' : 'grab' }}
@@ -308,7 +306,7 @@ export const WallEditorCanvas: React.FC<WallEditorCanvasProps> = React.memo(({
     );
 });
 
-WallEditorCanvas.displayName = 'WallEditorCanvas';
+MaterialEditorCanvas.displayName = 'MaterialEditorCanvas';
 
 /* ── Drawing helpers ── */
 
@@ -350,20 +348,6 @@ function drawGrid(ctx: CanvasRenderingContext2D, w: number, h: number) {
         ctx.lineTo(w, y);
     }
     ctx.stroke();
-}
-
-function resolveTextureUrl(url: string): string {
-    if (!url) return '';
-    if (url.startsWith('http') || url.startsWith('blob:') || url.startsWith('data:')) {
-        const key = import.meta.env.VITE_BLOB_KEY || '';
-        if (key && url.startsWith('http') && !url.includes('sig=')) return `${url}${key}`;
-        return url;
-    }
-    const base = import.meta.env.VITE_BLOB_BASE_URL || '';
-    const key = import.meta.env.VITE_BLOB_KEY || '';
-    const b = base.endsWith('/') ? base : `${base}/`;
-    const r = url.startsWith('/') ? url.substring(1) : url;
-    return `${b}${r}${key}`;
 }
 
 function drawDimensionLine(
@@ -429,6 +413,15 @@ const containerStyle: React.CSSProperties = {
     position: 'relative',
     overflow: 'hidden',
     background: '#f0f0f0',
+};
+
+const hiddenImgStyle: React.CSSProperties = {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    opacity: 0,
+    pointerEvents: 'none',
+    zIndex: -1,
 };
 
 const zoomControlStyle: React.CSSProperties = {
