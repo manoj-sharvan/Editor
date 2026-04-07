@@ -75,7 +75,8 @@ export function getAreaMaterial(mat: AreaMaterialConfig): THREE.MeshStandardMate
 
     const textureUrl = mat?.mapUrl;
     if (textureUrl) {
-        const [rx, ry] = mat.repeat || [1, 1];
+        const rx = mat.repeatX || 1;
+        const ry = mat.repeatY || 1;
         material.map = getSmartTexture(textureUrl, rx, ry);
     }
 

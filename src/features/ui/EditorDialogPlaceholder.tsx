@@ -25,7 +25,15 @@ export const EditorDialogPlaceholder: React.FC = React.memo(() => {
     if (dialogType === 'wall_editor' && entityId) {
         return (
             <Suspense fallback={<EditorLoadingFallback />}>
-                <MaterialEditor elementId={entityId} side={dialogSide} onClose={close} />
+                <MaterialEditor elementId={entityId} side={dialogSide} onClose={close} editorMode="wall" />
+            </Suspense>
+        );
+    }
+
+    if (dialogType === 'floor_editor' && entityId) {
+        return (
+            <Suspense fallback={<EditorLoadingFallback />}>
+                <MaterialEditor elementId={entityId} side={null} onClose={close} editorMode="floor" />
             </Suspense>
         );
     }

@@ -55,6 +55,9 @@ const TextureGridItem: React.FC<{
     onSelect: (t: TextureLibraryItem) => void;
 }> = React.memo(({ texture, isSelected, onSelect }) => {
     const handleClick = useCallback(() => onSelect(texture), [texture, onSelect]);
+    const handleDragStart = useCallback((e: React.DragEvent) => {
+        e.dataTransfer.setData('application/json', JSON.stringify(texture));
+    }, [texture]);
     const itemRef = useRef<HTMLButtonElement>(null);
     const [isVisible, setIsVisible] = useState(false);
 
@@ -82,6 +85,8 @@ const TextureGridItem: React.FC<{
         <button
             ref={itemRef}
             onClick={handleClick}
+            draggable
+            onDragStart={handleDragStart}
             style={{
                 position: 'relative',
                 aspectRatio: '1',

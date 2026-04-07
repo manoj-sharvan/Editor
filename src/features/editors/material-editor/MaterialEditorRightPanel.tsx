@@ -1,12 +1,15 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import type { Line } from '../../../core/models/Line';
+import type { Area } from '../../../core/models/Area';
+import type { EditorMode } from '../shared/editorTypes';
 import { formatDimension, parseDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import type { Vertex } from '../../../core/models/Vertex';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
 
 interface MaterialEditorRightPanelProps {
-    element: Line;
+    element?: Line;
+    area?: Area;
     vertices: Record<string, Vertex>;
     unit: Unit;
     side: 'inner' | 'outer';
@@ -17,10 +20,12 @@ interface MaterialEditorRightPanelProps {
     onReset: () => void;
     onFinish: () => void;
     allLines: Record<string, Line>;
+    editorMode?: EditorMode;
 }
 
 export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> = React.memo(({
     element,
+    area,
     vertices,
     unit,
     side,
@@ -31,9 +36,13 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     onReset,
     onFinish,
     allLines,
+    editorMode = 'wall',
 }) => {
-    // Compute face width using miter joins (matching canvas)
+    const isFloor = editorMode === 'floor';
+
+    // ── Wall info ──
     const widthLabel = useMemo(() => {
+        if (isFloor || !element) return '—';
         const va = vertices[element.vertices[0]];
         const vb = vertices[element.vertices[1]];
         if (!va || !vb) return '—';
@@ -54,23 +63,74 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
             const ldy = elementJoin.end.left.y - elementJoin.start.left.y;
             return formatDimension(Math.sqrt(ldx * ldx + ldy * ldy), unit);
         }
-    }, [element.id, element.vertices, vertices, unit, side, allLines]);
+    }, [isFloor, element, vertices, unit, side, allLines]);
 
     const heightLabel = useMemo(
-        () => formatDimension(element.properties.height.length, unit),
-        [element.properties.height.length, unit],
+        () => (!isFloor && element ? formatDimension(element.properties.height.length, unit) : '—'),
+        [isFloor, element, unit],
     );
 
     const thicknessLabel = useMemo(
-        () => formatDimension(element.properties.thickness.length, unit),
-        [element.properties.thickness.length, unit],
+        () => (!isFloor && element ? formatDimension(element.properties.thickness.length, unit) : '—'),
+        [isFloor, element, unit],
     );
 
-    // Display repeatX/Y using same format as wall dimensions (e.g. 48' 0" for ft)
+    // ── Floor info ──
+    const floorAreaLabel = useMemo(() => {
+        if (!isFloor || !area) return '—';
+        // Shoelace formula for polygon area
+        const pts: { x: number; y: number }[] = [];
+        for (const vid of area.vertices) {
+            const v = vertices[vid];
+            if (v) pts.push({ x: v.x, y: v.y });
+        }
+        if (pts.length < 3) return '—';
+        let sum = 0;
+        for (let i = 0; i < pts.length; i++) {
+            const j = (i + 1) % pts.length;
+            sum += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
+        }
+        const areaMm2 = Math.abs(sum) / 2;
+        // Convert mm² to appropriate unit
+        if (unit === 'ft') {
+            const sqFt = areaMm2 / (304.8 * 304.8);
+            return `${sqFt.toFixed(1)} sq ft`;
+        } else if (unit === 'm') {
+            const sqM = areaMm2 / (1000 * 1000);
+            return `${sqM.toFixed(2)} sq m`;
+        } else if (unit === 'cm') {
+            const sqCm = areaMm2 / (10 * 10);
+            return `${sqCm.toFixed(1)} sq cm`;
+        } else if (unit === 'inch') {
+            const sqIn = areaMm2 / (25.4 * 25.4);
+            return `${sqIn.toFixed(1)} sq in`;
+        }
+        return `${areaMm2.toFixed(0)} sq mm`;
+    }, [isFloor, area, vertices, unit]);
+
+    const floorPerimeterLabel = useMemo(() => {
+        if (!isFloor || !area) return '—';
+        const pts: { x: number; y: number }[] = [];
+        for (const vid of area.vertices) {
+            const v = vertices[vid];
+            if (v) pts.push({ x: v.x, y: v.y });
+        }
+        if (pts.length < 3) return '—';
+        let perimeterMm = 0;
+        for (let i = 0; i < pts.length; i++) {
+            const j = (i + 1) % pts.length;
+            const dx = pts[j].x - pts[i].x;
+            const dy = pts[j].y - pts[i].y;
+            perimeterMm += Math.sqrt(dx * dx + dy * dy);
+        }
+        return formatDimension(perimeterMm, unit);
+    }, [isFloor, area, vertices, unit]);
+
+    // Display repeatX/Y using same format as wall dimensions
     const repeatXLabel = useMemo(() => formatDimension(repeatX, unit), [repeatX, unit]);
     const repeatYLabel = useMemo(() => formatDimension(repeatY, unit), [repeatY, unit]);
 
-    // Local editing state — text inputs with formatted display
+    // Local editing state
     const [editingWidth, setEditingWidth] = useState(false);
     const [editingDepth, setEditingDepth] = useState(false);
     const [widthDraft, setWidthDraft] = useState('');
@@ -111,15 +171,27 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
             {/* Header */}
             <div style={headerStyle}>
                 <div style={{ fontSize: 16, fontWeight: 700, color: '#1f2937' }}>Properties</div>
-                <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>Adjust surface properties</div>
+                <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>
+                    {isFloor ? 'Adjust floor properties' : 'Adjust surface properties'}
+                </div>
             </div>
 
             {/* Element info */}
             <div style={sectionStyle}>
-                <InfoRow label="Width" value={widthLabel} />
-                <InfoRow label="Height" value={heightLabel} />
-                <InfoRow label="Thickness" value={thicknessLabel} />
-                <InfoRow label="Surface" value={side === 'inner' ? 'Inner' : 'Outer'} />
+                {isFloor ? (
+                    <>
+                        <InfoRow label="Area" value={floorAreaLabel} />
+                        <InfoRow label="Perimeter" value={floorPerimeterLabel} />
+                        <InfoRow label="Room" value={area?.properties.label || '—'} />
+                    </>
+                ) : (
+                    <>
+                        <InfoRow label="Width" value={widthLabel} />
+                        <InfoRow label="Height" value={heightLabel} />
+                        <InfoRow label="Thickness" value={thicknessLabel} />
+                        <InfoRow label="Surface" value={side === 'inner' ? 'Inner' : 'Outer'} />
+                    </>
+                )}
             </div>
 
             {/* Texture Repeat — Width & Depth */}

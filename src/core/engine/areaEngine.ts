@@ -32,18 +32,24 @@ export const areaEngine = {
                 isvisible: true,
                 thickness: 152.4, // 6 inch
                 material: {
+                    code: 'DEFAULT',
                     color: '#ffffff',
                     roughness: 0.8,
                     metalness: 0,
+                    repeatX: 304.8,
+                    repeatY: 304.8,
                 }
             },
             floor_properties: {
                 isvisible: true,
                 thickness: 20,
                 material: {
+                    code: 'DEFAULT',
                     color: '#ffffff',
                     roughness: 0.8,
                     metalness: 0,
+                    repeatX: 304.8,
+                    repeatY: 304.8,
                     mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg",
                 }
             }
@@ -262,8 +268,8 @@ export const areaEngine = {
         area.vertices.forEach(vid => {
             const v = layer.vertices[vid];
             if (v) {
-                // Ensure reference change by cloning the vertex
-                layer.vertices[vid] = { ...v, x: v.x + dx, y: v.y + dy };
+                v.x += dx;
+                v.y += dy;
             }
         });
     },

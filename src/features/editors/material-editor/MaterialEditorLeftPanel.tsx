@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { TextureCategorySelector, TextureGrid } from '../shared';
 import { useTextureStore } from '../../../store/textureStore';
-import type { TextureCategory, TextureLibraryItem, WallSide, TextureTab } from '../shared/editorTypes';
+import type { TextureCategory, TextureLibraryItem, WallSide, TextureTab, EditorMode } from '../shared/editorTypes';
 import type { LineMaterial } from '../../../core/models/Line';
 import { ArrowBack } from '@mui/icons-material';
 
@@ -11,9 +11,10 @@ interface MaterialEditorLeftPanelProps {
     onColorChange: (color: string) => void;
     onColorClear: () => void;
     onClose: () => void;
-    /** Present only in 2D mode — when provided, the side toggle is shown */
+    /** Present only in 2D wall mode — when provided, the side toggle is shown */
     side?: WallSide;
     onSideChange?: (side: WallSide) => void;
+    editorMode?: EditorMode;
 }
 
 export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = React.memo(({
