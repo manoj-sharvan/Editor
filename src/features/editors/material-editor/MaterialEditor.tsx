@@ -3,8 +3,21 @@ import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import type { LineMaterial } from '../../../core/models/Line';
 import type { TextureLibraryItem, WallSide } from '../shared/editorTypes';
-import { toInternal } from '../../../core/utils/units';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
+import { getBaseTexture, getNormalTexture, getRoughnessTexture, getMetallicTexture } from '../../../core/utils/imageUtils';
+import {
+    DEFAULT_REPEAT_MM,
+    DEFAULT_ROUGHNESS,
+    DEFAULT_METALNESS,
+    DEFAULT_WALL_COLOR,
+    DEFAULT_WALL_COLOR_HASH,
+    TEXTURE_APPLIED_COLOR,
+    MATERIAL_CODE_DEFAULT,
+    MATERIAL_CODE_TEXTURE,
+    FALLBACK_WALL_WIDTH,
+    DEFAULT_WALL_HEIGHT,
+    EMPTY_MATERIAL_URLS,
+} from '../../../core/constants/materialConstants';
 import { MaterialEditorLeftPanel } from './MaterialEditorLeftPanel';
 import { MaterialEditorCanvas } from './MaterialEditorCanvas';
 import { MaterialEditorRightPanel } from './MaterialEditorRightPanel';
@@ -50,10 +63,10 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
     // Compute face dimensions (mm) for the active side
     const faceDimsMm = useMemo(() => {
-        if (!element) return { widthMm: 1000, heightMm: 2800 };
+        if (!element) return { widthMm: FALLBACK_WALL_WIDTH, heightMm: DEFAULT_WALL_HEIGHT };
         const va = vertices[element.vertices[0]];
         const vb = vertices[element.vertices[1]];
-        if (!va || !vb) return { widthMm: 1000, heightMm: 2800 };
+        if (!va || !vb) return { widthMm: FALLBACK_WALL_WIDTH, heightMm: DEFAULT_WALL_HEIGHT };
 
         const dx = vb.x - va.x;
         const dy = vb.y - va.y;
@@ -75,42 +88,39 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     }, [element, vertices, allLines, activeSide]);
 
     const currentMaterial = useMemo<LineMaterial>(() => {
-        if (!element) return { code: 'DEFAULT', color: '#b0bec5' };
+        if (!element) return { code: MATERIAL_CODE_DEFAULT, color: DEFAULT_WALL_COLOR_HASH };
         return activeSide === 'inner' ? element.inner_properties.material : element.outer_properties.material;
     }, [element, activeSide]);
 
     const handleTextureSelect = useCallback((tex: TextureLibraryItem) => {
-        const baseKeywords = ['base', 'basecolor', 'diffuse', 'albedo', 'diff', 'color'];
-        let mapUrl = '';
+        const lowRes = tex.low_Resolution_Url || '';
 
-        if (Array.isArray(tex.low_Resolution_Url) && tex.low_Resolution_Url.length > 0) {
-            const baseUrl = tex.low_Resolution_Url.find((u: string) => {
-                const lower = u.toLowerCase();
-                return baseKeywords.some(k => lower.includes(k));
-            });
-            mapUrl = baseUrl || tex.low_Resolution_Url[0];
-        }
-        if (!mapUrl) mapUrl = tex.thumbnailIcon || '';
-
-        // Default tile size = face dimensions (one image fills the wall)
-        const defaultTileW = faceDimsMm.widthMm;
-        const defaultTileH = faceDimsMm.heightMm;
+        const baseUrl = getBaseTexture(lowRes) || tex.thumbnailIcon || '';
+        const normalUrl = getNormalTexture(lowRes) || '';
+        const roughnessUrl = getRoughnessTexture(lowRes) || '';
+        const metalnessUrl = getMetallicTexture(lowRes) || '';
 
         const prop = activeSide === 'inner' ? 'inner_properties' : 'outer_properties';
         updateElement(elementId, {
             [prop]: {
                 material: {
-                    code: tex.textureLibraryName || 'TEXTURE',
-                    map: mapUrl,
-                    color: currentMaterial.color,
-                    roughness: currentMaterial.roughness ?? 0.8,
-                    metalness: currentMaterial.metalness ?? 0,
-                    repeatX: defaultTileW,
-                    repeatY: defaultTileH,
+                    code: tex.textureLibraryName || MATERIAL_CODE_TEXTURE,
+                    mapUrl: baseUrl,
+                    normalUrl,
+                    roughnessUrl,
+                    metalnessUrl,
+                    color: TEXTURE_APPLIED_COLOR,
+                    aoUrl: '',
+                    emissionUrl: '',
+                    displacementUrl: '',
+                    roughness: currentMaterial.roughness ?? DEFAULT_ROUGHNESS,
+                    metalness: currentMaterial.metalness ?? DEFAULT_METALNESS,
+                    repeatX: (Number.isFinite(currentMaterial.repeatX) && currentMaterial.repeatX! > 0) ? currentMaterial.repeatX! : DEFAULT_REPEAT_MM,
+                    repeatY: (Number.isFinite(currentMaterial.repeatY) && currentMaterial.repeatY! > 0) ? currentMaterial.repeatY! : DEFAULT_REPEAT_MM,
                 },
             },
         });
-    }, [elementId, activeSide, updateElement, currentMaterial, faceDimsMm]);
+    }, [elementId, activeSide, updateElement, currentMaterial]);
 
     const handleColorChange = useCallback((color: string) => {
         const hexColor = color.replace('#', '');
@@ -119,6 +129,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             [prop]: {
                 material: {
                     ...currentMaterial,
+                    ...EMPTY_MATERIAL_URLS,
                     color: hexColor,
                 },
             },
@@ -131,31 +142,29 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             [prop]: {
                 material: {
                     ...currentMaterial,
-                    color: 'b0bec5',
-                    map: undefined,
+                    ...EMPTY_MATERIAL_URLS,
+                    color: DEFAULT_WALL_COLOR,
                 },
             },
         });
     }, [elementId, activeSide, updateElement, currentMaterial]);
 
-    // Width/Depth inputs: user enters physical tile size in display units → convert to mm
-    const handleRepeatXChange = useCallback((displayVal: number) => {
-        const mmVal = toInternal(displayVal, unit);
+    // Width/Depth inputs: value arrives already in mm from the right panel
+    const handleRepeatXChange = useCallback((mmVal: number) => {
         if (!Number.isFinite(mmVal) || mmVal <= 0) return;
         const prop = activeSide === 'inner' ? 'inner_properties' : 'outer_properties';
         updateElement(elementId, {
             [prop]: { material: { ...currentMaterial, repeatX: mmVal } },
         });
-    }, [elementId, activeSide, updateElement, currentMaterial, unit]);
+    }, [elementId, activeSide, updateElement, currentMaterial]);
 
-    const handleRepeatYChange = useCallback((displayVal: number) => {
-        const mmVal = toInternal(displayVal, unit);
+    const handleRepeatYChange = useCallback((mmVal: number) => {
         if (!Number.isFinite(mmVal) || mmVal <= 0) return;
         const prop = activeSide === 'inner' ? 'inner_properties' : 'outer_properties';
         updateElement(elementId, {
             [prop]: { material: { ...currentMaterial, repeatY: mmVal } },
         });
-    }, [elementId, activeSide, updateElement, currentMaterial, unit]);
+    }, [elementId, activeSide, updateElement, currentMaterial]);
 
     const handleReset = useCallback(() => {
         if (!initialRef.current) return;
@@ -221,8 +230,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     vertices={vertices}
                     unit={unit}
                     side={activeSide}
-                    repeatX={Number.isFinite(currentMaterial.repeatX) && currentMaterial.repeatX! > 0 ? currentMaterial.repeatX! : faceDimsMm.widthMm}
-                    repeatY={Number.isFinite(currentMaterial.repeatY) && currentMaterial.repeatY! > 0 ? currentMaterial.repeatY! : faceDimsMm.heightMm}
+                    repeatX={Number.isFinite(currentMaterial.repeatX) && currentMaterial.repeatX! > 0 ? currentMaterial.repeatX! : DEFAULT_REPEAT_MM}
+                    repeatY={Number.isFinite(currentMaterial.repeatY) && currentMaterial.repeatY! > 0 ? currentMaterial.repeatY! : DEFAULT_REPEAT_MM}
                     onRepeatXChange={handleRepeatXChange}
                     onRepeatYChange={handleRepeatYChange}
                     onReset={handleReset}

@@ -8,6 +8,12 @@ export interface AreaMaterialConfig {
 
     textureId?: number | null;
     mapUrl?: string | null;
+    normalUrl?: string | null;
+    roughnessUrl?: string | null;
+    metalnessUrl?: string | null;
+    aoUrl?: string | null;
+    emissionUrl?: string | null;
+    displacementUrl?: string | null;
 
     repeat?: [number, number];
     rotation?: number;

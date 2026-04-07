@@ -5,6 +5,7 @@ import { formatDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
+import { FALLBACK_WALL_WIDTH, DEFAULT_WALL_HEIGHT, FALLBACK_FILL_COLOR } from '../../../core/constants/materialConstants';
 import { ZoomIn, ZoomOut } from '@mui/icons-material';
 
 interface MaterialEditorCanvasProps {
@@ -48,7 +49,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     const surfaceMetrics = useMemo(() => {
         const va = vertices[element.vertices[0]];
         const vb = vertices[element.vertices[1]];
-        if (!va || !vb) return { innerWidthMm: 1000, outerWidthMm: 1000, heightMm: 2800 };
+        if (!va || !vb) return { innerWidthMm: FALLBACK_WALL_WIDTH, outerWidthMm: FALLBACK_WALL_WIDTH, heightMm: DEFAULT_WALL_HEIGHT };
 
         const dx = vb.x - va.x;
         const dy = vb.y - va.y;
@@ -76,8 +77,8 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     }, [element.id, element.vertices, element.properties.height.length, vertices, allLines]);
 
     const material = side === 'inner' ? element.inner_properties.material : element.outer_properties.material;
-    const fillColor = material.color ? `#${material.color.replace('#', '')}` : '#b0b0b0';
-    const textureUrl = material.map || '';
+    const fillColor = material.color ? `#${material.color.replace('#', '')}` : FALLBACK_FILL_COLOR;
+    const textureUrl = material.mapUrl || '';
 
     // Resolve the texture URL for loading
     const resolvedTextureUrl = useMemo(

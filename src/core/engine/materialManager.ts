@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LineMaterial } from '../models/Line';
 import type { AreaMaterialConfig } from '../models/Area';
 import { getSmartTexture } from './TextureManager';
+import { DEFAULT_MATERIAL_COLOR, DEFAULT_ROUGHNESS, DEFAULT_METALNESS } from '../constants/materialConstants';
 
 /**
  * Material Manager
@@ -17,7 +18,7 @@ const materialCache = new Map<string, THREE.MeshStandardMaterial>();
  */
 export function getLineMaterial(mat: LineMaterial): THREE.MeshStandardMaterial {
     if (!mat) {
-        return new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8 });
+        return new THREE.MeshStandardMaterial({ color: DEFAULT_MATERIAL_COLOR, roughness: DEFAULT_ROUGHNESS });
     }
 
     const key = JSON.stringify(mat);
@@ -27,18 +28,18 @@ export function getLineMaterial(mat: LineMaterial): THREE.MeshStandardMaterial {
     if (DEBUG) console.log(`[MaterialManager] Cache miss — creating material:`, mat);
 
     // Sanitize hex colors (JSON imports sometimes omit the `#` like "ffffff")
-    let safeColor = mat.color || '#ffffff';
+    let safeColor = mat.color || DEFAULT_MATERIAL_COLOR;
     if (typeof safeColor === 'string' && /^[0-9A-Fa-f]{6}$/.test(safeColor)) safeColor = '#' + safeColor;
 
     // 1. Create base material
     const material = new THREE.MeshStandardMaterial({
         color: safeColor,
-        roughness: mat.roughness ?? 0.8,
-        metalness: mat.metalness ?? 0,
+        roughness: mat.roughness ?? DEFAULT_ROUGHNESS,
+        metalness: mat.metalness ?? DEFAULT_METALNESS,
     });
 
-    // 2. Handle maps (both lowercase 'map' and uppercase 'Map' from some legacy tools)
-    const textureUrl = mat.map || (mat as any).Map;
+    // 2. Handle maps — support both new 'mapUrl' and legacy 'map'/'Map' fields
+    const textureUrl = mat.mapUrl || (mat as any).map || (mat as any).Map;
     if (textureUrl) {
         // getSmartTexture returns a texture object IMMEDIATELY.
         // It handles internal async loading/IDB/CORS.
@@ -54,20 +55,20 @@ export function getLineMaterial(mat: LineMaterial): THREE.MeshStandardMaterial {
  */
 export function getAreaMaterial(mat: AreaMaterialConfig): THREE.MeshStandardMaterial {
     if (!mat) {
-        return new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8 });
+        return new THREE.MeshStandardMaterial({ color: DEFAULT_MATERIAL_COLOR, roughness: DEFAULT_ROUGHNESS });
     }
 
     const key = `area_${JSON.stringify(mat)}`;
     if (materialCache.has(key)) return materialCache.get(key)!;
 
     // Sanitize hex colors (JSON imports sometimes omit the `#` like "ffffff")
-    let safeColor = mat.color || '#ffffff';
+    let safeColor = mat.color || DEFAULT_MATERIAL_COLOR;
     if (typeof safeColor === 'string' && /^[0-9A-Fa-f]{6}$/.test(safeColor)) safeColor = '#' + safeColor;
 
     const material = new THREE.MeshStandardMaterial({
         color: safeColor,
-        roughness: mat.roughness ?? 0.8,
-        metalness: mat.metalness ?? 0,
+        roughness: mat.roughness ?? DEFAULT_ROUGHNESS,
+        metalness: mat.metalness ?? DEFAULT_METALNESS,
         opacity: mat.opacity ?? 1,
         transparent: (mat.opacity ?? 1) < 1,
     });

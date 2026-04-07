@@ -1,6 +1,6 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import type { Line } from '../../../core/models/Line';
-import { formatDimension, toDisplay } from '../../../core/utils/units';
+import { formatDimension, parseDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import type { Vertex } from '../../../core/models/Vertex';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
@@ -66,21 +66,45 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
         [element.properties.thickness.length, unit],
     );
 
-    const handleWidthChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-        const val = Number(e.target.value);
-        if (Number.isFinite(val) && val > 0) onRepeatXChange(val);
-    }, [onRepeatXChange]);
+    // Display repeatX/Y using same format as wall dimensions (e.g. 48' 0" for ft)
+    const repeatXLabel = useMemo(() => formatDimension(repeatX, unit), [repeatX, unit]);
+    const repeatYLabel = useMemo(() => formatDimension(repeatY, unit), [repeatY, unit]);
 
-    const handleDepthChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-        const val = Number(e.target.value);
-        if (Number.isFinite(val) && val > 0) onRepeatYChange(val);
-    }, [onRepeatYChange]);
+    // Local editing state — text inputs with formatted display
+    const [editingWidth, setEditingWidth] = useState(false);
+    const [editingDepth, setEditingDepth] = useState(false);
+    const [widthDraft, setWidthDraft] = useState('');
+    const [depthDraft, setDepthDraft] = useState('');
 
-    // Convert internal mm values to display unit for the inputs
-    const displayRepeatX = toDisplay(repeatX, unit);
-    const displayRepeatY = toDisplay(repeatY, unit);
+    const commitWidth = useCallback(() => {
+        setEditingWidth(false);
+        const mm = parseDimension(widthDraft, unit);
+        if (Number.isFinite(mm) && mm > 0) onRepeatXChange(mm);
+    }, [widthDraft, unit, onRepeatXChange]);
 
-    const unitLabel = unit === 'inch' ? 'in' : unit === 'ft' ? 'ft' : unit;
+    const commitDepth = useCallback(() => {
+        setEditingDepth(false);
+        const mm = parseDimension(depthDraft, unit);
+        if (Number.isFinite(mm) && mm > 0) onRepeatYChange(mm);
+    }, [depthDraft, unit, onRepeatYChange]);
+
+    const handleWidthFocus = useCallback(() => {
+        setEditingWidth(true);
+        setWidthDraft(repeatXLabel);
+    }, [repeatXLabel]);
+
+    const handleDepthFocus = useCallback(() => {
+        setEditingDepth(true);
+        setDepthDraft(repeatYLabel);
+    }, [repeatYLabel]);
+
+    const handleWidthKeyDown = useCallback((e: React.KeyboardEvent) => {
+        if (e.key === 'Enter') commitWidth();
+    }, [commitWidth]);
+
+    const handleDepthKeyDown = useCallback((e: React.KeyboardEvent) => {
+        if (e.key === 'Enter') commitDepth();
+    }, [commitDepth]);
 
     return (
         <div style={panelStyle}>
@@ -103,30 +127,32 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
                 <div style={{ fontSize: 13, fontWeight: 600, color: '#1f2937', marginBottom: 12 }}>Texture Repeat</div>
                 <div style={{ marginBottom: 12 }}>
                     <span style={{ ...labelStyle, display: 'block', marginBottom: 4 }}>Width</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <input
-                            type="number"
-                            value={parseFloat(displayRepeatX.toFixed(2))}
-                            onChange={handleWidthChange}
-                            min={0.01}
-                            step={unit === 'm' ? 0.01 : unit === 'cm' ? 0.1 : 1}
+                            type="text"
+                            value={editingWidth ? widthDraft : repeatXLabel}
+                            onChange={e => setWidthDraft(e.target.value)}
+                            onFocus={handleWidthFocus}
+                            onBlur={commitWidth}
+                            onKeyDown={handleWidthKeyDown}
                             style={inputStyle}
                         />
-                        <span style={unitLabelStyle}>{unitLabel}</span>
+                        <span style={unitLabelStyle}>{unit}</span>
                     </div>
                 </div>
                 <div>
                     <span style={{ ...labelStyle, display: 'block', marginBottom: 4 }}>Depth</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <input
-                            type="number"
-                            value={parseFloat(displayRepeatY.toFixed(2))}
-                            onChange={handleDepthChange}
-                            min={0.01}
-                            step={unit === 'm' ? 0.01 : unit === 'cm' ? 0.1 : 1}
+                            type="text"
+                            value={editingDepth ? depthDraft : repeatYLabel}
+                            onChange={e => setDepthDraft(e.target.value)}
+                            onFocus={handleDepthFocus}
+                            onBlur={commitDepth}
+                            onKeyDown={handleDepthKeyDown}
                             style={inputStyle}
                         />
-                        <span style={unitLabelStyle}>{unitLabel}</span>
+                        <span style={unitLabelStyle}>{unit}</span>
                     </div>
                 </div>
             </div>
