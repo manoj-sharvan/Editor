@@ -114,12 +114,12 @@ async function _loadKTX2Async(texture: THREE.Texture, url: string): Promise<void
         const ktxTex = await _ktx2Loader.loadAsync(fullUrl);
         // Copy KTX2 decoded data into our proxy texture so callers that already
         // hold the reference automatically get the image.
-        texture.image        = (ktxTex as any).image;
-        texture.mipmaps      = (ktxTex as any).mipmaps ?? [];
-        texture.format       = (ktxTex as any).format;
-        texture.type         = (ktxTex as any).type;
+        texture.image = (ktxTex as any).image;
+        texture.mipmaps = (ktxTex as any).mipmaps ?? [];
+        texture.format = (ktxTex as any).format;
+        texture.type = (ktxTex as any).type;
         (texture as any).isCompressed = (ktxTex as any).isCompressed ?? false;
-        texture.needsUpdate  = true;
+        texture.needsUpdate = true;
         ktxTex.dispose(); // let three.js GC the intermediate object
         if (DEBUG) console.log(`[TextureManager] KTX2 Texture Ready: ${url}`);
     } catch (e) {
@@ -181,7 +181,7 @@ function _applyErrorPixel(texture: THREE.Texture): void {
             texture.image = canvas;
             texture.needsUpdate = true;
         }
-    } catch (_) {}
+    } catch (_) { }
 }
 
 function maintainCacheLimit() {

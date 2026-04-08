@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import type { WireWall, WireEntityUpdate } from '../../protocol';
-import { applyBuffers, makeMaterial, sc } from '../common/Utils';
+import { applyBuffers, sc } from '../common/Utils';
+import { createMaterial, applyTexture } from '../common/MaterialUtils';
 import { buildWallGeometry } from './WallBuilder';
 import type { HoleManager } from '../holes/HoleManager';
 
-// ── Inline material factory (avoids importing materialManager which pulls idb-keyval) ──
-function _wallMat(color: string, roughness = 0.85): THREE.MeshStandardMaterial {
-    return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.0, side: THREE.DoubleSide, shadowSide: THREE.BackSide });
+// ── Inline material factory ──
+function _wallMat(cfg: any, doubleSide: boolean = false): THREE.MeshStandardMaterial {
+    return createMaterial(cfg || {}, doubleSide);
 }
 
 export class WallManager {
     private walls = new Map<string, THREE.Mesh>();
-    private wallMatsTransparent = [makeMaterial(true, 0.3), makeMaterial(true, 0.3), makeMaterial(true, 0.3)];
+    private wallMatsTransparent = [createMaterial({ opacity: 0.3 }), createMaterial({ opacity: 0.3 }), createMaterial({ opacity: 0.3 })];
     private wallTransparency = false;
     private sunLight: THREE.DirectionalLight | null = null;
 
@@ -38,10 +39,12 @@ export class WallManager {
                 mesh.material = this.wallMatsTransparent;
             } else {
                 const data = mesh.userData as WireWall;
-                const outerMat = _wallMat(data.outerMaterial?.color ?? '#dde0e3', data.outerMaterial?.roughness);
-                const innerMat = _wallMat(data.innerMaterial?.color ?? '#dde0e3', data.innerMaterial?.roughness);
-                const capMat = _wallMat('#eef0f2');
+                const outerMat = _wallMat(data.materialOuter); // Outer
+                const innerMat = _wallMat(data.materialInner); // Inner
+                const capMat = _wallMat({ color: '#f5f5f5' });
                 mesh.material = [outerMat, innerMat, capMat];
+                applyTexture(mesh, data.materialOuter ?? {}, 0).catch(() => { });
+                applyTexture(mesh, data.materialInner ?? {}, 1).catch(() => { });
             }
         });
     }
@@ -79,9 +82,9 @@ export class WallManager {
         const geo = new THREE.BufferGeometry();
         applyBuffers(geo, buildWallGeometry(data.footprint, data.height, data.holes));
 
-        const outerMat = _wallMat(data.outerMaterial?.color ?? '#dde0e3', data.outerMaterial?.roughness);
-        const innerMat = _wallMat(data.innerMaterial?.color ?? '#dde0e3', data.innerMaterial?.roughness);
-        const capMat = _wallMat('#eef0f2');
+        const outerMat = _wallMat(data.materialOuter);
+        const innerMat = _wallMat(data.materialInner);
+        const capMat = _wallMat({ color: '#f5f5f5' });
 
         const mats = this.wallTransparency ? this.wallMatsTransparent : [outerMat, innerMat, capMat];
         const mesh = new THREE.Mesh(geo, mats);
@@ -94,6 +97,11 @@ export class WallManager {
         this.scene.add(mesh);
         this.walls.set(data.id, mesh);
         if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
+
+        if (!this.wallTransparency) {
+            applyTexture(mesh, data.materialOuter ?? {}, 0).catch(() => { });
+            applyTexture(mesh, data.materialInner ?? {}, 1).catch(() => { });
+        }
 
         this.holeManager.loadHoleModels(data.id, data.footprint, data.holes ?? [], (id: string) => this.walls.has(id));
     }
@@ -115,13 +123,17 @@ export class WallManager {
 
         if (ch.visible !== undefined) mesh.visible = ch.visible;
 
-        if (ch.innerMaterial !== undefined || ch.outerMaterial !== undefined) {
-            const om = ch.outerMaterial ?? prev.outerMaterial;
-            const im = ch.innerMaterial ?? prev.innerMaterial;
-            const outerMat = _wallMat(om?.color ?? '#dde0e3', om?.roughness);
-            const innerMat = _wallMat(im?.color ?? '#dde0e3', im?.roughness);
-            const capMat = _wallMat('#eef0f2');
+        if (ch.materialInner !== undefined || ch.materialOuter !== undefined) {
+            const om = ch.materialOuter ?? prev.materialOuter;
+            const im = ch.materialInner ?? prev.materialInner;
+            const outerMat = _wallMat(om);
+            const innerMat = _wallMat(im);
+            const capMat = _wallMat({ color: '#f5f5f5' });
             mesh.material = this.wallTransparency ? this.wallMatsTransparent : [outerMat, innerMat, capMat];
+            if (!this.wallTransparency) {
+                applyTexture(mesh, om ?? {}, 0).catch(() => { });
+                applyTexture(mesh, im ?? {}, 1).catch(() => { });
+            }
         }
 
         Object.assign(mesh.userData, ch);

@@ -34,23 +34,10 @@
  */
 
 import * as THREE from 'three';
-import type { WireArea, WireEntityUpdate } from '../../protocol';
+import type { WireArea, WireEntityUpdate, WireMatConfig as MatCfg } from '../../protocol';
 import { sc } from '../common/Utils';
+import { applyTexture } from '../common/MaterialUtils';
 import { workerTextureCache } from '../common/WorkerTextureCache';
-
-// ── Material config (mirrors AreaMaterialConfig from Area.ts) ─────────────────
-
-interface MatCfg {
-    color?: string;
-    mapUrl?: string | null;
-    repeatX?: number;
-    repeatY?: number;
-    rotation?: number;
-    flipY?: boolean;
-    roughness?: number;
-    metalness?: number;
-    opacity?: number;
-}
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -230,18 +217,18 @@ function _buildSlabGeo(
 
 // ── Async texture application ─────────────────────────────────────────────────
 
-async function _applyTexture(mesh: THREE.Mesh, cfg: MatCfg, isCeil: boolean): Promise<void> {
+async function _applyTexture(mesh: THREE.Mesh | null, cfg: MatCfg, isCeil: boolean): Promise<void> {
+    if (!mesh) return;
     const url = cfg?.mapUrl ?? null;
 
     // Floors with no mapUrl get the default stone-paving pattern
     if (!url && !isCeil) {
         const mats = mesh.material as THREE.MeshStandardMaterial[];
         if (!Array.isArray(mats)) return;
-        // In UI, cfg.repeat is the physical tile SIZE in meters.
-        // For Three.js, repeat is repetitions per UV unit (which is 1 meter).
-        // So we strictly invert it: 1 / size
-        const rx = 1 / (cfg?.repeatX || 1);
-        const ry = 1 / (cfg?.repeatY || 1);
+        
+        // Convert mm scale to tiling frequency (repetitions per metre)
+        const rx = 1000 / (cfg?.repeatX || 1000);
+        const ry = 1000 / (cfg?.repeatY || 1000);
         const rotDeg = cfg?.rotation ?? 0;
         const rotRad = (rotDeg * Math.PI) / 180;
 
@@ -254,35 +241,7 @@ async function _applyTexture(mesh: THREE.Mesh, cfg: MatCfg, isCeil: boolean): Pr
         return;
     }
 
-    if (!url) return;   // ceiling with no mapUrl: keep solid color
-
-    try {
-        // Apply tile size inversion to custom maps too to match physical grid
-        const rx = 1 / (cfg?.repeatX || 1);
-        const ry = 1 / (cfg?.repeatY || 1);
-        const rotDeg = cfg?.rotation ?? 0;
-        const rotRad = (rotDeg * Math.PI) / 180;
-        const flipY = cfg?.flipY ?? false;
-
-        const tex = await workerTextureCache.load(url, {
-            repeatX: rx,
-            repeatY: ry,
-            rotation: rotRad,
-            flipY,
-        });
-
-        // Mesh may have been removed from the scene while we awaited
-        if (!mesh.parent) return;
-
-        const mats = mesh.material as THREE.MeshStandardMaterial[];
-        if (!Array.isArray(mats)) return;
-
-        mats[0].map = tex;
-        mats[0].color.set(0xffffff);   // let the texture provide full color
-        mats[0].needsUpdate = true;
-    } catch (err) {
-        console.warn('[AreaManager] Texture load failed:', err);
-    }
+    await applyTexture(mesh, cfg, 0);
 }
 
 // ── AreaManager ───────────────────────────────────────────────────────────────

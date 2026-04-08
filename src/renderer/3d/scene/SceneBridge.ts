@@ -115,8 +115,8 @@ function wallToWire(
         holes: wireHoles,
         visible: wall.visible !== false && wall.properties?.visible !== false,
         transparent,
-        innerMaterial: wall.inner_properties?.material,
-        outerMaterial: wall.outer_properties?.material,
+        materialInner: wall.inner_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
+        materialOuter: wall.outer_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
     };
 }
 
