@@ -42,7 +42,11 @@ export interface WireMatConfig {
     metalness?: number;
     opacity?: number;
     transparent?: boolean;
-    textureUrl?: string;
+    mapUrl?: string | null;
+    repeatX?: number; // mm
+    repeatY?: number; // mm
+    rotation?: number; // degrees
+    flipY?: boolean;
 }
 
 /** Hole data for wall openings */
@@ -72,8 +76,6 @@ export interface WireWall {
     materialInner?: WireMatConfig;
     visible: boolean;
     transparent?: boolean;
-    innerMaterial?: any;
-    outerMaterial?: any;
 }
 
 /** Item (furniture / fixture) entity */

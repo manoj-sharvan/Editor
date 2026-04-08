@@ -67,9 +67,9 @@ export function buildWallGeometry(points: number[], height: number, holes: WireH
         faces: { outer: boolean; inner: boolean; top: boolean },
         c: { o0x: number; o0z: number; o1x: number; o1z: number; i0x: number; i0z: number; i1x: number; i1z: number },
     ) => {
-        const uv1 = yMin / H, uv2 = yMax / H;
-        if (faces.outer) addQuad(c.o0x, yMin, c.o0z, c.o1x, yMin, c.o1z, c.o1x, yMax, c.o1z, c.o0x, yMax, c.o0z, 0, r1, uv1, r2, uv1, r2, uv2, r1, uv2);
-        if (faces.inner) addQuad(c.i1x, yMin, c.i1z, c.i0x, yMin, c.i0z, c.i0x, yMax, c.i0z, c.i1x, yMax, c.i1z, 1, r2, uv1, r1, uv1, r1, uv2, r2, uv2);
+        const uv1 = yMin, uv2 = yMax; // World-space UVs (1.0 = 1 metre)
+        if (faces.outer) addQuad(c.o0x, yMin, c.o0z, c.o1x, yMin, c.o1z, c.o1x, yMax, c.o1z, c.o0x, yMax, c.o0z, 0, r1, uv2, r2, uv2, r2, uv1, r1, uv1);
+        if (faces.inner) addQuad(c.i1x, yMin, c.i1z, c.i0x, yMin, c.i0z, c.i0x, yMax, c.i0z, c.i1x, yMax, c.i1z, 1, r2, uv2, r1, uv2, r1, uv1, r2, uv1);
         if (faces.top) addQuad(c.o0x, yMax, c.o0z, c.o1x, yMax, c.o1z, c.i1x, yMax, c.i1z, c.i0x, yMax, c.i0z, 2, r1, 0, r2, 0, r2, 1, r1, 1);
     };
 
@@ -77,7 +77,7 @@ export function buildWallGeometry(points: number[], height: number, holes: WireH
     for (let i = 0; i < segCount; i++) {
         const u1 = splits[i], u2 = splits[i + 1];
         if (u2 - u1 < EPS) continue;
-        const r1 = u1 / cLen, r2 = u2 / cLen;
+        const r1 = u1, r2 = u2; // World-space U coordination (meters)
         const uMid = (u1 + u2) / 2;
         const pr1 = getProfile(u1), pr2 = getProfile(u2);
         const c = { o0x: pr1.ox, o0z: pr1.oz, o1x: pr2.ox, o1z: pr2.oz, i0x: pr1.ix, i0z: pr1.iz, i1x: pr2.ix, i1z: pr2.iz };

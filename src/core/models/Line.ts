@@ -14,6 +14,9 @@ export interface LineMaterial {
     metalness?: number;
     repeatX?: number;
     repeatY?: number;
+    opacity?: number;
+    rotation?: number;
+    flipY?: boolean;
 }
 
 export interface LineProperties extends Record<string, any> {
@@ -31,10 +34,10 @@ export interface Line extends BaseElement {
     vertices: string[]; // always 2 vertex ids: [start, end]
     holes: string[];    // hole ids
     properties: LineProperties;
-    inner_properties: {
+    inner_properties?: {
         material: LineMaterial; // corresponds to right side
     };
-    outer_properties: {
+    outer_properties?: {
         material: LineMaterial; // corresponds to left side
     };
 }

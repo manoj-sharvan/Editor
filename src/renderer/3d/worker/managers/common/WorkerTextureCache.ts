@@ -15,29 +15,13 @@
 
 import * as THREE from 'three';
 import { workerAssetCache } from './WorkerAssetCache';
+import { getFullImageUrl } from '../../../../../core/utils/imageUtils';
 
 const DEBUG = import.meta.env.DEV;
 
 // ── URL resolver (mirrors WorkerAssetCache) ───────────────────────────────────
 
-function resolveTextureUrl(source: string): string {
-    if (!source) return source;
-    if (source.startsWith('blob:') || source.startsWith('data:') || source.startsWith('http')) {
-        return source;
-    }
-    const basePath = (import.meta.env.VITE_BLOB_BASE_URL as string | undefined)
-        ?? 'https://zrealtystoragedev.blob.core.windows.net/';
-    const apiKeyRaw = (import.meta.env.VITE_BLOB_KEY as string | undefined) ?? '';
-    const apiKey = apiKeyRaw.startsWith('?') ? apiKeyRaw.substring(1) : apiKeyRaw;
-    const base = basePath.endsWith('/') ? basePath : `${basePath}/`;
-    const relUrl = source.startsWith('/') ? source.substring(1) : source;
-    let urlStr = `${base}${relUrl}`;
-    if (apiKey) {
-        const sep = urlStr.includes('?') ? '&' : '?';
-        urlStr = `${urlStr}${sep}${apiKey}`;
-    }
-    return urlStr;
-}
+
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -76,7 +60,7 @@ class WorkerTextureCache {
     }
 
     private async _fetchTex(url: string, opts: TextureLoadOpts, key: string): Promise<THREE.Texture> {
-        const resolved = resolveTextureUrl(url);
+        const resolved = getFullImageUrl(url);
         if (DEBUG) console.log('[WorkerTextureCache] Fetching texture:', resolved);
 
         let tex: THREE.Texture;

@@ -3,10 +3,11 @@ import type { Line, LineMaterial } from '../../../core/models/Line';
 import type { Area, CustomShape } from '../../../core/models/Area';
 import type { Vertex } from '../../../core/models/Vertex';
 import type { EditorMode } from '../shared/editorTypes';
-import type { DrawPoint } from './useFloorDrawingMode';
+import type { DrawPoint, SplitLine } from './useFloorDrawingMode';
 import { formatDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
+import { isPointInPolygon } from '../../../core/geometry/polygonUtils';
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import {
     FALLBACK_WALL_WIDTH, DEFAULT_WALL_HEIGHT, FALLBACK_FILL_COLOR,
@@ -44,6 +45,22 @@ interface MaterialEditorCanvasProps {
     onCanvasDrop?: (worldPt: { x: number; y: number }, e: React.DragEvent) => void;
     // Inner polygon (inset from wall centerlines by half wall thickness)
     innerFloorPolygon?: { x: number; y: number }[];
+    // Split line interaction
+    splitLines?: SplitLine[];
+    selectedSplitLineId?: string | null;
+    onSplitLineDragStart?: (lineId: string) => void;
+    onSplitLineDrag?: (lineId: string, delta: { x: number; y: number }) => void;
+    onSplitLineDragEnd?: () => void;
+    // Shape move (drag)
+    onShapeDragStart?: (shapeId: string) => void;
+    onShapeDrag?: (shapeId: string, delta: { x: number; y: number }) => void;
+    onShapeDragEnd?: () => void;
+    // Edge drag (resize)
+    hoveredEdge?: { shapeId: string; edgeIndex: number } | null;
+    onEdgeHover?: (edge: { shapeId: string; edgeIndex: number } | null) => void;
+    onEdgeDragStart?: (shapeId: string, edgeIndex: number, isVertical: boolean, clientX: number, clientY: number) => void;
+    onEdgeDragMove?: (clientX: number, clientY: number, worldScale: number) => void;
+    onEdgeDragEnd?: () => void;
 }
 
 /**
@@ -72,6 +89,19 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     onRightClick,
     onCanvasDrop,
     innerFloorPolygon,
+    splitLines = [],
+    selectedSplitLineId = null,
+    onSplitLineDragStart,
+    onSplitLineDrag,
+    onSplitLineDragEnd,
+    onShapeDragStart,
+    onShapeDrag,
+    onShapeDragEnd,
+    hoveredEdge = null,
+    onEdgeHover,
+    onEdgeDragStart,
+    onEdgeDragMove,
+    onEdgeDragEnd,
 }) => {
     const isFloor = editorMode === 'floor' || editorMode === 'ceiling';
     const containerRef = useRef<HTMLDivElement>(null);
@@ -84,6 +114,13 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
 
     // Floor transform cache: used to convert canvas coords → world coords
     const floorTransformRef = useRef({ polyCX: 0, polyCY: 0, scale: 1, cx: 0, cy: 0 });
+
+    // Split-line drag: tracks lineId + client-space drag origin
+    const splitLineDragRef = useRef<{ lineId: string; startClientX: number; startClientY: number } | null>(null);
+    // Shape drag: tracks shapeId + client-space drag origin
+    const shapeDragRef = useRef<{ shapeId: string; startClientX: number; startClientY: number } | null>(null);
+    // Edge drag ref (set to non-null during an active edge resize)
+    const edgeDragActiveRef = useRef(false);
 
     // Hidden <img> element for texture loading
     const hiddenImgRef = useRef<HTMLImageElement>(null);
@@ -285,6 +322,44 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 ctx.stroke();
                 ctx.setLineDash([]);
                 ctx.restore();
+
+                // Per-edge highlights for the selected shape (resize handles)
+                if (shape.id === selectedShapeId && !isDrawingMode) {
+                    for (let ei = 0; ei < cPts.length; ei++) {
+                        const enext = (ei + 1) % cPts.length;
+                        const ep1 = cPts[ei], ep2 = cPts[enext];
+                        const isHovered = hoveredEdge?.shapeId === shape.id && hoveredEdge.edgeIndex === ei;
+                        ctx.save();
+                        ctx.beginPath();
+                        ctx.moveTo(ep1.x, ep1.y);
+                        ctx.lineTo(ep2.x, ep2.y);
+                        ctx.strokeStyle = isHovered ? ACCENT_TEAL : 'transparent';
+                        ctx.lineWidth = isHovered ? Math.max(4, 5 / zoom) : 0;
+                        ctx.lineCap = 'round';
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+                }
+            }
+
+            // Selected split-line overlay (teal highlight + glow)
+            if (!isDrawingMode && selectedSplitLineId && splitLines.length > 0) {
+                const selLine = splitLines.find(l => l.id === selectedSplitLineId);
+                if (selLine) {
+                    const cp1 = toCanvas(selLine.p1);
+                    const cp2 = toCanvas(selLine.p2);
+                    ctx.save();
+                    ctx.strokeStyle = ACCENT_TEAL;
+                    ctx.lineWidth = Math.max(3, 4 / zoom);
+                    ctx.lineCap = 'round';
+                    ctx.shadowColor = 'rgba(41,176,161,0.55)';
+                    ctx.shadowBlur = 8;
+                    ctx.beginPath();
+                    ctx.moveTo(cp1.x, cp1.y);
+                    ctx.lineTo(cp2.x, cp2.y);
+                    ctx.stroke();
+                    ctx.restore();
+                }
             }
 
             // Hovered edge highlight (teal) during drawing mode — matches existing project
@@ -358,7 +433,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         } else if (!isFloor && element) {
             drawWallRect(ctx, w, h, zoom, panX, panY, faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, resolvedTextureUrl, hiddenImgRef.current, currentMaterial, side, unit);
         }
-    }, [isFloor, floorPolygon, element, faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, unit, currentMaterial, side, resolvedTextureUrl, textureLoaded, isDrawingMode, drawPoints, currentMousePos, customShapes, selectedShapeId, innerFloorPolygon]);
+    }, [isFloor, floorPolygon, element, faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, unit, currentMaterial, side, resolvedTextureUrl, textureLoaded, isDrawingMode, drawPoints, currentMousePos, customShapes, selectedShapeId, innerFloorPolygon, splitLines, selectedSplitLineId, hoveredEdge]);
 
     drawRef.current = draw;
 
@@ -387,14 +462,95 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
 
     const handlePointerDown = useCallback((e: React.PointerEvent) => {
         if (e.button !== 0) return;
-        // In drawing, measuring, or floor mode with shapes, clicks are handled by handleCanvasClick
-        if ((isDrawingMode) && isFloor) return;
-        // In floor mode, allow click-to-select shapes (don't start panning on single click)
-        if (isFloor && onCanvasClick) return;
+        // In drawing mode, let clicks fall through to handleCanvasClick
+        if (isDrawingMode && isFloor) return;
+
+        if (isFloor) {
+            // Priority 0: check if the pointer lands on an edge of the *selected* shape
+            if (selectedShapeId && canvasRef.current && onEdgeDragStart) {
+                const selShape = customShapes.find(s => s.id === selectedShapeId);
+                if (selShape && selShape.points.length >= 3) {
+                    const rect0 = canvasRef.current.getBoundingClientRect();
+                    const { polyCX: pc0, polyCY: pcy0, scale: sc0, cx: cx0, cy: cy0 } = floorTransformRef.current;
+                    if (sc0 > 0) {
+                        const wx0 = (e.clientX - rect0.left - cx0) / sc0 + pc0;
+                        const wy0 = (e.clientY - rect0.top  - cy0) / sc0 + pcy0;
+                        const edgeHit = 8 / sc0;
+                        for (let ei = 0; ei < selShape.points.length; ei++) {
+                            const a = selShape.points[ei];
+                            const b = selShape.points[(ei + 1) % selShape.points.length];
+                            const edx = b.x - a.x, edy = b.y - a.y;
+                            const lenSq = edx * edx + edy * edy;
+                            const t = lenSq > 0
+                                ? Math.max(0, Math.min(1, ((wx0 - a.x) * edx + (wy0 - a.y) * edy) / lenSq))
+                                : 0;
+                            const d = Math.hypot(wx0 - a.x - t * edx, wy0 - a.y - t * edy);
+                            if (d <= edgeHit) {
+                                const isVertical = Math.abs(edy) > Math.abs(edx);
+                                edgeDragActiveRef.current = true;
+                                onEdgeDragStart(selShape.id, ei, isVertical, e.clientX, e.clientY);
+                                (e.target as HTMLElement).setPointerCapture(e.pointerId);
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            // Priority 1: check if the pointer lands near a split line — start a drag session if so
+            if (splitLines.length > 0 && canvasRef.current) {
+                const rect = canvasRef.current.getBoundingClientRect();
+                const { polyCX, polyCY, scale, cx, cy } = floorTransformRef.current;
+                if (scale > 0) {
+                    const wx = (e.clientX - rect.left - cx) / scale + polyCX;
+                    const wy = (e.clientY - rect.top  - cy) / scale + polyCY;
+                    const hitThreshold = 8 / scale;
+                    for (const line of splitLines) {
+                        const dx = line.p2.x - line.p1.x, dy = line.p2.y - line.p1.y;
+                        const lenSq = dx * dx + dy * dy;
+                        const t = lenSq > 0
+                            ? Math.max(0, Math.min(1, ((wx - line.p1.x) * dx + (wy - line.p1.y) * dy) / lenSq))
+                            : 0;
+                        const d = Math.hypot(wx - line.p1.x - t * dx, wy - line.p1.y - t * dy);
+                        if (d <= hitThreshold) {
+                            splitLineDragRef.current = {
+                                lineId: line.id,
+                                startClientX: e.clientX,
+                                startClientY: e.clientY,
+                            };
+                            onSplitLineDragStart?.(line.id);
+                            (e.target as HTMLElement).setPointerCapture(e.pointerId);
+                            return;
+                        }
+                    }
+                }
+            }
+            // No split line hit — check for a draggable shape (non-base-split)
+            if (canvasRef.current) {
+                const rect2 = canvasRef.current.getBoundingClientRect();
+                const { polyCX: pCX2, polyCY: pCY2, scale: sc2, cx: ccx2, cy: ccy2 } = floorTransformRef.current;
+                if (sc2 > 0) {
+                    const wx2 = (e.clientX - rect2.left - ccx2) / sc2 + pCX2;
+                    const wy2 = (e.clientY - rect2.top  - ccy2) / sc2 + pCY2;
+                    for (let i = customShapes.length - 1; i >= 0; i--) {
+                        const sh = customShapes[i];
+                        if (sh.isBaseFloorSplit) continue;
+                        if (isPointInPolygon({ x: wx2, y: wy2 }, sh.points)) {
+                            shapeDragRef.current = { shapeId: sh.id, startClientX: e.clientX, startClientY: e.clientY };
+                            onShapeDragStart?.(sh.id);
+                            (e.target as HTMLElement).setPointerCapture(e.pointerId);
+                            return;
+                        }
+                    }
+                }
+            }
+            // No hit — let onClick handle selection/deselection
+            return;
+        }
+
         isPanning.current = true;
         panStart.current = { x: e.clientX, y: e.clientY, px: stateRef.current.panX, py: stateRef.current.panY };
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    }, [isDrawingMode, isFloor, onCanvasClick]);
+    }, [isDrawingMode, isFloor, onCanvasClick, splitLines, onSplitLineDragStart, customShapes, onShapeDragStart, selectedShapeId, onEdgeDragStart]);
 
     const handlePointerMove = useCallback((e: React.PointerEvent) => {
         // In drawing mode, report world position for snap preview
@@ -410,13 +566,126 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             }
             return;
         }
+
+        // Edge drag: forward incremental client coords to the hook
+        if (edgeDragActiveRef.current) {
+            const { scale } = floorTransformRef.current;
+            if (scale > 0) {
+                onEdgeDragMove?.(e.clientX, e.clientY, scale);
+            }
+            return;
+        }
+
+        // Split-line drag: send cumulative world-space delta to the hook
+        if (splitLineDragRef.current) {
+            const { scale } = floorTransformRef.current;
+            if (scale > 0) {
+                onSplitLineDrag?.(splitLineDragRef.current.lineId, {
+                    x: (e.clientX - splitLineDragRef.current.startClientX) / scale,
+                    y: (e.clientY - splitLineDragRef.current.startClientY) / scale,
+                });
+            }
+            return;
+        }
+
+        // Shape drag: send cumulative world-space delta to the hook
+        if (shapeDragRef.current) {
+            const { scale } = floorTransformRef.current;
+            if (scale > 0) {
+                onShapeDrag?.(shapeDragRef.current.shapeId, {
+                    x: (e.clientX - shapeDragRef.current.startClientX) / scale,
+                    y: (e.clientY - shapeDragRef.current.startClientY) / scale,
+                });
+            }
+            return;
+        }
+
+        // Hover cursor: edge resize > col-resize (split line) > move (shape) > default
+        if (isFloor && !isDrawingMode && canvasRef.current) {
+            const rect = canvasRef.current.getBoundingClientRect();
+            const { polyCX, polyCY, scale, cx, cy } = floorTransformRef.current;
+            if (scale > 0) {
+                const wx = (e.clientX - rect.left - cx) / scale + polyCX;
+                const wy = (e.clientY - rect.top  - cy) / scale + polyCY;
+
+                // Edge hover for selected shape
+                if (selectedShapeId) {
+                    const selSh = customShapes.find(s => s.id === selectedShapeId);
+                    if (selSh && selSh.points.length >= 3) {
+                        const edgeHit = 8 / scale;
+                        for (let ei = 0; ei < selSh.points.length; ei++) {
+                            const a = selSh.points[ei];
+                            const b = selSh.points[(ei + 1) % selSh.points.length];
+                            const edx = b.x - a.x, edy = b.y - a.y;
+                            const lenSq = edx * edx + edy * edy;
+                            const t = lenSq > 0
+                                ? Math.max(0, Math.min(1, ((wx - a.x) * edx + (wy - a.y) * edy) / lenSq))
+                                : 0;
+                            if (Math.hypot(wx - a.x - t * edx, wy - a.y - t * edy) <= edgeHit) {
+                                const isVert = Math.abs(edy) > Math.abs(edx);
+                                canvasRef.current!.style.cursor = isVert ? 'ew-resize' : 'ns-resize';
+                                onEdgeHover?.({ shapeId: selSh.id, edgeIndex: ei });
+                                return;
+                            }
+                        }
+                        onEdgeHover?.(null);
+                    }
+                }
+
+                // Split-line proximity
+                if (splitLines.length > 0) {
+                    const threshold = 8 / scale;
+                    for (const line of splitLines) {
+                        const dx = line.p2.x - line.p1.x, dy = line.p2.y - line.p1.y;
+                        const lenSq = dx * dx + dy * dy;
+                        const t = lenSq > 0
+                            ? Math.max(0, Math.min(1, ((wx - line.p1.x) * dx + (wy - line.p1.y) * dy) / lenSq))
+                            : 0;
+                        if (Math.hypot(wx - line.p1.x - t * dx, wy - line.p1.y - t * dy) <= threshold) {
+                            canvasRef.current.style.cursor = 'col-resize';
+                            return;
+                        }
+                    }
+                }
+
+                // Draggable shape hover
+                for (let i = customShapes.length - 1; i >= 0; i--) {
+                    const sh = customShapes[i];
+                    if (sh.isBaseFloorSplit) continue;
+                    if (isPointInPolygon({ x: wx, y: wy }, sh.points)) {
+                        canvasRef.current.style.cursor = 'move';
+                        return;
+                    }
+                }
+
+                canvasRef.current.style.cursor = '';
+            }
+        }
+
         if (!isPanning.current) return;
         stateRef.current.panX = panStart.current.px + (e.clientX - panStart.current.x);
         stateRef.current.panY = panStart.current.py + (e.clientY - panStart.current.y);
         scheduleDraw();
-    }, [scheduleDraw, isDrawingMode, isFloor, onCanvasMouseMove]);
+    }, [scheduleDraw, isDrawingMode, isFloor, onCanvasMouseMove, splitLines, onSplitLineDrag, customShapes, onShapeDrag, selectedShapeId, onEdgeHover, onEdgeDragMove]);
 
-    const handlePointerUp = useCallback(() => { isPanning.current = false; }, []);
+    const handlePointerUp = useCallback(() => {
+        if (edgeDragActiveRef.current) {
+            edgeDragActiveRef.current = false;
+            onEdgeDragEnd?.();
+            return;
+        }
+        if (splitLineDragRef.current) {
+            onSplitLineDragEnd?.();
+            splitLineDragRef.current = null;
+            return;
+        }
+        if (shapeDragRef.current) {
+            onShapeDragEnd?.();
+            shapeDragRef.current = null;
+            return;
+        }
+        isPanning.current = false;
+    }, [onSplitLineDragEnd, onShapeDragEnd, onEdgeDragEnd]);
 
     const handleContextMenu = useCallback((e: React.MouseEvent) => {
         e.preventDefault();

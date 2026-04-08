@@ -5,6 +5,7 @@ import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import RBush from 'rbush';
 import type { InitPayload, PatchFloorPayload, PatchUIPayload, DomEventPayload, WorkerMessage } from './types.ts';
 import type { Line } from '../../../core/models/Scene';
+import type { CustomShape } from '../../../core/models/Area';
 import { drawGrid } from '../layers/GridLayer';
 import { drawWall2D, makeDimensionLabel, updateDimensionLabel } from '../components/Wall2D';
 import { drawArea2D, makeAreaLabel, updateAreaLabel } from '../components/Area2D';
@@ -35,7 +36,7 @@ import {
 // Graphics pool entry types
 // ─────────────────────────────────────────────────────────────────────────────
 interface WallPoolEntry { gfx: Graphics; label: Container | null }
-interface AreaPoolEntry { gfx: Graphics; label: Container | null; texContainer?: Container | null; __texUrl?: string | null }
+interface AreaPoolEntry { gfx: Graphics; label: Container | null; texContainer?: Container | null; __texUrl?: string | null; customShapesContainer?: Container | null; __customShapesHash?: string | null }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WorkerSpatialIndex
@@ -4990,7 +4991,7 @@ class EditorWorker {
         if (!entry) {
             const gfx = new Graphics();
             this.areasC.addChild(gfx);
-            entry = { gfx, label: null, texContainer: null, __texUrl: null };
+            entry = { gfx, label: null, texContainer: null, __texUrl: null, customShapesContainer: null, __customShapesHash: null };
             this.areaPool.set(id, entry);
         }
         entry.gfx.clear();
@@ -4998,6 +4999,7 @@ class EditorWorker {
             area, vertices: this.activeLayer.vertices,
             lines: this.activeLayer.lines,
             isSelected: this.ui.selectedId === id, zoom: this.ui.zoom,
+            editor2DMode: this.ui.editor2DMode,
         });
 
         // ── Presentation mode: load floor material texture ──────────────
@@ -5092,6 +5094,7 @@ class EditorWorker {
                         lines: this.activeLayer.lines,
                         isSelected: this.ui.selectedId === id,
                         zoom: this.ui.zoom,
+                        editor2DMode: this.ui.editor2DMode,
                         textureApplied: true,
                     });
 
@@ -5106,6 +5109,64 @@ class EditorWorker {
                 entry.texContainer.destroy({ children: true });
                 entry.texContainer = null;
                 entry.__texUrl = null;
+            }
+        }
+
+        // ── Presentation mode: render custom shapes on floor ──────────────
+        if (isPresentationMode && isFloorVisible && area.floor_properties?.customShapes && area.floor_properties.customShapes.length > 0) {
+            // Generate a hash of custom shapes to detect changes
+            const shapesHash = area.floor_properties.customShapes.map((s: CustomShape) => `${s.id}:${s.points.length}:${s.material?.color}`).join('|');
+            
+            if (entry.__customShapesHash !== shapesHash) {
+                // Clean up previous custom shapes container
+                if (entry.customShapesContainer) {
+                    entry.customShapesContainer.destroy({ children: true });
+                    entry.customShapesContainer = null;
+                }
+                entry.__customShapesHash = shapesHash;
+
+                // Render each custom shape
+                const customShapesC = new Container();
+                for (const shape of area.floor_properties.customShapes) {
+                    const shapeGfx = new Graphics();
+                    
+                    // Draw the shape polygon
+                    if (shape.points.length >= 3) {
+                        shapeGfx.moveTo(shape.points[0].x, shape.points[0].y);
+                        for (let i = 1; i < shape.points.length; i++) {
+                            shapeGfx.lineTo(shape.points[i].x, shape.points[i].y);
+                        }
+                        shapeGfx.closePath();
+
+                        // Apply color fill
+                        const shapeColor = shape.material?.color ? parseInt(shape.material.color.replace('#', ''), 16) : 0x1a2a4a;
+                        shapeGfx.fill({ color: shapeColor, alpha: 0.65 });
+                        
+                        // Draw border
+                        shapeGfx.stroke({ color: 0x00d4ff, width: 0.5 });
+                    }
+
+                    customShapesC.addChild(shapeGfx);
+                }
+
+                // Insert custom shapes container just after texture (or base area if no texture)
+                if (entry.texContainer) {
+                    const texIndex = this.areasC.getChildIndex(entry.texContainer);
+                    this.areasC.addChildAt(customShapesC, texIndex + 1);
+                } else {
+                    const gfxIndex = this.areasC.getChildIndex(entry.gfx);
+                    this.areasC.addChildAt(customShapesC, gfxIndex + 1);
+                }
+                
+                entry.customShapesContainer = customShapesC;
+                this.scheduleRender(true);
+            }
+        } else {
+            // Not in presentation mode or no custom shapes — clean up
+            if (entry.customShapesContainer) {
+                entry.customShapesContainer.destroy({ children: true });
+                entry.customShapesContainer = null;
+                entry.__customShapesHash = null;
             }
         }
 
@@ -5128,6 +5189,7 @@ class EditorWorker {
         entry.gfx.destroy();
         entry.label?.destroy();
         if (entry.texContainer) entry.texContainer.destroy({ children: true });
+        if (entry.customShapesContainer) entry.customShapesContainer.destroy({ children: true });
         this.areaPool.delete(id);
         // Also clean up ceiling overlay for this area
         this.destroyCeilingOverlayArea(id);
