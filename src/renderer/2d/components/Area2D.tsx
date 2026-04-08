@@ -9,6 +9,7 @@ interface Area2DParams {
     lines: Record<string, Line>;
     isSelected: boolean;
     zoom: number;
+    editor2DMode?: 'draw' | 'presentation';
     textureApplied?: boolean;
 }
 
@@ -22,7 +23,7 @@ interface Area2DParams {
  * and acute angles.
  */
 export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
-    const { area, vertices, isSelected, zoom, textureApplied } = params;
+    const { area, vertices, isSelected, zoom, editor2DMode, textureApplied } = params;
 
     const pts = area.vertices
         .map((vid) => vertices[vid])
@@ -35,7 +36,9 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
 
     gfx.clear();
 
-    const baseColorStr = area.properties?.areaColor || area.floor_properties?.material?.color || '#1a2a4a';
+    const baseColorStr = editor2DMode === 'presentation'
+        ? (area.floor_properties?.material?.color || area.properties?.areaColor || '#1a2a4a')
+        : (area.properties?.areaColor || area.floor_properties?.material?.color || '#1a2a4a');
     const fillColor = parseInt(baseColorStr.replace('#', ''), 16);
     const strokeColor = isSelected ? 0x00d4ff : 0x2a4a6a;
     const sw = (isSelected ? 3 : 1) / zoom;

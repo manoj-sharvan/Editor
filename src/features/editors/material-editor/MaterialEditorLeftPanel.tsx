@@ -15,6 +15,8 @@ interface MaterialEditorLeftPanelProps {
     side?: WallSide;
     onSideChange?: (side: WallSide) => void;
     editorMode?: EditorMode;
+    activeTab?: TextureTab;
+    onTabChange?: (tab: TextureTab) => void;
 }
 
 export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = React.memo(({
@@ -25,8 +27,10 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
     onClose,
     side,
     onSideChange,
+    activeTab,
+    onTabChange,
 }) => {
-    const [activeTab, setActiveTab] = useState<TextureTab>('textures');
+    const [localActiveTab, setLocalActiveTab] = useState<TextureTab>('textures');
     const [selectedTextureId, setSelectedTextureId] = useState<number | null>(null);
     const fetchLibrary = useTextureStore(s => s.fetchLibraryByCategory);
     const storeCategoryId = useTextureStore(s => s.selectedCategoryId);
@@ -42,6 +46,15 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
         setSelectedTextureId(tex.textureLibrary_Id);
         onTextureSelect(tex);
     }, [onTextureSelect]);
+
+    const resolvedTab = activeTab ?? localActiveTab;
+    const handleTabChange = useCallback((tab: TextureTab) => {
+        if (onTabChange) {
+            onTabChange(tab);
+            return;
+        }
+        setLocalActiveTab(tab);
+    }, [onTabChange]);
 
     return (
         <div style={panelStyle}>
@@ -70,14 +83,14 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
             {/* Textures / Color Tabs */}
             <div style={{ borderBottom: '1px solid #E5E7EB' }}>
                 <div style={tabRowStyle}>
-                    <TabBtn active={activeTab === 'textures'} label="Textures" onClick={() => setActiveTab('textures')} />
-                    <TabBtn active={activeTab === 'color'} label="Color" onClick={() => setActiveTab('color')} />
+                    <TabBtn active={resolvedTab === 'textures'} label="Textures" onClick={() => handleTabChange('textures')} />
+                    <TabBtn active={resolvedTab === 'color'} label="Color" onClick={() => handleTabChange('color')} />
                 </div>
             </div>
 
             {/* Scrollable content area */}
             <div style={scrollAreaStyle}>
-                {activeTab === 'textures' ? (
+                {resolvedTab === 'textures' ? (
                     <div style={{ padding: '12px 16px' }}>
                         <TextureCategorySelector
                             selectedCategoryId={selectedCategoryId}
