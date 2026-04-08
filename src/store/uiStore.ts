@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { type Unit } from '../core/utils/units';
 import type { AssetLightMetaWire as AssetLightMeta, CameraType } from '../renderer/3d/worker/protocol';
+export type { AssetLightMeta, CameraType };
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/zoomScale';
 
 export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
@@ -62,6 +63,7 @@ interface UIStore {
     hideCeilingFromAbove: boolean;
     showFloorList: boolean;
     rightPanelOpen: boolean;
+    leftPanelOpen: boolean;
     previewExpanded: boolean;
     previewHeight: number;
     previewWidth: number;
@@ -205,6 +207,7 @@ interface UIStore {
     toggleCeilingHideFromAbove: () => void;
     toggleFloorList: () => void;
     toggleRightPanel: () => void;
+    toggleLeftPanel: () => void;
     togglePreviewExpanded: () => void;
     setPreviewHeight: (h: number) => void;
     setPreviewWidth: (w: number) => void;
@@ -299,6 +302,7 @@ export const useUIStore = create<UIStore>((set) => ({
     hideCeilingFromAbove: true,
     showFloorList: true,
     rightPanelOpen: false,
+    leftPanelOpen: true,
     previewExpanded: true,
     previewHeight: 260,
     previewWidth: 290,
@@ -370,6 +374,7 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleCeilingHideFromAbove: () => set((s) => ({ hideCeilingFromAbove: !s.hideCeilingFromAbove })),
     toggleFloorList: () => set((s) => ({ showFloorList: !s.showFloorList })),
     toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
+    toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
     togglePreviewExpanded: () => set((s) => ({ previewExpanded: !s.previewExpanded })),
     setPreviewHeight: (h) => set({ previewHeight: Math.max(100, Math.min(1200, h)) }),
     setPreviewWidth: (w) => set({ previewWidth: Math.max(290, Math.min(1200, w)) }),

@@ -4,8 +4,7 @@ import {
     ChevronLeft, 
     Box as BoxIcon, 
     Footprints, 
-    Layout as TopViewIcon,
-    Camera
+    Layout as TopViewIcon
 } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
 import UserProfile from '../components/UserProfile';
