@@ -4176,7 +4176,9 @@ class EditorWorker {
         // Item check: Items have bounding boxes based on width/depth and rotation
         let bestItemHit = null;
         const isCeilingMode = this.ui.placementMode === 'CEILING';
-        for (const [itemId, item] of Object.entries<any>(this.activeLayer.items)) {
+        // Iterate newest-first so recently duplicated overlapping entities are selectable.
+        const itemEntries = Object.entries<any>(this.activeLayer.items).reverse();
+        for (const [itemId, item] of itemEntries) {
             // In CEILING mode, only ceiling_mount items are selectable.
             // In FLOOR mode, ALL items are selectable regardless of mounting_type.
             if (isCeilingMode && item.mounting_type !== 'ceiling_mount') continue;
@@ -4203,7 +4205,8 @@ class EditorWorker {
         if (bestItemHit) return bestItemHit;
 
         // Structure check: bounding box hit-test with rotation (uses actual bounds for multi-flight)
-        for (const [structId, struct] of Object.entries<any>(this.activeLayer.structures || {})) {
+        const structureEntries = Object.entries<any>(this.activeLayer.structures || {}).reverse();
+        for (const [structId, struct] of structureEntries) {
             const sx = struct.x || 0;
             const sy = struct.y || 0;
             const rot = struct.rotation || 0;
@@ -4283,7 +4286,8 @@ class EditorWorker {
 
         // ── Area check: point-in-polygon via ray casting ──────────────────
         // Only run if click missed all walls/vertices (interior of a room)
-        for (const [aid, area] of Object.entries<any>(this.activeLayer.areas)) {
+        const areaEntries = Object.entries<any>(this.activeLayer.areas).reverse();
+        for (const [aid, area] of areaEntries) {
             const verts = (area.vertices as string[])
                 .map((vid: string) => this.activeLayer.vertices[vid])
                 .filter(Boolean);
@@ -4301,7 +4305,8 @@ class EditorWorker {
         }
 
         // External area check — runs last (lowest z-index)
-        for (const [eaId, ea] of Object.entries<any>(this.activeLayer.externalAreas || {})) {
+        const externalAreaEntries = Object.entries<any>(this.activeLayer.externalAreas || {}).reverse();
+        for (const [eaId, ea] of externalAreaEntries) {
             const verts = (ea.vertices as string[])
                 .map((vid: string) => this.activeLayer.vertices[vid])
                 .filter(Boolean);
