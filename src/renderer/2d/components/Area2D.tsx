@@ -1,7 +1,7 @@
 import { Graphics, Text, TextStyle, Container } from 'pixi.js';
 import type { Area, Vertex, Line } from '../../../core/models/Scene';
 import { findPolygonVisualCenter } from '../../../utils/geometry';
-import { formatArea, type Unit } from '../../../core/utils/units';
+import { formatArea, formatDimension, type Unit } from '../../../core/utils/units';
 
 interface Area2DParams {
     area: Area;
@@ -133,9 +133,9 @@ export function updateAreaLabel(
             if (v.x > maxX) maxX = v.x;
             if (v.y > maxY) maxY = v.y;
         });
-        const w = (maxX - minX) / 10; // mm -> cm
-        const h = (maxY - minY) / 10;
-        textStr += `${w.toFixed(1)}cm x ${h.toFixed(1)}cm`;
+        const wMm = maxX - minX;
+        const hMm = maxY - minY;
+        textStr += `${formatDimension(wMm, unit)} x ${formatDimension(hMm, unit)}`;
     }
 
     nameLabel.text = textStr;

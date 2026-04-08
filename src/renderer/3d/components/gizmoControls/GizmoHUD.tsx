@@ -119,6 +119,8 @@ export const GizmoHUD: React.FC = () => {
 // ── Minimal fixed-position wrapper that doesn't need a THREE.Group ────────────
 
 import './GizmoOverlay.css';
+import { useUIStore } from '../../../../store/uiStore';
+import { formatDimension } from '../../../../core/utils/units';
 
 const GizmoOverlayFixed: React.FC<{
     pos: { x: number; y: number };
@@ -130,7 +132,8 @@ const GizmoOverlayFixed: React.FC<{
     const info = dragInfo;
     const isRot = mode === 'rotate';
 
-    const fmtMM = (v: number) => `${Math.round(v * 1000)} mm`;
+    const unit = useUIStore(s => s.unit);
+    const fmtMM = (v: number) => formatDimension(Math.round(v * 1000), unit);
     const fmtDeg = (d: number) => `${d >= 0 ? '+' : ''}${d.toFixed(1)}°`;
 
     return (
@@ -169,7 +172,6 @@ const GizmoOverlayFixed: React.FC<{
                                 <span style={{ color: '#ff5577' }}>{fmtMM(info.position.x)}</span>
                                 <span className="g-sep">, </span>
                                 <span style={{ color: '#55aaff' }}>{fmtMM(info.position.z)}</span>
-                                <span className="g-unit"> mm</span>
                             </div>
                         )
                     ) : (

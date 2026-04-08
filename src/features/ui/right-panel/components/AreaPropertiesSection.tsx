@@ -91,7 +91,7 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{Math.round(selection.floor_properties?.thickness ?? 0)}mm</span>
+                <span style={valStyle}>{formatDimension(selection.floor_properties?.thickness ?? 0, unit)}</span>
             </div>
 
             <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />
@@ -125,7 +125,7 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{Math.round(selection.ceiling_properties?.thickness ?? 0)}mm</span>
+                <span style={valStyle}>{formatDimension(selection.ceiling_properties?.thickness ?? 0, unit)}</span>
             </div>
         </>
     );
