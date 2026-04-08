@@ -43,9 +43,6 @@ export const CAMERA_DEFAULTS = {
     },
 } as const;
 
-const WALK_EYE_HEIGHT = 1.6; // metres
-
-// ── Lerp config ───────────────────────────────────────────────────────────────
 const LERP_SPEED = 8; // higher = faster transition
 const LERP_EPSILON = 0.001;
 
@@ -99,6 +96,9 @@ export class CameraManager {
     private _lerpPos = new THREE.Vector3();
     private _isLerping = false;
 
+    // Walkthrough eye height (dynamic)
+    private _walkEyeHeight = 1.6;
+
     // Canvas size for frustum calculations
     private _width = 1;
     private _height = 1;
@@ -127,6 +127,9 @@ export class CameraManager {
         );
         this._walkCam.position.copy(CAMERA_DEFAULTS.WALK.position);
         this._walkCam.lookAt(CAMERA_DEFAULTS.WALK.target);
+        
+        // Initial setup for walk height
+        this._walkEyeHeight = CAMERA_DEFAULTS.WALK.position.y;
 
         // Top camera (orthographic, looking straight down)
         const zoom = CAMERA_DEFAULTS.TOP.zoom;
@@ -189,8 +192,8 @@ export class CameraManager {
                 this._savePerspState();
             }
             this._switchToCamera('WALK', true);
-            // Lock Y to eye-height
-            this._walkCam.position.y = WALK_EYE_HEIGHT;
+            // Lock Y to current eye-height
+            this._walkCam.position.y = this._walkEyeHeight;
 
         } else if (mode === 'RENDER') {
             // Switch to whatever camera was last selected for render
@@ -275,6 +278,12 @@ export class CameraManager {
             const newY = payload.height / 1000;
             const dy = newY - cam.position.y;
             cam.position.y = newY;
+            
+            // If we're in WALK mode, also update the walk height lock
+            if (this._cameraType === 'WALK') {
+                this._walkEyeHeight = newY;
+            }
+
             if (this._cameraType === 'PERSPECTIVE') {
                 this.orbit.target.y += dy;
             }
@@ -395,7 +404,7 @@ export class CameraManager {
                 // When entering walk from edit, step camera to where look-at was, at eye height
                 if (prev === 'PERSPECTIVE' || prev === 'TOP') {
                     const startPos = this.orbit.target.clone();
-                    startPos.y = WALK_EYE_HEIGHT;
+                    startPos.y = this._walkEyeHeight;
                     this._walkCam.position.copy(startPos);
                     // Keep facing toward old orbit target (flatten to horizon)
                     const dir = new THREE.Vector3().subVectors(
@@ -470,6 +479,6 @@ export class CameraManager {
         if (keys.has('d')) this._walkCam.position.addScaledVector(right, speed);
 
         // Always lock Y to eye height in walk mode
-        this._walkCam.position.y = WALK_EYE_HEIGHT;
+        this._walkCam.position.y = this._walkEyeHeight;
     }
 }

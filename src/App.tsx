@@ -11,16 +11,19 @@ const Scene3D = lazy(() => import('./renderer/3d/scene/Scene3D').then(m => ({ de
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
 import { Toolbar } from './features/ui/left-panel/Toolbar';
 import { RenderWalkSidebar } from './features/ui/left-panel/RenderWalkSidebar';
-import { TopBar } from './features/ui/TopBar';
+import { TopPanel } from './features/ui/top-panel/TopPanel';
 import { RightPanel } from './features/ui/right-panel/RightPanel';
 import { CanvasControls } from './features/ui/canvascontrols/CanvasControls';
 import { RenderAspectOverlay } from './features/ui/canvascontrols/RenderAspectOverlay';
 import { StatusBar } from './features/ui/StatusBar';
-
+import { RenderActions } from './features/ui/components/RenderActions';
 import { useAutoAreaDetection } from './hooks/useAutoAreaDetection';
 import { FloatingToolbar } from './features/ui/EntityToolbar';
 import { popUndo, popRedo, suppressScenePush, unsuppressScenePush } from './store/actionStack';
 import { EditorDialogPlaceholder } from './features/ui/EditorDialogPlaceholder';
+import { CommonToaster } from './features/ui/components/CommonToaster';
+import RenderLoader from './features/ui/components/RenderLoader';
+import { NetworkStatus } from './features/ui/components/NetworkStatus';
 import './styles/global.css';
 import './styles/editor.css';
 
@@ -58,7 +61,7 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
         right: previewExpanded ? 0 : -PANEL_WIDTH - 10,
         width: PANEL_WIDTH,
         height: dynamicHeight,
-        zIndex: 1750,
+        zIndex: 1000,
         pointerEvents: 'auto',
         backgroundColor: appTheme === 'dark' ? '#0E1621' : '#FFFFFF',
         borderBottom: appTheme === 'dark' ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
@@ -249,6 +252,35 @@ const App: React.FC = () => {
     const isDark = appTheme === 'dark';
     const muiTheme = isDark ? plannerDarkTheme : plannerTheme;
     const interactionMode3D = useUIStore((s) => s.interactionMode3D);
+    const renderLoader = useUIStore((s) => s.renderLoader);
+    
+    // Network Status State
+    const [isOffline, setIsOffline] = React.useState(!navigator.onLine);
+    const [showBackOnline, setShowBackOnline] = React.useState(false);
+
+    React.useEffect(() => {
+        const handleOnline = () => {
+            setIsOffline(false);
+            setShowBackOnline(true);
+            // Hide the success bubble after the animation completes (approx 4s)
+            const timer = setTimeout(() => setShowBackOnline(false), 4500);
+            return () => clearTimeout(timer);
+        };
+
+        const handleOffline = () => {
+            setIsOffline(true);
+            setShowBackOnline(false);
+        };
+
+        window.addEventListener('online', handleOnline);
+        window.addEventListener('offline', handleOffline);
+
+        return () => {
+            window.removeEventListener('online', handleOnline);
+            window.removeEventListener('offline', handleOffline);
+        };
+    }, []);
+
     // Auto detection hook
     useAutoAreaDetection();
 
@@ -309,7 +341,7 @@ const App: React.FC = () => {
         <ThemeProvider theme={muiTheme}>
             <CssBaseline />
             <div className="app-shell" data-theme={appTheme}>
-                <TopBar />
+                <TopPanel />
 
                 <main className="main-layout">
                     {(viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) && <Toolbar />}
@@ -356,7 +388,21 @@ const App: React.FC = () => {
                     {(viewMode === '2d' || viewMode === '3d') && <RightPanel />}
                 </main>
 
+                <RenderActions />
                 <StatusBar />
+
+                {/* Global Toasters / Loaders */}
+                <CommonToaster />
+                <RenderLoader
+                    loading={renderLoader.loading}
+                    currentStep={renderLoader.step}
+                    type={renderLoader.type}
+                />
+
+                <NetworkStatus 
+                    showOfflineStatus={isOffline} 
+                    showOnlineStatus={showBackOnline} 
+                />
             </div>
         </ThemeProvider>
     );

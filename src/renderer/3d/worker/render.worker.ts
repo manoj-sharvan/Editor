@@ -118,8 +118,8 @@ function _worldFromScreen(
 
 // ── Helper: post message to main thread ───────────────────────────────────────
 
-function send(msg: WorkerOutMessage): void {
-    (self as any).postMessage(msg);
+function send(msg: WorkerOutMessage, transfer?: Transferable[]): void {
+    (self as any).postMessage(msg, transfer);
 }
 
 // ── INIT ──────────────────────────────────────────────────────────────────────
@@ -316,6 +316,113 @@ function handleRenderControl(payload: RenderControlPayload): void {
         } else {
             running = true;
         }
+    } else if (payload.action === 'screenshot' && payload.renderParams) {
+        const { width, height, clearAreaPercentage = 100 } = payload.renderParams;
+        const cam = camMgr.activeCamera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
+
+        // Save original camera state
+        const originalAspect = (cam as THREE.PerspectiveCamera).aspect;
+        
+        const clearAreaWidth = Math.round((clearAreaPercentage / 100) * width);
+        const clearAreaHeight = Math.round((clearAreaPercentage / 100) * height);
+        
+        const offsetX = Math.round((width - clearAreaWidth) / 2);
+        const offsetY = Math.round((height - clearAreaHeight) / 2);
+
+        // Update camera projection for the high-res target ratio
+        if (cam.type === 'PerspectiveCamera') {
+            const pCam = cam as THREE.PerspectiveCamera;
+            pCam.aspect = width / height;
+            pCam.updateProjectionMatrix();
+        } else if (cam.type === 'OrthographicCamera') {
+            const oCam = cam as THREE.OrthographicCamera;
+            const aspect = width / height;
+            const zoom = oCam.zoom; // assume zoom is height based
+            oCam.left = -zoom * aspect;
+            oCam.right = zoom * aspect;
+            oCam.top = zoom;
+            oCam.bottom = -zoom;
+            oCam.updateProjectionMatrix();
+        }
+
+        // Frame the exact aspect-ratio matched center area if needed
+        if (clearAreaPercentage < 100) {
+            (cam as any).setViewOffset(width, height, offsetX, offsetY, clearAreaWidth, clearAreaHeight);
+        }
+
+        const rt = new THREE.WebGLRenderTarget(clearAreaWidth, clearAreaHeight);
+        renderer.setRenderTarget(rt);
+        
+        // Ensure lighting is ticked for this camera state
+        lightingManager?.tick(0, cam as any, renderer);
+        renderer.render(sceneManager!.scene, cam);
+        
+        // Restore camera
+        if (clearAreaPercentage < 100) {
+            (cam as any).clearViewOffset();
+        }
+        
+        if (cam.type === 'PerspectiveCamera') {
+            (cam as THREE.PerspectiveCamera).aspect = originalAspect;
+            (cam as THREE.PerspectiveCamera).updateProjectionMatrix();
+        } else if (cam.type === 'OrthographicCamera') {
+            const oCam = cam as THREE.OrthographicCamera;
+            const aspect = canvasRect.width / canvasRect.height;
+            oCam.left = -oCam.zoom * aspect;
+            oCam.right = oCam.zoom * aspect;
+            oCam.top = oCam.zoom;
+            oCam.bottom = -oCam.zoom;
+            oCam.updateProjectionMatrix();
+        }
+
+        renderer.setRenderTarget(null);
+
+        const buffer = new Uint8Array(clearAreaWidth * clearAreaHeight * 4);
+        renderer.readRenderTargetPixels(rt, 0, 0, clearAreaWidth, clearAreaHeight, buffer);
+        rt.dispose();
+
+        // Flip pixels vertically (WebGL reads bottom-left, Canvas requires top-left)
+        const flippedBuffer = new Uint8ClampedArray(clearAreaWidth * clearAreaHeight * 4);
+        const rowBytes = clearAreaWidth * 4;
+        for (let y = 0; y < clearAreaHeight; y++) {
+            const srcRow = (clearAreaHeight - 1 - y) * rowBytes;
+            const dstRow = y * rowBytes;
+            flippedBuffer.set(buffer.subarray(srcRow, srcRow + rowBytes), dstRow);
+        }
+
+        send({
+            type: 'SCREENSHOT_READY',
+            payload: {
+                imageData: flippedBuffer,
+                width: clearAreaWidth,
+                height: clearAreaHeight
+            }
+        }, [flippedBuffer.buffer]);
+
+    } else if (payload.action === 'render_data') {
+        const cam = camMgr.activeCamera;
+        let targetVec = new THREE.Vector3(0, 0, 0);
+
+        if (camMgr.mode === 'EDIT') {
+            targetVec = camMgr.orbit.target.clone();
+        } else if (camMgr.mode === 'WALK') {
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+            targetVec = cam.position.clone().add(forward.multiplyScalar(5));
+        }
+
+        send({
+            type: 'RENDER_DATA_READY',
+            payload: {
+                camera: {
+                    position: [cam.position.x, cam.position.y, cam.position.z],
+                    target: [targetVec.x, targetVec.y, targetVec.z],
+                    fov: (cam as THREE.PerspectiveCamera).fov || 50
+                },
+                lighting: lightingManager?.getRenderLightingData() ?? {
+                    timeOfDay: 'day', sunAzimuth: 225, sunAltitude: 45, nightLightOn: true
+                }
+            }
+        });
     }
 }
 

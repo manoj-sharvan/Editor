@@ -270,7 +270,9 @@ export class SceneBridge {
                 state.assetLightMetas !== prev.assetLightMetas ||
                 state.sunAzimuth !== prev.sunAzimuth ||
                 state.sunAltitude !== prev.sunAltitude ||
-                state.nightLightOn !== prev.nightLightOn
+                state.nightLightOn !== prev.nightLightOn ||
+                state.assetLightIntensity !== prev.assetLightIntensity ||
+                state.assetLightTemperature !== prev.assetLightTemperature
             );
 
             if (lightingOrModeChanged) {
@@ -289,6 +291,8 @@ export class SceneBridge {
                     sunAzimuth: state.sunAzimuth,
                     sunAltitude: state.sunAltitude,
                     nightLightOn: state.nightLightOn,
+                    assetLightIntensity: state.assetLightIntensity,
+                    assetLightTemperature: state.assetLightTemperature,
                 });
             }
 
@@ -307,7 +311,7 @@ export class SceneBridge {
                     cameraType,
                     fov: state.cameraFOV,
                     clipping: state.cameraClipping,
-                    height: camPropsChanged ? state.cameraHeight : undefined,
+                    height: state.cameraHeight,
                     tilt: state.cameraTilt,
                     correction: state.cameraCorrection,
                 });
@@ -564,6 +568,11 @@ export class SceneBridge {
             quality: ui.performanceMode === 'LOW' ? 'LOW' : 'HIGH',
             performanceMode: ui.performanceMode,
             assetLightMetas: ui.assetLightMetas,
+            sunAzimuth: ui.sunAzimuth,
+            sunAltitude: ui.sunAltitude,
+            nightLightOn: ui.nightLightOn,
+            assetLightIntensity: ui.assetLightIntensity,
+            assetLightTemperature: ui.assetLightTemperature,
         });
     }
 
@@ -580,6 +589,7 @@ export class SceneBridge {
             cameraType,
             fov: ui.cameraFOV,
             clipping: ui.cameraClipping,
+            height: ui.cameraHeight,
             tilt: ui.cameraTilt,
             correction: ui.cameraCorrection,
         });

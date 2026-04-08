@@ -20,14 +20,15 @@ const MiniInput: React.FC<{
     value: number;
     onChange: (v: number) => void;
     unit: string;
+    t: ThemeTokens;
     width?: number;
     min?: number;
     max?: number;
-}> = ({ value, onChange, unit, width = 36, min, max }) => (
+}> = ({ value, onChange, unit, t, width = 36, min, max }) => (
     <div style={{
         display: 'flex', alignItems: 'center',
-        background: 'rgba(0,0,0,0.25)', padding: '3px 7px',
-        borderRadius: '5px', border: '1px solid rgba(255,255,255,0.1)'
+        background: t.toggleBg, padding: '3px 7px',
+        borderRadius: '5px', border: `1px solid ${t.border}`
     }}>
         <input
             type="number"
@@ -37,11 +38,11 @@ const MiniInput: React.FC<{
             onChange={e => onChange(Number(e.target.value))}
             style={{
                 background: 'none', border: 'none',
-                color: 'white', width, fontSize: '12px',
+                color: t.floorItemText, width, fontSize: '12px',
                 textAlign: 'right', outline: 'none', fontWeight: 600,
             }}
         />
-        <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.45)', marginLeft: 2 }}>{unit}</span>
+        <span style={{ fontSize: '10px', color: t.textMuted, marginLeft: 2 }}>{unit}</span>
     </div>
 );
 
@@ -50,19 +51,20 @@ const MiniInput: React.FC<{
 const FOVSlider: React.FC<{
     value: number; onChange: (v: number) => void;
     rangeInputStyle: React.CSSProperties; labelStyle: React.CSSProperties;
+    t: ThemeTokens;
     min?: number; max?: number;
-}> = ({ value, onChange, rangeInputStyle, labelStyle, min = 20, max = 120 }) => (
+}> = ({ value, onChange, rangeInputStyle, labelStyle, t, min = 20, max = 120 }) => (
     <div style={{ marginBottom: '14px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '7px' }}>
-            <span style={{ ...labelStyle, textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>FOV</span>
-            <MiniInput value={value} onChange={onChange} unit="°" width={32} min={min} max={max} />
+            <span style={{ ...labelStyle, textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em', color: t.headerColor }}>FOV</span>
+            <MiniInput value={value} onChange={onChange} unit="°" t={t} width={32} min={min} max={max} />
         </div>
         <input type="range" min={min} max={max} value={value} onChange={e => onChange(Number(e.target.value))}
             style={{ ...rangeInputStyle, width: '100%' }} />
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
-            <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.35)' }}>Human</span>
-            <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.35)' }}>Standard</span>
-            <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.35)' }}>Wide</span>
+            <span style={{ fontSize: '10px', color: t.textMuted }}>Human</span>
+            <span style={{ fontSize: '10px', color: t.textMuted }}>Standard</span>
+            <span style={{ fontSize: '10px', color: t.textMuted }}>Wide</span>
         </div>
     </div>
 );
@@ -72,11 +74,12 @@ const FOVSlider: React.FC<{
 const ClippingSlider: React.FC<{
     value: number; onChange: (v: number) => void;
     rangeInputStyle: React.CSSProperties; labelStyle: React.CSSProperties;
-}> = ({ value, onChange, rangeInputStyle, labelStyle }) => (
+    t: ThemeTokens;
+}> = ({ value, onChange, rangeInputStyle, labelStyle, t }) => (
     <div style={{ marginBottom: '8px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '7px' }}>
-            <span style={{ ...labelStyle, textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Clipping</span>
-            <MiniInput value={value} onChange={onChange} unit="mm" width={42} min={10} max={2000} />
+            <span style={{ ...labelStyle, textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em', color: t.headerColor }}>Clipping</span>
+            <MiniInput value={value} onChange={onChange} unit="mm" t={t} width={42} min={10} max={2000} />
         </div>
         <input type="range" min={10} max={2000} value={value} onChange={e => onChange(Number(e.target.value))}
             style={{ ...rangeInputStyle, width: '100%' }} />
@@ -108,11 +111,12 @@ const CameraTabBar: React.FC<{
     return (
         <div style={{
             display: 'flex',
-            background: 'rgba(255,255,255,0.04)',
+            background: t.toggleBg,
             borderRadius: '9px',
             padding: '3px',
             marginBottom: '14px',
             gap: '2px',
+            border: `1px solid ${t.border}`
         }}>
             {TABS.map(tab => (
                 <button
@@ -127,7 +131,7 @@ const CameraTabBar: React.FC<{
                         fontWeight: 700,
                         cursor: 'pointer',
                         background: active === tab.id ? t.accent : 'transparent',
-                        color: active === tab.id ? '#fff' : 'rgba(255,255,255,0.45)',
+                        color: active === tab.id ? '#fff' : t.textMuted,
                         transition: 'all 0.18s',
                         letterSpacing: '0.01em',
                     }}
@@ -143,18 +147,44 @@ const CameraTabBar: React.FC<{
 
 /** Perspective / Walk view diagram — shows camera angle + FOV cone */
 const PerspectiveDiagram: React.FC<{
-    fov: number; tilt: number; height: number; accent: string;
+    fov: number; tilt: number; height: number; 
+    t: ThemeTokens;
     showCorrection?: boolean; correction?: boolean; onCorrectionChange?: (v: boolean) => void;
     onTiltChange: (v: number) => void; onHeightChange: (v: number) => void;
     isWalk?: boolean;
-}> = ({ fov, tilt, height, accent, showCorrection = true, correction, onCorrectionChange, onTiltChange, onHeightChange, isWalk = false }) => {
+}> = ({ fov, tilt, height, t, showCorrection = true, correction, onCorrectionChange, onTiltChange, onHeightChange, isWalk = false }) => {
     const MAX_H = 4502;
     const hPct = Math.min(1, Math.max(0, height / MAX_H));
     const coneAngle = Math.min(fov, 110); // cap visual cone
+    const accent = t.accent;
+
+    const onSvgMouseDown = (e: React.MouseEvent) => {
+        const svg = e.currentTarget as SVGSVGElement;
+        const rect = svg.getBoundingClientRect();
+        
+        const handleMove = (moveEvent: MouseEvent) => {
+            const relY = moveEvent.clientY - rect.top;
+            const pct = Math.min(1, Math.max(0, 1 - (relY - 12) / 96));
+            onHeightChange(Math.round(pct * MAX_H));
+        };
+
+        const handleUp = () => {
+            window.removeEventListener('mousemove', handleMove);
+            window.removeEventListener('mouseup', handleUp);
+        };
+
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleUp);
+        
+        // Initial change on click
+        const pct = Math.min(1, Math.max(0, 1 - (e.clientY - rect.top - 12) / 96));
+        onHeightChange(Math.round(pct * MAX_H));
+    };
 
     return (
         <div style={{
-            background: 'rgba(255,255,255,0.03)',
+            background: t.toggleBg,
+            border: `1px solid ${t.border}`,
             borderRadius: '8px',
             padding: '10px 10px 8px 10px',
             marginBottom: '14px',
@@ -162,12 +192,12 @@ const PerspectiveDiagram: React.FC<{
             height: '132px',
             overflow: 'hidden',
         }}>
-            {/* Left controls — tilt + height mini inputs */}
-            <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', flexDirection: 'column', gap: '5px', zIndex: 2 }}>
+            {/* Left-positioned controls — tilt + height mini inputs */}
+            <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', flexDirection: 'column', gap: '5px', zIndex: 10 }}>
                 {!isWalk && (
-                    <MiniInput value={tilt} onChange={onTiltChange} unit="°" width={28} min={-90} max={90} />
+                    <MiniInput value={tilt} onChange={onTiltChange} unit="°" t={t} width={28} min={-90} max={90} />
                 )}
-                <MiniInput value={height} onChange={onHeightChange} unit="mm" width={40} min={0} max={MAX_H} />
+                <MiniInput value={height} onChange={onHeightChange} unit="mm" t={t} width={40} min={0} max={MAX_H} />
                 {showCorrection && !isWalk && onCorrectionChange && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
                         <input
@@ -177,69 +207,82 @@ const PerspectiveDiagram: React.FC<{
                             id="cam-corr"
                             style={{ width: 13, height: 13, accentColor: accent }}
                         />
-                        <label htmlFor="cam-corr" style={{ fontSize: '10px', color: 'rgba(255,255,255,0.55)', cursor: 'pointer' }}>
+                        <label htmlFor="cam-corr" style={{ fontSize: '10px', color: t.textMuted, cursor: 'pointer' }}>
                             Corre…
                         </label>
-                        <HelpCircle size={9} color="rgba(255,255,255,0.3)" />
+                        <HelpCircle size={9} color={t.textMuted} style={{ opacity: 0.6 }} />
                     </div>
                 )}
             </div>
 
-            {/* SVG diagram */}
+            {/* SVG diagram (Integrated Camera + Ruler) */}
             <svg
                 viewBox="0 0 160 116"
                 width="100%"
                 height="100%"
-                style={{ position: 'absolute', top: 0, left: 0 }}
+                style={{ position: 'absolute', top: 0, left: 0, cursor: 'ns-resize' }}
                 preserveAspectRatio="xMidYMid meet"
+                onMouseDown={onSvgMouseDown}
             >
                 {/* Ground line */}
-                <line x1="16" y1="108" x2="152" y2="108" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-                {/* Vertical height ruler */}
-                <line x1="148" y1="12" x2="148" y2="108" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-                <line x1="144" y1="12" x2="152" y2="12" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-                <line x1="144" y1="108" x2="152" y2="108" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-                {/* Height labels */}
-                <text x="136" y="15" fontSize="8" fill="rgba(255,255,255,0.35)" textAnchor="end">{MAX_H}mm</text>
-                <text x="136" y="112" fontSize="8" fill="rgba(255,255,255,0.35)" textAnchor="end">0mm</text>
+                <line x1="16" y1="108" x2="148" y2="108" stroke={t.border} strokeWidth="1" opacity={0.6} />
+                
+                {/* Vertical height ruler (on the RIGHT) */}
+                <line x1="148" y1="12" x2="148" y2="108" stroke={t.border} strokeWidth="1" opacity={0.6} />
+                {/* Ruler caps */}
+                <line x1="144" y1="12" x2="152" y2="12" stroke={t.border} strokeWidth="1" opacity={0.6} />
+                <line x1="144" y1="108" x2="152" y2="108" stroke={t.border} strokeWidth="1" opacity={0.6} />
+                
+                {/* Height labels (on the left of the ruler) */}
+                <text x="140" y="15" fontSize="8" fill={t.textMuted} textAnchor="end">{MAX_H}mm</text>
+                <text x="140" y="112" fontSize="8" fill={t.textMuted} textAnchor="end">0mm</text>
 
-                {/* Camera icon at height position */}
+                {/* Camera icon sits directly ON the track */}
                 {(() => {
                     const cy = 108 - hPct * 96;
-                    const tiltR = (tilt * Math.PI) / 180;
+                    const tiltR = (-tilt * Math.PI) / 180;
                     const halfCone = (coneAngle * Math.PI) / 180 / 2;
-                    const coneLen = isWalk ? 52 : 48;
-                    const cx = isWalk ? 64 : 74;
+                    const coneLen = isWalk ? 62 : 68; // Reach further left
+                    const cx = 148; // Centered on the track
 
-                    // Cone polygon from camera centre
+                    // Cone polygon from camera centre (Horizontal is looking LEFT)
                     const ang1 = tiltR - halfCone;
                     const ang2 = tiltR + halfCone;
-                    const x1 = cx + Math.sin(ang1) * coneLen;
-                    const y1 = cy - Math.cos(ang1) * coneLen;
-                    const x2 = cx + Math.sin(ang2) * coneLen;
-                    const y2 = cy - Math.cos(ang2) * coneLen;
+                    // Looking LEFT (subtracting cosine)
+                    const x1 = cx - Math.cos(ang1) * coneLen;
+                    const y1 = cy + Math.sin(ang1) * coneLen;
+                    const x2 = cx - Math.cos(ang2) * coneLen;
+                    const y2 = cy + Math.sin(ang2) * coneLen;
 
                     return (
                         <>
                             {/* FOV Cone */}
                             <polygon
                                 points={`${cx},${cy} ${x1},${y1} ${x2},${y2}`}
-                                fill={`${accent}55`}
+                                fill={`${accent}33`}
                                 stroke={`${accent}88`}
                                 strokeWidth="0.8"
+                                style={{ pointerEvents: 'none' }}
                             />
-                            {/* Camera body */}
-                            <rect
-                                x={cx - 7} y={cy - 5}
-                                width="14" height="10"
-                                rx="2"
-                                fill={accent}
-                                transform={`rotate(${tilt}, ${cx}, ${cy})`}
+                            {/* Camera body (Integrated onto the ruler track) */}
+                            <g transform={`rotate(${tilt}, ${cx}, ${cy})`} style={{ pointerEvents: 'none' }}>
+                                <rect
+                                    x={cx - 10} y={cy - 6}
+                                    width="20" height="12"
+                                    rx="2.5"
+                                    fill={accent}
+                                />
+                                {/* Lens dot on the left side (view direction) */}
+                                <circle cx={cx - (isWalk ? 6 : 5)} cy={cy} r="3.5" fill="rgba(0,0,0,0.6)" />
+                            </g>
+                            {/* Height indicator dot (matches accent for emphasis) */}
+                            <circle 
+                                cx={cx} cy={cy} r="4" 
+                                fill="#fff" 
+                                stroke={accent}
+                                strokeWidth={2}
+                                style={{ cursor: 'ns-resize' }}
                             />
-                            <circle cx={cx + (isWalk ? 5 : 4)} cy={cy} r="3" fill="rgba(0,0,0,0.6)"
-                                transform={`rotate(${tilt}, ${cx}, ${cy})`} />
-                            {/* Height dot on ruler */}
-                            <circle cx={148} cy={cy} r="3" fill={accent} />
                         </>
                     );
                 })()}
@@ -249,9 +292,10 @@ const PerspectiveDiagram: React.FC<{
 };
 
 /** Top View diagram — orthographic bird's eye indicator */
-const TopViewDiagram: React.FC<{ accent: string }> = ({ accent }) => (
+const TopViewDiagram: React.FC<{ t: ThemeTokens }> = ({ t }) => (
     <div style={{
-        background: 'rgba(255,255,255,0.03)',
+        background: t.toggleBg,
+        border: `1px solid ${t.border}`,
         borderRadius: '8px',
         marginBottom: '14px',
         height: '100px',
@@ -266,21 +310,22 @@ const TopViewDiagram: React.FC<{ accent: string }> = ({ accent }) => (
             {[-3, -2, -1, 0, 1, 2, 3].map(i => (
                 <line key={`h${i}`}
                     x1="20" y1={50 + i * 10} x2="180" y2={50 + i * 10}
-                    stroke="rgba(255,255,255,0.07)" strokeWidth="0.8" />
+                    stroke={t.border} strokeWidth="0.8" opacity={0.3} />
             ))}
             {[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map(i => (
                 <line key={`v${i}`}
                     x1={100 + i * 16} y1="20" x2={100 + i * 16} y2="80"
-                    stroke="rgba(255,255,255,0.07)" strokeWidth="0.8" />
+                    stroke={t.border} strokeWidth="0.8" opacity={0.3} />
             ))}
             {/* Camera looking down — a circle with an eye icon */}
-            <circle cx="100" cy="50" r="22" fill={`${accent}28`} stroke={`${accent}88`} strokeWidth="1.5" />
-            <circle cx="100" cy="50" r="8" fill={accent} />
-            {/* Down arrow */}
-            <line x1="100" y1="30" x2="100" y2="23" stroke={accent} strokeWidth="2" markerEnd="url(#arr)" />
+            <circle cx="100" cy="50" r="22" fill={`${t.accent}22`} stroke={`${t.accent}88`} strokeWidth="1.5" />
+            <circle cx="100" cy="50" r="8" fill={t.accent} />
+            {/* Down arrow marker */}
+            <path d="M100 30 L100 23" stroke={t.accent} strokeWidth="2" strokeLinecap="round" />
+            
             {/* Compass label */}
-            <text x="100" y="19" fontSize="8" fill="rgba(255,255,255,0.5)" textAnchor="middle">TOP</text>
-            <text x="100" y="92" fontSize="8" fill="rgba(255,255,255,0.3)" textAnchor="middle">Orthographic — no perspective distortion</text>
+            <text x="100" y="15" fontSize="8" fill={t.headerColor} textAnchor="middle" fontWeight={700}>TOP</text>
+            <text x="100" y="92" fontSize="8" fill={t.textMuted} textAnchor="middle">Orthographic — no perspective distortion</text>
         </svg>
     </div>
 );
@@ -334,15 +379,19 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = m
             t={t}
             headerRight={
                 <button
-                    onClick={resetCamera}
+                    onClick={(e) => { e.stopPropagation(); resetCamera(); }}
                     title="Reset camera defaults"
                     style={{
                         background: 'none', border: 'none', cursor: 'pointer',
-                        padding: 0, display: 'flex', color: 'rgba(255,255,255,0.4)',
-                        transition: 'color 0.2s',
+                        padding: 0, display: 'flex', color: t.textMuted,
+                        transition: 'all 0.2s',
                     }}
-                    onMouseEnter={e => (e.currentTarget.style.color = '#fff')}
-                    onMouseLeave={e => (e.currentTarget.style.color = 'rgba(255,255,255,0.4)')}
+                    onMouseEnter={e => {
+                        e.currentTarget.style.color = t.accent;
+                    }}
+                    onMouseLeave={e => {
+                        e.currentTarget.style.color = t.textMuted;
+                    }}
                 >
                     <RefreshCcw size={14} />
                 </button>
@@ -363,7 +412,7 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = m
                 ════════════════════════════════════════════════════════════ */}
                 {activeCamType === 'TOP' && (
                     <>
-                        <TopViewDiagram accent={t.accent} />
+                        <TopViewDiagram t={t} />
 
                         {/* Zoom / Clipping only relevant controls */}
                         <ClippingSlider
@@ -371,11 +420,12 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = m
                             onChange={setCameraClipping}
                             rangeInputStyle={rangeInputStyle}
                             labelStyle={labelStyle}
+                            t={t}
                         />
 
                         <p style={{
                             fontSize: '10px',
-                            color: 'rgba(255,255,255,0.3)',
+                            color: t.textMuted,
                             margin: '8px 0 0',
                             lineHeight: 1.5,
                             textAlign: 'center',
@@ -394,7 +444,7 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = m
                             fov={cameraFOV}
                             tilt={cameraTilt}
                             height={cameraHeight}
-                            accent={t.accent}
+                            t={t}
                             showCorrection={true}
                             correction={cameraCorrection}
                             onCorrectionChange={setCameraCorrection}
@@ -407,6 +457,7 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = m
                             onChange={setCameraFOV}
                             rangeInputStyle={rangeInputStyle}
                             labelStyle={labelStyle}
+                            t={t}
                         />
 
                         <ClippingSlider
@@ -414,6 +465,7 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = m
                             onChange={setCameraClipping}
                             rangeInputStyle={rangeInputStyle}
                             labelStyle={labelStyle}
+                            t={t}
                         />
                     </>
                 )}
@@ -426,11 +478,11 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = m
                         <PerspectiveDiagram
                             fov={cameraFOV}
                             tilt={cameraTilt}
-                            height={1600}         // locked to eye height
-                            accent={t.accent}
+                            height={cameraHeight}
+                            t={t}
                             showCorrection={false}
                             onTiltChange={setCameraTilt}
-                            onHeightChange={() => { }} // locked, no-op
+                            onHeightChange={setCameraHeight}
                             isWalk={true}
                         />
 
@@ -439,18 +491,19 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = m
                             onChange={setCameraFOV}
                             rangeInputStyle={rangeInputStyle}
                             labelStyle={labelStyle}
+                            t={t}
                             min={40}
                             max={100}
                         />
 
                         <p style={{
                             fontSize: '10px',
-                            color: 'rgba(255,255,255,0.3)',
+                            color: t.textMuted,
                             margin: '4px 0 0',
                             lineHeight: 1.5,
                         }}>
                             WASD to move · Drag to look around<br />
-                            Eye height locked to <strong style={{ color: t.accent }}>1600 mm</strong>
+                            Current height: <strong style={{ color: t.accent }}>{cameraHeight} mm</strong>
                         </p>
                     </>
                 )}
