@@ -40,6 +40,25 @@ export const FALLBACK_WALL_WIDTH = 1000;
 /** Default wall alignment */
 export const DEFAULT_ALIGNMENT = 'center' as const;
 
+// ─── Ceiling Overlay (2D) ────────────────────────────────────────────────────
+/** Fill color for the ceiling overlay in 2D when placementMode is CEILING */
+export const CEILING_OVERLAY_FILL_COLOR = 0xffffff;
+
+/** Fill opacity for the ceiling overlay in 2D */
+export const CEILING_OVERLAY_FILL_ALPHA = 0.4;
+
+/** Stroke width for the ceiling overlay polygon edges (in scene units) */
+export const CEILING_OVERLAY_STROKE_WIDTH = 0.1;
+
+/** Stroke color for the ceiling overlay polygon edges */
+export const CEILING_OVERLAY_STROKE_COLOR = 0xcccccc;
+
+/** z-index for the ceiling overlay container (above areas, below walls) */
+export const CEILING_OVERLAY_ZINDEX = 2.5;
+
+/** Default ceiling height in mm (10 feet) — used as fallback when room walls are not found */
+export const DEFAULT_CEILING_HEIGHT = 3048;
+
 /** Empty material URL properties — used when clearing textures or selecting a color */
 export const EMPTY_MATERIAL_URLS = {
     mapUrl: '',

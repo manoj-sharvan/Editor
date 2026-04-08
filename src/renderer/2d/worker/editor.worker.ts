@@ -17,6 +17,14 @@ import { formatDimension, formatArea, parseDimension } from '../../../core/utils
 import type { Unit } from '../../../core/utils/units';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import {
+    CEILING_OVERLAY_FILL_COLOR,
+    CEILING_OVERLAY_FILL_ALPHA,
+    CEILING_OVERLAY_STROKE_WIDTH,
+    CEILING_OVERLAY_STROKE_COLOR,
+    CEILING_OVERLAY_ZINDEX,
+    DEFAULT_CEILING_HEIGHT,
+} from '../../../core/constants/materialConstants';
+import {
     computeHolePoints,
     validateHolePlacement,
     checkItemOverlap,
@@ -196,7 +204,8 @@ class EditorWorker {
     private floorOutlineC!: Container;   // Reference outlines from previous floor
     private externalAreasC!: Container;
     private areasC!: Container;
-    private itemsC!: Container;
+    private itemsC!: Container;            // floor/general/wall items
+    private ceilingItemsC!: Container;      // ceiling_mount items (rendered above ceiling overlay)
     private structuresC!: Container;
     private wallsC!: Container;
     private dimLabelsC!: Container;
@@ -211,6 +220,8 @@ class EditorWorker {
     private _lastGLVersion = 0;
     private _glVersion = 0;
     private vertsC!: Container;
+    private ceilingOverlayC!: Container;
+    private ceilingOverlayPool = new Map<string, Graphics>();
 
     // ── Local layer copy (worker-owned, updated via PATCH_FLOOR) ──────────
     private activeLayer: any = { lines: {}, vertices: {}, areas: {}, externalAreas: {}, holes: {}, items: {}, structures: {} };
@@ -353,7 +364,14 @@ class EditorWorker {
         const w = payload.model.asset3D?.dimension_X || 1000;
         const d = payload.model.asset3D?.dimension_Y || 600;
         const h = payload.model.asset3D?.dimension_Z || 800;
-        const alt = payload.model.asset3D?.mounting_type === 'wall_mounted' ? 1200 : 0;
+        const mountType = payload.model.asset3D?.mounting_type || 'general';
+
+        // Calculate altitude based on placement mode
+        let alt = mountType === 'wall_mount' || mountType === 'wall_mounted' ? 1200 : 0;
+
+        if (this.ui.placementMode === 'CEILING') {
+            alt = this.calculateCeilingAltitude(sceneX, sceneY, h);
+        }
 
         const urlsToPass = payload.model.asset3D?.asset_urls ?
             (typeof payload.model.asset3D.asset_urls === 'string' ? JSON.parse(payload.model.asset3D.asset_urls) : payload.model.asset3D.asset_urls)
@@ -369,11 +387,84 @@ class EditorWorker {
                 depth: d,
                 height: h,
                 altitude: alt,
+                mounting_type: mountType,
                 name: payload.model.asset3D?.label || payload.model.vendorProductName || 'Item',
                 assetId: payload.model.asset3D?.asset3D_Id?.toString() || payload.model.categoryId?.toString() || 'default-furniture',
                 asset_urls: urlsToPass,
             }
         });
+    }
+
+    /**
+     * Calculate the altitude for placing an item on the ceiling.
+     * Finds the room (area) under the given point, collects wall heights,
+     * subtracts ceiling thickness, and returns ceilingHeight - itemHeight
+     * so the item snaps to the underside of the ceiling.
+     */
+    private calculateCeilingAltitude(x: number, y: number, itemHeight: number): number {
+        let ceilingHeight = DEFAULT_CEILING_HEIGHT; // 10 feet (3048mm)
+
+        const areas = this.activeLayer.areas;
+        const vertices = this.activeLayer.vertices;
+        const lines = this.activeLayer.lines;
+
+        for (const areaId of Object.keys(areas)) {
+            const area = areas[areaId];
+            if (!area?.vertices?.length) continue;
+
+            const polyVerts = area.vertices
+                .map((vid: string) => vertices[vid])
+                .filter(Boolean);
+            if (polyVerts.length < 3) continue;
+
+            // Point-in-polygon test (ray casting)
+            if (this.isPointInPolygon(x, y, polyVerts)) {
+                const heights: number[] = [];
+                const ceilingThickness = area.ceiling_properties?.thickness || 0;
+
+                // Build a lookup of lines by vertex pair
+                for (let i = 0; i < area.vertices.length; i++) {
+                    const vIdA = area.vertices[i];
+                    const vIdB = area.vertices[(i + 1) % area.vertices.length];
+
+                    // Find a wall between these two vertices
+                    for (const lineId of Object.keys(lines)) {
+                        const line = lines[lineId];
+                        if (!line?.vertices || line.vertices.length !== 2) continue;
+                        const [a, b] = line.vertices;
+                        if ((a === vIdA && b === vIdB) || (a === vIdB && b === vIdA)) {
+                            const wallHeight = line.properties?.height?.length;
+                            if (typeof wallHeight === 'number' && wallHeight > 0) {
+                                heights.push(wallHeight - ceilingThickness);
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                if (heights.length > 0) {
+                    ceilingHeight = Math.max(...heights);
+                }
+                break; // Found the room, stop searching
+            }
+        }
+
+        return ceilingHeight - itemHeight;
+    }
+
+    /**
+     * Simple ray-casting point-in-polygon test.
+     */
+    private isPointInPolygon(px: number, py: number, polygon: { x: number; y: number }[]): boolean {
+        let inside = false;
+        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+            const xi = polygon[i].x, yi = polygon[i].y;
+            const xj = polygon[j].x, yj = polygon[j].y;
+            if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) {
+                inside = !inside;
+            }
+        }
+        return inside;
     }
 
     private resetOverlayTexts() {
@@ -406,7 +497,8 @@ class EditorWorker {
         previewItem: null,
         previewHole: null,
         previewStructure: null,
-        editor2DMode: 'draw'
+        editor2DMode: 'draw',
+        placementMode: 'FLOOR'
     };
 
     private pixiReady = false;
@@ -730,9 +822,20 @@ class EditorWorker {
         this.areasC.zIndex = 2;
         this.rootC.addChild(this.areasC);
 
+        this.ceilingOverlayC = new Container();
+        this.ceilingOverlayC.zIndex = CEILING_OVERLAY_ZINDEX;
+        this.ceilingOverlayC.visible = false; // hidden by default (FLOOR mode)
+        this.rootC.addChild(this.ceilingOverlayC);
+
         this.itemsC = new Container();
-        this.itemsC.zIndex = 3;
+        this.itemsC.zIndex = 2.3;           // floor/general/wall items BELOW ceiling overlay
         this.rootC.addChild(this.itemsC);
+
+        // Ceiling items container: rendered ABOVE ceiling overlay so ceiling-mounted
+        // fixtures (lights, fans, etc.) appear on top of the translucent overlay.
+        this.ceilingItemsC = new Container();
+        this.ceilingItemsC.zIndex = 3;
+        this.rootC.addChild(this.ceilingItemsC);
 
         this.structuresC = new Container();
         this.structuresC.zIndex = 3.5;
@@ -918,10 +1021,19 @@ class EditorWorker {
         const prevAreaVis = this.ui.areaVisibility;
         const prevUnit = this.ui.unit;
         const prevMode = this.ui.editor2DMode;
+        const prevPlacementMode = this.ui.placementMode;
 
         Object.assign(this.ui, patch);
 
         if (!this.pixiReady) return;
+
+        // Placement mode switch (FLOOR ↔ CEILING): selective update only
+        // Only re-sync ceiling overlay + items (for interactivity); skip walls/areas/grid
+        if (prevPlacementMode !== this.ui.placementMode) {
+            this.syncCeilingOverlay();
+            this.syncItemPool();
+            this.app.render();
+        }
 
         if (prevMode !== this.ui.editor2DMode) {
             for (const id of Object.keys(this.activeLayer.items)) {
@@ -4063,7 +4175,12 @@ class EditorWorker {
 
         // Item check: Items have bounding boxes based on width/depth and rotation
         let bestItemHit = null;
+        const isCeilingMode = this.ui.placementMode === 'CEILING';
         for (const [itemId, item] of Object.entries<any>(this.activeLayer.items)) {
+            // In CEILING mode, only ceiling_mount items are selectable.
+            // In FLOOR mode, ALL items are selectable regardless of mounting_type.
+            if (isCeilingMode && item.mounting_type !== 'ceiling_mount') continue;
+
             const ix = item.x || 0;
             const iy = item.y || 0;
             const w = item.properties?.width?.length ?? 1000;
@@ -4308,6 +4425,12 @@ class EditorWorker {
             if (existingName) this.previewItem.name = existingName;
             if (existingAssetId) this.previewItem.assetId = existingAssetId;
             if (existingAssetUrls) this.previewItem.asset_urls = existingAssetUrls;
+
+            // Calculate altitude for ceiling placement mode
+            if (this.ui.placementMode === 'CEILING') {
+                const itemH = this.previewItem.height || this.ui.previewItem?.height || 800;
+                this.previewItem.altitude = this.calculateCeilingAltitude(snap.x, snap.y, itemH);
+            }
         }
         this.mouse.x = snap.x; this.mouse.y = snap.y;
     }
@@ -4501,6 +4624,8 @@ class EditorWorker {
     private syncAreaPool() {
         const liveIds = new Set(Object.keys(this.activeLayer.areas));
         for (const id of this.areaPool.keys()) { if (!liveIds.has(id)) this.destroyArea(id); }
+        // Clean up stale ceiling overlay entries not covered by destroyArea
+        for (const id of this.ceilingOverlayPool.keys()) { if (!liveIds.has(id)) this.destroyCeilingOverlayArea(id); }
         liveIds.forEach(id => this.queueRedrawArea(id));
     }
 
@@ -4510,10 +4635,22 @@ class EditorWorker {
         liveIds.forEach(id => this.redrawVertex(id));
     }
 
+    // Mounting type sort order: floor items first, ceiling items last
+    private static MOUNT_SORT_ORDER: Record<string, number> = {
+        'floor_mount': 0, 'general': 1, 'wall_mount': 2, 'ceiling_mount': 3
+    };
+
     private syncItemPool() {
         const liveIds = new Set(Object.keys(this.activeLayer.items));
         for (const id of this.itemPool.keys()) { if (!liveIds.has(id)) this.destroyItem(id); }
-        liveIds.forEach(id => this.redrawItem(id));
+
+        // Sort item IDs by mounting_type so rendering order is deterministic
+        const sorted = [...liveIds].sort((a, b) => {
+            const mtA = this.activeLayer.items[a]?.mounting_type ?? 'general';
+            const mtB = this.activeLayer.items[b]?.mounting_type ?? 'general';
+            return (EditorWorker.MOUNT_SORT_ORDER[mtA] ?? 1) - (EditorWorker.MOUNT_SORT_ORDER[mtB] ?? 1);
+        });
+        sorted.forEach(id => this.redrawItem(id));
     }
 
     private renderQueue = new Set<string>();
@@ -4973,6 +5110,11 @@ class EditorWorker {
             entry.label = lbl as unknown as Container;
         }
         updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility, this.ui.unit as any);
+
+        // Keep ceiling overlay in sync if active
+        if (this.ui.placementMode === 'CEILING') {
+            this.redrawCeilingOverlayArea(id);
+        }
     }
 
     private destroyArea(id: string) {
@@ -4982,6 +5124,80 @@ class EditorWorker {
         entry.label?.destroy();
         if (entry.texContainer) entry.texContainer.destroy({ children: true });
         this.areaPool.delete(id);
+        // Also clean up ceiling overlay for this area
+        this.destroyCeilingOverlayArea(id);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // CEILING OVERLAY — semi-transparent white polygons over areas when
+    // placementMode is CEILING. Mirrors the existing project's CeilingRenderer.
+    // ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * Sync the entire ceiling overlay: show/hide container and rebuild
+     * overlay graphics for all current areas.
+     */
+    private syncCeilingOverlay() {
+        const isCeiling = this.ui.placementMode === 'CEILING';
+        this.ceilingOverlayC.visible = isCeiling;
+
+        if (isCeiling) {
+            // Rebuild overlay for every area
+            const areaIds = Object.keys(this.activeLayer.areas);
+            // Remove stale overlays for areas that no longer exist
+            for (const id of this.ceilingOverlayPool.keys()) {
+                if (!this.activeLayer.areas[id]) {
+                    this.destroyCeilingOverlayArea(id);
+                }
+            }
+            for (const id of areaIds) {
+                this.redrawCeilingOverlayArea(id);
+            }
+        }
+        // When switching to FLOOR, container is just hidden — no need to
+        // destroy children (they stay dormant and will be reused if user
+        // switches back to CEILING).
+    }
+
+    /**
+     * Draw or update the ceiling overlay polygon for a single area.
+     */
+    private redrawCeilingOverlayArea(id: string) {
+        const area = this.activeLayer.areas[id];
+        if (!area) return;
+
+        const pts = area.vertices
+            .map((vid: string) => this.activeLayer.vertices[vid])
+            .filter(Boolean);
+        if (pts.length < 3) return;
+
+        let gfx = this.ceilingOverlayPool.get(id);
+        if (!gfx) {
+            gfx = new Graphics();
+            this.ceilingOverlayC.addChild(gfx);
+            this.ceilingOverlayPool.set(id, gfx);
+        }
+        gfx.clear();
+
+        // Draw the polygon path
+        gfx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+            gfx.lineTo(pts[i].x, pts[i].y);
+        }
+        gfx.closePath();
+
+        gfx.fill({ color: CEILING_OVERLAY_FILL_COLOR, alpha: CEILING_OVERLAY_FILL_ALPHA });
+        gfx.stroke({ color: CEILING_OVERLAY_STROKE_COLOR, width: CEILING_OVERLAY_STROKE_WIDTH });
+    }
+
+    /**
+     * Remove the ceiling overlay graphic for a single area.
+     */
+    private destroyCeilingOverlayArea(id: string) {
+        const gfx = this.ceilingOverlayPool.get(id);
+        if (!gfx) return;
+        gfx.destroy();
+        this.ceilingOverlayPool.delete(id);
     }
 
     private redrawVertex(id: string) {
@@ -5039,11 +5255,18 @@ class EditorWorker {
         const item = this.activeLayer.items[id];
         if (!item) return;
 
+        const isCeilingMount = item.mounting_type === 'ceiling_mount';
+        const targetContainer = isCeilingMount ? this.ceilingItemsC : this.itemsC;
+
         let container = this.itemPool.get(id);
         if (!container) {
             container = new Container();
-            this.itemsC.addChild(container);
+            targetContainer.addChild(container);
             this.itemPool.set(id, container);
+        } else if (container.parent !== targetContainer) {
+            // Item mounting_type changed — move to the correct container
+            container.parent?.removeChild(container);
+            targetContainer.addChild(container);
         }
         // Clear children
         while (container.children.length > 0) container.removeChildAt(0);
@@ -7489,7 +7712,8 @@ class EditorWorker {
             // If they are 0, they draw relative to this translated position perfectly.
             drawItemPreview2D({ gfx: this.overlayGfx, ...this.previewItem, zoom: this.ui.zoom });
 
-            const textString = this.previewItem.name || (this.previewItem.mounting_type === 'wall_mounted' ? 'Line Mounted' : 'Layer Item');
+            const mt = this.previewItem.mounting_type;
+            const textString = this.previewItem.name || (mt === 'wall_mount' || mt === 'wall_mounted' ? 'Line Mounted' : 'Layer Item');
             const lbl = this.getOverlayText({
                 text: textString,
                 targetSize: 12 / this.ui.zoom,

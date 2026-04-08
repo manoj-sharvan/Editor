@@ -159,7 +159,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     }, [resolvedTextureUrl]);
 
     // Drawing function
-    const drawRef = useRef<() => void>(() => {});
+    const drawRef = useRef<() => void>(() => { });
     const draw = useCallback(() => {
         const canvas = canvasRef.current;
         const container = containerRef.current;
@@ -770,9 +770,9 @@ function drawFloorPolygon(
         // Tick marks along the NORMAL direction, centered on dimension line endpoints
         // (matches existing project: t_out = ox + nx*tickSize, t_in = ox - nx*tickSize)
         const t1Out = toCanvas({ x: ox1 + outNx * tickSizeMm, y: oy1 + outNy * tickSizeMm });
-        const t1In  = toCanvas({ x: ox1 - outNx * tickSizeMm, y: oy1 - outNy * tickSizeMm });
+        const t1In = toCanvas({ x: ox1 - outNx * tickSizeMm, y: oy1 - outNy * tickSizeMm });
         const t2Out = toCanvas({ x: ox2 + outNx * tickSizeMm, y: oy2 + outNy * tickSizeMm });
-        const t2In  = toCanvas({ x: ox2 - outNx * tickSizeMm, y: oy2 - outNy * tickSizeMm });
+        const t2In = toCanvas({ x: ox2 - outNx * tickSizeMm, y: oy2 - outNy * tickSizeMm });
 
         ctx.strokeStyle = dimColor;
         ctx.lineWidth = dimStroke;

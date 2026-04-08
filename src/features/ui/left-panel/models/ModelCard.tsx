@@ -45,7 +45,7 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                 const w = (asset?.width || 100) * 10;
                 const d = (asset?.thickness || 100) * 10;
                 const h = (asset?.height || 100) * 10;
-                const alt = (asset?.altitude || (asset?.mounting_type === 'wall_mounted' ? 120 : 0)) * 10;
+                const alt = (asset?.altitude || (asset?.mounting_type === 'wall_mount' || asset?.mounting_type === 'wall_mounted' ? 120 : 0)) * 10;
 
                 useUIStore.getState().setPreviewItemAndTool({
                     x: 0,

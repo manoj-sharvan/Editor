@@ -219,6 +219,7 @@ export const Editor2D: React.FC = () => {
                 defaultWallColor: initUIObj.defaultWallColor,
                 defaultWallAlignment: initUIObj.defaultWallAlignment,
                 editor2DMode: initUIObj.editor2DMode,
+                placementMode: initUIObj.placementMode,
             }
         });
 
@@ -310,11 +311,12 @@ export const Editor2D: React.FC = () => {
                         name: pi?.name || data.payload.name || 'Item',
                         assetId: pi?.assetId || st.selectedId || data.payload.assetId || 'default-furniture',
                         asset_urls: pi?.asset_urls || data.payload.asset_urls,
+                        mounting_type: pi?.mounting_type || data.payload.mounting_type || 'general',
                         properties: {
                             width: { length: pi?.width || data.payload.width || 1000 },
                             depth: { length: pi?.depth || data.payload.depth || 600 },
                             height: { length: pi?.height || 800 },
-                            altitude: { length: pi?.altitude || 0 },
+                            altitude: { length: data.payload.altitude ?? pi?.altitude ?? 0 },
                         }
                     });
                     st.clearSelection();
@@ -768,6 +770,7 @@ export const Editor2D: React.FC = () => {
                 defaultWallColor: state.defaultWallColor,
                 defaultWallAlignment: state.defaultWallAlignment,
                 editor2DMode: state.editor2DMode,
+                placementMode: state.placementMode,
                 previewItem: state.previewItem ? {
                     ...state.previewItem,
                     name: state.previewItem.name || 'UNKNOWN_NAME_CACHE_BUSTED'

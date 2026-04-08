@@ -248,6 +248,7 @@ const PlacementModeSelector: React.FC = () => {
                     border: '1px solid rgba(0,0,0,0.06)',
                     zIndex: 2000,
                     padding: '4px',
+                    pointerEvents: 'auto',
                 }}>
                     {options.map(opt => (
                         <div
