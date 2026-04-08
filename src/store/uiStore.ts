@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { type Unit } from '../core/utils/units';
-import type { AssetLightMetaWire as AssetLightMeta } from '../renderer/3d/worker/protocol';
+import type { AssetLightMetaWire as AssetLightMeta, CameraType } from '../renderer/3d/worker/protocol';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/zoomScale';
 
 export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
@@ -11,6 +11,20 @@ export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
 export type PlacementMode = 'FLOOR' | 'CEILING';
 export type Editor2DMode = 'draw' | 'presentation';
 export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'structure' | 'hole' | 'external_area' | null;
+export type EditorDialogType = 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'replace_model' | null;
+export type SaveStatus = 'SAVED' | 'DIRTY' | 'SAVING' | 'ERROR';
+
+export interface RenderLoaderState {
+    loading: boolean;
+    type: 'REALISTIC' | 'AI';
+    step: 'SCREENSHOT' | 'RENDER' | 'AI_RENDER';
+}
+
+export interface EditorDialogState {
+    type: EditorDialogType;
+    entityId: string | null;
+    side: 'inner' | 'outer' | null;
+}
 
 export interface VisibilitySettings {
     floor: boolean;
@@ -124,12 +138,52 @@ interface UIStore {
         entityId: string | null;
     };
 
+    // Camera properties (UI panel controls)
+    cameraFOV: number;
+    cameraClipping: number;
+    cameraHeight: number;
+    cameraTilt: number;
+    cameraProjection: 'perspective' | 'orthogonal';
+    cameraCorrection: boolean;
+    // Render mode camera type selection (PERSPECTIVE / WALK / TOP)
+    renderCameraType: CameraType;
+
+    setCameraFOV: (v: number) => void;
+    setCameraClipping: (v: number) => void;
+    setCameraHeight: (v: number) => void;
+    setCameraTilt: (v: number) => void;
+    setCameraProjection: (v: 'perspective' | 'orthogonal') => void;
+    setCameraCorrection: (v: boolean) => void;
+    setRenderCameraType: (v: CameraType) => void;
+
+    // Advanced Lighting & Render Settings
+    sunAzimuth: number;    // 0 to 360 degrees
+    sunAltitude: number;   // 0 to 90 degrees
+    nightLightOn: boolean;
+    renderAspectRatio: '16:9' | '4:3' | '3:4' | '1:1';
+    renderResolution: 'Draft' | '1K' | '2K' | '4K' | '8K';
+    // Artificial light settings
+    assetLightIntensity: number;   // 0 to 2
+    assetLightTemperature: number; // Kelvin (2000 to 7500)
+
+    setSunAzimuth: (v: number) => void;
+    setSunAltitude: (v: number) => void;
+    setNightLightOn: (v: boolean) => void;
+    setAssetLightIntensity: (v: number) => void;
+    setAssetLightTemperature: (v: number) => void;
+    setRenderAspectRatio: (v: '16:9' | '4:3' | '3:4' | '1:1') => void;
+    setRenderResolution: (v: 'Draft' | '1K' | '2K' | '4K' | '8K') => void;
+
     // Editor dialog state
-    editorDialog: {
-        type: 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'replace_model' | null;
-        entityId: string | null;
-        side: 'inner' | 'outer' | null;
-    };
+    editorDialog: EditorDialogState;
+
+    // Project saving state
+    saveStatus: SaveStatus;
+    setSaveStatus: (v: SaveStatus) => void;
+
+    // Render Loader state
+    renderLoader: RenderLoaderState;
+    setRenderLoader: (v: Partial<RenderLoaderState>) => void;
 
     // Actions
     setViewMode: (m: '2d' | '3d') => void;
@@ -254,6 +308,43 @@ export const useUIStore = create<UIStore>((set) => ({
     activePopoverId: null,
     isDraggingModel: false,
     assetLightMetas: [],
+    cameraFOV: 60,
+    cameraClipping: 100,
+    cameraHeight: 2808,
+    cameraTilt: 10,
+    cameraProjection: 'perspective',
+    cameraCorrection: false,
+    renderCameraType: 'PERSPECTIVE',
+
+    sunAzimuth: 225,
+    sunAltitude: 45,
+    nightLightOn: true,
+    assetLightIntensity: 1.0,
+    assetLightTemperature: 3000,
+    renderAspectRatio: '16:9',
+    renderResolution: 'Draft',
+    saveStatus: 'SAVED',
+    renderLoader: {
+        loading: false,
+        type: 'REALISTIC',
+        step: 'SCREENSHOT'
+    },
+
+    setCameraFOV: (v) => set({ cameraFOV: v }),
+    setCameraClipping: (v) => set({ cameraClipping: v }),
+    setCameraHeight: (v) => set({ cameraHeight: v }),
+    setCameraTilt: (v) => set({ cameraTilt: v }),
+    setCameraProjection: (v) => set({ cameraProjection: v }),
+    setCameraCorrection: (v) => set({ cameraCorrection: v }),
+    setRenderCameraType: (v) => set({ renderCameraType: v }),
+
+    setSunAzimuth: (v) => set({ sunAzimuth: v }),
+    setSunAltitude: (v) => set({ sunAltitude: v }),
+    setNightLightOn: (v) => set({ nightLightOn: v }),
+    setAssetLightIntensity: (v) => set({ assetLightIntensity: v }),
+    setAssetLightTemperature: (v) => set({ assetLightTemperature: v }),
+    setRenderAspectRatio: (v) => set({ renderAspectRatio: v }),
+    setRenderResolution: (v) => set({ renderResolution: v }),
 
     setViewMode: (m) => set({ viewMode: m }),
     setInteractionMode3D: (m) => set({ interactionMode3D: m }),
@@ -357,7 +448,7 @@ export const useUIStore = create<UIStore>((set) => ({
         visibilitySettings: { ...s.visibilitySettings, [key]: !s.visibilitySettings[key] }
     })),
     setEditor2DMode: (m) => set({ editor2DMode: m }),
-    showFloatingToolbar: (type, entityId, position) => set({ 
+    showFloatingToolbar: (type, entityId, position) => set({
         floatingToolbar: { type, entityId, position }
     }),
     hideFloatingToolbar: () => set({
@@ -369,4 +460,6 @@ export const useUIStore = create<UIStore>((set) => ({
     closeEditorDialog: () => set({
         editorDialog: { type: null, entityId: null, side: null }
     }),
+    setSaveStatus: (v) => set({ saveStatus: v }),
+    setRenderLoader: (v) => set((s) => ({ renderLoader: { ...s.renderLoader, ...v } })),
 }));

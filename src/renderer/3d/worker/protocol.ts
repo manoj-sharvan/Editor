@@ -157,6 +157,8 @@ export interface LightingUpdatePayload {
     sunAzimuth?: number;
     sunAltitude?: number;
     nightLightOn?: boolean;
+    assetLightIntensity?: number;
+    assetLightTemperature?: number;
 }
 
 // ── ASSET LOAD ────────────────────────────────────────────────────────────────
@@ -170,9 +172,15 @@ export interface AssetLoadPayload {
 // ── RENDER CONTROL ────────────────────────────────────────────────────────────
 
 export interface RenderControlPayload {
-    action: 'start' | 'stop' | 'resize' | 'preview';
+    action: 'start' | 'stop' | 'resize' | 'preview' | 'screenshot' | 'render_data';
     size?: { width: number; height: number };
     dpr?: number;
+    renderParams?: {
+        width: number;
+        height: number;
+        aspectRatio: number;
+        clearAreaPercentage?: number;
+    };
 }
 
 // ── INPUT EVENTS ──────────────────────────────────────────────────────────────
@@ -277,6 +285,26 @@ export interface ItemTransformPayload {
     walls: Array<{ wallId: string; dist: number }>; // nearby walls for snap indicator
 }
 
+export interface ScreenshotPayload {
+    imageData: Uint8ClampedArray;
+    width: number;
+    height: number;
+}
+
+export interface RenderDataPayload {
+    camera: {
+        position: [number, number, number];
+        target: [number, number, number];
+        fov: number;
+    };
+    lighting: {
+        timeOfDay: 'day' | 'night';
+        sunAzimuth: number;
+        sunAltitude: number;
+        nightLightOn: boolean;
+    };
+}
+
 
 export type WorkerOutMessage =
     | { type: 'READY';            payload: ReadyPayload }
@@ -286,5 +314,7 @@ export type WorkerOutMessage =
     | { type: 'ITEM_TRANSFORM';   payload: ItemTransformPayload }
     | { type: 'SELECT_ENTITY';    payload: { id: string; type: string; faceIndex?: number } }
     | { type: 'CLEAR_SELECTION';  payload: {} }
-    | { type: 'ERROR';            payload: ErrorPayload };
+    | { type: 'ERROR';            payload: ErrorPayload }
+    | { type: 'SCREENSHOT_READY'; payload: ScreenshotPayload }
+    | { type: 'RENDER_DATA_READY';payload: RenderDataPayload };
 

@@ -6,7 +6,7 @@ import type { HoleManager } from '../holes/HoleManager';
 
 // ── Inline material factory (avoids importing materialManager which pulls idb-keyval) ──
 function _wallMat(color: string, roughness = 0.85): THREE.MeshStandardMaterial {
-    return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.0, side: THREE.DoubleSide });
+    return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.0, side: THREE.DoubleSide, shadowSide: THREE.BackSide });
 }
 
 export class WallManager {

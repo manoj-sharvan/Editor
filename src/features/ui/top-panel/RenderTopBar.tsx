@@ -7,8 +7,12 @@ import {
     Layout as TopViewIcon,
     Camera
 } from 'lucide-react';
-import { useUIStore } from '../../store/uiStore';
-import type { CameraType } from '../../store/uiStore';
+import { useUIStore } from '../../../store/uiStore';
+import UserProfile from '../components/UserProfile';
+import { Notification } from '../components/Notification';
+import { SaveProject } from '../components/SaveProject';
+import { ThemeToggle } from '../components/ThemeToggle';
+import type { CameraType } from '../../../store/uiStore';
 
 export const RenderTopBar: React.FC = () => {
     const theme = useTheme();
@@ -17,12 +21,13 @@ export const RenderTopBar: React.FC = () => {
         renderCameraType,
         setRenderCameraType,
         setCameraFOV,
-        setCameraHeight
+        setCameraHeight,
     } = useUIStore();
 
     const handleBack = () => {
         setInteractionMode3D('EDIT');
     };
+
 
     const cameraOptions: { id: CameraType; label: string; icon: React.ReactNode; desc: string }[] = [
         { 
@@ -92,6 +97,11 @@ export const RenderTopBar: React.FC = () => {
                         <ChevronLeft size={20} />
                     </IconButton>
                 </Tooltip>
+                <img 
+                    src="/Zrealty_logo.svg" 
+                    alt="Logo" 
+                    style={{ height: 28, width: 'auto' }} 
+                />
                 <Typography variant="subtitle1" sx={{ 
                     fontWeight: 800, 
                     color: theme.palette.text.primary,
@@ -99,11 +109,7 @@ export const RenderTopBar: React.FC = () => {
                 }}>
                     Render Studio
                 </Typography>
-                <Box sx={{ 
-                    width: 1, height: 24, 
-                    bgcolor: 'divider', 
-                    mx: 0.5 
-                }} />
+                
             </Box>
 
             {/* ── Camera View Selector ── */}
@@ -166,33 +172,11 @@ export const RenderTopBar: React.FC = () => {
 
             {/* Right: Render Action */}
             <Box sx={{ ml: 'auto', display: 'flex', gap: 1.5, alignItems: 'center' }}>
-                <Box
-                    sx={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 1,
-                        px: 2,
-                        height: 36,
-                        bgcolor: theme.palette.primary.main,
-                        color: '#fff',
-                        border: 'none',
-                        borderRadius: '10px',
-                        fontSize: '14px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        fontFamily: 'inherit',
-                        transition: 'all 0.2s',
-                        boxShadow: `0 2px 8px ${theme.palette.primary.main}44`,
-                        '&:hover': {
-                            bgcolor: theme.palette.primary.dark,
-                            transform: 'translateY(-1px)',
-                        },
-                    }}
-                    component="button"
-                >
-                    <Camera size={16} />
-                    Start Render
-                </Box>
+                <ThemeToggle />
+
+                <SaveProject />
+                <Notification />
+                <UserProfile />
             </Box>
         </Box>
     );

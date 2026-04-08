@@ -344,6 +344,12 @@ export class AreaManager {
             ];
             ceilMesh = new THREE.Mesh(geo, mats);
             ceilMesh.position.y = ceilY;
+            ceilMesh.castShadow = true;
+            ceilMesh.receiveShadow = true;
+            // Force shadow casting from the culled top-down perspective to ensure rooms are perfectly shaded indoors
+            (ceilMesh.material as THREE.Material[]).forEach(m => {
+                 m.shadowSide = THREE.DoubleSide;
+            });
             ceilMesh.name = `area-ceil-${data.id}`;
             ceilMesh.userData = { areaId: data.id, isFloor: false };
             ceilMesh.frustumCulled = false;

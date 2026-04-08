@@ -9,5 +9,9 @@ export const ProjectService = {
     getProjectDetails: async (designId: string) => {
         const response: any = await api.get(`/project/${designId}`);
         return response?.data || response;
+    },
+    saveProject: async (project: any) => {
+        const response: any = await api.post(`/project/save`, project);
+        return response?.data || response;
     }
 };
