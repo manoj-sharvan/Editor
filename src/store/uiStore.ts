@@ -1,13 +1,13 @@
 import { create } from 'zustand';
 import { type Unit } from '../core/utils/units';
-import type { AssetLightMetaWire as AssetLightMeta } from '../renderer/3d/worker/protocol';
+import type { AssetLightMetaWire as AssetLightMeta, CameraType } from '../renderer/3d/worker/protocol';
+export type { AssetLightMeta, CameraType };
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/zoomScale';
 
 export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
 export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'structure' | 'face' | 'hole' | null;
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
-export type CameraType = 'PERSPECTIVE' | 'WALK' | 'TOP';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
 export type PlacementMode = 'FLOOR' | 'CEILING';
 export type Editor2DMode = 'draw' | 'presentation';
@@ -24,6 +24,7 @@ export interface RenderLoaderState {
 export interface EditorDialogState {
     type: EditorDialogType;
     entityId: string | null;
+    side: 'inner' | 'outer' | null;
 }
 
 export interface VisibilitySettings {
@@ -166,7 +167,7 @@ interface UIStore {
     // Artificial light settings
     assetLightIntensity: number;   // 0 to 2
     assetLightTemperature: number; // Kelvin (2000 to 7500)
-    
+
     setSunAzimuth: (v: number) => void;
     setSunAltitude: (v: number) => void;
     setNightLightOn: (v: boolean) => void;
@@ -177,7 +178,7 @@ interface UIStore {
 
     // Editor dialog state
     editorDialog: EditorDialogState;
-    
+
     // Project saving state
     saveStatus: SaveStatus;
     setSaveStatus: (v: SaveStatus) => void;
@@ -231,7 +232,7 @@ interface UIStore {
     setEditor2DMode: (m: Editor2DMode) => void;
     showFloatingToolbar: (type: FloatingToolbarType, entityId: string | null, position: { x: number; y: number } | null) => void;
     hideFloatingToolbar: () => void;
-    openEditorDialog: (type: EditorDialogType, entityId: string) => void;
+    openEditorDialog: (type: UIStore['editorDialog']['type'], entityId: string, side?: 'inner' | 'outer') => void;
     closeEditorDialog: () => void;
 }
 
@@ -288,6 +289,7 @@ export const useUIStore = create<UIStore>((set) => ({
     editorDialog: {
         type: null,
         entityId: null,
+        side: null,
     },
     zoom: BASE_ZOOM,
     panX: 0,
@@ -317,7 +319,7 @@ export const useUIStore = create<UIStore>((set) => ({
     cameraProjection: 'perspective',
     cameraCorrection: false,
     renderCameraType: 'PERSPECTIVE',
-    
+
     sunAzimuth: 225,
     sunAltitude: 45,
     nightLightOn: true,
@@ -339,7 +341,7 @@ export const useUIStore = create<UIStore>((set) => ({
     setCameraProjection: (v) => set({ cameraProjection: v }),
     setCameraCorrection: (v) => set({ cameraCorrection: v }),
     setRenderCameraType: (v) => set({ renderCameraType: v }),
-    
+
     setSunAzimuth: (v) => set({ sunAzimuth: v }),
     setSunAltitude: (v) => set({ sunAltitude: v }),
     setNightLightOn: (v) => set({ nightLightOn: v }),
@@ -451,17 +453,17 @@ export const useUIStore = create<UIStore>((set) => ({
         visibilitySettings: { ...s.visibilitySettings, [key]: !s.visibilitySettings[key] }
     })),
     setEditor2DMode: (m) => set({ editor2DMode: m }),
-    showFloatingToolbar: (type, entityId, position) => set({ 
+    showFloatingToolbar: (type, entityId, position) => set({
         floatingToolbar: { type, entityId, position }
     }),
     hideFloatingToolbar: () => set({
         floatingToolbar: { type: null, position: null, entityId: null }
     }),
-    openEditorDialog: (type, entityId) => set({
-        editorDialog: { type, entityId }
+    openEditorDialog: (type, entityId, side) => set({
+        editorDialog: { type, entityId, side: side ?? null }
     }),
     closeEditorDialog: () => set({
-        editorDialog: { type: null, entityId: null }
+        editorDialog: { type: null, entityId: null, side: null }
     }),
     setSaveStatus: (v) => set({ saveStatus: v }),
     setRenderLoader: (v) => set((s) => ({ renderLoader: { ...s.renderLoader, ...v } })),

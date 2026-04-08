@@ -1,7 +1,7 @@
 import React from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
-import { formatDimension } from '../../../../core/utils/units';
+import { formatDimension, toDisplay, toInternal } from '../../../../core/utils/units';
 
 interface HolePropertiesSectionProps {
     selectedId: string;
@@ -35,24 +35,24 @@ export const HolePropertiesSection: React.FC<HolePropertiesSectionProps> = ({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <label style={{ fontSize: '9px', color: t.labelColor, fontWeight: 600 }}>Wi</label>
                     <input
-                        type="number" value={selection.properties?.width?.length ?? 900}
-                        onChange={(e) => updateHole(selectedId, { properties: { ...selection.properties, width: { length: Number(e.target.value) } } })}
+                        type="number" value={parseFloat(toDisplay(selection.properties?.width?.length ?? 900, unit).toFixed(2))}
+                        onChange={(e) => updateHole(selectedId, { properties: { ...selection.properties, width: { length: toInternal(Number(e.target.value), unit) } } })}
                         style={{ width: '100%', fontSize: '11px', padding: '4px 6px', border: `1px solid ${t.inputBorder}`, borderRadius: '4px', boxSizing: 'border-box', background: t.inputBg, color: t.floorItemText }}
                     />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <label style={{ fontSize: '9px', color: t.labelColor, fontWeight: 600 }}>Thick</label>
                     <input
-                        type="number" value={selection.properties?.thickness?.length ?? 200}
-                        onChange={(e) => updateHole(selectedId, { properties: { ...selection.properties, thickness: { length: Number(e.target.value) } } })}
+                        type="number" value={parseFloat(toDisplay(selection.properties?.thickness?.length ?? 200, unit).toFixed(2))}
+                        onChange={(e) => updateHole(selectedId, { properties: { ...selection.properties, thickness: { length: toInternal(Number(e.target.value), unit) } } })}
                         style={{ width: '100%', fontSize: '11px', padding: '4px 6px', border: `1px solid ${t.inputBorder}`, borderRadius: '4px', boxSizing: 'border-box', background: t.inputBg, color: t.floorItemText }}
                     />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <label style={{ fontSize: '9px', color: t.labelColor, fontWeight: 600 }}>He</label>
                     <input
-                        type="number" value={selection.properties?.height?.length ?? 2100}
-                        onChange={(e) => updateHole(selectedId, { properties: { ...selection.properties, height: { length: Number(e.target.value) } } })}
+                        type="number" value={parseFloat(toDisplay(selection.properties?.height?.length ?? 2100, unit).toFixed(2))}
+                        onChange={(e) => updateHole(selectedId, { properties: { ...selection.properties, height: { length: toInternal(Number(e.target.value), unit) } } })}
                         style={{ width: '100%', fontSize: '11px', padding: '4px 6px', border: `1px solid ${t.inputBorder}`, borderRadius: '4px', boxSizing: 'border-box', background: t.inputBg, color: t.floorItemText }}
                     />
                 </div>

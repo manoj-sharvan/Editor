@@ -1,5 +1,9 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { useUIStore } from '../../store/uiStore';
+
+const MaterialEditor = lazy(() =>
+    import('../editors/material-editor/MaterialEditor').then(m => ({ default: m.MaterialEditor }))
+);
 
 const dialogTitles: Record<string, string> = {
     wall_editor: 'Wall Editor',
@@ -12,10 +16,37 @@ const dialogTitles: Record<string, string> = {
 export const EditorDialogPlaceholder: React.FC = React.memo(() => {
     const dialogType = useUIStore(s => s.editorDialog.type);
     const entityId = useUIStore(s => s.editorDialog.entityId);
+    const dialogSide = useUIStore(s => s.editorDialog.side);
     const close = useUIStore(s => s.closeEditorDialog);
 
     if (!dialogType) return null;
 
+    // Render the real Material Editor when available
+    if (dialogType === 'wall_editor' && entityId) {
+        return (
+            <Suspense fallback={<EditorLoadingFallback />}>
+                <MaterialEditor elementId={entityId} side={dialogSide} onClose={close} editorMode="wall" />
+            </Suspense>
+        );
+    }
+
+    if (dialogType === 'floor_editor' && entityId) {
+        return (
+            <Suspense fallback={<EditorLoadingFallback />}>
+                <MaterialEditor elementId={entityId} side={null} onClose={close} editorMode="floor" />
+            </Suspense>
+        );
+    }
+
+    if (dialogType === 'ceiling_editor' && entityId) {
+        return (
+            <Suspense fallback={<EditorLoadingFallback />}>
+                <MaterialEditor elementId={entityId} side={null} onClose={close} editorMode="ceiling" />
+            </Suspense>
+        );
+    }
+
+    // Placeholder for editors not yet implemented
     const title = dialogTitles[dialogType] ?? dialogType;
 
     return (
@@ -81,3 +112,27 @@ export const EditorDialogPlaceholder: React.FC = React.memo(() => {
 });
 
 EditorDialogPlaceholder.displayName = 'EditorDialogPlaceholder';
+
+const EditorLoadingFallback: React.FC = () => (
+    <div style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 20000,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'rgba(0, 0, 0, 0.5)',
+        backdropFilter: 'blur(2px)',
+    }}>
+        <div style={{
+            background: '#fff',
+            borderRadius: 12,
+            padding: '24px 40px',
+            fontSize: 14,
+            color: '#374151',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
+        }}>
+            Loading editor...
+        </div>
+    </div>
+);

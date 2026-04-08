@@ -17,6 +17,14 @@ import { formatDimension, formatArea, parseDimension } from '../../../core/utils
 import type { Unit } from '../../../core/utils/units';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import {
+    CEILING_OVERLAY_FILL_COLOR,
+    CEILING_OVERLAY_FILL_ALPHA,
+    CEILING_OVERLAY_STROKE_WIDTH,
+    CEILING_OVERLAY_STROKE_COLOR,
+    CEILING_OVERLAY_ZINDEX,
+    DEFAULT_CEILING_HEIGHT,
+} from '../../../core/constants/materialConstants';
+import {
     computeHolePoints,
     validateHolePlacement,
     checkItemOverlap,
@@ -196,12 +204,24 @@ class EditorWorker {
     private floorOutlineC!: Container;   // Reference outlines from previous floor
     private externalAreasC!: Container;
     private areasC!: Container;
-    private itemsC!: Container;
+    private itemsC!: Container;            // floor/general/wall items
+    private ceilingItemsC!: Container;      // ceiling_mount items (rendered above ceiling overlay)
     private structuresC!: Container;
     private wallsC!: Container;
     private dimLabelsC!: Container;
     private overlayGfx!: Graphics;
+    private gridLinesOverlayGfx!: Graphics;
+    private gridLinesDirty = true;
+    private _lastGLZoom = 0;
+    private _lastGLTool = '';
+    private _lastGLSelectedId: string | null = null;
+    private _lastGLHoveredId: string | null = null;
+    private _lastGLCount = -1;
+    private _lastGLVersion = 0;
+    private _glVersion = 0;
     private vertsC!: Container;
+    private ceilingOverlayC!: Container;
+    private ceilingOverlayPool = new Map<string, Graphics>();
 
     // ── Local layer copy (worker-owned, updated via PATCH_FLOOR) ──────────
     private activeLayer: any = { lines: {}, vertices: {}, areas: {}, externalAreas: {}, holes: {}, items: {}, structures: {} };
@@ -344,7 +364,14 @@ class EditorWorker {
         const w = payload.model.asset3D?.dimension_X || 1000;
         const d = payload.model.asset3D?.dimension_Y || 600;
         const h = payload.model.asset3D?.dimension_Z || 800;
-        const alt = payload.model.asset3D?.mounting_type === 'wall_mounted' ? 1200 : 0;
+        const mountType = payload.model.asset3D?.mounting_type || 'general';
+
+        // Calculate altitude based on placement mode
+        let alt = mountType === 'wall_mount' || mountType === 'wall_mounted' ? 1200 : 0;
+
+        if (this.ui.placementMode === 'CEILING') {
+            alt = this.calculateCeilingAltitude(sceneX, sceneY, h);
+        }
 
         const urlsToPass = payload.model.asset3D?.asset_urls ?
             (typeof payload.model.asset3D.asset_urls === 'string' ? JSON.parse(payload.model.asset3D.asset_urls) : payload.model.asset3D.asset_urls)
@@ -360,11 +387,84 @@ class EditorWorker {
                 depth: d,
                 height: h,
                 altitude: alt,
+                mounting_type: mountType,
                 name: payload.model.asset3D?.label || payload.model.vendorProductName || 'Item',
                 assetId: payload.model.asset3D?.asset3D_Id?.toString() || payload.model.categoryId?.toString() || 'default-furniture',
                 asset_urls: urlsToPass,
             }
         });
+    }
+
+    /**
+     * Calculate the altitude for placing an item on the ceiling.
+     * Finds the room (area) under the given point, collects wall heights,
+     * subtracts ceiling thickness, and returns ceilingHeight - itemHeight
+     * so the item snaps to the underside of the ceiling.
+     */
+    private calculateCeilingAltitude(x: number, y: number, itemHeight: number): number {
+        let ceilingHeight = DEFAULT_CEILING_HEIGHT; // 10 feet (3048mm)
+
+        const areas = this.activeLayer.areas;
+        const vertices = this.activeLayer.vertices;
+        const lines = this.activeLayer.lines;
+
+        for (const areaId of Object.keys(areas)) {
+            const area = areas[areaId];
+            if (!area?.vertices?.length) continue;
+
+            const polyVerts = area.vertices
+                .map((vid: string) => vertices[vid])
+                .filter(Boolean);
+            if (polyVerts.length < 3) continue;
+
+            // Point-in-polygon test (ray casting)
+            if (this.isPointInPolygon(x, y, polyVerts)) {
+                const heights: number[] = [];
+                const ceilingThickness = area.ceiling_properties?.thickness || 0;
+
+                // Build a lookup of lines by vertex pair
+                for (let i = 0; i < area.vertices.length; i++) {
+                    const vIdA = area.vertices[i];
+                    const vIdB = area.vertices[(i + 1) % area.vertices.length];
+
+                    // Find a wall between these two vertices
+                    for (const lineId of Object.keys(lines)) {
+                        const line = lines[lineId];
+                        if (!line?.vertices || line.vertices.length !== 2) continue;
+                        const [a, b] = line.vertices;
+                        if ((a === vIdA && b === vIdB) || (a === vIdB && b === vIdA)) {
+                            const wallHeight = line.properties?.height?.length;
+                            if (typeof wallHeight === 'number' && wallHeight > 0) {
+                                heights.push(wallHeight - ceilingThickness);
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                if (heights.length > 0) {
+                    ceilingHeight = Math.max(...heights);
+                }
+                break; // Found the room, stop searching
+            }
+        }
+
+        return ceilingHeight - itemHeight;
+    }
+
+    /**
+     * Simple ray-casting point-in-polygon test.
+     */
+    private isPointInPolygon(px: number, py: number, polygon: { x: number; y: number }[]): boolean {
+        let inside = false;
+        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+            const xi = polygon[i].x, yi = polygon[i].y;
+            const xj = polygon[j].x, yj = polygon[j].y;
+            if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) {
+                inside = !inside;
+            }
+        }
+        return inside;
     }
 
     private resetOverlayTexts() {
@@ -397,7 +497,8 @@ class EditorWorker {
         previewItem: null,
         previewHole: null,
         previewStructure: null,
-        editor2DMode: 'draw'
+        editor2DMode: 'draw',
+        placementMode: 'FLOOR'
     };
 
     private pixiReady = false;
@@ -555,6 +656,7 @@ class EditorWorker {
             dimensions: this.dimensions.map(d => ({ ...d, p1: { ...d.p1 }, p2: { ...d.p2 } })),
         });
         this.gridLines = snapshot.gridLines;
+        this._glVersion++;
         this.dimensions = snapshot.dimensions;
         this.gridLineSelectedId = null;
         this.gridLineHoveredId = null;
@@ -574,6 +676,7 @@ class EditorWorker {
             dimensions: this.dimensions.map(d => ({ ...d, p1: { ...d.p1 }, p2: { ...d.p2 } })),
         });
         this.gridLines = snapshot.gridLines;
+        this._glVersion++;
         this.dimensions = snapshot.dimensions;
         this.gridLineSelectedId = null;
         this.gridLineHoveredId = null;
@@ -645,6 +748,7 @@ class EditorWorker {
             }
             this.gridLineNextId = maxId + 1;
         }
+        this._glVersion++;
         this.renderOverlay();
     }
 
@@ -718,9 +822,20 @@ class EditorWorker {
         this.areasC.zIndex = 2;
         this.rootC.addChild(this.areasC);
 
+        this.ceilingOverlayC = new Container();
+        this.ceilingOverlayC.zIndex = CEILING_OVERLAY_ZINDEX;
+        this.ceilingOverlayC.visible = false; // hidden by default (FLOOR mode)
+        this.rootC.addChild(this.ceilingOverlayC);
+
         this.itemsC = new Container();
-        this.itemsC.zIndex = 3;
+        this.itemsC.zIndex = 2.3;           // floor/general/wall items BELOW ceiling overlay
         this.rootC.addChild(this.itemsC);
+
+        // Ceiling items container: rendered ABOVE ceiling overlay so ceiling-mounted
+        // fixtures (lights, fans, etc.) appear on top of the translucent overlay.
+        this.ceilingItemsC = new Container();
+        this.ceilingItemsC.zIndex = 3;
+        this.rootC.addChild(this.ceilingItemsC);
 
         this.structuresC = new Container();
         this.structuresC.zIndex = 3.5;
@@ -737,6 +852,10 @@ class EditorWorker {
         this.overlayGfx = new Graphics();
         this.overlayGfx.zIndex = 6;
         this.rootC.addChild(this.overlayGfx);
+
+        this.gridLinesOverlayGfx = new Graphics();
+        this.gridLinesOverlayGfx.zIndex = 5.5; // between dimLabels and overlay
+        this.rootC.addChild(this.gridLinesOverlayGfx);
 
         this.vertsC = new Container();
         this.vertsC.zIndex = 7;
@@ -902,10 +1021,19 @@ class EditorWorker {
         const prevAreaVis = this.ui.areaVisibility;
         const prevUnit = this.ui.unit;
         const prevMode = this.ui.editor2DMode;
+        const prevPlacementMode = this.ui.placementMode;
 
         Object.assign(this.ui, patch);
 
         if (!this.pixiReady) return;
+
+        // Placement mode switch (FLOOR ↔ CEILING): selective update only
+        // Only re-sync ceiling overlay + items (for interactivity); skip walls/areas/grid
+        if (prevPlacementMode !== this.ui.placementMode) {
+            this.syncCeilingOverlay();
+            this.syncItemPool();
+            this.app.render();
+        }
 
         if (prevMode !== this.ui.editor2DMode) {
             for (const id of Object.keys(this.activeLayer.items)) {
@@ -1177,6 +1305,7 @@ class EditorWorker {
             this.lastStructZoom = this.ui.zoom;
             this.scheduleStructureRefreshAfterZoom();
         }
+        this.renderGridLinesLayer();
         this.renderOverlay();
         this.app.render();
     }
@@ -1619,6 +1748,7 @@ class EditorWorker {
                     y: this.gridLineDragOrigOrigin.y + dy,
                 };
             }
+            this._glVersion++;
             this.renderOverlay();
             this.app.render();
             return;
@@ -2224,6 +2354,7 @@ class EditorWorker {
         }
 
         this.renderOverlay();
+        this.app.render();
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -2910,6 +3041,7 @@ class EditorWorker {
         if (this.gridLineSelectedId) {
             this.pushOverlayUndo();
             this.gridLines = this.gridLines.filter(g => g.id !== this.gridLineSelectedId);
+            this._glVersion++;
             this.gridLineSelectedId = null;
             this.renderOverlay();
             return;
@@ -2927,6 +3059,7 @@ class EditorWorker {
     public handleDeleteGridLineById(lineId: string) {
         this.pushOverlayUndo();
         this.gridLines = this.gridLines.filter(g => g.id !== lineId);
+        this._glVersion++;
         if (this.gridLineSelectedId === lineId) this.gridLineSelectedId = null;
         if (this.gridLineOffsetState?.sourceLine.id === lineId) this.gridLineOffsetState = null;
         this.syncOverlayData();
@@ -3210,6 +3343,7 @@ class EditorWorker {
                 }
                 this.gridLineOffsetState = null;
                 this.gridLineSelectedId = null;
+                this._glVersion++;
                 this.syncOverlayData();
                 this.renderOverlay();
                 return;
@@ -3248,6 +3382,7 @@ class EditorWorker {
                 });
                 this.gridLineDrawOrigin = null;
             }
+            this._glVersion++;
             this.syncOverlayData();
             this.renderOverlay();
             return;
@@ -3644,6 +3779,7 @@ class EditorWorker {
             this.gridLineDragId = null;
             this.gridLineDragStart = null;
             this.gridLineDragOrigOrigin = null;
+            this._glVersion++;
             this.syncOverlayData();
             this.renderOverlay();
         }
@@ -4039,7 +4175,14 @@ class EditorWorker {
 
         // Item check: Items have bounding boxes based on width/depth and rotation
         let bestItemHit = null;
-        for (const [itemId, item] of Object.entries<any>(this.activeLayer.items)) {
+        const isCeilingMode = this.ui.placementMode === 'CEILING';
+        // Iterate newest-first so recently duplicated overlapping entities are selectable.
+        const itemEntries = Object.entries<any>(this.activeLayer.items).reverse();
+        for (const [itemId, item] of itemEntries) {
+            // In CEILING mode, only ceiling_mount items are selectable.
+            // In FLOOR mode, ALL items are selectable regardless of mounting_type.
+            if (isCeilingMode && item.mounting_type !== 'ceiling_mount') continue;
+
             const ix = item.x || 0;
             const iy = item.y || 0;
             const w = item.properties?.width?.length ?? 1000;
@@ -4062,7 +4205,8 @@ class EditorWorker {
         if (bestItemHit) return bestItemHit;
 
         // Structure check: bounding box hit-test with rotation (uses actual bounds for multi-flight)
-        for (const [structId, struct] of Object.entries<any>(this.activeLayer.structures || {})) {
+        const structureEntries = Object.entries<any>(this.activeLayer.structures || {}).reverse();
+        for (const [structId, struct] of structureEntries) {
             const sx = struct.x || 0;
             const sy = struct.y || 0;
             const rot = struct.rotation || 0;
@@ -4142,7 +4286,8 @@ class EditorWorker {
 
         // ── Area check: point-in-polygon via ray casting ──────────────────
         // Only run if click missed all walls/vertices (interior of a room)
-        for (const [aid, area] of Object.entries<any>(this.activeLayer.areas)) {
+        const areaEntries = Object.entries<any>(this.activeLayer.areas).reverse();
+        for (const [aid, area] of areaEntries) {
             const verts = (area.vertices as string[])
                 .map((vid: string) => this.activeLayer.vertices[vid])
                 .filter(Boolean);
@@ -4160,7 +4305,8 @@ class EditorWorker {
         }
 
         // External area check — runs last (lowest z-index)
-        for (const [eaId, ea] of Object.entries<any>(this.activeLayer.externalAreas || {})) {
+        const externalAreaEntries = Object.entries<any>(this.activeLayer.externalAreas || {}).reverse();
+        for (const [eaId, ea] of externalAreaEntries) {
             const verts = (ea.vertices as string[])
                 .map((vid: string) => this.activeLayer.vertices[vid])
                 .filter(Boolean);
@@ -4284,6 +4430,12 @@ class EditorWorker {
             if (existingName) this.previewItem.name = existingName;
             if (existingAssetId) this.previewItem.assetId = existingAssetId;
             if (existingAssetUrls) this.previewItem.asset_urls = existingAssetUrls;
+
+            // Calculate altitude for ceiling placement mode
+            if (this.ui.placementMode === 'CEILING') {
+                const itemH = this.previewItem.height || this.ui.previewItem?.height || 800;
+                this.previewItem.altitude = this.calculateCeilingAltitude(snap.x, snap.y, itemH);
+            }
         }
         this.mouse.x = snap.x; this.mouse.y = snap.y;
     }
@@ -4448,6 +4600,8 @@ class EditorWorker {
         this.syncItemPool();
         this.syncStructurePool();
 
+        this.gridLinesDirty = true; // force redraw on full renderAll
+        this.renderGridLinesLayer();
         this.renderOverlay();
         this.app.render();
         this.scheduleProcessQueue();
@@ -4475,6 +4629,8 @@ class EditorWorker {
     private syncAreaPool() {
         const liveIds = new Set(Object.keys(this.activeLayer.areas));
         for (const id of this.areaPool.keys()) { if (!liveIds.has(id)) this.destroyArea(id); }
+        // Clean up stale ceiling overlay entries not covered by destroyArea
+        for (const id of this.ceilingOverlayPool.keys()) { if (!liveIds.has(id)) this.destroyCeilingOverlayArea(id); }
         liveIds.forEach(id => this.queueRedrawArea(id));
     }
 
@@ -4484,10 +4640,22 @@ class EditorWorker {
         liveIds.forEach(id => this.redrawVertex(id));
     }
 
+    // Mounting type sort order: floor items first, ceiling items last
+    private static MOUNT_SORT_ORDER: Record<string, number> = {
+        'floor_mount': 0, 'general': 1, 'wall_mount': 2, 'ceiling_mount': 3
+    };
+
     private syncItemPool() {
         const liveIds = new Set(Object.keys(this.activeLayer.items));
         for (const id of this.itemPool.keys()) { if (!liveIds.has(id)) this.destroyItem(id); }
-        liveIds.forEach(id => this.redrawItem(id));
+
+        // Sort item IDs by mounting_type so rendering order is deterministic
+        const sorted = [...liveIds].sort((a, b) => {
+            const mtA = this.activeLayer.items[a]?.mounting_type ?? 'general';
+            const mtB = this.activeLayer.items[b]?.mounting_type ?? 'general';
+            return (EditorWorker.MOUNT_SORT_ORDER[mtA] ?? 1) - (EditorWorker.MOUNT_SORT_ORDER[mtB] ?? 1);
+        });
+        sorted.forEach(id => this.redrawItem(id));
     }
 
     private renderQueue = new Set<string>();
@@ -4947,6 +5115,11 @@ class EditorWorker {
             entry.label = lbl as unknown as Container;
         }
         updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility, this.ui.unit as any);
+
+        // Keep ceiling overlay in sync if active
+        if (this.ui.placementMode === 'CEILING') {
+            this.redrawCeilingOverlayArea(id);
+        }
     }
 
     private destroyArea(id: string) {
@@ -4956,6 +5129,80 @@ class EditorWorker {
         entry.label?.destroy();
         if (entry.texContainer) entry.texContainer.destroy({ children: true });
         this.areaPool.delete(id);
+        // Also clean up ceiling overlay for this area
+        this.destroyCeilingOverlayArea(id);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // CEILING OVERLAY — semi-transparent white polygons over areas when
+    // placementMode is CEILING. Mirrors the existing project's CeilingRenderer.
+    // ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * Sync the entire ceiling overlay: show/hide container and rebuild
+     * overlay graphics for all current areas.
+     */
+    private syncCeilingOverlay() {
+        const isCeiling = this.ui.placementMode === 'CEILING';
+        this.ceilingOverlayC.visible = isCeiling;
+
+        if (isCeiling) {
+            // Rebuild overlay for every area
+            const areaIds = Object.keys(this.activeLayer.areas);
+            // Remove stale overlays for areas that no longer exist
+            for (const id of this.ceilingOverlayPool.keys()) {
+                if (!this.activeLayer.areas[id]) {
+                    this.destroyCeilingOverlayArea(id);
+                }
+            }
+            for (const id of areaIds) {
+                this.redrawCeilingOverlayArea(id);
+            }
+        }
+        // When switching to FLOOR, container is just hidden — no need to
+        // destroy children (they stay dormant and will be reused if user
+        // switches back to CEILING).
+    }
+
+    /**
+     * Draw or update the ceiling overlay polygon for a single area.
+     */
+    private redrawCeilingOverlayArea(id: string) {
+        const area = this.activeLayer.areas[id];
+        if (!area) return;
+
+        const pts = area.vertices
+            .map((vid: string) => this.activeLayer.vertices[vid])
+            .filter(Boolean);
+        if (pts.length < 3) return;
+
+        let gfx = this.ceilingOverlayPool.get(id);
+        if (!gfx) {
+            gfx = new Graphics();
+            this.ceilingOverlayC.addChild(gfx);
+            this.ceilingOverlayPool.set(id, gfx);
+        }
+        gfx.clear();
+
+        // Draw the polygon path
+        gfx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+            gfx.lineTo(pts[i].x, pts[i].y);
+        }
+        gfx.closePath();
+
+        gfx.fill({ color: CEILING_OVERLAY_FILL_COLOR, alpha: CEILING_OVERLAY_FILL_ALPHA });
+        gfx.stroke({ color: CEILING_OVERLAY_STROKE_COLOR, width: CEILING_OVERLAY_STROKE_WIDTH });
+    }
+
+    /**
+     * Remove the ceiling overlay graphic for a single area.
+     */
+    private destroyCeilingOverlayArea(id: string) {
+        const gfx = this.ceilingOverlayPool.get(id);
+        if (!gfx) return;
+        gfx.destroy();
+        this.ceilingOverlayPool.delete(id);
     }
 
     private redrawVertex(id: string) {
@@ -5013,11 +5260,18 @@ class EditorWorker {
         const item = this.activeLayer.items[id];
         if (!item) return;
 
+        const isCeilingMount = item.mounting_type === 'ceiling_mount';
+        const targetContainer = isCeilingMount ? this.ceilingItemsC : this.itemsC;
+
         let container = this.itemPool.get(id);
         if (!container) {
             container = new Container();
-            this.itemsC.addChild(container);
+            targetContainer.addChild(container);
             this.itemPool.set(id, container);
+        } else if (container.parent !== targetContainer) {
+            // Item mounting_type changed — move to the correct container
+            container.parent?.removeChild(container);
+            targetContainer.addChild(container);
         }
         // Clear children
         while (container.children.length > 0) container.removeChildAt(0);
@@ -5567,27 +5821,60 @@ class EditorWorker {
         this.structurePool.delete(id);
     }
 
-    // ── Helper: draw a dashed line segment on overlayGfx ──
+    // ── Helper: draw a dashed line segment on a given Graphics target ──
     private drawDashedLine(
         x1: number, y1: number, x2: number, y2: number,
         dashLen: number, gapLen: number,
-        color: number, width: number, alpha: number
+        color: number, width: number, alpha: number,
+        target?: Graphics
     ) {
+        const gfx = target ?? this.overlayGfx;
         const dx = x2 - x1;
         const dy = y2 - y1;
         const dist = Math.hypot(dx, dy);
         if (dist < 0.1) return;
         const ux = dx / dist;
         const uy = dy / dist;
+        const strokeStyle = { color, width, alpha }; // cached outside loop
         let t = 0;
         while (t < dist) {
             const end = Math.min(t + dashLen, dist);
-            this.overlayGfx
+            gfx
                 .moveTo(x1 + ux * t, y1 + uy * t)
                 .lineTo(x1 + ux * end, y1 + uy * end)
-                .stroke({ color, width, alpha });
+                .stroke(strokeStyle);
             t = end + gapLen;
         }
+    }
+
+    // ── Helper: clip an infinite line (origin + direction) to a viewport rect ──
+    // Returns clipped { x1,y1, x2,y2 } or null if entirely outside.
+    private clipLineToViewport(
+        ox: number, oy: number, dx: number, dy: number,
+        vl: number, vt: number, vr: number, vb: number
+    ): { x1: number; y1: number; x2: number; y2: number } | null {
+        let tMin = -1e8, tMax = 1e8;
+        if (Math.abs(dx) > 0.0001) {
+            const t1 = (vl - ox) / dx;
+            const t2 = (vr - ox) / dx;
+            tMin = Math.max(tMin, Math.min(t1, t2));
+            tMax = Math.min(tMax, Math.max(t1, t2));
+        } else if (ox < vl || ox > vr) {
+            return null;
+        }
+        if (Math.abs(dy) > 0.0001) {
+            const t1 = (vt - oy) / dy;
+            const t2 = (vb - oy) / dy;
+            tMin = Math.max(tMin, Math.min(t1, t2));
+            tMax = Math.min(tMax, Math.max(t1, t2));
+        } else if (oy < vt || oy > vb) {
+            return null;
+        }
+        if (tMin > tMax) return null;
+        return {
+            x1: ox + dx * tMin, y1: oy + dy * tMin,
+            x2: ox + dx * tMax, y2: oy + dy * tMax,
+        };
     }
 
     private syncStructurePool() {
@@ -5653,10 +5940,99 @@ class EditorWorker {
     }
 
     // ─────────────────────────────────────────────────────────────────────
+    // Grid Lines Layer — static placed grid lines, redrawn only when dirty
+    // Viewport-clipped for performance. NOT redrawn on every mouse move.
+    // ─────────────────────────────────────────────────────────────────────
+    private renderGridLinesLayer() {
+        if (!this.pixiReady || !this.gridLinesOverlayGfx) return;
+
+        // Auto-detect state changes that require a redraw
+        const toolActive = this.ui.tool === 'gridLine';
+        if (
+            this.ui.zoom !== this._lastGLZoom ||
+            (toolActive ? 'gridLine' : '') !== this._lastGLTool ||
+            this.gridLineSelectedId !== this._lastGLSelectedId ||
+            this.gridLineHoveredId !== this._lastGLHoveredId ||
+            this.gridLines.length !== this._lastGLCount ||
+            this._glVersion !== this._lastGLVersion
+        ) {
+            this.gridLinesDirty = true;
+        }
+
+        if (!this.gridLinesDirty) return;
+        this.gridLinesDirty = false;
+
+        // Snapshot last-rendered state
+        this._lastGLZoom = this.ui.zoom;
+        this._lastGLTool = toolActive ? 'gridLine' : '';
+        this._lastGLSelectedId = this.gridLineSelectedId;
+        this._lastGLHoveredId = this.gridLineHoveredId;
+        this._lastGLCount = this.gridLines.length;
+        this._lastGLVersion = this._glVersion;
+
+        const gfx = this.gridLinesOverlayGfx;
+        gfx.clear();
+
+        if (this.gridLines.length === 0) return;
+
+        const z = this.ui.zoom;
+
+        // Viewport bounds in scene-space (with generous padding)
+        const pad = 200 / z; // extra padding so lines don't pop in at edges
+        const viewLeft   = -this.ui.panX / z - pad;
+        const viewTop    = -this.ui.panY / z - pad;
+        const viewRight  = viewLeft + this.app.renderer.width / z + pad * 2;
+        const viewBottom = viewTop + this.app.renderer.height / z + pad * 2;
+
+        for (const gl of this.gridLines) {
+            if (!gl.visible) continue;
+            const rad = gl.angle * (Math.PI / 180);
+            const dx = Math.cos(rad);
+            const dy = Math.sin(rad);
+
+            const isSelected = gl.id === this.gridLineSelectedId;
+            const isHovered = gl.id === this.gridLineHoveredId && !isSelected;
+            const GL_GREEN = 0x2ECC71;
+            const GL_DEFAULT = this.ui.theme === 'dark' ? 0x5DADE2 : 0x555555;
+            const color = isSelected ? GL_GREEN : isHovered ? GL_GREEN : GL_DEFAULT;
+            const width = (isSelected || isHovered) ? 3 / z : 1 / z;
+            const alpha = isSelected ? 1 : isHovered ? 0.85 : 0.7;
+
+            if (isSelected || isHovered) {
+                // Solid line — clip to viewport
+                const clipped = this.clipLineToViewport(gl.origin.x, gl.origin.y, dx, dy, viewLeft, viewTop, viewRight, viewBottom);
+                if (clipped) {
+                    gfx.moveTo(clipped.x1, clipped.y1).lineTo(clipped.x2, clipped.y2)
+                        .stroke({ color, width, alpha });
+                }
+            } else {
+                // Dashed line — clip to viewport, then draw dashes
+                const clipped = this.clipLineToViewport(gl.origin.x, gl.origin.y, dx, dy, viewLeft, viewTop, viewRight, viewBottom);
+                if (clipped) {
+                    const dashLen = 8 / z;
+                    const gapLen = 6 / z;
+                    this.drawDashedLine(clipped.x1, clipped.y1, clipped.x2, clipped.y2, dashLen, gapLen, color, width, alpha, gfx);
+                }
+            }
+
+            // Origin dot (only when gridLine tool is active)
+            if (toolActive) {
+                const dotColor = isSelected ? 0x2ECC71 : 0x888888;
+                gfx.circle(gl.origin.x, gl.origin.y, 4 / z)
+                    .fill({ color: dotColor });
+            }
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
     // Overlay — always local, always up-to-date at 60 FPS
     // ─────────────────────────────────────────────────────────────────────
     private renderOverlay() {
         if (!this.pixiReady) return;
+
+        // Ensure static grid lines layer is up-to-date.
+        // The dirty check inside makes this a no-op during wall drawing.
+        this.renderGridLinesLayer();
 
         // Reset object pools
         this.resetOverlayTexts();
@@ -6969,43 +7345,8 @@ class EditorWorker {
             const H = this.app.renderer.height / z;
             const BIG = Math.max(W, H) * 10 + 10000;
 
-            // ── Draw placed grid lines ──
-            for (const gl of this.gridLines) {
-                if (!gl.visible) continue;
-                const rad = gl.angle * (Math.PI / 180);
-                const dx = Math.cos(rad);
-                const dy = Math.sin(rad);
-                const x1 = gl.origin.x - dx * BIG;
-                const y1 = gl.origin.y - dy * BIG;
-                const x2 = gl.origin.x + dx * BIG;
-                const y2 = gl.origin.y + dy * BIG;
-
-                const isSelected = gl.id === this.gridLineSelectedId;
-                const isHovered = gl.id === this.gridLineHoveredId && !isSelected;
-                const GL_GREEN = 0x2ECC71;  // green for selected/hovered grid lines
-                const GL_DEFAULT = this.ui.theme === 'dark' ? 0x5DADE2 : 0x555555;
-                const color = isSelected ? GL_GREEN : isHovered ? GL_GREEN : GL_DEFAULT;
-                const width = (isSelected || isHovered) ? 3 / z : 1 / z;
-                const alpha = isSelected ? 1 : isHovered ? 0.85 : 0.7;
-
-                if (isSelected || isHovered) {
-                    // Solid line for selected
-                    this.overlayGfx.moveTo(x1, y1).lineTo(x2, y2)
-                        .stroke({ color, width, alpha });
-                } else {
-                    // Dashed line for default
-                    const dashLen = 8 / z;
-                    const gapLen = 6 / z;
-                    this.drawDashedLine(x1, y1, x2, y2, dashLen, gapLen, color, width, alpha);
-                }
-
-                // Origin dot (only when gridLine tool is active)
-                if (this.ui.tool === 'gridLine') {
-                    const dotColor = isSelected ? 0x2ECC71 : 0x888888;
-                    this.overlayGfx.circle(gl.origin.x, gl.origin.y, 4 / z)
-                        .fill({ color: dotColor });
-                }
-            }
+            // ── Placed grid lines are rendered on a separate static layer ──
+            // (see renderGridLinesLayer — NOT redrawn on every mouse move)
 
             // ── Preview line during drawing ──
             if (this.ui.tool === 'gridLine' && this.gridLineDrawOrigin) {
@@ -7376,7 +7717,8 @@ class EditorWorker {
             // If they are 0, they draw relative to this translated position perfectly.
             drawItemPreview2D({ gfx: this.overlayGfx, ...this.previewItem, zoom: this.ui.zoom });
 
-            const textString = this.previewItem.name || (this.previewItem.mounting_type === 'wall_mounted' ? 'Line Mounted' : 'Layer Item');
+            const mt = this.previewItem.mounting_type;
+            const textString = this.previewItem.name || (mt === 'wall_mount' || mt === 'wall_mounted' ? 'Line Mounted' : 'Layer Item');
             const lbl = this.getOverlayText({
                 text: textString,
                 targetSize: 12 / this.ui.zoom,

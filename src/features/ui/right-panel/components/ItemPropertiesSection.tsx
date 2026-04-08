@@ -1,7 +1,7 @@
 import React from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
-import { formatDimension } from '../../../../core/utils/units';
+import { formatDimension, toDisplay, toInternal } from '../../../../core/utils/units';
 
 interface ItemPropertiesSectionProps {
     selectedId: string;
@@ -35,24 +35,24 @@ export const ItemPropertiesSection: React.FC<ItemPropertiesSectionProps> = ({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <label style={{ fontSize: '9px', color: t.labelColor, fontWeight: 600 }}>Wi</label>
                     <input
-                        type="number" value={selection.properties?.width?.length ?? 1000}
-                        onChange={(e) => updateItem(selectedId, { properties: { ...selection.properties, width: { length: Number(e.target.value) } } })}
+                        type="number" value={parseFloat(toDisplay(selection.properties?.width?.length ?? 1000, unit).toFixed(2))}
+                        onChange={(e) => updateItem(selectedId, { properties: { ...selection.properties, width: { length: toInternal(Number(e.target.value), unit) } } })}
                         style={{ width: '100%', fontSize: '11px', padding: '4px 6px', border: `1px solid ${t.inputBorder}`, borderRadius: '4px', boxSizing: 'border-box', background: t.inputBg, color: t.floorItemText }}
                     />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <label style={{ fontSize: '9px', color: t.labelColor, fontWeight: 600 }}>De</label>
                     <input
-                        type="number" value={selection.properties?.depth?.length ?? 600}
-                        onChange={(e) => updateItem(selectedId, { properties: { ...selection.properties, depth: { length: Number(e.target.value) } } })}
+                        type="number" value={parseFloat(toDisplay(selection.properties?.depth?.length ?? 600, unit).toFixed(2))}
+                        onChange={(e) => updateItem(selectedId, { properties: { ...selection.properties, depth: { length: toInternal(Number(e.target.value), unit) } } })}
                         style={{ width: '100%', fontSize: '11px', padding: '4px 6px', border: `1px solid ${t.inputBorder}`, borderRadius: '4px', boxSizing: 'border-box', background: t.inputBg, color: t.floorItemText }}
                     />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <label style={{ fontSize: '9px', color: t.labelColor, fontWeight: 600 }}>He</label>
                     <input
-                        type="number" value={selection.properties?.height?.length ?? 800}
-                        onChange={(e) => updateItem(selectedId, { properties: { ...selection.properties, height: { length: Number(e.target.value) } } })}
+                        type="number" value={parseFloat(toDisplay(selection.properties?.height?.length ?? 800, unit).toFixed(2))}
+                        onChange={(e) => updateItem(selectedId, { properties: { ...selection.properties, height: { length: toInternal(Number(e.target.value), unit) } } })}
                         style={{ width: '100%', fontSize: '11px', padding: '4px 6px', border: `1px solid ${t.inputBorder}`, borderRadius: '4px', boxSizing: 'border-box', background: t.inputBg, color: t.floorItemText }}
                     />
                 </div>

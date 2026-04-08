@@ -43,7 +43,8 @@ import { workerTextureCache } from '../common/WorkerTextureCache';
 interface MatCfg {
     color?: string;
     mapUrl?: string | null;
-    repeat?: [number, number];
+    repeatX?: number;
+    repeatY?: number;
     rotation?: number;
     flipY?: boolean;
     roughness?: number;
@@ -239,8 +240,8 @@ async function _applyTexture(mesh: THREE.Mesh, cfg: MatCfg, isCeil: boolean): Pr
         // In UI, cfg.repeat is the physical tile SIZE in meters.
         // For Three.js, repeat is repetitions per UV unit (which is 1 meter).
         // So we strictly invert it: 1 / size
-        const rx = 1 / (cfg?.repeat?.[0] || 1);
-        const ry = 1 / (cfg?.repeat?.[1] || 1);
+        const rx = 1 / (cfg?.repeatX || 1);
+        const ry = 1 / (cfg?.repeatY || 1);
         const rotDeg = cfg?.rotation ?? 0;
         const rotRad = (rotDeg * Math.PI) / 180;
 
@@ -257,8 +258,8 @@ async function _applyTexture(mesh: THREE.Mesh, cfg: MatCfg, isCeil: boolean): Pr
 
     try {
         // Apply tile size inversion to custom maps too to match physical grid
-        const rx = 1 / (cfg?.repeat?.[0] || 1);
-        const ry = 1 / (cfg?.repeat?.[1] || 1);
+        const rx = 1 / (cfg?.repeatX || 1);
+        const ry = 1 / (cfg?.repeatY || 1);
         const rotDeg = cfg?.rotation ?? 0;
         const rotRad = (rotDeg * Math.PI) / 180;
         const flipY = cfg?.flipY ?? false;

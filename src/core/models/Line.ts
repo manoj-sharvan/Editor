@@ -3,7 +3,13 @@ import type { BaseElement } from './BaseElement';
 export interface LineMaterial {
     code: string;
     color?: string;
-    map?: string;
+    mapUrl?: string;
+    normalUrl?: string;
+    roughnessUrl?: string;
+    metalnessUrl?: string;
+    aoUrl?: string;
+    emissionUrl?: string;
+    displacementUrl?: string;
     roughness?: number;
     metalness?: number;
     repeatX?: number;
