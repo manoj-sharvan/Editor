@@ -38,6 +38,14 @@ export const EditorDialogPlaceholder: React.FC = React.memo(() => {
         );
     }
 
+    if (dialogType === 'ceiling_editor' && entityId) {
+        return (
+            <Suspense fallback={<EditorLoadingFallback />}>
+                <MaterialEditor elementId={entityId} side={null} onClose={close} editorMode="ceiling" />
+            </Suspense>
+        );
+    }
+
     // Placeholder for editors not yet implemented
     const title = dialogTitles[dialogType] ?? dialogType;
 

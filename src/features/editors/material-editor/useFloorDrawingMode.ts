@@ -28,6 +28,12 @@ import {
     snapToShapeVertices,
     snapToAxis,
 } from '../../../core/geometry/snapping';
+import {
+    SNAP_THRESHOLD_PX,
+    CLOSE_THRESHOLD_PX,
+    MIN_POLYGON_AREA,
+    SHAPE_COPY_OFFSET_MM,
+} from '../../../core/constants/materialConstants';
 
 export interface DrawPoint extends Point2D {
     edgeIndex: number | null;
@@ -46,9 +52,6 @@ interface UseFloorDrawingModeProps {
     initialShapes: CustomShape[];
     onShapesChange: (shapes: CustomShape[]) => void;
 }
-
-const SNAP_THRESHOLD = 15; // pixels on screen; divided by scale (px/mm) to get mm threshold
-const CLOSE_THRESHOLD = 12;
 
 export function useFloorDrawingMode({
     floorPolygon,
@@ -81,7 +84,7 @@ export function useFloorDrawingMode({
     // ── Snap a raw point ──
 
     const snapPoint = useCallback((raw: Point2D, scale: number): DrawPoint => {
-        const threshold = SNAP_THRESHOLD / Math.max(scale, 0.001);
+        const threshold = SNAP_THRESHOLD_PX / Math.max(scale, 0.001);
 
         // Priority 1: floor polygon edges/vertices
         const floorSnap = snapToPolygon(raw, floorPolygon, threshold);
@@ -147,7 +150,7 @@ export function useFloorDrawingMode({
         // Check if closing to first draw point
         if (drawPoints.length >= 2) {
             const first = drawPoints[0];
-            const closeThreshold = CLOSE_THRESHOLD / Math.max(scale, 0.001);
+            const closeThreshold = CLOSE_THRESHOLD_PX / Math.max(scale, 0.001);
             const d = Math.sqrt((snapped.x - first.x) ** 2 + (snapped.y - first.y) ** 2);
             if (d <= closeThreshold) {
                 // Close the polygon
@@ -237,7 +240,7 @@ export function useFloorDrawingMode({
         }
 
         const pts: Point2D[] = points.map(p => ({ x: p.x, y: p.y }));
-        if (polygonArea(pts) < 1) {
+        if (polygonArea(pts) < MIN_POLYGON_AREA) {
             setDrawPoints([]);
             return;
         }
@@ -264,7 +267,7 @@ export function useFloorDrawingMode({
     const copyShape = useCallback((shapeId: string) => {
         const shape = shapesRef.current.find(s => s.id === shapeId);
         if (!shape) return;
-        const offset = 20;
+        const offset = SHAPE_COPY_OFFSET_MM;
         const copy: CustomShape = {
             id: uuid(),
             points: shape.points.map(p => ({ x: p.x + offset, y: p.y + offset })),

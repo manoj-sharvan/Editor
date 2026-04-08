@@ -18,6 +18,8 @@ import {
     MATERIAL_CODE_DEFAULT,
     MATERIAL_CODE_TEXTURE,
     EMPTY_MATERIAL_URLS,
+    DEFAULT_EDGE_HALF_THICKNESS_MM,
+    INNER_POLYGON_SAFETY_MARGIN_MM,
 } from '../../../core/constants/materialConstants';
 import { MaterialEditorLeftPanel } from './MaterialEditorLeftPanel';
 import { MaterialEditorCanvas } from './MaterialEditorCanvas';
@@ -44,11 +46,16 @@ interface MaterialEditorProps {
  */
 export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ elementId, side: sideProp, onClose, editorMode = 'wall' }) => {
     const isFloor = editorMode === 'floor';
+    const isCeiling = editorMode === 'ceiling';
+    /** True for floor or ceiling — both are polygon-based surface editors */
+    const isSurface = isFloor || isCeiling;
+    /** Property key to read/write on the Area object */
+    const surfaceKey = isCeiling ? 'ceiling_properties' : 'floor_properties';
 
     // Wall data
-    const wallElement = useSceneStore(useCallback(s => isFloor ? null : s.activeLayer.lines[elementId], [elementId, isFloor]));
-    // Floor data
-    const areaElement = useSceneStore(useCallback(s => isFloor ? s.activeLayer.areas[elementId] : null, [elementId, isFloor]));
+    const wallElement = useSceneStore(useCallback(s => isSurface ? null : s.activeLayer.lines[elementId], [elementId, isSurface]));
+    // Floor/Ceiling data
+    const areaElement = useSceneStore(useCallback(s => isSurface ? s.activeLayer.areas[elementId] : null, [elementId, isSurface]));
 
     const vertices = useSceneStore(s => s.activeLayer.vertices);
     const allLines = useSceneStore(s => s.activeLayer.lines);
@@ -63,74 +70,74 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     const activeSide: WallSide = sideProp ?? localSide;
 
     // Snapshot for reset
-    const initialRef = useRef<{ inner?: LineMaterial; outer?: LineMaterial; floor?: AreaMaterialConfig } | null>(null);
+    const initialRef = useRef<{ inner?: LineMaterial; outer?: LineMaterial; floor?: AreaMaterialConfig; ceiling?: AreaMaterialConfig } | null>(null);
     useEffect(() => {
         if (initialRef.current) return;
-        if (isFloor && areaElement) {
+        if (isSurface && areaElement) {
             initialRef.current = {
-                floor: { ...areaElement.floor_properties.material },
+                [surfaceKey === 'ceiling_properties' ? 'ceiling' : 'floor']: { ...areaElement[surfaceKey].material },
             };
-        } else if (!isFloor && wallElement) {
+        } else if (!isSurface && wallElement) {
             initialRef.current = {
                 inner: { ...wallElement.inner_properties.material },
                 outer: { ...wallElement.outer_properties.material },
             };
         }
-    }, [wallElement, areaElement, isFloor]);
+    }, [wallElement, areaElement, isSurface, surfaceKey]);
 
-    // ── Floor drawing mode ──
+    // ── Floor/Ceiling drawing mode ──
     const floorPolygon = useMemo<Point2D[]>(() => {
-        if (!isFloor || !areaElement) return [];
+        if (!isSurface || !areaElement) return [];
         const pts: Point2D[] = [];
         for (const vid of areaElement.vertices) {
             const v = vertices[vid];
             if (v) pts.push({ x: v.x, y: v.y });
         }
         return pts;
-    }, [isFloor, areaElement, vertices]);
+    }, [isSurface, areaElement, vertices]);
 
     // Compute half-wall-thickness per edge for floor rendering
     const floorEdgeThicknesses = useMemo<number[]>(() => {
-        if (!isFloor || !areaElement) return [];
+        if (!isSurface || !areaElement) return [];
         const thicknesses: number[] = [];
         const areaVerts = areaElement.vertices;
         for (let i = 0; i < areaVerts.length; i++) {
             const v1 = areaVerts[i];
             const v2 = areaVerts[(i + 1) % areaVerts.length];
             // Find the wall (line) connecting these two vertices
-            let wallThickness = 10; // default 10mm
+            let wallThickness = DEFAULT_EDGE_HALF_THICKNESS_MM * 2;
             for (const lineId of Object.keys(allLines)) {
                 const line = allLines[lineId];
                 if ((line.vertices[0] === v1 && line.vertices[1] === v2) ||
                     (line.vertices[0] === v2 && line.vertices[1] === v1)) {
-                    wallThickness = line.properties?.thickness?.length ?? 10;
+                    wallThickness = line.properties?.thickness?.length ?? (DEFAULT_EDGE_HALF_THICKNESS_MM * 2);
                     break;
                 }
             }
             thicknesses.push(wallThickness / 2);
         }
         return thicknesses;
-    }, [isFloor, areaElement, allLines]);
+    }, [isSurface, areaElement, allLines]);
 
     // Compute the inner floor polygon (inset from wall centerlines by half wall thickness + safety margin)
     // This matches the existing project's calculateInnerPolygonPointsWithIndividualThicknesses
     const innerFloorPolygon = useMemo<Point2D[]>(() => {
         if (floorPolygon.length < 3 || floorEdgeThicknesses.length === 0) return floorPolygon;
         // Add 0.5mm safety margin per edge, matching existing project
-        const thicknessesWithMargin = floorEdgeThicknesses.map(t => t + 0.5);
+        const thicknessesWithMargin = floorEdgeThicknesses.map(t => t + INNER_POLYGON_SAFETY_MARGIN_MM);
         return calculateInnerPolygon(floorPolygon, thicknessesWithMargin);
     }, [floorPolygon, floorEdgeThicknesses]);
 
     const handleShapesChange = useCallback((shapes: import('../../../core/models/Area').CustomShape[]) => {
-        if (!isFloor) return;
+        if (!isSurface) return;
         updateArea(elementId, {
-            floor_properties: { customShapes: shapes },
+            [surfaceKey]: { customShapes: shapes },
         } as any);
-    }, [isFloor, elementId, updateArea]);
+    }, [isSurface, elementId, updateArea, surfaceKey]);
 
     const floorDrawing = useFloorDrawingMode({
         floorPolygon: innerFloorPolygon,
-        initialShapes: areaElement?.floor_properties.customShapes ?? [],
+        initialShapes: areaElement?.[surfaceKey].customShapes ?? [],
         onShapesChange: handleShapesChange,
     });
 
@@ -174,8 +181,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
     // Unified current material — both LineMaterial and AreaMaterialConfig share code, color, mapUrl, repeatX, repeatY, roughness, metalness
     const currentMaterial = useMemo<LineMaterial>(() => {
-        if (isFloor && areaElement) {
-            const fm = areaElement.floor_properties.material;
+        if (isSurface && areaElement) {
+            const fm = areaElement[surfaceKey].material;
             return {
                 code: fm.code ?? MATERIAL_CODE_DEFAULT,
                 color: fm.color,
@@ -192,11 +199,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 repeatY: fm.repeatY,
             };
         }
-        if (!isFloor && wallElement) {
+        if (!isSurface && wallElement) {
             return activeSide === 'inner' ? wallElement.inner_properties.material : wallElement.outer_properties.material;
         }
         return { code: MATERIAL_CODE_DEFAULT, color: DEFAULT_WALL_COLOR_HASH };
-    }, [wallElement, areaElement, activeSide, isFloor]);
+    }, [wallElement, areaElement, activeSide, isSurface, surfaceKey]);
 
     const handleTextureSelect = useCallback((tex: TextureLibraryItem) => {
         const lowRes = tex.low_Resolution_Url || '';
@@ -221,14 +228,14 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             repeatY: (Number.isFinite(currentMaterial.repeatY) && currentMaterial.repeatY! > 0) ? currentMaterial.repeatY! : DEFAULT_REPEAT_MM,
         };
 
-        if (isFloor) {
+        if (isSurface) {
             // If a custom shape is selected, apply texture to that shape only
             if (floorDrawing.selectedShapeId) {
                 floorDrawing.updateShapeMaterial(floorDrawing.selectedShapeId, materialUpdate);
                 return;
             }
             updateArea(elementId, {
-                floor_properties: { material: materialUpdate },
+                [surfaceKey]: { material: materialUpdate },
             } as any);
         } else {
             const prop = activeSide === 'inner' ? 'inner_properties' : 'outer_properties';
@@ -236,7 +243,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 [prop]: { material: materialUpdate },
             });
         }
-    }, [elementId, activeSide, updateWall, updateArea, currentMaterial, isFloor, floorDrawing]);
+    }, [elementId, activeSide, updateWall, updateArea, currentMaterial, isSurface, floorDrawing, surfaceKey]);
 
     // Texture drag-and-drop handler — works for both floor and wall modes
     const handleCanvasDrop = useCallback((worldPt: { x: number; y: number }, e: React.DragEvent) => {
@@ -267,7 +274,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 repeatY: (Number.isFinite(currentMaterial.repeatY) && currentMaterial.repeatY! > 0) ? currentMaterial.repeatY! : DEFAULT_REPEAT_MM,
             };
 
-            if (isFloor) {
+            if (isSurface) {
                 // Hit-test: find which custom shape the drop landed on
                 const shapes = floorDrawing.shapes;
                 let hitShapeId: string | null = null;
@@ -281,7 +288,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     floorDrawing.updateShapeMaterial(hitShapeId, materialUpdate);
                 } else {
                     updateArea(elementId, {
-                        floor_properties: { material: materialUpdate },
+                        [surfaceKey]: { material: materialUpdate },
                     } as any);
                 }
             } else {
@@ -294,7 +301,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         } catch (err) {
             console.error('Error parsing dropped texture', err);
         }
-    }, [isFloor, elementId, activeSide, updateWall, updateArea, currentMaterial, floorDrawing]);
+    }, [isSurface, elementId, activeSide, updateWall, updateArea, currentMaterial, floorDrawing, surfaceKey]);
 
     const handleColorChange = useCallback((color: string) => {
         const hexColor = color.replace('#', '');
@@ -304,13 +311,13 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             color: hexColor,
         };
 
-        if (isFloor) {
+        if (isSurface) {
             if (floorDrawing.selectedShapeId) {
                 floorDrawing.updateShapeMaterial(floorDrawing.selectedShapeId, materialUpdate);
                 return;
             }
             updateArea(elementId, {
-                floor_properties: { material: materialUpdate },
+                [surfaceKey]: { material: materialUpdate },
             } as any);
         } else {
             const prop = activeSide === 'inner' ? 'inner_properties' : 'outer_properties';
@@ -318,7 +325,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 [prop]: { material: materialUpdate },
             });
         }
-    }, [elementId, activeSide, updateWall, updateArea, currentMaterial, isFloor, floorDrawing]);
+    }, [elementId, activeSide, updateWall, updateArea, currentMaterial, isSurface, floorDrawing, surfaceKey]);
 
     const handleColorClear = useCallback(() => {
         const materialUpdate = {
@@ -327,13 +334,13 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             color: DEFAULT_WALL_COLOR,
         };
 
-        if (isFloor) {
+        if (isSurface) {
             if (floorDrawing.selectedShapeId) {
                 floorDrawing.updateShapeMaterial(floorDrawing.selectedShapeId, materialUpdate);
                 return;
             }
             updateArea(elementId, {
-                floor_properties: { material: materialUpdate },
+                [surfaceKey]: { material: materialUpdate },
             } as any);
         } else {
             const prop = activeSide === 'inner' ? 'inner_properties' : 'outer_properties';
@@ -341,14 +348,14 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 [prop]: { material: materialUpdate },
             });
         }
-    }, [elementId, activeSide, updateWall, updateArea, currentMaterial, isFloor, floorDrawing]);
+    }, [elementId, activeSide, updateWall, updateArea, currentMaterial, isSurface, floorDrawing, surfaceKey]);
 
     // Width/Depth inputs: value arrives already in mm from the right panel
     const handleRepeatXChange = useCallback((mmVal: number) => {
         if (!Number.isFinite(mmVal) || mmVal <= 0) return;
-        if (isFloor) {
+        if (isSurface) {
             updateArea(elementId, {
-                floor_properties: { material: { ...currentMaterial, repeatX: mmVal } },
+                [surfaceKey]: { material: { ...currentMaterial, repeatX: mmVal } },
             } as any);
         } else {
             const prop = activeSide === 'inner' ? 'inner_properties' : 'outer_properties';
@@ -356,13 +363,13 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 [prop]: { material: { ...currentMaterial, repeatX: mmVal } },
             });
         }
-    }, [elementId, activeSide, updateWall, updateArea, currentMaterial, isFloor]);
+    }, [elementId, activeSide, updateWall, updateArea, currentMaterial, isSurface, surfaceKey]);
 
     const handleRepeatYChange = useCallback((mmVal: number) => {
         if (!Number.isFinite(mmVal) || mmVal <= 0) return;
-        if (isFloor) {
+        if (isSurface) {
             updateArea(elementId, {
-                floor_properties: { material: { ...currentMaterial, repeatY: mmVal } },
+                [surfaceKey]: { material: { ...currentMaterial, repeatY: mmVal } },
             } as any);
         } else {
             const prop = activeSide === 'inner' ? 'inner_properties' : 'outer_properties';
@@ -370,15 +377,16 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 [prop]: { material: { ...currentMaterial, repeatY: mmVal } },
             });
         }
-    }, [elementId, activeSide, updateWall, updateArea, currentMaterial, isFloor]);
+    }, [elementId, activeSide, updateWall, updateArea, currentMaterial, isSurface, surfaceKey]);
 
     const handleReset = useCallback(() => {
         if (!initialRef.current) return;
-        if (isFloor && initialRef.current.floor) {
+        const snapshotKey = isCeiling ? 'ceiling' : 'floor';
+        if (isSurface && initialRef.current[snapshotKey]) {
             updateArea(elementId, {
-                floor_properties: { material: { ...initialRef.current.floor } },
+                [surfaceKey]: { material: { ...initialRef.current[snapshotKey]! } },
             } as any);
-        } else if (!isFloor) {
+        } else if (!isSurface) {
             const prop = activeSide === 'inner' ? 'inner_properties' : 'outer_properties';
             const mat = initialRef.current[activeSide];
             if (mat) {
@@ -387,7 +395,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 });
             }
         }
-    }, [elementId, activeSide, updateWall, updateArea, isFloor]);
+    }, [elementId, activeSide, updateWall, updateArea, isSurface, isCeiling, surfaceKey]);
 
     const handleFinish = useCallback(() => {
         onClose();
@@ -397,15 +405,15 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     useEffect(() => {
         const handleKey = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
-                if (isFloor && floorDrawing.handleEscape()) return;
+                if (isSurface && floorDrawing.handleEscape()) return;
                 onClose();
             }
         };
         window.addEventListener('keydown', handleKey);
         return () => window.removeEventListener('keydown', handleKey);
-    }, [onClose, isFloor, floorDrawing]);
+    }, [onClose, isSurface, floorDrawing]);
 
-    const element = isFloor ? areaElement : wallElement;
+    const element = isSurface ? areaElement : wallElement;
     if (!element) {
         return (
             <div style={overlayStyle} onClick={onClose}>
@@ -424,8 +432,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     onColorChange={handleColorChange}
                     onColorClear={handleColorClear}
                     onClose={onClose}
-                    side={!isFloor && !sideProp ? localSide : undefined}
-                    onSideChange={!isFloor && !sideProp ? setLocalSide : undefined}
+                    side={!isSurface && !sideProp ? localSide : undefined}
+                    onSideChange={!isSurface && !sideProp ? setLocalSide : undefined}
                     editorMode={editorMode}
                 />
 
@@ -435,7 +443,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 >
                     <CurrentTextureIndicator
                         material={currentMaterial}
-                        sideLabel={isFloor ? 'floor' : activeSide}
+                        sideLabel={isSurface ? editorMode : activeSide}
                     />
 
                     {/* Floating Draw button — floor mode only */}
@@ -478,28 +486,28 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                         </div>
                     )}
                     <MaterialEditorCanvas
-                        element={isFloor ? undefined : wallElement!}
-                        area={isFloor ? areaElement! : undefined}
+                        element={isSurface ? undefined : wallElement!}
+                        area={isSurface ? areaElement! : undefined}
                         vertices={vertices}
                         unit={unit}
                         side={activeSide}
                         allLines={allLines}
                         editorMode={editorMode}
                         currentMaterial={currentMaterial}
-                        isDrawingMode={isFloor ? floorDrawing.isDrawing : undefined}
-                        drawPoints={isFloor ? floorDrawing.drawPoints : undefined}
-                        currentMousePos={isFloor ? floorDrawing.currentMousePos : undefined}
-                        customShapes={isFloor ? floorDrawing.shapes : undefined}
-                        selectedShapeId={isFloor ? floorDrawing.selectedShapeId : undefined}
-                        onCanvasClick={isFloor ? handleCanvasClick : undefined}
-                        onCanvasMouseMove={isFloor ? handleCanvasMouseMove : undefined}
-                        onRightClick={isFloor ? handleRightClick : undefined}
+                        isDrawingMode={isSurface ? floorDrawing.isDrawing : undefined}
+                        drawPoints={isSurface ? floorDrawing.drawPoints : undefined}
+                        currentMousePos={isSurface ? floorDrawing.currentMousePos : undefined}
+                        customShapes={isSurface ? floorDrawing.shapes : undefined}
+                        selectedShapeId={isSurface ? floorDrawing.selectedShapeId : undefined}
+                        onCanvasClick={isSurface ? handleCanvasClick : undefined}
+                        onCanvasMouseMove={isSurface ? handleCanvasMouseMove : undefined}
+                        onRightClick={isSurface ? handleRightClick : undefined}
                         onCanvasDrop={handleCanvasDrop}
-                        innerFloorPolygon={isFloor ? innerFloorPolygon : undefined}
+                        innerFloorPolygon={isSurface ? innerFloorPolygon : undefined}
                     />
 
                     {/* Paving context menu — appears when a shape is selected */}
-                    {isFloor && floorDrawing.selectedShapeId && !floorDrawing.isDrawing && (
+                    {isSurface && floorDrawing.selectedShapeId && !floorDrawing.isDrawing && (
                         <div style={pavingMenuStyle}>
                             <div style={pavingMenuDragHandle}>
                                 <DragIndicatorIcon style={{ fontSize: 16, color: '#fff', transform: 'rotate(90deg)' }} />
@@ -519,8 +527,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
                 {/* Right Panel */}
                 <MaterialEditorRightPanel
-                    element={isFloor ? undefined : wallElement!}
-                    area={isFloor ? areaElement! : undefined}
+                    element={isSurface ? undefined : wallElement!}
+                    area={isSurface ? areaElement! : undefined}
                     vertices={vertices}
                     unit={unit}
                     side={activeSide}

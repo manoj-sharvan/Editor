@@ -8,7 +8,18 @@ import { formatDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
-import { FALLBACK_WALL_WIDTH, DEFAULT_WALL_HEIGHT, FALLBACK_FILL_COLOR } from '../../../core/constants/materialConstants';
+import {
+    FALLBACK_WALL_WIDTH, DEFAULT_WALL_HEIGHT, FALLBACK_FILL_COLOR,
+    ACCENT_TEAL, DARK_SLATE, CANVAS_BG_COLOR,
+    ZOOM_WHEEL_IN_FACTOR, ZOOM_WHEEL_OUT_FACTOR, ZOOM_BUTTON_FACTOR, ZOOM_MAX, ZOOM_MIN,
+    FIT_SCALE_FACTOR,
+    GRID_STEP_PX, GRID_MAJOR_MULTIPLIER, GRID_MINOR_COLOR, GRID_MINOR_LINE_WIDTH, GRID_MAJOR_COLOR, GRID_MAJOR_LINE_WIDTH,
+    DIM_LINE_STROKE_WIDTH, DIM_OFFSET_PX, DIM_TICK_SIZE_PX, DIM_TEXT_OFFSET_PX, DIM_FONT_SIZE_PX, DIM_MIN_FONT_SIZE_PX,
+    WALL_DIM_TICK_LEN, WALL_DIM_LINE_COLOR, WALL_DIM_TEXT_COLOR,
+    FLOOR_BORDER_COLOR, WALL_BAND_FILL_COLOR,
+    SHAPE_TILE_SIZE_MM, SHAPE_FALLBACK_FILL,
+    DRAW_SEGMENT_COLOR,
+} from '../../../core/constants/materialConstants';
 import { ZoomIn, ZoomOut } from '@mui/icons-material';
 
 interface MaterialEditorCanvasProps {
@@ -62,7 +73,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     onCanvasDrop,
     innerFloorPolygon,
 }) => {
-    const isFloor = editorMode === 'floor';
+    const isFloor = editorMode === 'floor' || editorMode === 'ceiling';
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const stateRef = useRef({ zoom: 1, panX: 0, panY: 0 });
@@ -159,7 +170,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     }, [resolvedTextureUrl]);
 
     // Drawing function
-    const drawRef = useRef<() => void>(() => { });
+    const drawRef = useRef<() => void>(() => {});
     const draw = useCallback(() => {
         const canvas = canvasRef.current;
         const container = containerRef.current;
@@ -185,7 +196,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         ctx.clearRect(0, 0, w, h);
 
         // Background
-        ctx.fillStyle = '#f0f0f0';
+        ctx.fillStyle = CANVAS_BG_COLOR;
         ctx.fillRect(0, 0, w, h);
         drawGrid(ctx, w, h);
 
@@ -208,7 +219,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             const padding = 100;
             const availW2 = w - padding * 2;
             const availH2 = h - padding * 2;
-            const scaleBase = Math.min(availW2 / polyW, availH2 / polyH) * 0.85;
+            const scaleBase = Math.min(availW2 / polyW, availH2 / polyH) * FIT_SCALE_FACTOR;
             const floorScale = scaleBase * zoom;
             const floorCx = w / 2 + panX;
             const floorCy = h / 2 + panY;
@@ -241,7 +252,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                         l: Math.min(acc.l, p.x), t: Math.min(acc.t, p.y),
                         r: Math.max(acc.r, p.x), b: Math.max(acc.b, p.y),
                     }), { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity });
-                    const sTileW = Math.max(floorScale * 200, 4); // ~200mm tile
+                    const sTileW = Math.max(floorScale * SHAPE_TILE_SIZE_MM, 4);
                     const sTileH = sTileW;
                     for (let tx = sBbox.l; tx < sBbox.r; tx += sTileW) {
                         for (let ty = sBbox.t; ty < sBbox.b; ty += sTileH) {
@@ -256,7 +267,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                     // Fill with shape material color, or semi-transparent overlay
                     const shapeFill = shape.material?.color
                         ? `#${shape.material.color.replace('#', '')}`
-                        : 'rgba(41, 176, 161, 0.15)';
+                        : SHAPE_FALLBACK_FILL;
                     ctx.fillStyle = shapeFill;
                     ctx.fill();
                 }
@@ -268,7 +279,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 ctx.moveTo(cPts[0].x, cPts[0].y);
                 for (let i = 1; i < cPts.length; i++) ctx.lineTo(cPts[i].x, cPts[i].y);
                 ctx.closePath();
-                ctx.strokeStyle = shape.id === selectedShapeId ? '#29B0A1' : '#1E293B';
+                ctx.strokeStyle = shape.id === selectedShapeId ? ACCENT_TEAL : DARK_SLATE;
                 ctx.lineWidth = shape.id === selectedShapeId ? 3 : 1.5;
                 if (shape.id === selectedShapeId) ctx.setLineDash([6, 3]);
                 ctx.stroke();
@@ -284,7 +295,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 const ep1 = toCanvas(innerPoly[eIdx]);
                 const ep2 = toCanvas(innerPoly[eNext]);
                 ctx.save();
-                ctx.strokeStyle = '#29B0A1';
+                ctx.strokeStyle = ACCENT_TEAL;
                 ctx.lineWidth = Math.max(3, 4 / zoom);
                 ctx.lineCap = 'round';
                 ctx.beginPath();
@@ -300,7 +311,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
 
                 // Draw placed segments (black dashed)
                 ctx.save();
-                ctx.strokeStyle = '#1a1a1a';
+                ctx.strokeStyle = DRAW_SEGMENT_COLOR;
                 ctx.lineWidth = 2.5;
                 ctx.setLineDash([8, 6]);
                 ctx.beginPath();
@@ -313,7 +324,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 if (currentMousePos) {
                     const cMouse = toCanvas(currentMousePos);
                     ctx.setLineDash([8, 6]);
-                    ctx.strokeStyle = '#1a1a1a';
+                    ctx.strokeStyle = DRAW_SEGMENT_COLOR;
                     ctx.lineWidth = 2.5;
                     ctx.beginPath();
                     ctx.moveTo(cDrawPts[cDrawPts.length - 1].x, cDrawPts[cDrawPts.length - 1].y);
@@ -322,7 +333,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                     ctx.setLineDash([]);
 
                     // Mouse cursor dot (teal)
-                    ctx.fillStyle = '#29B0A1';
+                    ctx.fillStyle = ACCENT_TEAL;
                     ctx.beginPath();
                     ctx.arc(cMouse.x, cMouse.y, 5, 0, Math.PI * 2);
                     ctx.fill();
@@ -333,7 +344,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
 
                 // Draw placed point dots (teal)
                 for (let i = 0; i < cDrawPts.length; i++) {
-                    ctx.fillStyle = '#29B0A1';
+                    ctx.fillStyle = ACCENT_TEAL;
                     ctx.beginPath();
                     ctx.arc(cDrawPts[i].x, cDrawPts[i].y, i === 0 ? 6 : 5, 0, Math.PI * 2);
                     ctx.fill();
@@ -368,8 +379,8 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     const handleWheel = useCallback((e: React.WheelEvent) => {
         e.preventDefault();
         const s = stateRef.current;
-        const delta = e.deltaY > 0 ? 0.9 : 1.1;
-        s.zoom = Math.min(5, Math.max(0.2, s.zoom * delta));
+        const delta = e.deltaY > 0 ? ZOOM_WHEEL_IN_FACTOR : ZOOM_WHEEL_OUT_FACTOR;
+        s.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, s.zoom * delta));
         setZoomDisplay(Math.round(s.zoom * 100));
         scheduleDraw();
     }, [scheduleDraw]);
@@ -447,13 +458,13 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     }, [isFloor, onCanvasClick]);
 
     const handleZoomIn = useCallback(() => {
-        stateRef.current.zoom = Math.min(5, stateRef.current.zoom * 1.15);
+        stateRef.current.zoom = Math.min(ZOOM_MAX, stateRef.current.zoom * ZOOM_BUTTON_FACTOR);
         setZoomDisplay(Math.round(stateRef.current.zoom * 100));
         scheduleDraw();
     }, [scheduleDraw]);
 
     const handleZoomOut = useCallback(() => {
-        stateRef.current.zoom = Math.max(0.2, stateRef.current.zoom / 1.15);
+        stateRef.current.zoom = Math.max(ZOOM_MIN, stateRef.current.zoom / ZOOM_BUTTON_FACTOR);
         setZoomDisplay(Math.round(stateRef.current.zoom * 100));
         scheduleDraw();
     }, [scheduleDraw]);
@@ -485,7 +496,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             />
             <div style={zoomControlStyle}>
                 <button onClick={handleZoomOut} style={zoomBtnStyle} aria-label="Zoom out"><ZoomOut style={{ fontSize: 16 }} /></button>
-                <span style={{ fontWeight: 600, fontSize: 11, color: '#29B0A1', minWidth: 40, textAlign: 'center', fontFamily: 'Inter, sans-serif' }}>{zoomDisplay}%</span>
+                <span style={{ fontWeight: 600, fontSize: 11, color: ACCENT_TEAL, minWidth: 40, textAlign: 'center', fontFamily: 'Inter, sans-serif' }}>{zoomDisplay}%</span>
                 <button onClick={handleZoomIn} style={zoomBtnStyle} aria-label="Zoom in"><ZoomIn style={{ fontSize: 16 }} /></button>
             </div>
         </div>
@@ -511,7 +522,7 @@ function drawWallRect(
     const paddingV = 80;
     const availW = w - paddingH * 2;
     const availH = h - paddingV * 2;
-    const scaleBase = Math.min(availW / maxFaceWidthMm, availH / faceHeightMm) * 0.85;
+    const scaleBase = Math.min(availW / maxFaceWidthMm, availH / faceHeightMm) * FIT_SCALE_FACTOR;
     const scale = scaleBase * zoom;
 
     const rectW = faceWidthMm * scale;
@@ -558,7 +569,7 @@ function drawWallRect(
     }
 
     // Border
-    ctx.strokeStyle = side === 'inner' ? '#29B0A1' : '#64748B';
+    ctx.strokeStyle = side === 'inner' ? ACCENT_TEAL : '#64748B';
     ctx.lineWidth = 2;
     ctx.strokeRect(rx, ry, rectW, rectH);
 
@@ -567,7 +578,7 @@ function drawWallRect(
     const heightLabel = formatDimension(faceHeightMm, unit);
 
     ctx.font = '12px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#4b5563';
+    ctx.fillStyle = WALL_DIM_TEXT_COLOR;
     ctx.textAlign = 'center';
 
     drawDimensionLine(ctx, rx, ry - 24, rx + rectW, ry - 24, widthLabel, 'horizontal');
@@ -607,7 +618,7 @@ function drawFloorPolygon(
     const padding = 100;
     const availW = w - padding * 2;
     const availH = h - padding * 2;
-    const scaleBase = Math.min(availW / polyW, availH / polyH) * 0.85;
+    const scaleBase = Math.min(availW / polyW, availH / polyH) * FIT_SCALE_FACTOR;
     const scale = scaleBase * zoom;
 
     const cx = w / 2 + panX;
@@ -663,7 +674,7 @@ function drawFloorPolygon(
     ctx.restore();
 
     // Inner polygon border (dark charcoal, matching existing project)
-    ctx.strokeStyle = '#333333';
+    ctx.strokeStyle = FLOOR_BORDER_COLOR;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(innerCanvasPts[0].x, innerCanvasPts[0].y);
@@ -675,7 +686,7 @@ function drawFloorPolygon(
 
     // ── 2. Wall band between outer and inner polygon ──
     ctx.save();
-    ctx.fillStyle = '#9E9E9E';
+    ctx.fillStyle = WALL_BAND_FILL_COLOR;
     ctx.beginPath();
     // Outer polygon CW
     ctx.moveTo(outerCanvasPts[0].x, outerCanvasPts[0].y);
@@ -690,7 +701,7 @@ function drawFloorPolygon(
     ctx.restore();
 
     // Wall outer border (dark charcoal, matching existing project)
-    ctx.strokeStyle = '#333333';
+    ctx.strokeStyle = FLOOR_BORDER_COLOR;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(outerCanvasPts[0].x, outerCanvasPts[0].y);
@@ -709,16 +720,16 @@ function drawFloorPolygon(
     }
     const isClockwise = signedArea > 0;
 
-    const dimColor = '#1E293B';
-    const dimStroke = 1;
+    const dimColor = DARK_SLATE;
+    const dimStroke = DIM_LINE_STROKE_WIDTH;
     // Match existing project: offset, tickSize, textOffset all in world-mm scaled by (100/zoom-equivalent)
     // In our canvas: scale = px/mm, so world-mm = screenPx / scale
     // Existing project uses: offset = 20 * (100/zoom), tickSize = 5 * (100/zoom), textOffset = 15 * (100/zoom)
     // Our equivalent: offset = 20 / scale, tickSize = 5 / scale, textOffset = 15 / scale
-    const offsetMm = 20 / scale;
-    const tickSizeMm = 5 / scale;
-    const textOffsetMm = 15 / scale;
-    const fontSizeMm = 10 / scale;
+    const offsetMm = DIM_OFFSET_PX / scale;
+    const tickSizeMm = DIM_TICK_SIZE_PX / scale;
+    const textOffsetMm = DIM_TEXT_OFFSET_PX / scale;
+    const fontSizeMm = DIM_FONT_SIZE_PX / scale;
 
     for (let i = 0; i < innerPolygon.length; i++) {
         const j = (i + 1) % innerPolygon.length;
@@ -770,9 +781,9 @@ function drawFloorPolygon(
         // Tick marks along the NORMAL direction, centered on dimension line endpoints
         // (matches existing project: t_out = ox + nx*tickSize, t_in = ox - nx*tickSize)
         const t1Out = toCanvas({ x: ox1 + outNx * tickSizeMm, y: oy1 + outNy * tickSizeMm });
-        const t1In = toCanvas({ x: ox1 - outNx * tickSizeMm, y: oy1 - outNy * tickSizeMm });
+        const t1In  = toCanvas({ x: ox1 - outNx * tickSizeMm, y: oy1 - outNy * tickSizeMm });
         const t2Out = toCanvas({ x: ox2 + outNx * tickSizeMm, y: oy2 + outNy * tickSizeMm });
-        const t2In = toCanvas({ x: ox2 - outNx * tickSizeMm, y: oy2 - outNy * tickSizeMm });
+        const t2In  = toCanvas({ x: ox2 - outNx * tickSizeMm, y: oy2 - outNy * tickSizeMm });
 
         ctx.strokeStyle = dimColor;
         ctx.lineWidth = dimStroke;
@@ -810,7 +821,7 @@ function drawFloorPolygon(
         const angleRad = angleDeg * (Math.PI / 180);
 
         // Font size: fontSizeMm is in world-mm, convert back to screen pixels
-        const fontPx = Math.max(10, fontSizeMm * scale);
+        const fontPx = Math.max(DIM_MIN_FONT_SIZE_PX, fontSizeMm * scale);
         ctx.save();
         ctx.translate(textCanvas.x, textCanvas.y);
         ctx.rotate(angleRad);
@@ -833,11 +844,11 @@ function drawFloorPolygon(
 /* ── Drawing helpers ── */
 
 function drawGrid(ctx: CanvasRenderingContext2D, w: number, h: number) {
-    const step = 20;
-    const majorStep = step * 5;
+    const step = GRID_STEP_PX;
+    const majorStep = step * GRID_MAJOR_MULTIPLIER;
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = GRID_MINOR_COLOR;
+    ctx.lineWidth = GRID_MINOR_LINE_WIDTH;
     ctx.beginPath();
     for (let x = 0; x <= w; x += step) {
         if (x % majorStep === 0) continue;
@@ -851,8 +862,8 @@ function drawGrid(ctx: CanvasRenderingContext2D, w: number, h: number) {
     }
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 1.0)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = GRID_MAJOR_COLOR;
+    ctx.lineWidth = GRID_MAJOR_LINE_WIDTH;
     ctx.beginPath();
     for (let x = 0; x <= w; x += majorStep) {
         ctx.moveTo(x, 0);
@@ -872,9 +883,9 @@ function drawDimensionLine(
     label: string,
     orientation: 'horizontal' | 'vertical',
 ) {
-    const tickLen = 6;
-    ctx.strokeStyle = '#9ca3af';
-    ctx.lineWidth = 1;
+    const tickLen = WALL_DIM_TICK_LEN;
+    ctx.strokeStyle = WALL_DIM_LINE_COLOR;
+    ctx.lineWidth = DIM_LINE_STROKE_WIDTH;
     ctx.beginPath();
 
     if (orientation === 'horizontal') {
@@ -892,16 +903,16 @@ function drawDimensionLine(
     }
     ctx.stroke();
 
-    ctx.fillStyle = '#4b5563';
+    ctx.fillStyle = WALL_DIM_TEXT_COLOR;
     ctx.font = '12px Inter, system-ui, sans-serif';
     if (orientation === 'horizontal') {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const tw = ctx.measureText(label).width + 12;
         const mx = (x1 + x2) / 2;
-        ctx.fillStyle = '#f0f0f0';
+        ctx.fillStyle = CANVAS_BG_COLOR;
         ctx.fillRect(mx - tw / 2, y1 - 8, tw, 16);
-        ctx.fillStyle = '#4b5563';
+        ctx.fillStyle = WALL_DIM_TEXT_COLOR;
         ctx.fillText(label, mx, y1);
     } else {
         ctx.save();
@@ -911,9 +922,9 @@ function drawDimensionLine(
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const tw = ctx.measureText(label).width + 12;
-        ctx.fillStyle = '#f0f0f0';
+        ctx.fillStyle = CANVAS_BG_COLOR;
         ctx.fillRect(-tw / 2, -8, tw, 16);
-        ctx.fillStyle = '#4b5563';
+        ctx.fillStyle = WALL_DIM_TEXT_COLOR;
         ctx.fillText(label, 0, 0);
         ctx.restore();
     }
@@ -958,6 +969,6 @@ const zoomBtnStyle: React.CSSProperties = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    color: '#29B0A1',
+    color: ACCENT_TEAL,
     transition: 'color 0.2s',
 };

@@ -31,8 +31,8 @@ export interface TextureLibraryItem {
 /** Side of a wall surface */
 export type WallSide = 'inner' | 'outer';
 
-/** Editor mode — wall or floor */
-export type EditorMode = 'wall' | 'floor';
+/** Editor mode — wall, floor, or ceiling */
+export type EditorMode = 'wall' | 'floor' | 'ceiling';
 
 /** Tab type for texture vs colour selection */
 export type TextureTab = 'textures' | 'color';
