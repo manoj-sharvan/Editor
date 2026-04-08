@@ -13,6 +13,13 @@ export type PlacementMode = 'FLOOR' | 'CEILING';
 export type Editor2DMode = 'draw' | 'presentation';
 export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'structure' | 'hole' | 'external_area' | null;
 export type EditorDialogType = 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'replace_model' | null;
+export type SaveStatus = 'SAVED' | 'DIRTY' | 'SAVING' | 'ERROR';
+
+export interface RenderLoaderState {
+    loading: boolean;
+    type: 'REALISTIC' | 'AI';
+    step: 'SCREENSHOT' | 'RENDER' | 'AI_RENDER';
+}
 
 export interface EditorDialogState {
     type: EditorDialogType;
@@ -155,16 +162,29 @@ interface UIStore {
     sunAltitude: number;   // 0 to 90 degrees
     nightLightOn: boolean;
     renderAspectRatio: '16:9' | '4:3' | '3:4' | '1:1';
-    renderResolution: '1K' | '2K' | '4K' | '8K';
+    renderResolution: 'Draft' | '1K' | '2K' | '4K' | '8K';
+    // Artificial light settings
+    assetLightIntensity: number;   // 0 to 2
+    assetLightTemperature: number; // Kelvin (2000 to 7500)
     
     setSunAzimuth: (v: number) => void;
     setSunAltitude: (v: number) => void;
     setNightLightOn: (v: boolean) => void;
+    setAssetLightIntensity: (v: number) => void;
+    setAssetLightTemperature: (v: number) => void;
     setRenderAspectRatio: (v: '16:9' | '4:3' | '3:4' | '1:1') => void;
-    setRenderResolution: (v: '1K' | '2K' | '4K' | '8K') => void;
+    setRenderResolution: (v: 'Draft' | '1K' | '2K' | '4K' | '8K') => void;
 
     // Editor dialog state
     editorDialog: EditorDialogState;
+    
+    // Project saving state
+    saveStatus: SaveStatus;
+    setSaveStatus: (v: SaveStatus) => void;
+
+    // Render Loader state
+    renderLoader: RenderLoaderState;
+    setRenderLoader: (v: Partial<RenderLoaderState>) => void;
 
     // Actions
     setViewMode: (m: '2d' | '3d') => void;
@@ -301,8 +321,16 @@ export const useUIStore = create<UIStore>((set) => ({
     sunAzimuth: 225,
     sunAltitude: 45,
     nightLightOn: true,
+    assetLightIntensity: 1.0,
+    assetLightTemperature: 3000,
     renderAspectRatio: '16:9',
-    renderResolution: '2K',
+    renderResolution: 'Draft',
+    saveStatus: 'SAVED',
+    renderLoader: {
+        loading: false,
+        type: 'REALISTIC',
+        step: 'SCREENSHOT'
+    },
 
     setCameraFOV: (v) => set({ cameraFOV: v }),
     setCameraClipping: (v) => set({ cameraClipping: v }),
@@ -315,6 +343,8 @@ export const useUIStore = create<UIStore>((set) => ({
     setSunAzimuth: (v) => set({ sunAzimuth: v }),
     setSunAltitude: (v) => set({ sunAltitude: v }),
     setNightLightOn: (v) => set({ nightLightOn: v }),
+    setAssetLightIntensity: (v) => set({ assetLightIntensity: v }),
+    setAssetLightTemperature: (v) => set({ assetLightTemperature: v }),
     setRenderAspectRatio: (v) => set({ renderAspectRatio: v }),
     setRenderResolution: (v) => set({ renderResolution: v }),
 
@@ -433,4 +463,6 @@ export const useUIStore = create<UIStore>((set) => ({
     closeEditorDialog: () => set({
         editorDialog: { type: null, entityId: null }
     }),
+    setSaveStatus: (v) => set({ saveStatus: v }),
+    setRenderLoader: (v) => set((s) => ({ renderLoader: { ...s.renderLoader, ...v } })),
 }));
