@@ -688,7 +688,7 @@ class EditorWorker {
             canvas: payload.canvas as any,
             width: Math.floor(payload.width || 100),
             height: Math.floor(payload.height || 100),
-            backgroundColor: payload.theme === 'dark' ? 0x080c18 : 0xe0e3e5,
+            backgroundColor: payload.theme === 'dark' ? 0x080c18 : 0xf0f0f0,
             antialias: true,
             resolution: Math.floor(payload.resolution || 1),
             autoDensity: true,
@@ -995,7 +995,7 @@ class EditorWorker {
         // Background colour on theme change
         if (prevTheme !== this.ui.theme && this.app?.renderer) {
             this.app.renderer.background.color =
-                this.ui.theme === 'dark' ? 0x080c18 : 0xffffff;
+                this.ui.theme === 'dark' ? 0x080c18 : 0xf0f0f0;
         }
 
         // Pan/zoom: apply transform (worker already owns these during wheel/drag)
