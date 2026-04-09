@@ -1,6 +1,6 @@
 import { v4 as uuid } from 'uuid';
 import type { Layer } from '../models/Scene';
-import type { Hole } from '../models/Hole';
+import type { Hole, HoleMaterialConfig } from '../models/Hole';
 
 export const holeEngine = {
     addHole: (layer: Layer, wallId: string, hole: Omit<Hole, 'id'>) => {
@@ -98,6 +98,19 @@ export const holeEngine = {
             holes: [...wall.holes, newId],
         };
         return newId;
+    },
+
+    /** Update a specific material override on a hole */
+    updateMaterialOverride: (layer: Layer, holeId: string, meshName: string, config: Partial<HoleMaterialConfig>) => {
+        const hole = layer.holes[holeId];
+        if (!hole) return;
+
+        const updated = { ...hole };
+        if (!updated.materials) {
+            updated.materials = {};
+        }
+        updated.materials[meshName] = { ...updated.materials[meshName], ...config } as HoleMaterialConfig;
+        layer.holes[holeId] = updated;
     },
 
     deleteHole: (layer: Layer, wallId: string, holeId: string) => {

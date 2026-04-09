@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure, ProjectTool } from '../core/models/Scene';
 import type { MaterialConfig } from '../core/models/Item';
+import type { HoleMaterialConfig } from '../core/models/Hole';
 import { wallEngine } from '../core/engine/wallEngine';
 import { areaEngine } from '../core/engine/areaEngine';
 import { holeEngine } from '../core/engine/holeEngine';
@@ -9,7 +10,6 @@ import { structureEngine } from '../core/engine/structureEngine';
 import { historyStore } from './historyStore';
 import { v4 as uuid } from 'uuid';
 import { generateStressTestFloor } from '../core/utils/stressTest';
-import { UnitConverter } from '../core/utils/unitConversion';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // NOTE: computeJoins has been EVICTED from the main thread.
@@ -59,6 +59,7 @@ interface SceneStore {
 
     addHole: (wallId: string, hole: Omit<Hole, 'id'>) => void;
     updateHole: (id: string, updates: Partial<Hole>) => void;
+    updateHoleMaterialOverride: (holeId: string, meshName: string, config: Partial<HoleMaterialConfig>) => void;
     deleteHole: (wallId: string, holeId: string) => void;
     copyHole: (id: string) => void;
     flipHoleHorizontal: (id: string) => void;
@@ -432,6 +433,8 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
 
     addHole: (wid, hole) => get().mutate((f) => holeEngine.addHole(f, wid, hole)),
     updateHole: (id, updates) => get().mutate((f) => holeEngine.updateHole(f, id, updates)),
+    updateHoleMaterialOverride: (holeId, meshName, config) =>
+        get().mutate((f) => holeEngine.updateMaterialOverride(f, holeId, meshName, config)),
     deleteHole: (wid, hid) => get().mutate((f) => holeEngine.deleteHole(f, wid, hid)),
     copyHole: (id) => get().mutate((f) => holeEngine.copyHole(f, id)),
     flipHoleHorizontal: (id) => get().mutate((f) => {
@@ -531,8 +534,74 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     },
 
     importProject: (p: Project) => {
-        // Convert CM → MM if needed using shared utility
-        UnitConverter.convertCmToMm(p);
+        // Convert CM → MM if needed
+        if (p.unit === 'cm') {
+            const scale = 10;
+            Object.values(p.layers).forEach(layer => {
+                layer.altitude *= scale;
+                Object.values(layer.vertices).forEach(v => { v.x *= scale; v.y *= scale; });
+                Object.values(layer.lines).forEach(w => {
+                    if (w.properties?.height) w.properties.height.length *= scale;
+                    if (w.properties?.thickness) w.properties.thickness.length *= scale;
+                });
+                Object.values(layer.areas).forEach(a => {
+                    if (a.properties?.height) a.properties.height.length *= scale;
+                    if (a.floor_properties) {
+                        if (a.floor_properties.thickness) a.floor_properties.thickness *= scale;
+                        if (a.floor_properties.height) a.floor_properties.height *= scale;
+                    }
+                    if (a.ceiling_properties) {
+                        if (a.ceiling_properties.thickness) a.ceiling_properties.thickness *= scale;
+                        if (a.ceiling_properties.height) a.ceiling_properties.height *= scale;
+                    }
+                });
+                Object.values(layer.items).forEach(i => {
+                    i.x *= scale; i.y *= scale;
+
+                    // Legacy projects stored rotation in degrees. 
+                    // The new editor uses radians. Convert degrees -> radians.
+                    if (typeof i.rotation === 'number') {
+                        i.rotation = (i.rotation * Math.PI) / 180;
+                    }
+
+                    if (i.properties) {
+                        if (i.properties.width) i.properties.width.length *= scale;
+                        if (i.properties.depth) i.properties.depth.length *= scale;
+                        if (i.properties.height) i.properties.height.length *= scale;
+                        if (i.properties.altitude) i.properties.altitude.length *= scale;
+                    }
+                });
+                Object.values(layer.holes).forEach(h => {
+                    // If the project is from an older version, hole.offset might be a 0..1 ratio 
+                    // instead of an absolute length in cm. If it's a ratio, multiply by wallLen (mm).
+                    // If it's in cm, just multiply by 10.
+                    // We detect ratio if h.offset <= 1.0.
+                    if (h.offset <= 1.0) {
+                        const wall = layer.lines[h.line];
+                        if (wall) {
+                            const v0 = layer.vertices[wall.vertices[0]];
+                            const v1 = layer.vertices[wall.vertices[1]];
+                            if (v0 && v1) {
+                                const wallLen = Math.sqrt((v1.x - v0.x) ** 2 + (v1.y - v0.y) ** 2);
+                                h.offset *= wallLen;
+                            }
+                        }
+                    } else {
+                        // It was already an absolute coordinate in cm
+                        h.offset *= scale;
+                    }
+
+                    if (h.properties) {
+                        if (h.properties.width) h.properties.width.length *= scale;
+                        if (h.properties.height) h.properties.height.length *= scale;
+                        if (h.properties.altitude) h.properties.altitude.length *= scale;
+                        if (h.properties.thickness) h.properties.thickness.length *= scale;
+                    }
+                });
+            });
+            p.unit = 'mm';
+            console.log('[SceneStore] Project converted from CM to MM');
+        }
 
         const floorId = p.selectedLayer || Object.keys(p.layers)[0];
         set({

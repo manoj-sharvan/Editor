@@ -11,9 +11,13 @@ export interface MaterialConfig {
     mapUrl?: string | null;
     normalUrl?: string | null;
     roughnessUrl?: string | null;
-    textureId?: string | null;
+    metalnessUrl?: string | null;
+    aoUrl?: string | null;
+    emissionUrl?: string | null;
+    displacementUrl?: string | null;
+    code?: string | null;
 
-    repeat: [number, number];
+    repeat?: [number, number];
     rotation: number;
     flipY: boolean;
 }
