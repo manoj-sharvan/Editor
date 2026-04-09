@@ -28,7 +28,7 @@ export class SceneManager {
         return Array.from(this.items.values());
     }
 
-    public async getAssetModel(assetId: string) {
+    public async ResourceCache(assetId: string) {
         return await resourceCache.loadAsset(assetId);
     }
 }

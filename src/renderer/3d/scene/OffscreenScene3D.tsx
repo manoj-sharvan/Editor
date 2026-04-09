@@ -23,6 +23,7 @@ import React, { useRef, useEffect } from 'react';
 import { RenderWorkerManager } from '../core/RenderWorkerManager';
 import { SceneBridge }          from './SceneBridge';
 import { GizmoHUD }             from '../components/gizmoControls/GizmoHUD';
+import { ViewportGizmoHUD }     from '../components/gizmoControls/ViewportGizmoHUD';
 import { setGizmoHUDState }     from '../components/gizmoControls/gizmoState';
 import { WallFaceTooltip }      from './WallFaceTooltip';
 import { useUIStore }           from '../../../store/uiStore';
@@ -385,6 +386,9 @@ export const OffscreenScene3D: React.FC = () => {
         <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
             {/* DOM overlay — position/rotation gizmo */}
             <GizmoHUD />
+
+            {/* DOM overlay — 3D Viewport Controls */}
+            {viewMode === '3d' && interactionMode === 'EDIT' && <ViewportGizmoHUD />}
 
             {/* The only GPU canvas — owned by the render worker */}
             <canvas

@@ -26,7 +26,7 @@ import { RenderWorkerManager } from '../core/RenderWorkerManager';
 import { computeJoins, lOff, rOff } from '../../../core/geometry/wallGeometry';
 
 import type {
-    WireWall, WireItem, WireArea, SceneUpdatePayload,
+    WireWall, WireItem, WireArea, WireStructure, SceneUpdatePayload,
     RaycastHitPayload, CameraSyncPayload, WireHole,
 } from '../worker/protocol';
 
@@ -196,6 +196,43 @@ function externalAreaToWire(id: string, ea: any, layer: Layer): WireArea | null 
     };
 }
 
+function structureToWire(id: string, s: any, layerAltitude: number): WireStructure {
+    const p = s.properties ?? {};
+    return {
+        id,
+        type: 'structure',
+        structure_type: s.structure_type,
+        x: s.x,
+        y: s.y,
+        altitude: p.altitude?.length ?? 0,
+        layerAltitude,
+        rotation: s.rotation ?? 0,
+        width: p.width?.length ?? 1000,
+        depth: p.depth?.length ?? 1000,
+        height: p.height?.length ?? 1000,
+        // Stair
+        stairType: p.stair?.stair_type,
+        stairFlights: p.stair?.flights?.map((f: any) => ({
+            step_count: f.step_count ?? 10,
+            riser_height: f.riser_height ?? 0,
+            tread_depth: f.tread_depth ?? 0,
+            has_landing: f.has_landing,
+            landing_length: f.landing_length ?? 0,
+        })),
+        stairTurnDir: p.stair?.turn_direction,
+        stairBottomType: p.stair?.bottom_type,
+        // Ramp
+        slope: p.slope,
+        runLength: p.run_length?.length,
+        // False ceiling
+        dropHeight: p.drop_height?.length,
+        patternType: p.pattern_type,
+        // Materials
+        materials: s.materials,
+        visible: s.visible !== false,
+    };
+}
+
 // ── SceneBridge ───────────────────────────────────────────────────────────────
 
 export class SceneBridge {
@@ -208,6 +245,7 @@ export class SceneBridge {
     private prevItems: Record<string, Item> = {};
     private prevAreas: Record<string, Area> = {};
     private prevExternalAreas: Record<string, any> = {};
+    private prevStructures: Record<string, any> = {};
 
     private prevLightingMode = 'day';
     private prevInteractionMode = 'EDIT';
@@ -497,7 +535,26 @@ export class SceneBridge {
             }
         });
 
+        // ── Structures ───────────────────────────────────────────────────────
+        const structures = layer.structures ?? {};
+        const prevStructureIds = new Set(Object.keys(this.prevStructures));
+        const nextStructureIds = new Set(Object.keys(structures));
+
+        prevStructureIds.forEach(id => { if (!nextStructureIds.has(id)) removes.push(id); });
+
+        nextStructureIds.forEach(id => {
+            const s = structures[id];
+            if (s !== this.prevStructures[id]) {
+                const wire = structureToWire(id, s, layer.altitude ?? 0);
+                console.log('[SceneBridge] structure', prevStructureIds.has(id) ? 'update' : 'add', id, wire.structure_type, { x: wire.x, y: wire.y, w: wire.width, h: wire.height });
+                if (prevStructureIds.has(id)) updates.push({ id, changes: wire });
+                else adds.push(wire);
+            }
+        });
+
         if (adds.length > 0 || updates.length > 0 || removes.length > 0) {
+            const sAdds = adds.filter(e => e.type === 'structure').length;
+            if (sAdds > 0) console.log('[SceneBridge] SCENE_UPDATE sending', sAdds, 'structure add(s)');
             RenderWorkerManager.send('SCENE_UPDATE', { adds, updates, removes });
         }
 
@@ -508,6 +565,7 @@ export class SceneBridge {
         this.prevItems = items;
         this.prevAreas = areas;
         this.prevExternalAreas = externalAreas;
+        this.prevStructures = structures;
     }
 
     // ── Full initial syncs ────────────────────────────────────────────────────
@@ -552,6 +610,7 @@ export class SceneBridge {
         this.prevItems = {};
         this.prevAreas = {};
         this.prevExternalAreas = {};
+        this.prevStructures = {};
         this._diffAndSend(useSceneStore.getState().activeLayer);
     }
 
@@ -607,6 +666,8 @@ export class SceneBridge {
                 ui.select('hole', payload.holeId);
             } else if (payload.itemId) {
                 ui.select('item', payload.itemId);
+            } else if (payload.structureId) {
+                ui.select('structure', payload.structureId);
             } else if (payload.areaId) {
                 if (useSceneStore.getState().activeLayer?.externalAreas?.[payload.areaId]) {
                     ui.select('external_area', payload.areaId);

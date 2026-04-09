@@ -1,0 +1,705 @@
+/**
+ * StructureManager.ts
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Worker-side manager for structural elements.
+ *
+ * All input values are in MILLIMETRES (matching the app's sceneStore).
+ * Conversion to Three.js world units (1 unit = 1 metre) is done here via sc():
+ *   sc(mm) = mm / 1000
+ *
+ * Mirrors the reference createStructure3D() logic from the old R3F implementation
+ * but runs entirely inside the render worker thread — no React, no hooks.
+ */
+
+import * as THREE from 'three';
+import type { WireStructure, WireEntityUpdate, WireStructureMaterial } from '../../protocol';
+import { workerTextureCache } from '../common/WorkerTextureCache';
+
+// ── Unit helper ───────────────────────────────────────────────────────────────
+/** Convert millimetres → metres (Three.js world units) */
+const sc = (mm: number) => mm / 1000;
+
+// ── Material helpers ──────────────────────────────────────────────────────────
+
+function structMat(cfg?: WireStructureMaterial, defaultColor = '#808080'): THREE.MeshStandardMaterial {
+    return new THREE.MeshStandardMaterial({
+        color: cfg?.color ? `#${cfg.color.replace('#', '')}` : defaultColor,
+        roughness: cfg?.roughness ?? 0.85,
+        metalness: cfg?.metalness ?? 0.0,
+        opacity: cfg?.opacity ?? 1.0,
+        transparent: (cfg?.opacity ?? 1.0) < 1,
+    });
+}
+
+async function applyStructTexture(
+    mesh: THREE.Mesh,
+    cfg: WireStructureMaterial,
+    matIndex = 0,
+): Promise<void> {
+    if (!cfg?.mapUrl) return;
+    try {
+        const rx = 1000 / (cfg.repeatX || 1000);
+        const ry = 1000 / (cfg.repeatY || 1000);
+        const rot = ((cfg.rotation ?? 0) * Math.PI) / 180;
+        const flipY = cfg.flipY ?? true;
+
+        const tex = await workerTextureCache.load(cfg.mapUrl, { repeatX: rx, repeatY: ry, rotation: rot, flipY });
+        if (!mesh.parent && !mesh.name) return; // disposed
+
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const mat = mats[matIndex] as THREE.MeshStandardMaterial;
+        if (mat instanceof THREE.MeshStandardMaterial) {
+            mat.map = tex;
+            if (cfg.color) mat.color.set(`#${cfg.color.replace('#', '')}`);
+            else mat.color.set(0xffffff);
+            mat.needsUpdate = true;
+        }
+    } catch {
+        // texture load failed — keep solid color
+    }
+}
+
+/** Apply textures to all named meshes inside a group */
+async function applyGroupTextures(
+    group: THREE.Group,
+    materials: Record<string, WireStructureMaterial>,
+): Promise<void> {
+    for (const [partName, cfg] of Object.entries(materials)) {
+        if (!cfg.mapUrl) continue;
+        group.traverse(child => {
+            if (!(child instanceof THREE.Mesh)) return;
+            if (child.name !== partName) return;
+            // material index 0 unless multi-material
+            applyStructTexture(child, cfg, 0).catch(() => {});
+        });
+    }
+}
+
+// ── Geometry builders ─────────────────────────────────────────────────────────
+
+/**
+ * Build a single straight flight sub-group.
+ * Flight runs from z=0 to z=fD, rise from y=0 to y=fH.
+ * Width is centred on X axis.
+ */
+function buildStraightFlight(
+    stepCount: number, stepH: number, stepD: number,
+    fW: number, fH: number, fD: number,
+    bottomType: string,
+    mats: THREE.MeshStandardMaterial[],       // [sides, top/treads, bottom/soffits]
+    matArrBox: THREE.MeshStandardMaterial[],  // [+X,-X,+Y,-Y,+Z,-Z]
+): THREE.Group {
+    const fg = new THREE.Group();
+
+    if (bottomType === 'flat') {
+        const L = Math.sqrt(fD * fD + fH * fH);
+        const soffitT = Math.max(stepH * 0.6, 0.002);
+        const backClipX = Math.min(fD, soffitT * L / fH);
+        const frontClipY = Math.max(0, fH - soffitT * L / fD);
+
+        const shape = new THREE.Shape();
+        shape.moveTo(0, 0);
+        for (let i = 0; i < stepCount; i++) {
+            const riseY = (i + 1) * stepH;
+            const treadX = (i + 1) * stepD;
+            shape.lineTo(i * stepD, riseY);
+            shape.lineTo(treadX, riseY);
+        }
+        shape.lineTo(fD, frontClipY);
+        shape.lineTo(backClipX, 0);
+        shape.lineTo(0, 0);
+
+        const geo = new THREE.ExtrudeGeometry(shape, { steps: 1, depth: fW, bevelEnabled: false });
+        geo.translate(0, 0, -fW / 2);
+        geo.rotateY(-Math.PI / 2);
+
+        // Assign material groups by face normal
+        geo.computeVertexNormals();
+        geo.clearGroups();
+        const pos = geo.attributes.position;
+        const idx = geo.index;
+        const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
+        const cb = new THREE.Vector3(), ab = new THREE.Vector3();
+        
+        const count = idx ? idx.count : pos.count;
+        for (let i = 0; i < count; i += 3) {
+            const a = idx ? idx.getX(i) : i;
+            const b = idx ? idx.getX(i + 1) : i + 1;
+            const c = idx ? idx.getX(i + 2) : i + 2;
+            
+            vA.fromBufferAttribute(pos, a); vB.fromBufferAttribute(pos, b); vC.fromBufferAttribute(pos, c);
+            cb.subVectors(vC, vB); ab.subVectors(vA, vB); cb.cross(ab).normalize();
+            const matIdx = Math.abs(cb.x) > 0.5 ? 0 : (cb.y > 0.01 || cb.z > 0.01 ? 1 : 2);
+            geo.addGroup(i, 3, matIdx);
+        }
+
+        const mesh = new THREE.Mesh(geo, mats);
+        mesh.name = 'Staircase';
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        fg.add(mesh);
+    } else {
+        const nosingStepped = stepD * 0.1;
+        for (let i = 0; i < stepCount; i++) {
+            const isLast = i === stepCount - 1;
+            const actualD = isLast ? stepD : stepD + nosingStepped;
+            const geo = new THREE.BoxGeometry(fW, stepH, actualD);
+            const mesh = new THREE.Mesh(geo, matArrBox);
+            mesh.name = 'Staircase';
+            mesh.position.y = i * stepH + stepH / 2;
+            mesh.position.z = i * stepD + actualD / 2;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            fg.add(mesh);
+        }
+    }
+    return fg;
+}
+
+function buildLanding(
+    lW: number, lD: number, lH: number,
+    mats: THREE.MeshStandardMaterial[],
+): THREE.Mesh {
+    const geo = new THREE.BoxGeometry(lW, lH, lD);
+    const mesh = new THREE.Mesh(geo, mats);
+    mesh.name = 'Staircase';
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+}
+
+/** Main geometry factory — converts a WireStructure to a THREE.Group */
+function buildStructureGroup(data: WireStructure): THREE.Group {
+    const group = new THREE.Group();
+    group.name = `structure-${data.id}`;
+
+    const w = sc(data.width);
+    const d = sc(data.depth);
+    const h = sc(data.height);
+
+    const getMat = (key: string, fallback = '#808080') =>
+        structMat(data.materials?.[key], fallback);
+
+    switch (data.structure_type) {
+
+        // ── Square Column ─────────────────────────────────────────────────────
+        case 'squarecolumn': {
+            const mat = getMat('Column');
+            mat.name = 'Column';
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            mesh.name = 'Column';
+            mesh.position.y = h / 2;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+            break;
+        }
+
+        // ── Circular Column ───────────────────────────────────────────────────
+        case 'circlecolumn': {
+            const mat = getMat('Column');
+            mat.name = 'Column';
+            const mesh = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 32), mat);
+            mesh.name = 'Column';
+            mesh.position.y = h / 2;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+            break;
+        }
+
+        // ── Beam ──────────────────────────────────────────────────────────────
+        case 'beam': {
+            const mat = getMat('Beam');
+            mat.name = 'Beam';
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            mesh.name = 'Beam';
+            mesh.position.y = h / 2;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+            break;
+        }
+
+        // ── Floor Opening ─────────────────────────────────────────────────────
+        case 'flooropening': {
+            const geo = new THREE.PlaneGeometry(w, d);
+            const mat = new THREE.MeshBasicMaterial({ color: 0x111111, side: THREE.DoubleSide });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.rotation.x = -Math.PI / 2;
+            mesh.position.y = 0.005; // just above floor
+            group.add(mesh);
+            break;
+        }
+
+        // ── Niche ─────────────────────────────────────────────────────────────
+        case 'niche': {
+            const mat = getMat('Niche', '#dddddd');
+            mat.name = 'Niche';
+            const nicheGroup = new THREE.Group();
+
+            const back = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+            back.position.set(0, 0, -d / 2);
+            back.castShadow = true; back.receiveShadow = true;
+            nicheGroup.add(back);
+
+            const sideH = new THREE.PlaneGeometry(d, h);
+            const left = new THREE.Mesh(sideH, mat);
+            left.position.set(-w / 2, 0, 0);
+            left.rotation.y = Math.PI / 2;
+            left.receiveShadow = true;
+            nicheGroup.add(left);
+
+            const right = new THREE.Mesh(sideH, mat);
+            right.position.set(w / 2, 0, 0);
+            right.rotation.y = -Math.PI / 2;
+            right.receiveShadow = true;
+            nicheGroup.add(right);
+
+            const sideV = new THREE.PlaneGeometry(w, d);
+            const top = new THREE.Mesh(sideV, mat);
+            top.position.set(0, h / 2, 0);
+            top.rotation.x = Math.PI / 2;
+            top.receiveShadow = true;
+            nicheGroup.add(top);
+
+            const bottom = new THREE.Mesh(sideV, mat);
+            bottom.position.set(0, -h / 2, 0);
+            bottom.rotation.x = -Math.PI / 2;
+            bottom.receiveShadow = true;
+            nicheGroup.add(bottom);
+
+            nicheGroup.position.y = h / 2;
+            group.add(nicheGroup);
+            break;
+        }
+
+        // ── Staircase ─────────────────────────────────────────────────────────
+        case 'staircase': {
+            const stairType = data.stairType ?? 'straight';
+            const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(stairType);
+
+            const flights = data.stairFlights ?? [];
+            const f1 = flights[0];
+            const f2 = flights[1];
+
+            const f1Count = f1?.step_count ?? 10;
+            const f2Count = f2?.step_count ?? 10;
+            const stepCount = isMultiFlight ? f1Count + f2Count : f1Count;
+            const bottomType = data.stairBottomType ?? 'stepped';
+
+            // Parametric sizing (riser/tread in mm → metres)
+            const riserMm = (f1?.riser_height && f1.riser_height > 0) ? f1.riser_height : null;
+            const treadMm = (f1?.tread_depth && f1.tread_depth > 0) ? f1.tread_depth : null;
+
+            const effH = riserMm !== null ? sc(stepCount * riserMm) : h;
+            const effD = treadMm !== null ? sc(stepCount * treadMm) : d;
+
+            const stepH = effH / stepCount;
+            const stepD = effD / stepCount;
+
+            const mk = (key: string) => {
+                const m = getMat(key);
+                m.name = key;
+                return m;
+            };
+
+            const mats = [mk('StaircaseSides'), mk('StaircaseTop'), mk('StaircaseBottom')];
+            const matArrBox = [mk('StaircaseSides'), mk('StaircaseSides'), mk('StaircaseTop'), mk('StaircaseBottom'), mk('StaircaseTop'), mk('StaircaseBottom')];
+            const matLArrBox = [mk('LandingSides'), mk('LandingSides'), mk('LandingTop'), mk('LandingBottom'), mk('LandingSides'), mk('LandingSides')];
+
+            if (stairType === 'straight') {
+                const fg = buildStraightFlight(f1Count, stepH, stepD, w, effH, effD, bottomType, mats, matArrBox);
+                fg.position.z = -effD / 2;
+                group.add(fg);
+
+            } else if (stairType === 'l_shaped') {
+                const turnSign = data.stairTurnDir === 'right' ? -1 : 1;
+                const f1Steps = f1Count;
+                const f2Steps = f2Count;
+                const f1H = f1Steps * stepH;
+                const f1D = f1Steps * stepD;
+                const f2H = f2Steps * stepH;
+                const f2D = f2Steps * stepD;
+                const landLen = w + sc(f1?.landing_length ?? 0);
+                const landThick = stepH;
+
+                const fg1 = buildStraightFlight(f1Steps, stepH, stepD, w, f1H, f1D, bottomType, mats, matArrBox);
+                fg1.position.z = -effD / 2;
+                group.add(fg1);
+
+                const landing = buildLanding(w, landLen, landThick, matLArrBox);
+                landing.position.y = f1H - landThick / 2;
+                landing.position.z = -effD / 2 + f1D + landLen / 2;
+                group.add(landing);
+
+                const fg2 = buildStraightFlight(f2Steps, stepH, stepD, w, f2H, f2D, bottomType, mats, matArrBox);
+                fg2.rotation.y = turnSign * (Math.PI / 2);
+                fg2.position.x = turnSign * w / 2;
+                fg2.position.y = f1H;
+                fg2.position.z = -effD / 2 + f1D + landLen - w / 2;
+                group.add(fg2);
+
+            } else if (stairType === 'u_shaped') {
+                const turnSign = data.stairTurnDir === 'right' ? -1 : 1;
+                const f1Steps = f1Count;
+                const f2Steps = f2Count;
+                const f1H = f1Steps * stepH;
+                const f1D = f1Steps * stepD;
+                const f2H = f2Steps * stepH;
+                const f2D = f2Steps * stepD;
+                const gap = sc(f1?.landing_length ?? 0);
+                const landWidth = w * 2 + gap;
+                const landLen = w;
+                const landThick = stepH;
+
+                const fg1 = buildStraightFlight(f1Steps, stepH, stepD, w, f1H, f1D, bottomType, mats, matArrBox);
+                fg1.position.z = -effD / 2;
+                group.add(fg1);
+
+                const landing = buildLanding(landWidth, landLen, landThick, matLArrBox);
+                landing.position.x = turnSign * (w + gap) / 2;
+                landing.position.y = f1H - landThick / 2;
+                landing.position.z = -effD / 2 + f1D + landLen / 2;
+                group.add(landing);
+
+                const fg2 = buildStraightFlight(f2Steps, stepH, stepD, w, f2H, f2D, bottomType, mats, matArrBox);
+                fg2.rotation.y = Math.PI;
+                fg2.position.x = turnSign * (w + gap);
+                fg2.position.y = f1H;
+                fg2.position.z = -effD / 2 + f1D;
+                group.add(fg2);
+
+            } else if (stairType === 'winder') {
+                const turnSign = data.stairTurnDir === 'right' ? -1 : 1;
+                const fallback = Math.max(1, Math.floor((stepCount - 3) / 2));
+                const f1Steps = f1Count || fallback;
+                const f2Steps = f2Count || fallback;
+                const winderCount = Math.max(1, stepCount - f1Steps - f2Steps);
+                const f1H = f1Steps * stepH;
+                const f1D = f1Steps * stepD;
+                const f2H = f2Steps * stepH;
+                const f2D = f2Steps * stepD;
+
+                const fg1 = buildStraightFlight(f1Steps, stepH, stepD, w, f1H, f1D, bottomType, mats, matArrBox);
+                fg1.position.z = -effD / 2;
+                group.add(fg1);
+
+                const winderR = w;
+                const winderAngle = (Math.PI / 2) / winderCount;
+                const winderStartY = f1H;
+                const winderCenterZ = -effD / 2 + f1D;
+
+                for (let i = 0; i < winderCount; i++) {
+                    const a0 = i * winderAngle;
+                    const a1 = (i + 1) * winderAngle;
+                    const pie = new THREE.Shape();
+                    pie.moveTo(0, 0);
+                    const segs = 4;
+                    for (let s = 0; s <= segs; s++) {
+                        const a = a0 + (a1 - a0) * (s / segs);
+                        pie.lineTo(-turnSign * winderR * Math.cos(a), -winderR * Math.sin(a));
+                    }
+                    pie.lineTo(0, 0);
+
+                    const pieGeo = new THREE.ExtrudeGeometry(pie, { steps: 1, depth: stepH, bevelEnabled: false });
+                    pieGeo.rotateX(-Math.PI / 2);
+                    // Assign face groups by normal
+                    pieGeo.computeVertexNormals();
+                    pieGeo.clearGroups();
+                    const piePos = pieGeo.attributes.position;
+                    const pieIdx = pieGeo.index;
+                    const pA = new THREE.Vector3(), pB = new THREE.Vector3(), pC = new THREE.Vector3();
+                    const pCb = new THREE.Vector3(), pAb = new THREE.Vector3();
+                    const count = pieIdx ? pieIdx.count : piePos.count;
+                    for (let ii = 0; ii < count; ii += 3) {
+                        const a = pieIdx ? pieIdx.getX(ii) : ii;
+                        const b = pieIdx ? pieIdx.getX(ii + 1) : ii + 1;
+                        const c = pieIdx ? pieIdx.getX(ii + 2) : ii + 2;
+                        pA.fromBufferAttribute(piePos, a); pB.fromBufferAttribute(piePos, b); pC.fromBufferAttribute(piePos, c);
+                        pCb.subVectors(pC, pB); pAb.subVectors(pA, pB); pCb.cross(pAb).normalize();
+                        const mi = pCb.y > 0.5 ? 1 : pCb.y < -0.5 ? 2 : 0;
+                        pieGeo.addGroup(ii, 3, mi);
+                    }
+
+                    const pieMesh = new THREE.Mesh(pieGeo, mats);
+                    pieMesh.name = 'Staircase';
+                    pieMesh.position.y = winderStartY + i * stepH;
+                    pieMesh.position.z = winderCenterZ;
+                    pieMesh.position.x = turnSign * w / 2;
+                    pieMesh.castShadow = true;
+                    pieMesh.receiveShadow = true;
+                    group.add(pieMesh);
+                }
+
+                const winderTopY = winderStartY + winderCount * stepH;
+                const fg2 = buildStraightFlight(f2Steps, stepH, stepD, w, f2H, f2D, bottomType, mats, matArrBox);
+                fg2.rotation.y = turnSign * (Math.PI / 2);
+                fg2.position.x = turnSign * w / 2;
+                fg2.position.y = winderTopY;
+                fg2.position.z = winderCenterZ + w / 2;
+                group.add(fg2);
+            }
+            break;
+        }
+
+        // ── Step ──────────────────────────────────────────────────────────────
+        case 'step': {
+            const mat = getMat('Step');
+            mat.name = 'Step';
+            const stepCount = (data.stairFlights?.[0]?.step_count) ?? 5;
+            const stepHs = h / stepCount;
+            const stepDs = d / stepCount;
+
+            const shape = new THREE.Shape();
+            shape.moveTo(0, 0);
+            shape.lineTo(0, h);
+            for (let i = 0; i < stepCount; i++) {
+                const curY = h - i * stepHs;
+                const nxtY = h - (i + 1) * stepHs;
+                const nxtX = (i + 1) * stepDs;
+                shape.lineTo(i * stepDs, curY);
+                shape.lineTo(nxtX, curY);
+                shape.lineTo(nxtX, nxtY);
+            }
+            shape.lineTo(0, 0);
+
+            const geo = new THREE.ExtrudeGeometry(shape, { steps: 1, depth: w, bevelEnabled: false });
+            geo.translate(0, 0, -w / 2);
+            geo.rotateY(-Math.PI / 2);
+            geo.translate(0, 0, -d / 2);
+
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.name = 'Step';
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+            break;
+        }
+
+        // ── Ramp ──────────────────────────────────────────────────────────────
+        case 'ramp': {
+            const mat = getMat('Ramp', '#999999');
+            mat.name = 'Ramp';
+            const runLen = data.runLength ? sc(data.runLength) : d;
+            let effH = h;
+            if (data.slope && data.slope > 0) {
+                effH = runLen * Math.tan(data.slope * Math.PI / 180);
+            }
+
+            const shape = new THREE.Shape();
+            shape.moveTo(-runLen / 2, 0);
+            shape.lineTo(runLen / 2, effH);
+            shape.lineTo(runLen / 2, 0);
+            shape.lineTo(-runLen / 2, 0);
+
+            const geo = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
+            geo.translate(0, 0, -w / 2);
+            geo.rotateY(-Math.PI / 2);
+
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.name = 'Ramp';
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+            break;
+        }
+
+        // ── False Ceiling ─────────────────────────────────────────────────────
+        case 'falseceiling': {
+            const dropH = sc(data.dropHeight ?? 200);
+            const pattern = data.patternType ?? 'plain';
+
+            const matCeil = getMat('False Ceiling', '#f0f0f0');
+            matCeil.name = 'False Ceiling';
+            const thickM = sc(2); // 2 mm slab thickness → 0.002 m
+
+            const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(w, thickM, d), matCeil);
+            baseMesh.name = 'False Ceiling';
+            baseMesh.position.y = 0;
+            baseMesh.castShadow = true;
+            baseMesh.receiveShadow = true;
+            group.add(baseMesh);
+
+            if (pattern === 'coffered') {
+                const matDrop = getMat('Drop Section', '#f0f0f0');
+                matDrop.name = 'Drop Section';
+                const innerMesh = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, dropH, d * 0.5), matDrop);
+                innerMesh.name = 'Drop Section';
+                innerMesh.position.y = thickM / 2 + dropH / 2;
+                innerMesh.castShadow = true;
+                innerMesh.receiveShadow = true;
+                group.add(innerMesh);
+            }
+            break;
+        }
+
+        // ── Flue ──────────────────────────────────────────────────────────────
+        case 'flue': {
+            const mat = new THREE.MeshStandardMaterial({ color: 0xbbbbbb });
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            mesh.position.y = h / 2;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+            break;
+        }
+
+        // ── Partition Wall ────────────────────────────────────────────────────
+        case 'partitionwall': {
+            const mat = new THREE.MeshStandardMaterial({ color: 0xdddddd });
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            mesh.position.y = h / 2;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+            break;
+        }
+
+        // ── Bay Window Sill ───────────────────────────────────────────────────
+        case 'baywindowsill': {
+            const mat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, sc(5), d), mat);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+            break;
+        }
+    }
+
+    return group;
+}
+
+// ── StructureManager ──────────────────────────────────────────────────────────
+
+export class StructureManager {
+    private groups = new Map<string, THREE.Group>();
+    private readonly scene: THREE.Scene;
+
+    private _hoverBoxHelper = new THREE.BoxHelper(new THREE.Object3D(), 0x6dff6d);
+    private _selectBoxHelper = new THREE.BoxHelper(new THREE.Object3D(), 0x00cc44);
+    private _hoverStructureId: string | null = null;
+    private _selectStructureId: string | null = null;
+
+    constructor(scene: THREE.Scene) {
+        this.scene = scene;
+        
+        [this._hoverBoxHelper, this._selectBoxHelper].forEach(bh => {
+            bh.visible = false;
+            bh.material.depthTest = false;
+            bh.renderOrder = 999;
+            this.scene.add(bh);
+        });
+    }
+
+    setHover(structureId: string | null): void {
+        this._hoverStructureId = structureId;
+        if (structureId) {
+            const group = this.groups.get(structureId);
+            if (group) {
+                this._hoverBoxHelper.setFromObject(group);
+                this._hoverBoxHelper.visible = true;
+                return;
+            }
+        }
+        this._hoverBoxHelper.visible = false;
+    }
+
+    setSelected(structureId: string | null): void {
+        this._selectStructureId = structureId;
+        if (structureId) {
+            const group = this.groups.get(structureId);
+            if (group) {
+                this._selectBoxHelper.setFromObject(group);
+                this._selectBoxHelper.visible = true;
+                return;
+            }
+        }
+        this._selectBoxHelper.visible = false;
+    }
+
+    getStructures() { return this.groups; }
+
+    addStructure(data: WireStructure): void {
+        if (!data.visible) return;
+        this._removeExisting(data.id);
+
+        console.log('[StructureManager] addStructure', data.id, data.structure_type, { x: data.x, y: data.y, w: data.width, h: data.height, d: data.depth });
+
+        const group = buildStructureGroup(data);
+        this._placeGroup(group, data);
+        group.userData = { ...data };
+
+        this.scene.add(group);
+        this.groups.set(data.id, group);
+
+        if (this._selectStructureId === data.id) this._selectBoxHelper.update();
+        if (this._hoverStructureId === data.id) this._hoverBoxHelper.update();
+
+        // Async textures
+        if (data.materials) {
+            applyGroupTextures(group, data.materials).catch(() => {});
+        }
+    }
+
+    updateStructure(update: WireEntityUpdate): void {
+        const ch = update.changes as Partial<WireStructure>;
+
+        // Resolve previous state — fall back to add if not yet tracked
+        const existing = this.groups.get(update.id);
+        if (!existing) {
+            // First time we've received this structure — treat as an add
+            if (ch.structure_type && ch.x !== undefined && ch.width !== undefined) {
+                this.addStructure(ch as WireStructure);
+            }
+            return;
+        }
+
+        // Merge changes into stored userData
+        const prev = existing.userData as WireStructure;
+        const merged: WireStructure = { ...prev, ...ch } as WireStructure;
+
+        // Rebuild geometry for any property change
+        this._removeExisting(update.id);
+        this.addStructure(merged);
+    }
+
+    removeStructure(id: string): void {
+        this._removeExisting(id);
+    }
+
+    private _removeExisting(id: string): void {
+        const group = this.groups.get(id);
+        if (group) {
+            // Clean up meshes
+            group.traverse(child => {
+                if (child instanceof THREE.Mesh) {
+                    child.geometry.dispose();
+                    if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+                    else child.material.dispose();
+                }
+            });
+            this.scene.remove(group);
+            this.groups.delete(id);
+
+            if (this._selectStructureId === id) this._selectBoxHelper.visible = false;
+            if (this._hoverStructureId === id) this._hoverBoxHelper.visible = false;
+        }
+    }
+
+    /** Set world position & rotation from mm-based WireStructure data */
+    private _placeGroup(group: THREE.Group, data: WireStructure): void {
+        const alt = sc(data.altitude) + sc(data.layerAltitude ?? 0);
+        group.position.set(sc(data.x), alt, sc(data.y));
+        group.rotation.set(0, -(data.rotation * Math.PI) / 180, 0);
+    }
+
+    dispose(): void {
+        this.groups.forEach((_, id) => this._removeExisting(id));
+        this.scene.remove(this._hoverBoxHelper, this._selectBoxHelper);
+        this._hoverBoxHelper.geometry.dispose();
+        this._selectBoxHelper.geometry.dispose();
+        (this._hoverBoxHelper.material as THREE.Material).dispose();
+        (this._selectBoxHelper.material as THREE.Material).dispose();
+    }
+}

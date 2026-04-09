@@ -66,6 +66,8 @@ const selectHL = {
 
 let hoverItemId: string | null = null;
 let selectItemId: string | null = null;
+let hoverStructureId: string | null = null;
+let selectStructureId: string | null = null;
 let lastHoverMs = 0;
 
 // ── Gizmo drag state (item transform) ────────────────────────────────────────
@@ -233,6 +235,7 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
         sceneManager!.removeWall(id);
         sceneManager!.removeItem(id);
         sceneManager!.removeArea(id);
+        sceneManager!.removeStructure(id);
     });
 
     payload.adds?.forEach(entity => {
@@ -240,6 +243,9 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
         else if (entity.type === 'item') sceneManager!.addItem(entity as any);
         else if (entity.type === 'area' || entity.type === 'externalArea') {
             sceneManager!.addArea(entity as any);
+        } else if (entity.type === 'structure') {
+            console.log('[render.worker] addStructure', (entity as any).id, (entity as any).structure_type);
+            sceneManager!.addStructure(entity as any);
         }
     });
 
@@ -247,6 +253,7 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
         sceneManager!.updateWall(update);
         sceneManager!.updateItem(update);
         sceneManager!.updateArea(update);
+        sceneManager!.updateStructure(update);
     });
 }
 
@@ -447,7 +454,7 @@ function handleInput(payload: InputEventPayload): void {
             const y = payload.y ?? 0;
 
             if (camMgr.orbitEnabled) {
-                // Gizmo item drag — EDIT mode only
+                // Gizmo drag — EDIT mode only. If an item or structure is selected... (Note: currently gizmo only applies to items, but we keep the logic)
                 if (mode === 'EDIT' && btn === 0 && selectItemId) {
                     const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
                     if (hit.itemId === selectItemId) {
@@ -652,6 +659,13 @@ function handleInput(payload: InputEventPayload): void {
                             hoverItemId = newItemHover;
                             sceneManager!.setItemHover(hoverItemId);
                         }
+
+                        const newStructureHover = hit.structureId ?? null;
+                        if (newStructureHover !== hoverStructureId) {
+                            hoverStructureId = newStructureHover;
+                            sceneManager!.setStructureHover(hoverStructureId);
+                        }
+
                         const hw = hit.wallId, hf = hit.faceGroup, hh = hit.holeId;
                         const ha = hit.areaId ?? null, hFloor = hit.isFloor ?? null;
                         if (hw !== hoverHL.wallId || hf !== hoverHL.face || hh !== hoverHL.holeId || ha !== hoverHL.areaId || hFloor !== hoverHL.isFloor) {
@@ -691,22 +705,34 @@ function handleInput(payload: InputEventPayload): void {
                 const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
                 const ctrlKey = payload.ctrlKey ?? false;
 
-                if (!hit.itemId && !hit.areaId && !hit.wallId && !hit.holeId) {
+                if (!hit.itemId && !hit.structureId && !hit.areaId && !hit.wallId && !hit.holeId) {
                     selectItemId = null;
+                    selectStructureId = null;
                     sceneManager!.setItemSelected(null);
+                    sceneManager!.setStructureSelected(null);
                     sceneManager!.setSelected(null, null, null, false);
                     selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
                     selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
                     send({ type: 'CLEAR_SELECTION', payload: {} });
                 } else if (hit.itemId) {
+                    if (selectStructureId) { sceneManager!.setStructureSelected(null); selectStructureId = null; }
                     selectItemId = hit.itemId;
                     sceneManager!.setItemSelected(selectItemId);
                     sceneManager!.setSelected(null, null, null, false);
                     selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
                     selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
                     send({ type: 'SELECT_ENTITY', payload: { id: hit.itemId, type: 'item' } });
+                } else if (hit.structureId) {
+                    if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    selectStructureId = hit.structureId;
+                    sceneManager!.setStructureSelected(selectStructureId);
+                    sceneManager!.setSelected(null, null, null, false);
+                    selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+                    selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
+                    send({ type: 'SELECT_ENTITY', payload: { id: hit.structureId, type: 'structure' } });
                 } else if (hit.areaId) {
                     if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    if (selectStructureId) { sceneManager!.setStructureSelected(null); selectStructureId = null; }
                     const full = ctrlKey;
                     sceneManager!.setSelected(null, null, null, true, hit.areaId, hit.isFloor);
                     selectHL.wallId = null; selectHL.face = null; selectHL.full = full;
@@ -714,12 +740,14 @@ function handleInput(payload: InputEventPayload): void {
                     send({ type: 'SELECT_ENTITY', payload: { id: hit.areaId, type: hit.isFloor ? 'area' : 'ceiling' } });
                 } else if (hit.holeId) {
                     if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    if (selectStructureId) { sceneManager!.setStructureSelected(null); selectStructureId = null; }
                     sceneManager!.setSelected(null, null, hit.holeId, false);
                     selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
                     selectHL.holeId = hit.holeId; selectHL.areaId = null; selectHL.isFloor = null;
                     send({ type: 'SELECT_ENTITY', payload: { id: hit.holeId, type: 'hole' } });
                 } else if (hit.wallId) {
                     if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    if (selectStructureId) { sceneManager!.setStructureSelected(null); selectStructureId = null; }
                     const full = ctrlKey;
                     sceneManager!.setSelected(hit.wallId, hit.faceGroup, null, full);
                     selectHL.wallId = hit.wallId; selectHL.face = hit.faceGroup; selectHL.full = full;
@@ -737,6 +765,7 @@ function handleInput(payload: InputEventPayload): void {
                             wallId: hit.wallId,
                             holeId: hit.holeId,
                             itemId: hit.itemId,
+                            structureId: hit.structureId,
                             areaId: hit.areaId ?? undefined,
                             isFloor: hit.isFloor ?? undefined,
                             point: [hit.point.x, hit.point.y, hit.point.z],
