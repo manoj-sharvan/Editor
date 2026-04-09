@@ -8,6 +8,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import './GizmoOverlay.css';
+import { useUIStore } from '../../../../store/uiStore';
+import { formatDimension } from '../../../../core/utils/units';
 
 export type GizmoMode = 'translate' | 'rotate';
 
@@ -34,15 +36,16 @@ interface Props {
 const _v  = new THREE.Vector3();
 const _nd = new THREE.Vector3();
 
-function fmt(v: number): string {
-    const mm = Math.round(v * 1000);
-    if (Math.abs(mm) < 1000) return `${mm >= 0 ? '+' : ''}${mm} mm`;
-    return `${v >= 0 ? '+' : ''}${v.toFixed(2)} m`;
-}
-
 export const GizmoOverlay: React.FC<Props> = ({
     target, camera, canvas, dragging, dragInfo, mode, onModeChange,
 }) => {
+    const unit = useUIStore(s => s.unit);
+    const fmt = (v: number): string => {
+        const mm = Math.round(v * 1000);
+        const sign = mm >= 0 ? '+' : '';
+        return `${sign}${formatDimension(Math.abs(mm), unit)}`;
+    };
+    const fmtAbs = (v: number): string => formatDimension(Math.round(v * 1000), unit);
     const rafRef     = useRef<number>(0);
     const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
     const [snapFlash, setSnapFlash] = useState(false);
@@ -135,31 +138,29 @@ export const GizmoOverlay: React.FC<Props> = ({
                         ) : (
                             <>
                                 <div className="gizmo-deltas">
-                                    <DeltaRow axis="X"   value={info.delta.x} color="#ff5577" />
-                                    <DeltaRow axis="Alt" value={info.delta.y} color="#55ff91" />
-                                    <DeltaRow axis="Z"   value={info.delta.z} color="#55aaff" />
+                                    <DeltaRow axis="X"   value={info.delta.x} color="#ff5577" fmt={fmt} />
+                                    <DeltaRow axis="Alt" value={info.delta.y} color="#55ff91" fmt={fmt} />
+                                    <DeltaRow axis="Z"   value={info.delta.z} color="#55aaff" fmt={fmt} />
                                 </div>
                                 <div className="gizmo-abs">
-                                    <span style={{ color: '#ff5577' }}>{(info.position.x * 1000).toFixed(0)}</span>
+                                    <span style={{ color: '#ff5577' }}>{fmtAbs(info.position.x)}</span>
                                     <span className="g-sep">, </span>
-                                    <span style={{ color: '#55aaff' }}>{(info.position.z * 1000).toFixed(0)}</span>
-                                    <span className="g-unit"> mm</span>
+                                    <span style={{ color: '#55aaff' }}>{fmtAbs(info.position.z)}</span>
                                 </div>
                             </>
                         )
                     ) : (
                         /* Idle: compact position pill */
                         <div className="gizmo-idle">
-                            <span style={{ color: '#ff5577' }}>{(info.position.x * 1000).toFixed(0)}</span>
+                            <span style={{ color: '#ff5577' }}>{fmtAbs(info.position.x)}</span>
                             <span className="g-sep">, </span>
-                            <span style={{ color: '#55aaff' }}>{(info.position.z * 1000).toFixed(0)}</span>
+                            <span style={{ color: '#55aaff' }}>{fmtAbs(info.position.z)}</span>
                             {info.position.y > 0.001 && (
                                 <>
                                     <span className="g-sep"> ↑ </span>
-                                    <span style={{ color: '#55ff91' }}>{(info.position.y * 1000).toFixed(0)}</span>
+                                    <span style={{ color: '#55ff91' }}>{fmtAbs(info.position.y)}</span>
                                 </>
                             )}
-                            <span className="g-unit"> mm</span>
                         </div>
                     )}
 
@@ -187,7 +188,7 @@ export const GizmoOverlay: React.FC<Props> = ({
 
 // ── Sub-components ──────────────────────────────────────────────────────────
 
-const DeltaRow: React.FC<{ axis: string; value: number; color: string }> = ({ axis, value, color }) => (
+const DeltaRow: React.FC<{ axis: string; value: number; color: string; fmt: (v: number) => string }> = ({ axis, value, color, fmt }) => (
     <div className="gizmo-delta-row">
         <span className="g-axis" style={{ color }}>{axis}</span>
         <span className={`g-val${Math.abs(value) < 0.0005 ? ' zero' : ''}`}>{fmt(value)}</span>

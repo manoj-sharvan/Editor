@@ -10,22 +10,26 @@ const Scene3D = lazy(() => import('./renderer/3d/scene/Scene3D').then(m => ({ de
 
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
 import { Toolbar } from './features/ui/left-panel/Toolbar';
-import { TopBar } from './features/ui/TopBar';
+import { RenderWalkSidebar } from './features/ui/left-panel/RenderWalkSidebar';
+import { TopPanel } from './features/ui/top-panel/TopPanel';
 import { RightPanel } from './features/ui/right-panel/RightPanel';
 import { CanvasControls } from './features/ui/canvascontrols/CanvasControls';
+import { RenderAspectOverlay } from './features/ui/canvascontrols/RenderAspectOverlay';
 import { StatusBar } from './features/ui/StatusBar';
-
+import { RenderActions } from './features/ui/components/RenderActions';
 import { useAutoAreaDetection } from './hooks/useAutoAreaDetection';
 import { FloatingToolbar } from './features/ui/EntityToolbar';
 import { popUndo, popRedo, suppressScenePush, unsuppressScenePush } from './store/actionStack';
 import { EditorDialogPlaceholder } from './features/ui/EditorDialogPlaceholder';
+import { CommonToaster } from './features/ui/components/CommonToaster';
+import RenderLoader from './features/ui/components/RenderLoader';
+import { NetworkStatus } from './features/ui/components/NetworkStatus';
 import './styles/global.css';
 import './styles/editor.css';
 
 import { Maximize2, Minimize2 } from 'lucide-react';
 
 const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => void; children: React.ReactNode }> = ({ active, label, onExpand, children }) => {
-    const rightPanelOpen = useUIStore(s => s.rightPanelOpen);
     const previewExpanded = useUIStore(s => s.previewExpanded);
     const togglePreviewExpanded = useUIStore(s => s.togglePreviewExpanded);
     const previewHeight = useUIStore(s => s.previewHeight);
@@ -53,10 +57,11 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
     const inactiveStyle: React.CSSProperties = {
         position: 'fixed',
         top: HEADER_HEIGHT,
-        right: rightPanelOpen ? 0 : -PANEL_WIDTH,
+        // Always visible at right:0 when expanded — independent of rightPanelOpen
+        right: previewExpanded ? 0 : -PANEL_WIDTH - 10,
         width: PANEL_WIDTH,
         height: dynamicHeight,
-        zIndex: 1750,
+        zIndex: 1000,
         pointerEvents: 'auto',
         backgroundColor: appTheme === 'dark' ? '#0E1621' : '#FFFFFF',
         borderBottom: appTheme === 'dark' ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
@@ -127,8 +132,15 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
                 </div>
             )}
 
-            {/* Canvas Container */}
-            <div style={{ flex: 1, position: 'relative', pointerEvents: 'auto', opacity: active || previewExpanded ? 1 : 0, transition: 'opacity 0.2s', overflow: 'hidden' }}>
+            {/* Canvas Container — always visible when active OR when preview panel is expanded */}
+            <div style={{
+                flex: 1,
+                position: 'relative',
+                pointerEvents: 'auto',
+                overflow: 'hidden',
+                // Keep opacity:1 always so the GL canvas renders correctly
+                opacity: 1,
+            }}>
                 {children}
             </div>
 
@@ -240,6 +252,35 @@ const App: React.FC = () => {
     const isDark = appTheme === 'dark';
     const muiTheme = isDark ? plannerDarkTheme : plannerTheme;
     const interactionMode3D = useUIStore((s) => s.interactionMode3D);
+    const renderLoader = useUIStore((s) => s.renderLoader);
+    
+    // Network Status State
+    const [isOffline, setIsOffline] = React.useState(!navigator.onLine);
+    const [showBackOnline, setShowBackOnline] = React.useState(false);
+
+    React.useEffect(() => {
+        const handleOnline = () => {
+            setIsOffline(false);
+            setShowBackOnline(true);
+            // Hide the success bubble after the animation completes (approx 4s)
+            const timer = setTimeout(() => setShowBackOnline(false), 4500);
+            return () => clearTimeout(timer);
+        };
+
+        const handleOffline = () => {
+            setIsOffline(true);
+            setShowBackOnline(false);
+        };
+
+        window.addEventListener('online', handleOnline);
+        window.addEventListener('offline', handleOffline);
+
+        return () => {
+            window.removeEventListener('online', handleOnline);
+            window.removeEventListener('offline', handleOffline);
+        };
+    }, []);
+
     // Auto detection hook
     useAutoAreaDetection();
 
@@ -300,10 +341,11 @@ const App: React.FC = () => {
         <ThemeProvider theme={muiTheme}>
             <CssBaseline />
             <div className="app-shell" data-theme={appTheme}>
-                <TopBar />
+                <TopPanel />
 
                 <main className="main-layout">
                     {(viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) && <Toolbar />}
+                    {viewMode === '3d' && (interactionMode3D === 'WALK' || interactionMode3D === 'RENDER') && <RenderWalkSidebar />}
 
                     <div className="viewport">
                         {/* 2D Canvas Layer - ALWAYS MOUNTED */}
@@ -335,15 +377,32 @@ const App: React.FC = () => {
                                 </SceneErrorBoundary>
                             </Suspense>
                         </DockedPreview>
+
+                        {/* Aspect Ratio Render Overlay */}
+                        <RenderAspectOverlay />
                     </div>
 
                     <CanvasControls />
                     <FloatingToolbar />
                     <EditorDialogPlaceholder />
-                    {(viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) && <RightPanel />}
+                    {(viewMode === '2d' || viewMode === '3d') && <RightPanel />}
                 </main>
 
+                <RenderActions />
                 <StatusBar />
+
+                {/* Global Toasters / Loaders */}
+                <CommonToaster />
+                <RenderLoader
+                    loading={renderLoader.loading}
+                    currentStep={renderLoader.step}
+                    type={renderLoader.type}
+                />
+
+                <NetworkStatus 
+                    showOfflineStatus={isOffline} 
+                    showOnlineStatus={showBackOnline} 
+                />
             </div>
         </ThemeProvider>
     );

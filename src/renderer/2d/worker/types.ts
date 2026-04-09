@@ -195,6 +195,7 @@ export interface PatchUIPayload {
     lineVisibility?: 'inline-only' | 'outline-only' | 'mid' | 'both' | 'none';
     areaVisibility?: 'area' | 'length-width';
     editor2DMode?: 'draw' | 'presentation';
+    placementMode?: 'FLOOR' | 'CEILING';
     previewItem?: any;
     previewHole?: any;
     previewStructure?: any;

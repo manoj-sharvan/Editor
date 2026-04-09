@@ -22,7 +22,7 @@
  *   RenderWorkerManager.dispose()
  */
 
-import type { WorkerInMessage, WorkerOutMessage } from '../worker/protocol';
+import type { WorkerInMessage, WorkerOutMessage, ScreenshotPayload, RenderDataPayload } from '../worker/protocol';
 
 type MessageHandler = (payload: any) => void;
 
@@ -147,6 +147,46 @@ class _RenderWorkerManager {
         this.send('RENDER_CONTROL', { action: 'resize', size: { width, height }, dpr });
     }
 
+    // ── Async Data Requests ───────────────────────────────────────────────────
+
+    requestScreenshot(renderParams: { width: number; height: number; aspectRatio: number; clearAreaPercentage?: number }): Promise<ScreenshotPayload> {
+        return new Promise((resolve, reject) => {
+            if (!this.worker) return reject(new Error('Worker not running'));
+            
+            const cleanup = this.onMessage('SCREENSHOT_READY', (payload: ScreenshotPayload) => {
+                cleanup();
+                resolve(payload);
+            });
+            
+            this.send('RENDER_CONTROL', { action: 'screenshot', renderParams });
+            
+            // Timeout to prevent hanging
+            setTimeout(() => {
+                cleanup();
+                reject(new Error('Screenshot request timed out'));
+            }, 5000);
+        });
+    }
+
+    requestRenderData(): Promise<RenderDataPayload> {
+        return new Promise((resolve, reject) => {
+            if (!this.worker) return reject(new Error('Worker not running'));
+            
+            const cleanup = this.onMessage('RENDER_DATA_READY', (payload: RenderDataPayload) => {
+                cleanup();
+                resolve(payload);
+            });
+            
+            this.send('RENDER_CONTROL', { action: 'render_data' });
+            
+            // Timeout to prevent hanging
+            setTimeout(() => {
+                cleanup();
+                reject(new Error('Render Data request timed out'));
+            }, 2000);
+        });
+    }
+
     // ── Dispose (deferred) ────────────────────────────────────────────────────
 
     /**
@@ -186,4 +226,7 @@ class _RenderWorkerManager {
     }
 }
 
-export const RenderWorkerManager = new _RenderWorkerManager();
+// Persist the singleton across Vite HMR reloads
+const globalKey = '__ZlendoRenderWorkerManager';
+export const RenderWorkerManager: _RenderWorkerManager = 
+    (window as any)[globalKey] || ((window as any)[globalKey] = new _RenderWorkerManager());

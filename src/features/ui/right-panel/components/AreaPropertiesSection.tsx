@@ -3,6 +3,9 @@ import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
 import { formatDimension } from '../../../../core/utils/units';
 
+const toColorInputValue = (color?: string) => `#${(color || 'ffffff').replace('#', '')}`;
+const toStoredColorValue = (color: string) => color.replace('#', '');
+
 interface AreaPropertiesSectionProps {
     selectedId: string;
     t: ThemeTokens;
@@ -76,8 +79,8 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                 <label style={labelStyle}>Color</label>
                 <input
                     type="color"
-                    value={selection.floor_properties?.material?.color || '#ffffff'}
-                    onChange={(e) => updateArea(selectedId, { floor_properties: { material: { color: e.target.value } } } as any)}
+                    value={toColorInputValue(selection.floor_properties?.material?.color)}
+                    onChange={(e) => updateArea(selectedId, { floor_properties: { material: { color: toStoredColorValue(e.target.value) } } } as any)}
                     style={{ width: '36px', height: '24px', border: `1px solid ${t.colorSwatchBorder}`, borderRadius: '4px', padding: '0', cursor: 'pointer', background: 'none' }}
                 />
             </div>
@@ -91,7 +94,7 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{Math.round(selection.floor_properties?.thickness ?? 0)}mm</span>
+                <span style={valStyle}>{formatDimension(selection.floor_properties?.thickness ?? 0, unit)}</span>
             </div>
 
             <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />
@@ -110,8 +113,8 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                 <label style={labelStyle}>Color</label>
                 <input
                     type="color"
-                    value={selection.ceiling_properties?.material?.color || '#ffffff'}
-                    onChange={(e) => updateArea(selectedId, { ceiling_properties: { material: { color: e.target.value } } } as any)}
+                    value={toColorInputValue(selection.ceiling_properties?.material?.color)}
+                    onChange={(e) => updateArea(selectedId, { ceiling_properties: { material: { color: toStoredColorValue(e.target.value) } } } as any)}
                     style={{ width: '36px', height: '24px', border: `1px solid ${t.colorSwatchBorder}`, borderRadius: '4px', padding: '0', cursor: 'pointer', background: 'none' }}
                 />
             </div>
@@ -125,7 +128,7 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{Math.round(selection.ceiling_properties?.thickness ?? 0)}mm</span>
+                <span style={valStyle}>{formatDimension(selection.ceiling_properties?.thickness ?? 0, unit)}</span>
             </div>
         </>
     );

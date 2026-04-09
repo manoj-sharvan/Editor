@@ -115,8 +115,8 @@ function wallToWire(
         holes: wireHoles,
         visible: wall.visible !== false && wall.properties?.visible !== false,
         transparent,
-        innerMaterial: wall.inner_properties?.material,
-        outerMaterial: wall.outer_properties?.material,
+        materialInner: wall.inner_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
+        materialOuter: wall.outer_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
     };
 }
 
@@ -199,7 +199,6 @@ function externalAreaToWire(id: string, ea: any, layer: Layer): WireArea | null 
 // ── SceneBridge ───────────────────────────────────────────────────────────────
 
 export class SceneBridge {
-    private canvas: HTMLCanvasElement;
     private unsubscribers: (() => void)[] = [];
 
     // Snapshots for diff computation
@@ -219,23 +218,21 @@ export class SceneBridge {
     // Camera sync back-pressure — don't echo if worker is the source
     private receivingCameraSync = false;
 
-    constructor(canvas: HTMLCanvasElement) {
-        this.canvas = canvas;
-    }
+    constructor() {}
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     start(): void {
         this._subscribeToStores();
-        this._attachInputEvents();
-        this._subscribeToWorkerMessages(); // must come before _waitForReady
+        // Input events are now handled exclusively in OffscreenScene3D.tsx
+        // to support multi-touch gestures and avoid double-processing.
+        this._subscribeToWorkerMessages();
         this._waitForReady();
     }
 
     dispose(): void {
         this.unsubscribers.forEach(u => u());
         this.unsubscribers = [];
-        this._detachInputEvents();
     }
 
     // ── Store subscriptions ───────────────────────────────────────────────────
@@ -247,20 +244,38 @@ export class SceneBridge {
         });
         this.unsubscribers.push(sceneSub);
 
-        // UI store — lighting, interactionMode, wallTransparency, performanceMode
+        // UI store — lighting, interactionMode, wallTransparency, performanceMode, camera props
         const uiSub = useUIStore.subscribe((state, prev) => {
             if (state.wallTransparency !== this.prevWallTransparency) {
                 this.prevWallTransparency = state.wallTransparency;
                 RenderWorkerManager.send('SCENE_UPDATE', { wallTransparency: state.wallTransparency });
             }
 
-            if (
+            // Detect any change that requires a worker update
+            const modeChanged = state.interactionMode3D !== this.prevInteractionMode;
+            const renderCamChanged = state.renderCameraType !== prev.renderCameraType;
+            const camPropsChanged = (
+                state.cameraFOV !== prev.cameraFOV ||
+                state.cameraClipping !== prev.cameraClipping ||
+                state.cameraHeight !== prev.cameraHeight ||
+                state.cameraTilt !== prev.cameraTilt ||
+                state.cameraCorrection !== prev.cameraCorrection
+            );
+
+            const lightingOrModeChanged = (
+                modeChanged ||
                 state.lightingMode !== this.prevLightingMode ||
-                state.interactionMode3D !== this.prevInteractionMode ||
                 state.performanceMode !== this.prevPerformanceMode ||
                 state.theme !== this.prevTheme ||
-                state.assetLightMetas !== prev.assetLightMetas
-            ) {
+                state.assetLightMetas !== prev.assetLightMetas ||
+                state.sunAzimuth !== prev.sunAzimuth ||
+                state.sunAltitude !== prev.sunAltitude ||
+                state.nightLightOn !== prev.nightLightOn ||
+                state.assetLightIntensity !== prev.assetLightIntensity ||
+                state.assetLightTemperature !== prev.assetLightTemperature
+            );
+
+            if (lightingOrModeChanged) {
                 this.prevLightingMode = state.lightingMode;
                 this.prevInteractionMode = state.interactionMode3D;
                 this.prevPerformanceMode = state.performanceMode;
@@ -272,16 +287,33 @@ export class SceneBridge {
                     theme: state.theme,
                     quality: state.performanceMode === 'LOW' ? 'LOW' : 'HIGH',
                     performanceMode: state.performanceMode,
-                    assetLightMetas: state.assetLightMetas,
+                    assetLightMetas: state.assetLightMetas !== prev.assetLightMetas ? state.assetLightMetas : undefined,
+                    sunAzimuth: state.sunAzimuth,
+                    sunAltitude: state.sunAltitude,
+                    nightLightOn: state.nightLightOn,
+                    assetLightIntensity: state.assetLightIntensity,
+                    assetLightTemperature: state.assetLightTemperature,
                 });
+            }
 
-                // Also propagate mode change to camera
-                const cam = useCameraStore.getState();
+            if (modeChanged || renderCamChanged || camPropsChanged) {
+
+                // Derive cameraType from mode (Mode ≠ Camera principle)
+                // EDIT  → PERSPECTIVE (forced)
+                // WALK  → WALK (forced)
+                // RENDER → user-selected renderCameraType
+                let cameraType = state.renderCameraType;
+                if (state.interactionMode3D === 'EDIT') cameraType = 'PERSPECTIVE';
+                if (state.interactionMode3D === 'WALK') cameraType = 'WALK';
+
                 RenderWorkerManager.send('CAMERA_UPDATE', {
-                    position: cam.position,
-                    target: cam.target,
-                    fov: state.interactionMode3D === 'WALK' ? 60 : 50,
                     mode: state.interactionMode3D,
+                    cameraType,
+                    fov: state.cameraFOV,
+                    clipping: state.cameraClipping,
+                    height: state.cameraHeight,
+                    tilt: state.cameraTilt,
+                    correction: state.cameraCorrection,
                 });
             }
         });
@@ -317,10 +349,42 @@ export class SceneBridge {
         const updates: Exclude<SceneUpdatePayload['updates'], undefined> = [];
         const removes: string[] = [];
 
-        // ── Walls ────────────────────────────────────────────────────────────
+        // ── Discovery ────────────────────────────────────────────────────────
         const prevWallIds = new Set(Object.keys(this.prevWalls));
         const nextWallIds = new Set(Object.keys(walls));
+        const prevItemIds = new Set(Object.keys(this.prevItems));
+        const nextItemIds = new Set(Object.keys(items));
+        const prevAreaIds = new Set(Object.keys(this.prevAreas));
+        const nextAreaIds = new Set(Object.keys(areas));
 
+        // ── Vertex Change Tracking ───────────────────────────────────────────
+        // Capture vertex IDs that moved. Any wall connected to a moved vertex
+        // OR neighbor of a moved vertex needs an update (due to join changes).
+        const movedVertexIds = new Set<string>();
+        for (const [id, v] of Object.entries(vertices)) {
+            if (v !== this.prevVertices[id]) movedVertexIds.add(id);
+        }
+
+        // Walls that MUST update because a neighbor's join changed
+        const forcedWallIds = new Set<string>();
+        if (movedVertexIds.size > 0) {
+            // Find neighbors of neighbors
+            for (const wall of Object.values(walls)) {
+                if (wall.vertices.some(vid => movedVertexIds.has(vid))) {
+                    forcedWallIds.add(wall.id);
+                    // Also force the neighbor walls at both ends
+                    for (const vid of wall.vertices) {
+                        for (const otherWall of Object.values(walls)) {
+                            if (otherWall.id !== wall.id && otherWall.vertices.includes(vid)) {
+                                forcedWallIds.add(otherWall.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Walls ────────────────────────────────────────────────────────────
         prevWallIds.forEach(id => { if (!nextWallIds.has(id)) removes.push(id); });
 
         nextWallIds.forEach(id => {
@@ -330,6 +394,7 @@ export class SceneBridge {
 
             const changed =
                 !prevWallIds.has(id) ||
+                forcedWallIds.has(id) ||
                 wall !== this.prevWalls[id] ||
                 v0 !== this.prevVertices[wall.vertices[0]] ||
                 v1 !== this.prevVertices[wall.vertices[1]] ||
@@ -344,9 +409,6 @@ export class SceneBridge {
         });
 
         // ── Items ────────────────────────────────────────────────────────────
-        const prevItemIds = new Set(Object.keys(this.prevItems));
-        const nextItemIds = new Set(Object.keys(items));
-
         prevItemIds.forEach(id => { if (!nextItemIds.has(id)) removes.push(id); });
 
         let isItemChanged = false;
@@ -371,13 +433,12 @@ export class SceneBridge {
                     lightMetas.push({
                         id,
                         x: item.x * MMTOM,
-                        y: (alt + h * 0.8) * MMTOM, // Bulb approx 80% up the physical mesh bounding box
+                        y: (alt + h * 0.8) * MMTOM,
                         z: item.y * MMTOM,
                     });
                 }
             }
 
-            // High-performance light array equality check (No JSON.stringify!)
             const currentMetas = useUIStore.getState().assetLightMetas;
             let metasChanged = currentMetas.length !== lightMetas.length;
             if (!metasChanged) {
@@ -393,16 +454,10 @@ export class SceneBridge {
                     }
                 }
             }
-            
-            if (metasChanged) {
-                useUIStore.getState().setAssetLightMetas(lightMetas);
-            }
+            if (metasChanged) useUIStore.getState().setAssetLightMetas(lightMetas);
         }
 
         // ── Areas ────────────────────────────────────────────────────────────
-        const prevAreaIds = new Set(Object.keys(this.prevAreas));
-        const nextAreaIds = new Set(Object.keys(areas));
-
         prevAreaIds.forEach(id => { if (!nextAreaIds.has(id)) removes.push(id); });
 
         nextAreaIds.forEach(id => {
@@ -513,24 +568,30 @@ export class SceneBridge {
             quality: ui.performanceMode === 'LOW' ? 'LOW' : 'HIGH',
             performanceMode: ui.performanceMode,
             assetLightMetas: ui.assetLightMetas,
+            sunAzimuth: ui.sunAzimuth,
+            sunAltitude: ui.sunAltitude,
+            nightLightOn: ui.nightLightOn,
+            assetLightIntensity: ui.assetLightIntensity,
+            assetLightTemperature: ui.assetLightTemperature,
         });
     }
 
     private _fullCameraSync(): void {
         const ui = useUIStore.getState();
-        // NOTE: Do NOT send the cameraStore position on initial startup.
-        // The cameraStore default is in 2D-editor mm units ([0, 5000, 5000]).
-        // The render worker initialises its camera to a sensible 3D position
-        // (7, 5, 7 metres) in handleInit, and then sends CAMERA_SYNC back to
-        // update the store. Sending the mm-scale position overrides the worker
-        // camera and places it 5km away — causing a blank screen.
-        //
-        // We only need to send mode + fov so the worker knows the interaction mode.
+        // NOTE: We do NOT send position on startup — CameraManager defaults handle that.
+        // We only tell the worker the mode so it enables the correct camera/controls.
+        let cameraType = ui.renderCameraType;
+        if (ui.interactionMode3D === 'EDIT') cameraType = 'PERSPECTIVE';
+        if (ui.interactionMode3D === 'WALK') cameraType = 'WALK';
+
         RenderWorkerManager.send('CAMERA_UPDATE', {
-            position: [7, 5, 7] as [number, number, number],
-            target: [0, 0, 0] as [number, number, number],
-            fov: 50,
             mode: ui.interactionMode3D,
+            cameraType,
+            fov: ui.cameraFOV,
+            clipping: ui.cameraClipping,
+            height: ui.cameraHeight,
+            tilt: ui.cameraTilt,
+            correction: ui.cameraCorrection,
         });
     }
 
@@ -591,72 +652,4 @@ export class SceneBridge {
         this.unsubscribers.push(unsubHit, unsubCam, unsubTransform);
     }
 
-    // ── Input event proxying ──────────────────────────────────────────────────
-
-    private _boundHandlers: Record<string, EventListener> = {};
-
-    private _attachInputEvents(): void {
-        const canvas = this.canvas;
-
-        const makeHandler = (eventType: string, options?: AddEventListenerOptions) => {
-            const handler = (e: Event) => {
-                const rect = canvas.getBoundingClientRect();
-                const p = e as PointerEvent & MouseEvent & WheelEvent & KeyboardEvent;
-
-                RenderWorkerManager.send('INPUT_EVENT', {
-                    eventType: eventType as any,
-                    x: 'clientX' in p ? p.clientX : undefined,
-                    y: 'clientY' in p ? p.clientY : undefined,
-                    button: 'button' in p ? p.button : undefined,
-                    buttons: 'buttons' in p ? (p as PointerEvent).buttons : undefined,
-                    ctrlKey: p.ctrlKey,
-                    metaKey: p.metaKey,
-                    shiftKey: p.shiftKey,
-                    deltaY: 'deltaY' in p ? p.deltaY : undefined,
-                    key: 'key' in p ? p.key : undefined,
-                    canvasLeft: rect.left,
-                    canvasTop: rect.top,
-                    canvasWidth: rect.width,
-                    canvasHeight: rect.height,
-                });
-
-                if (eventType === 'WHEEL' || eventType === 'CONTEXT_MENU') e.preventDefault();
-            };
-            this._boundHandlers[eventType] = handler as EventListener;
-            return { handler, options };
-        };
-
-        const ev = (name: string, target: EventTarget, eventType: string, opts?: AddEventListenerOptions) => {
-            const { handler, options } = makeHandler(eventType, opts);
-            target.addEventListener(name, handler, options);
-        };
-
-        ev('pointerdown', canvas, 'POINTER_DOWN', { passive: false });
-        ev('pointerup', canvas, 'POINTER_UP', { passive: false });
-        ev('pointermove', canvas, 'POINTER_MOVE', { passive: true });
-        ev('click', canvas, 'CLICK', { passive: false });
-        ev('contextmenu', canvas, 'CONTEXT_MENU', { passive: false });
-        ev('wheel', canvas, 'WHEEL', { passive: false });
-        ev('keydown', window, 'KEY_DOWN', { passive: false });
-        ev('keyup', window, 'KEY_UP', { passive: false });
-    }
-
-    private _detachInputEvents(): void {
-        const canvas = this.canvas;
-        const h = this._boundHandlers;
-
-        const remove = (target: EventTarget, domName: string, key: string) => {
-            if (h[key]) target.removeEventListener(domName, h[key]);
-        };
-
-        remove(canvas, 'pointerdown', 'POINTER_DOWN');
-        remove(canvas, 'pointerup', 'POINTER_UP');
-        remove(canvas, 'pointermove', 'POINTER_MOVE');
-        remove(canvas, 'click', 'CLICK');
-        remove(canvas, 'contextmenu', 'CONTEXT_MENU');
-        remove(canvas, 'wheel', 'WHEEL');
-        remove(window, 'keydown', 'KEY_DOWN');
-        remove(window, 'keyup', 'KEY_UP');
-        this._boundHandlers = {};
-    }
 }

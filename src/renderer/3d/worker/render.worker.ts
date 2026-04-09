@@ -6,6 +6,10 @@
  * Receives OffscreenCanvas from main thread, owns WebGLRenderer,
  * drives RenderSceneManager and WorkerLightingManager.
  *
+ * Camera architecture: CameraManager (Mode ≠ CameraType)
+ *   Mode     = interaction behaviour (EDIT / WALK / RENDER)
+ *   CameraType = view config (PERSPECTIVE / WALK / TOP)
+ *
  * Main → Worker: WorkerInMessage  (see protocol.ts)
  * Worker → Main: WorkerOutMessage (see protocol.ts)
  */
@@ -27,119 +31,102 @@ import { RenderSceneManager } from './RenderSceneManager';
 import { WorkerLightingManager } from './lighting/WorkerLightingManager';
 import { workerAssetCache } from './managers/common/WorkerAssetCache';
 import { setKTX2Loader } from '../../../core/engine/TextureManager';
+import { CameraManager } from './CameraManager';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
 let renderer: THREE.WebGLRenderer | null = null;
-let camera: THREE.PerspectiveCamera | null = null;
+let camMgr: CameraManager | null = null;
 let sceneManager: RenderSceneManager | null = null;
 let lightingManager: WorkerLightingManager | null = null;
 let running = false;
-let loopRunning = false; // prevents duplicate rAF chains from RENDER_CONTROL start
+let previewMode = false;   // throttled 10fps preview (docked panel in 2D view)
+let loopRunning = false;   // prevents duplicate rAF chains
 let lastTime = 0;
+let _lastPreviewFrame = 0;
+let _lastCamSync = 0;
 
-// Orbit-like state driven by input events
-const orbitState = {
-    isOrbitDragging: false,
-    dragButton: -1,          // which mouse button started the drag (-1 = none)
-    lastX: 0,
-    lastY: 0,
-    spherical: new THREE.Spherical(14, Math.PI / 4, Math.PI / 4),
-    target: new THREE.Vector3(0, 0, 0),
-    mode: 'EDIT' as 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER',
-};
+// ── Visual highlight tracking (worker-local, source of truth for 3D glow) ────
 
-// Walk state
-const walkState = {
-    keys: new Set<string>(),
-    yaw: 0,
-    pitch: 0,
-    isDragging: false,
-    lastX: 0,
-    lastY: 0,
-};
-
-// Hover throttle
-let lastHoverMs = 0;
-
-// Worker-local visual highlight tracking (source of truth for 3D glow)
 const hoverHL = {
     wallId: null as string | null,
-    face:   null as number | null,
+    face: null as number | null,
     holeId: null as string | null,
     areaId: null as string | null,
     isFloor: null as boolean | null,
 };
 const selectHL = {
     wallId: null as string | null,
-    face:   null as number | null,   // null = full wall
+    face: null as number | null,
     holeId: null as string | null,
-    full:   false,
+    full: false,
     areaId: null as string | null,
     isFloor: null as boolean | null,
 };
 
-// Item hover tracked in worker
 let hoverItemId: string | null = null;
 let selectItemId: string | null = null;
+let lastHoverMs = 0;
 
-// ── Gizmo drag state (item transform) ──────────────────────────────────────────
-const WALL_SNAP_RADIUS = 0.5;  // metres — snap within 50 cm
-const WALL_SNAP_DIST   = 0.25; // metres — lock-on distance
+// ── Gizmo drag state (item transform) ────────────────────────────────────────
+
+const WALL_SNAP_RADIUS = 0.5;
+const WALL_SNAP_DIST = 0.25;
 
 const gizmoDrag = {
-    active:      false,
-    itemId:      null as string | null,
-    mode:        'translate' as 'translate' | 'rotate',
-    // Drag plane: Y=altitude when translating on floor plane
+    active: false,
+    itemId: null as string | null,
+    mode: 'translate' as 'translate' | 'rotate',
     startWorldX: 0,
     startWorldZ: 0,
-    startRotY:   0,
-    startPosX:   0,
-    startPosY:   0,
-    startPosZ:   0,
-    // Rotation: pivot angle from centre to first pointer for delta calculation
+    startRotY: 0,
+    startPosX: 0,
+    startPosY: 0,
+    startPosZ: 0,
     pivotAngle0: 0,
-    // Screen-space drag start for rotate
     startScreenX: 0,
     startScreenY: 0,
 };
 
-// Pre-alloc raycaster for gizmo drag (avoid GC)
+// ── Pre-alloc raycaster ───────────────────────────────────────────────────────
+
 const _gizmoRaycaster = new THREE.Raycaster();
 const _gizmoFloorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const _gizmoHitPt = new THREE.Vector3();
 const _gizmoNDC = new THREE.Vector2();
 
+// Canvas rect (updated on resize from main thread)
+let canvasRect = { left: 0, top: 0, width: 1, height: 1 };
+
+// ── Helper: project screen → world ───────────────────────────────────────────
+
 function _worldFromScreen(
     x: number, y: number,
     planeY: number,
-    camera: THREE.PerspectiveCamera,
+    cam: THREE.PerspectiveCamera | THREE.OrthographicCamera,
     cRect: { left: number; top: number; width: number; height: number },
 ): THREE.Vector3 | null {
     _gizmoNDC.set(
         ((x - cRect.left) / cRect.width) * 2 - 1,
         -((y - cRect.top) / cRect.height) * 2 + 1,
     );
-    _gizmoRaycaster.setFromCamera(_gizmoNDC, camera);
+    _gizmoRaycaster.setFromCamera(_gizmoNDC, cam);
     _gizmoFloorPlane.constant = -planeY;
     const ok = _gizmoRaycaster.ray.intersectPlane(_gizmoFloorPlane, _gizmoHitPt);
     return ok ? _gizmoHitPt.clone() : null;
 }
 
-// Canvas rect (updated on resize from main thread)
-let canvasRect = { left: 0, top: 0, width: 1, height: 1 };
+// ── Helper: post message to main thread ───────────────────────────────────────
 
-// ── Helper: post message to main thread ──────────────────────────────────────
-
-function send(msg: WorkerOutMessage): void {
-    (self as any).postMessage(msg);
+function send(msg: WorkerOutMessage, transfer?: Transferable[]): void {
+    (self as any).postMessage(msg, transfer);
 }
 
-// ── INIT ─────────────────────────────────────────────────────────────────────
+// ── INIT ──────────────────────────────────────────────────────────────────────
 
 function handleInit(payload: InitPayload): void {
     const { canvas, dpr, size, antialias } = payload;
+    console.log(`[render.worker] INIT: ${size.width}x${size.height} @ ${dpr}dpr`);
 
     try {
         renderer = new THREE.WebGLRenderer({
@@ -148,8 +135,6 @@ function handleInit(payload: InitPayload): void {
             powerPreference: 'high-performance',
         });
     } catch (err: any) {
-        // WebGL context creation failed (e.g. Edge with GPU sandboxed/disabled).
-        // Report back to main thread so Scene3D can fall back to the R3F renderer.
         send({
             type: 'ERROR',
             payload: {
@@ -168,28 +153,21 @@ function handleInit(payload: InitPayload): void {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
 
-    // ── KTX2 / Basis Universal support ─────────────────────────────────────
-    // Must happen immediately after renderer creation so GPU-format detection
-    // (ASTC / DXT / ETC1S) happens before any GLBs or textures are decoded.
     workerAssetCache.setRenderer(renderer);
     setKTX2Loader(workerAssetCache.getKTX2Loader());
-    // ───────────────────────────────────────────────────────────────────────
 
     canvasRect = { left: 0, top: 0, width: size.width, height: size.height };
 
-    camera = new THREE.PerspectiveCamera(50, size.width / size.height, 0.1, 500);
-    camera.position.set(7, 5, 7);
-    camera.lookAt(0, 0, 0);
+    // ── CameraManager replaces raw camera instances ───────────────────────────
+    camMgr = new CameraManager(size.width, size.height);
 
     sceneManager = new RenderSceneManager();
     lightingManager = new WorkerLightingManager(sceneManager.scene);
     sceneManager.setSunLight(lightingManager.getSunLight());
     sceneManager.updateOutlineResolution(size.width, size.height);
 
-    // Background color (Light Gray)
     sceneManager.scene.background = new THREE.Color('#f0f0f0');
 
-    // Platform Grid (White color, slightly lowered to avoid Z-fighting)
     const gridHelper = new THREE.GridHelper(700, 700, 0xffffff, 0xffffff);
     gridHelper.name = 'platformGrid';
     gridHelper.position.y = -0.001;
@@ -211,45 +189,36 @@ function _loop(now: number): void {
     }
     requestAnimationFrame(_loop);
 
+    if (previewMode && now - _lastPreviewFrame < 100) return;
+    if (previewMode) _lastPreviewFrame = now;
+
     const delta = Math.min((now - lastTime) / 1000, 0.1);
     lastTime = now;
 
-    if (!renderer || !camera || !sceneManager || !lightingManager) return;
+    if (!renderer || !camMgr || !sceneManager || !lightingManager) return;
 
-    // Walk mode camera movement
-    if (orbitState.mode === 'WALK') {
-        _updateWalkCamera(delta);
-    } else if (orbitState.mode === 'EDIT' || orbitState.mode === 'RENDER') {
-        _updateOrbitCamera();
+    // ── CameraManager drives all camera movement ──────────────────────────────
+    if (!previewMode) {
+        camMgr.update(delta);
+    } else {
+        // Preview: only orbit update (static view, no walk movement)
+        if (camMgr.orbitEnabled) camMgr.update(delta);
     }
 
-    // LOD level selection & Ceiling Visibility — must run after camera position is updated
-    sceneManager.updateLOD(camera);
-    sceneManager.updateVisibility(camera);
+    const cam = camMgr.activeCamera;
 
-    // Lighting tick
-    lightingManager.tick(delta, camera, renderer);
+    sceneManager.updateLOD(cam as any);
+    sceneManager.updateVisibility(cam as any);
+    lightingManager.tick(delta, cam as any, renderer);
+    renderer.render(sceneManager.scene, cam);
 
-    renderer.render(sceneManager.scene, camera);
-
-    // Camera sync to main thread (throttled to ~30fps for UI overlays)
-    if (now - _lastCamSync > 33 && camera) {
+    // Camera sync — skip in preview mode
+    if (!previewMode && now - _lastCamSync > 33) {
         _lastCamSync = now;
-        const target = orbitState.target;
-        const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-        send({
-            type: 'CAMERA_SYNC',
-            payload: {
-                position: [camera.position.x, camera.position.y, camera.position.z],
-                target: [target.x, target.y, target.z],
-                fov: camera.fov,
-                rotationY: Math.atan2(dir.x, dir.z),
-            },
-        });
+        const sync = camMgr.getSyncPayload();
+        send({ type: 'CAMERA_SYNC', payload: sync });
     }
 }
-
-let _lastCamSync = 0;
 
 // ── SCENE UPDATE ──────────────────────────────────────────────────────────────
 
@@ -261,7 +230,6 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
     }
 
     payload.removes?.forEach(id => {
-        // Try remove from walls, items, areas
         sceneManager!.removeWall(id);
         sceneManager!.removeItem(id);
         sceneManager!.removeArea(id);
@@ -285,41 +253,19 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
 // ── CAMERA UPDATE ─────────────────────────────────────────────────────────────
 
 function handleCameraUpdate(payload: CameraUpdatePayload): void {
-    if (!camera) return;
+    if (!camMgr) return;
 
-    camera.position.set(...payload.position);
-    orbitState.target.set(...payload.target);
-    if (payload.fov) {
-        camera.fov = payload.fov;
-        camera.updateProjectionMatrix();
-    }
-    if (payload.mode) {
-        orbitState.mode = payload.mode;
-        // Reset walk yaw when entering walk mode
-        if (payload.mode === 'WALK') {
-            const dir = new THREE.Vector3().subVectors(orbitState.target, camera.position).normalize();
-            walkState.yaw = Math.atan2(dir.x, dir.z);
-            walkState.pitch = 0;
-        }
-        if (payload.mode === 'WALK' || payload.mode === 'PANORAMA') {
-            camera.fov = 60;
-            camera.updateProjectionMatrix();
-        } else {
-            camera.fov = payload.fov ?? 50;
-            camera.updateProjectionMatrix();
-        }
-        // Outlines are EDIT-only — clear all highlights when leaving EDIT mode
-        if (payload.mode !== 'EDIT' && sceneManager) {
-            hoverHL.wallId = null; hoverHL.face = null; hoverHL.holeId = null;
-            selectHL.wallId = null; selectHL.face = null; selectHL.full = false; selectHL.holeId = null;
-            sceneManager.setHover(null, null, null);
-            sceneManager.setSelected(null, null, null, false);
-        }
-    }
-    if (orbitState.mode !== 'WALK') {
-        // Recompute spherical from new position/target
-        const offset = new THREE.Vector3().subVectors(camera.position, orbitState.target);
-        orbitState.spherical.setFromVector3(offset);
+    // Delegate everything to CameraManager
+    camMgr.applyPayload(payload);
+
+    // Clear highlights when leaving EDIT mode
+    if (payload.mode && payload.mode !== 'EDIT' && sceneManager) {
+        hoverHL.wallId = null; hoverHL.face = null; hoverHL.holeId = null;
+        hoverHL.areaId = null; hoverHL.isFloor = null;
+        selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+        selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
+        sceneManager.setHover(null, null, null, null, null);
+        sceneManager.setSelected(null, null, null, false);
     }
 }
 
@@ -332,82 +278,211 @@ function handleLightingUpdate(payload: LightingUpdatePayload): void {
 // ── RENDER CONTROL ────────────────────────────────────────────────────────────
 
 function handleRenderControl(payload: RenderControlPayload): void {
-    if (!renderer || !camera) return;
+    if (!renderer || !camMgr) return;
 
     if (payload.action === 'resize' && payload.size) {
-        const { width, height } = payload.size;
+        let { width, height } = payload.size;
+        if (width < 1) width = 1;
+        if (height < 1) height = 1;
+
         renderer.setSize(width, height, false);
         if (payload.dpr) renderer.setPixelRatio(Math.min(payload.dpr, 2));
-        camera.aspect = width / height;
-        camera.updateProjectionMatrix();
+
+        camMgr.resize(width, height);
         canvasRect.width = width;
         canvasRect.height = height;
         sceneManager?.updateOutlineResolution(width, height);
+
     } else if (payload.action === 'stop') {
         running = false;
-        // loopRunning will be cleared on the next _loop call that sees running=false
+        previewMode = false;
+
     } else if (payload.action === 'start') {
+        previewMode = false;
         if (!loopRunning) {
             running = true;
             loopRunning = true;
             _loop(performance.now());
         } else {
-            running = true; // re-set in case it was paused but loop is still alive
+            running = true;
         }
+
+    } else if (payload.action === 'preview') {
+        previewMode = true;
+        if (!loopRunning) {
+            running = true;
+            loopRunning = true;
+            _loop(performance.now());
+        } else {
+            running = true;
+        }
+    } else if (payload.action === 'screenshot' && payload.renderParams) {
+        const { width, height, clearAreaPercentage = 100 } = payload.renderParams;
+        const cam = camMgr.activeCamera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
+
+        // Save original camera state
+        const originalAspect = (cam as THREE.PerspectiveCamera).aspect;
+        
+        const clearAreaWidth = Math.round((clearAreaPercentage / 100) * width);
+        const clearAreaHeight = Math.round((clearAreaPercentage / 100) * height);
+        
+        const offsetX = Math.round((width - clearAreaWidth) / 2);
+        const offsetY = Math.round((height - clearAreaHeight) / 2);
+
+        // Update camera projection for the high-res target ratio
+        if (cam.type === 'PerspectiveCamera') {
+            const pCam = cam as THREE.PerspectiveCamera;
+            pCam.aspect = width / height;
+            pCam.updateProjectionMatrix();
+        } else if (cam.type === 'OrthographicCamera') {
+            const oCam = cam as THREE.OrthographicCamera;
+            const aspect = width / height;
+            const zoom = oCam.zoom; // assume zoom is height based
+            oCam.left = -zoom * aspect;
+            oCam.right = zoom * aspect;
+            oCam.top = zoom;
+            oCam.bottom = -zoom;
+            oCam.updateProjectionMatrix();
+        }
+
+        // Frame the exact aspect-ratio matched center area if needed
+        if (clearAreaPercentage < 100) {
+            (cam as any).setViewOffset(width, height, offsetX, offsetY, clearAreaWidth, clearAreaHeight);
+        }
+
+        const rt = new THREE.WebGLRenderTarget(clearAreaWidth, clearAreaHeight);
+        renderer.setRenderTarget(rt);
+        
+        // Ensure lighting is ticked for this camera state
+        lightingManager?.tick(0, cam as any, renderer);
+        renderer.render(sceneManager!.scene, cam);
+        
+        // Restore camera
+        if (clearAreaPercentage < 100) {
+            (cam as any).clearViewOffset();
+        }
+        
+        if (cam.type === 'PerspectiveCamera') {
+            (cam as THREE.PerspectiveCamera).aspect = originalAspect;
+            (cam as THREE.PerspectiveCamera).updateProjectionMatrix();
+        } else if (cam.type === 'OrthographicCamera') {
+            const oCam = cam as THREE.OrthographicCamera;
+            const aspect = canvasRect.width / canvasRect.height;
+            oCam.left = -oCam.zoom * aspect;
+            oCam.right = oCam.zoom * aspect;
+            oCam.top = oCam.zoom;
+            oCam.bottom = -oCam.zoom;
+            oCam.updateProjectionMatrix();
+        }
+
+        renderer.setRenderTarget(null);
+
+        const buffer = new Uint8Array(clearAreaWidth * clearAreaHeight * 4);
+        renderer.readRenderTargetPixels(rt, 0, 0, clearAreaWidth, clearAreaHeight, buffer);
+        rt.dispose();
+
+        // Flip pixels vertically (WebGL reads bottom-left, Canvas requires top-left)
+        const flippedBuffer = new Uint8ClampedArray(clearAreaWidth * clearAreaHeight * 4);
+        const rowBytes = clearAreaWidth * 4;
+        for (let y = 0; y < clearAreaHeight; y++) {
+            const srcRow = (clearAreaHeight - 1 - y) * rowBytes;
+            const dstRow = y * rowBytes;
+            flippedBuffer.set(buffer.subarray(srcRow, srcRow + rowBytes), dstRow);
+        }
+
+        send({
+            type: 'SCREENSHOT_READY',
+            payload: {
+                imageData: flippedBuffer,
+                width: clearAreaWidth,
+                height: clearAreaHeight
+            }
+        }, [flippedBuffer.buffer]);
+
+    } else if (payload.action === 'render_data') {
+        const cam = camMgr.activeCamera;
+        let targetVec = new THREE.Vector3(0, 0, 0);
+
+        if (camMgr.mode === 'EDIT') {
+            targetVec = camMgr.orbit.target.clone();
+        } else if (camMgr.mode === 'WALK') {
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+            targetVec = cam.position.clone().add(forward.multiplyScalar(5));
+        }
+
+        send({
+            type: 'RENDER_DATA_READY',
+            payload: {
+                camera: {
+                    position: [cam.position.x, cam.position.y, cam.position.z],
+                    target: [targetVec.x, targetVec.y, targetVec.z],
+                    fov: (cam as THREE.PerspectiveCamera).fov || 50
+                },
+                lighting: lightingManager?.getRenderLightingData() ?? {
+                    timeOfDay: 'day', sunAzimuth: 225, sunAltitude: 45, nightLightOn: true
+                }
+            }
+        });
     }
 }
 
 // ── INPUT EVENTS ──────────────────────────────────────────────────────────────
 
 function handleInput(payload: InputEventPayload): void {
-    if (!camera || !sceneManager) return;
+    if (!camMgr || !sceneManager) return;
 
-    // Update canvas rect from proxied info
-    if (payload.canvasWidth) canvasRect.width = payload.canvasWidth;
+    if (payload.canvasWidth)  canvasRect.width  = payload.canvasWidth;
     if (payload.canvasHeight) canvasRect.height = payload.canvasHeight;
     if (payload.canvasLeft !== undefined) canvasRect.left = payload.canvasLeft;
-    if (payload.canvasTop !== undefined) canvasRect.top = payload.canvasTop;
+    if (payload.canvasTop  !== undefined) canvasRect.top  = payload.canvasTop;
 
-    const mode = orbitState.mode;
+    const cam = camMgr.activeCamera;
+    const mode = camMgr.mode;
 
     switch (payload.eventType) {
+
         case 'POINTER_DOWN': {
             const btn = payload.button ?? 0;
             const x = payload.x ?? 0;
             const y = payload.y ?? 0;
 
-            if (mode === 'EDIT' || mode === 'RENDER') {
-                // Check if user clicked exactly ON the selected item to start Gizmo Drag
+            if (camMgr.orbitEnabled) {
+                // Gizmo item drag — EDIT mode only
                 if (mode === 'EDIT' && btn === 0 && selectItemId) {
-                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, camera!);
+                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
                     if (hit.itemId === selectItemId) {
                         gizmoDrag.active = true;
                         gizmoDrag.itemId = selectItemId;
                         gizmoDrag.mode = payload.gizmoMode || 'translate';
                         const pos3 = sceneManager!.getItemWorldPos(selectItemId);
                         if (pos3) {
-                            const wp = _worldFromScreen(x, y, pos3.y, camera!, canvasRect);
+                            const wp = _worldFromScreen(x, y, pos3.y, cam, canvasRect);
                             gizmoDrag.startWorldX = wp?.x ?? pos3.x;
                             gizmoDrag.startWorldZ = wp?.z ?? pos3.z;
-                            gizmoDrag.startPosX   = pos3.x;
-                            gizmoDrag.startPosY   = pos3.y;
-                            gizmoDrag.startPosZ   = pos3.z;
-                            gizmoDrag.startRotY   = sceneManager!.getItems().get(selectItemId)?.rotation.y ?? 0;
+                            gizmoDrag.startPosX = pos3.x;
+                            gizmoDrag.startPosY = pos3.y;
+                            gizmoDrag.startPosZ = pos3.z;
+                            gizmoDrag.startRotY = sceneManager!.getItems().get(selectItemId)?.rotation.y ?? 0;
                             gizmoDrag.startScreenX = x;
                             gizmoDrag.startScreenY = y;
                         }
-                        return; // Prevent Orbit Drag if dragging gizmo
+                        return;
                     }
                 }
+                camMgr.orbit.isDragging = true;
+                camMgr.orbit.dragButton = btn;
+                camMgr.orbit.lastX = x;
+                camMgr.orbit.lastY = y;
 
-                orbitState.isOrbitDragging = true;
-                orbitState.dragButton = btn;    // remember which button started the drag
-                orbitState.lastX = x;
-                orbitState.lastY = y;
-            } else if (mode === 'WALK' || mode === 'PANORAMA') {
-                walkState.isDragging = true;
-                walkState.lastX = x;
-                walkState.lastY = y;
+            } else if (camMgr.walkEnabled) {
+                camMgr.walk.isDragging = true;
+                camMgr.walk.lastX = x;
+                camMgr.walk.lastY = y;
+
+            } else if (camMgr.topEnabled) {
+                camMgr.top.isDragging = true;
+                camMgr.top.lastX = x;
+                camMgr.top.lastY = y;
             }
             break;
         }
@@ -416,14 +491,13 @@ function handleInput(payload: InputEventPayload): void {
             if (gizmoDrag.active && gizmoDrag.itemId) {
                 const pos = sceneManager!.getItemWorldPos(gizmoDrag.itemId);
                 const rotY = sceneManager!.getItems().get(gizmoDrag.itemId)?.rotation.y ?? 0;
-                // Final commit
                 send({
                     type: 'ITEM_TRANSFORM',
                     payload: {
                         itemId: gizmoDrag.itemId,
                         position: pos ? [pos.x, pos.y, pos.z] : [gizmoDrag.startPosX, gizmoDrag.startPosY, gizmoDrag.startPosZ],
                         rotationY: rotY,
-                        isDragging: false,   // false = this is the final commit
+                        isDragging: false,
                         wallSnapped: false,
                         walls: [],
                     },
@@ -431,24 +505,24 @@ function handleInput(payload: InputEventPayload): void {
                 gizmoDrag.active = false;
                 gizmoDrag.itemId = null;
             }
-
-            orbitState.isOrbitDragging = false;
-            orbitState.dragButton = -1;
-            walkState.isDragging = false;
+            camMgr.orbit.isDragging = false;
+            camMgr.orbit.dragButton = -1;
+            camMgr.walk.isDragging = false;
+            camMgr.top.isDragging = false;
             break;
         }
 
         case 'POINTER_MOVE': {
-            const x = payload.x ?? 0, y = payload.y ?? 0;
-            // buttons bitmask: 1=left, 2=right, 4=middle. button is -1 during move so use buttons.
+            const x = payload.x ?? 0;
+            const y = payload.y ?? 0;
             const btns = payload.buttons ?? 0;
 
-            if (gizmoDrag.active && gizmoDrag.itemId && camera) {
+            // ── Gizmo drag ────────────────────────────────────────────────────
+            if (gizmoDrag.active && gizmoDrag.itemId && cam) {
                 const itemId = gizmoDrag.itemId;
 
                 if (gizmoDrag.mode === 'translate') {
-                    // Project current pointer onto item's altitude plane
-                    const wp = _worldFromScreen(x, y, gizmoDrag.startPosY, camera, canvasRect);
+                    const wp = _worldFromScreen(x, y, gizmoDrag.startPosY, cam, canvasRect);
                     if (!wp) break;
                     const dx = wp.x - gizmoDrag.startWorldX;
                     const dz = wp.z - gizmoDrag.startWorldZ;
@@ -456,7 +530,6 @@ function handleInput(payload: InputEventPayload): void {
                     let nz = gizmoDrag.startPosZ + dz;
                     let wallSnapped = false;
 
-                    // Wall snap — pull towards nearest wall centre-line within radius
                     const nearby = sceneManager!.getNearbyWalls(nx, nz, WALL_SNAP_RADIUS);
                     if (nearby.length > 0 && nearby[0].dist < WALL_SNAP_DIST) {
                         const w = nearby[0];
@@ -465,27 +538,18 @@ function handleInput(payload: InputEventPayload): void {
                         const itemD = (lod?.userData.itemDepth ?? 1000) / 1000;
                         const itemRot = lod?.rotation.y ?? 0;
 
-                        // Calculate direction from the wall center-line to the pointer
                         let wx = nx - w.snapX;
                         let wz = nz - w.snapZ;
-                        if (wx * wx + wz * wz < 1e-6) {
-                            wx = w.normalX;
-                            wz = w.normalZ;
-                        }
+                        if (wx * wx + wz * wz < 1e-6) { wx = w.normalX; wz = w.normalZ; }
                         const pushLen = Math.sqrt(wx * wx + wz * wz);
                         const pushX = wx / pushLen;
                         const pushZ = wz / pushLen;
 
-                        // Calculate item bounding extent in the push direction based on its current rotation
                         const normVec = new THREE.Vector3(pushX, 0, pushZ);
                         const qInv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -itemRot);
                         normVec.applyQuaternion(qInv);
                         const assetExtent = 0.5 * (itemW * Math.abs(normVec.x) + itemD * Math.abs(normVec.z));
-
-                        // Offset = half wall thickness + item bounding extent towards the wall face
                         const totalOffset = (w.thickness / 2) + assetExtent;
-
-                        // Snap position flush with the wall face
                         nx = w.snapX + pushX * totalOffset;
                         nz = w.snapZ + pushZ * totalOffset;
                         wallSnapped = true;
@@ -500,15 +564,17 @@ function handleInput(payload: InputEventPayload): void {
                             rotationY: gizmoDrag.startRotY,
                             isDragging: true,
                             wallSnapped,
-                            walls: nearby.slice(0, 3).map(w => ({ wallId: w.wallId, dist: w.dist })),
+                            walls: nearby.map(w => ({ wallId: w.wallId, dist: w.dist })),
                         },
                     });
-                } else {
-                    // Rotate — use screen-space horizontal drag as rotation delta
-                    // 1 full screen-width drag = 2π rotation (360°)
-                    const sdx = x - gizmoDrag.startScreenX;
-                    const rotDelta = (sdx / canvasRect.width) * Math.PI * 2;
-                    const newRotY = gizmoDrag.startRotY + rotDelta;
+                } else if (gizmoDrag.mode === 'rotate') {
+                    const cx = canvasRect.left + canvasRect.width / 2;
+                    const cy = canvasRect.top + canvasRect.height / 2;
+                    const screenCamX = (gizmoDrag.startPosX / (camMgr.orbit.spherical.radius || 1)) * (canvasRect.width / 2) + cx;
+                    const screenCamZ = (gizmoDrag.startPosZ / (camMgr.orbit.spherical.radius || 1)) * (canvasRect.height / 2) + cy;
+                    const angle0 = Math.atan2(gizmoDrag.startScreenY - screenCamZ, gizmoDrag.startScreenX - screenCamX);
+                    const angle1 = Math.atan2(y - screenCamZ, x - screenCamX);
+                    const newRotY = gizmoDrag.startRotY + (angle1 - angle0);
                     sceneManager!.setItemRotationY(itemId, newRotY);
                     send({
                         type: 'ITEM_TRANSFORM',
@@ -522,73 +588,75 @@ function handleInput(payload: InputEventPayload): void {
                         },
                     });
                 }
-                return; // Early return to avoid hover raycast processing
+                return;
             }
 
-            if ((mode === 'EDIT' || mode === 'RENDER') && orbitState.isOrbitDragging && btns !== 0) {
-                const dx = x - orbitState.lastX;
-                const dy = y - orbitState.lastY;
+            // ── Orbit drag (PERSPECTIVE — EDIT or RENDER) ─────────────────────
+            if (camMgr.orbitEnabled && camMgr.orbit.isDragging && btns !== 0) {
+                const dx = x - camMgr.orbit.lastX;
+                const dy = y - camMgr.orbit.lastY;
 
-                // Pan: middle button (buttons & 4), right button (buttons & 2), or Shift+left
                 const isPan = (btns & 4) !== 0 || (btns & 2) !== 0 || ((btns & 1) !== 0 && payload.shiftKey);
 
                 if (isPan) {
-                    // Move orbit target in the camera's local XZ plane.
-                    // Scale by distance so pan speed feels consistent regardless of zoom level.
-                    const panScale = orbitState.spherical.radius * 0.001;
+                    const panScale = camMgr.orbit.spherical.radius * 0.001;
                     const right = new THREE.Vector3();
                     const up = new THREE.Vector3();
-                    camera!.getWorldDirection(up);
-                    right.crossVectors(up, camera!.up).normalize();
-                    // Horizontal pan along camera right, vertical pan along world "up" mapped to camera
-                    const camUp = new THREE.Vector3();
-                    camUp.crossVectors(right, up).normalize();
-                    orbitState.target.addScaledVector(right, -dx * panScale);
-                    orbitState.target.addScaledVector(camUp, dy * panScale);
+                    cam.getWorldDirection(up);
+                    right.crossVectors(up, cam.up).normalize();
+                    const camUp = new THREE.Vector3().crossVectors(right, up).normalize();
+                    camMgr.orbit.target.addScaledVector(right, -dx * panScale);
+                    camMgr.orbit.target.addScaledVector(camUp, dy * panScale);
                 } else {
-                    // Orbit rotate: left button only
-                    orbitState.spherical.theta -= dx * 0.005;
-                    orbitState.spherical.phi -= dy * 0.005;
-                    orbitState.spherical.phi = Math.max(0.05, Math.min(Math.PI - 0.05, orbitState.spherical.phi));
+                    camMgr.orbit.spherical.theta -= dx * 0.005;
+                    camMgr.orbit.spherical.phi -= dy * 0.005;
+                    camMgr.orbit.spherical.phi = Math.max(0.05, Math.min(Math.PI - 0.05, camMgr.orbit.spherical.phi));
                 }
-                orbitState.lastX = x; orbitState.lastY = y;
+                camMgr.orbit.lastX = x;
+                camMgr.orbit.lastY = y;
 
-            } else if ((mode === 'WALK' || mode === 'PANORAMA') && walkState.isDragging) {
-                const dx = x - walkState.lastX;
-                const dy = y - walkState.lastY;
-                walkState.yaw -= dx * 0.003;
-                walkState.pitch -= dy * 0.003;
-                walkState.pitch = Math.max(-Math.PI / 2.5, Math.min(Math.PI / 2.5, walkState.pitch));
-                walkState.lastX = x; walkState.lastY = y;
+            // ── Walk look drag ────────────────────────────────────────────────
+            } else if (camMgr.walkEnabled && camMgr.walk.isDragging && btns !== 0) {
+                const dx = x - camMgr.walk.lastX;
+                const dy = y - camMgr.walk.lastY;
+                camMgr.walk.yaw -= dx * 0.003;
+                camMgr.walk.pitch -= dy * 0.003;
+                camMgr.walk.pitch = Math.max(-Math.PI / 2.5, Math.min(Math.PI / 2.5, camMgr.walk.pitch));
+                camMgr.walk.lastX = x;
+                camMgr.walk.lastY = y;
 
+            // ── Top view pan drag ─────────────────────────────────────────────
+            } else if (camMgr.topEnabled && camMgr.top.isDragging && btns !== 0) {
+                const dx = x - camMgr.top.lastX;
+                const dy = y - camMgr.top.lastY;
+                const topCam = camMgr.topCamera;
+                const worldH = topCam.top - topCam.bottom;
+                const panScaleX = worldH / canvasRect.height;
+                const panScaleZ = worldH / canvasRect.height;
+                topCam.position.x -= dx * panScaleX;
+                topCam.position.z -= dy * panScaleZ;
+                camMgr.top.target.x -= dx * panScaleX;
+                camMgr.top.target.z -= dy * panScaleZ;
+                camMgr.top.lastX = x;
+                camMgr.top.lastY = y;
+
+            // ── Hover raycast — EDIT mode, no button held ─────────────────────
             } else if (mode === 'EDIT' && btns === 0) {
-                // Hover raycast — throttled to 50 ms, only when no button held
                 const now = performance.now();
                 if (now - lastHoverMs > 50) {
                     lastHoverMs = now;
-                    const hit = sceneManager?.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, camera!);
+                    const hit = sceneManager?.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
                     if (hit !== undefined) {
-                        // Item hover
                         const newItemHover = hit.itemId ?? null;
                         if (newItemHover !== hoverItemId) {
                             hoverItemId = newItemHover;
                             sceneManager!.setItemHover(hoverItemId);
                         }
-                        // Wall / hole / area hover
                         const hw = hit.wallId, hf = hit.faceGroup, hh = hit.holeId;
                         const ha = hit.areaId ?? null, hFloor = hit.isFloor ?? null;
-                        if (
-                            hw !== hoverHL.wallId ||
-                            hf !== hoverHL.face ||
-                            hh !== hoverHL.holeId ||
-                            ha !== hoverHL.areaId ||
-                            hFloor !== hoverHL.isFloor
-                        ) {
-                            hoverHL.wallId  = hw;
-                            hoverHL.face    = hf;
-                            hoverHL.holeId  = hh;
-                            hoverHL.areaId  = ha;
-                            hoverHL.isFloor = hFloor;
+                        if (hw !== hoverHL.wallId || hf !== hoverHL.face || hh !== hoverHL.holeId || ha !== hoverHL.areaId || hFloor !== hoverHL.isFloor) {
+                            hoverHL.wallId = hw; hoverHL.face = hf; hoverHL.holeId = hh;
+                            hoverHL.areaId = ha; hoverHL.isFloor = hFloor;
                             sceneManager!.setHover(hw, hf, hh, ha, hFloor);
                         }
                     }
@@ -598,9 +666,21 @@ function handleInput(payload: InputEventPayload): void {
         }
 
         case 'WHEEL': {
-            if (mode === 'EDIT' || mode === 'RENDER') {
+            if (camMgr.orbitEnabled) {
+                // Orbit zoom
                 const delta = (payload.deltaY ?? 0) * 0.002;
-                orbitState.spherical.radius = Math.max(1, Math.min(100, orbitState.spherical.radius * (1 + delta)));
+                camMgr.orbit.spherical.radius = Math.max(1, Math.min(100, camMgr.orbit.spherical.radius * (1 + delta)));
+            } else if (camMgr.topEnabled) {
+                // Top view zoom (ortho frustum scale)
+                const topCam = camMgr.topCamera;
+                const factor = 1 + (payload.deltaY ?? 0) * 0.001;
+                const h = topCam.top * factor;
+                const aspect = (canvasRect.width / canvasRect.height) || 1;
+                topCam.top = h;
+                topCam.bottom = -h;
+                topCam.left = -h * aspect;
+                topCam.right = h * aspect;
+                topCam.updateProjectionMatrix();
             }
             break;
         }
@@ -608,171 +688,109 @@ function handleInput(payload: InputEventPayload): void {
         case 'CLICK': {
             if (mode === 'EDIT') {
                 const x = payload.x ?? 0, y = payload.y ?? 0;
-                const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, camera!);
+                const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
                 const ctrlKey = payload.ctrlKey ?? false;
 
-                if (hit.itemId) {
-                    // Select item — highlight it, clear wall/area selection
+                if (!hit.itemId && !hit.areaId && !hit.wallId && !hit.holeId) {
+                    selectItemId = null;
+                    sceneManager!.setItemSelected(null);
+                    sceneManager!.setSelected(null, null, null, false);
+                    selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+                    selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
+                    send({ type: 'CLEAR_SELECTION', payload: {} });
+                } else if (hit.itemId) {
                     selectItemId = hit.itemId;
                     sceneManager!.setItemSelected(selectItemId);
                     sceneManager!.setSelected(null, null, null, false);
                     selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
                     selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
+                    send({ type: 'SELECT_ENTITY', payload: { id: hit.itemId, type: 'item' } });
                 } else if (hit.areaId) {
-                    // Select floor / ceiling
                     if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
-                    selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
-                    selectHL.holeId = null;
-                    selectHL.areaId = hit.areaId; selectHL.isFloor = hit.isFloor;
-                    sceneManager!.setSelected(null, null, null, false, hit.areaId, hit.isFloor);
-                } else if (hit.wallId) {
-                    // Deselect item/area first
-                    if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
-                    if (selectHL.areaId) { sceneManager!.setSelected(null, null, null, false); selectHL.areaId = null; selectHL.isFloor = null; }
-                    const fullWall  = ctrlKey;
-                    const faceGroup = fullWall ? null : (hit.faceGroup !== null && hit.faceGroup < 2 ? hit.faceGroup : null);
-                    selectHL.wallId = hit.wallId; selectHL.face = faceGroup; selectHL.full = fullWall;
-                    selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
-                    sceneManager!.setSelected(hit.wallId, faceGroup, null, fullWall);
+                    const full = ctrlKey;
+                    sceneManager!.setSelected(null, null, null, true, hit.areaId, hit.isFloor);
+                    selectHL.wallId = null; selectHL.face = null; selectHL.full = full;
+                    selectHL.holeId = null; selectHL.areaId = hit.areaId; selectHL.isFloor = hit.isFloor;
+                    send({ type: 'SELECT_ENTITY', payload: { id: hit.areaId, type: hit.isFloor ? 'area' : 'ceiling' } });
                 } else if (hit.holeId) {
                     if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
-                    if (selectHL.areaId) { sceneManager!.setSelected(null, null, null, false); selectHL.areaId = null; selectHL.isFloor = null; }
-                    selectHL.holeId = hit.holeId; selectHL.wallId = null; selectHL.face = null;
-                    selectHL.full = false; selectHL.areaId = null; selectHL.isFloor = null;
                     sceneManager!.setSelected(null, null, hit.holeId, false);
-                } else {
-                    // Empty space — clear all
-                    if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
                     selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+                    selectHL.holeId = hit.holeId; selectHL.areaId = null; selectHL.isFloor = null;
+                    send({ type: 'SELECT_ENTITY', payload: { id: hit.holeId, type: 'hole' } });
+                } else if (hit.wallId) {
+                    if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    const full = ctrlKey;
+                    sceneManager!.setSelected(hit.wallId, hit.faceGroup, null, full);
+                    selectHL.wallId = hit.wallId; selectHL.face = hit.faceGroup; selectHL.full = full;
                     selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
-                    sceneManager!.setSelected(null, null, null, false);
+                    send({ type: 'SELECT_ENTITY', payload: { id: hit.wallId, type: 'line', faceIndex: hit.faceGroup ?? undefined } });
                 }
 
-                let screenX = x, screenY = y;
                 if (hit.point) {
-                    const proj = hit.point.clone().project(camera!);
-                    screenX = ((proj.x + 1) / 2) * canvasRect.width + canvasRect.left;
-                    screenY = ((-proj.y + 1) / 2) * canvasRect.height + canvasRect.top;
-                }
-
-                send({
-                    type: 'RAYCAST_HIT',
-                    payload: {
-                        wallId: hit.wallId,
-                        holeId: hit.holeId,
-                        itemId: hit.itemId,
-                        areaId: hit.areaId ?? undefined,
-                        isFloor: hit.isFloor ?? undefined,
-                        point: [hit.point.x, hit.point.y, hit.point.z],
-                        faceNormal: hit.faceNormal ? [hit.faceNormal.x, hit.faceNormal.y, hit.faceNormal.z] : null,
-                        screenX, screenY, ctrlKey, isClick: true,
-                        wallFaceCenter: (hit.wallId || hit.holeId || hit.itemId || hit.areaId)
-                            ? [screenX, screenY]
-                            : undefined,
-                    },
-                });
-
-                if (hit.itemId) {
-                    const pos = sceneManager!.getItemWorldPos(hit.itemId);
-                    const rotY = sceneManager!.getItems().get(hit.itemId)?.rotation.y ?? 0;
-                    if (pos) {
-                        send({
-                            type: 'ITEM_TRANSFORM',
-                            payload: {
-                                itemId: hit.itemId,
-                                position: [pos.x, pos.y, pos.z],
-                                rotationY: rotY,
-                                isDragging: false,
-                                wallSnapped: false,
-                                walls: [],
-                            },
-                        });
-                    }
-                }
-            }
-            break;
-        }
-
-        case 'CONTEXT_MENU': {
-            if (mode === 'EDIT' || mode === 'RENDER') {
-                if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
-                selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
-                selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
-                sceneManager!.setSelected(null, null, null, false);
-                send({
-                    type: 'RAYCAST_HIT',
-                    payload: { point: [0, 0, 0], screenX: 0, screenY: 0, ctrlKey: false, isClick: true, wallId: null, holeId: null, itemId: null, faceNormal: null },
-                });
-            }
-            break;
-        }
-
-        case 'KEY_DOWN': {
-            const key = payload.key ?? '';
-            walkState.keys.add(key);
-            if (key === 'Escape') {
-                if (mode === 'EDIT' || mode === 'RENDER') {
-                    if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
-                    selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
-                    selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
-                    sceneManager!.setSelected(null, null, null, false);
+                    const proj = hit.point.clone().project(cam!);
+                    const screenX = ((proj.x + 1) / 2) * canvasRect.width + canvasRect.left;
+                    const screenY = ((-proj.y + 1) / 2) * canvasRect.height + canvasRect.top;
                     send({
                         type: 'RAYCAST_HIT',
-                        payload: { point: [0, 0, 0], screenX: 0, screenY: 0, ctrlKey: false, isClick: true, wallId: null, holeId: null, itemId: null, faceNormal: null },
+                        payload: {
+                            wallId: hit.wallId,
+                            holeId: hit.holeId,
+                            itemId: hit.itemId,
+                            areaId: hit.areaId ?? undefined,
+                            isFloor: hit.isFloor ?? undefined,
+                            point: [hit.point.x, hit.point.y, hit.point.z],
+                            faceNormal: hit.faceNormal ? [hit.faceNormal.x, hit.faceNormal.y, hit.faceNormal.z] : null,
+                            screenX, screenY, ctrlKey, isClick: true,
+                        },
                     });
                 }
             }
             break;
         }
 
-        case 'KEY_UP': walkState.keys.delete(payload.key ?? ''); break;
+        case 'CONTEXT_MENU': {
+            if (mode === 'EDIT') {
+                if (hoverItemId) { sceneManager!.setItemHover(null); hoverItemId = null; }
+                if (hoverHL.wallId || hoverHL.areaId) { sceneManager!.setHover(null, null, null, null, null); hoverHL.wallId = null; }
+            }
+            break;
+        }
+
+        case 'KEY_DOWN': {
+            const key = payload.key ?? '';
+            camMgr.walk.keys.add(key.toLowerCase());
+            if (key === 'Escape' && mode === 'EDIT') {
+                selectItemId = null;
+                sceneManager!.setItemSelected(null);
+                sceneManager!.setSelected(null, null, null, false);
+                selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+                selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
+                send({ type: 'CLEAR_SELECTION', payload: {} });
+            }
+            break;
+        }
+
+        case 'KEY_UP': {
+            camMgr.walk.keys.delete((payload.key ?? '').toLowerCase());
+            break;
+        }
 
         default: break;
     }
 }
 
-
-// ── Camera update helpers ─────────────────────────────────────────────────────
-
-const _camPos = new THREE.Vector3();
-
-function _updateOrbitCamera(): void {
-    if (!camera) return;
-    THREE.Vector3.prototype.setFromSpherical.call(_camPos, orbitState.spherical);
-    _camPos.add(orbitState.target);
-    camera.position.copy(_camPos);
-    camera.lookAt(orbitState.target);
-}
-
-function _updateWalkCamera(delta: number): void {
-    if (!camera) return;
-    // Apply yaw/pitch
-    const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), walkState.yaw);
-    const qPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), walkState.pitch);
-    camera.quaternion.copy(qYaw).multiply(qPitch);
-
-    // WASD movement
-    const speed = 3 * delta;
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(qYaw);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(qYaw);
-
-    if (walkState.keys.has('w') || walkState.keys.has('W')) camera.position.addScaledVector(fwd, speed);
-    if (walkState.keys.has('s') || walkState.keys.has('S')) camera.position.addScaledVector(fwd, -speed);
-    if (walkState.keys.has('a') || walkState.keys.has('A')) camera.position.addScaledVector(right, -speed);
-    if (walkState.keys.has('d') || walkState.keys.has('D')) camera.position.addScaledVector(right, speed);
-}
-
-// ── Message router ────────────────────────────────────────────────────────────
+// ── Message router ─────────────────────────────────────────────────────────────
 
 self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
     const msg = e.data;
     switch (msg.type) {
-        case 'INIT': handleInit(msg.payload as InitPayload); break;
-        case 'SCENE_UPDATE': handleSceneUpdate(msg.payload as SceneUpdatePayload); break;
-        case 'CAMERA_UPDATE': handleCameraUpdate(msg.payload as CameraUpdatePayload); break;
+        case 'INIT':           handleInit(msg.payload as InitPayload); break;
+        case 'SCENE_UPDATE':   handleSceneUpdate(msg.payload as SceneUpdatePayload); break;
+        case 'CAMERA_UPDATE':  handleCameraUpdate(msg.payload as CameraUpdatePayload); break;
         case 'LIGHTING_UPDATE': handleLightingUpdate(msg.payload as LightingUpdatePayload); break;
         case 'RENDER_CONTROL': handleRenderControl(msg.payload as RenderControlPayload); break;
-        case 'INPUT_EVENT': handleInput(msg.payload as InputEventPayload); break;
+        case 'INPUT_EVENT':    handleInput(msg.payload as InputEventPayload); break;
         default: break;
     }
 };

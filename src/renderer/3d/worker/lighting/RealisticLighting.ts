@@ -19,7 +19,9 @@ export class RealisticLighting {
         this.sun.shadow.camera.bottom = -25;
         this.sun.shadow.camera.near = 1;
         this.sun.shadow.camera.far = 60;
-        this.sun.shadow.bias = -0.0003;
+        // Fix shadow acne and striping on walls by pushing shadows out along surfaces
+        this.sun.shadow.bias = -0.0001;
+        this.sun.shadow.normalBias = 0.05;
         scene.add(this.sun);
         scene.add(this.sun.target);
 
@@ -28,7 +30,7 @@ export class RealisticLighting {
         scene.add(this.hemi);
 
         // Ambient
-        this.ambient = new THREE.AmbientLight(0xffffff, 0.08);
+        this.ambient = new THREE.AmbientLight(0xffffff, 0.2);
         scene.add(this.ambient);
 
         // Sky
@@ -55,17 +57,24 @@ export class RealisticLighting {
         this.assetGroup.visible = visible;
     }
 
-    update(timeOfDay: 'day' | 'night', renderer: THREE.WebGLRenderer): void {
+    update(timeOfDay: 'day' | 'night', renderer: THREE.WebGLRenderer, sunAzimuth: number, sunAltitude: number, _nightLightOn: boolean): void {
         const isDay = timeOfDay === 'day';
-        
+
         if (isDay) {
-            this.sun.intensity = 4.0;
-            this.ambient.intensity = 0.08;
-            this.hemi.intensity = 0.25;
+            // Lower sun slightly to prevent blowing out exteriors
+            this.sun.intensity = 2.8;
+            // Significantly boost ambient and hemi lights so indoor shadows are well-lit
+            this.ambient.intensity = 0.5;
+            this.hemi.intensity = 0.5;
             this.sky.visible = true;
-            renderer.toneMappingExposure = 0.85;
-            // Environment intensity would be handled by scene.environmentIntensity in Three.js r163+
-            // Here we assume standard materials or manual update if using older Three.js
+            renderer.toneMappingExposure = 0.95;
+
+            // Update sun position using azimuth and altitude
+            const phi = THREE.MathUtils.degToRad(90 - sunAltitude);
+            const theta = THREE.MathUtils.degToRad(sunAzimuth);
+            const sunPos = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+            this.sky.material.uniforms['sunPosition'].value.copy(sunPos);
+            // WorkerLightingManager will handle translating this direction based on camera pos
         } else {
             this.sun.intensity = 0.0;
             this.ambient.intensity = 0.01;

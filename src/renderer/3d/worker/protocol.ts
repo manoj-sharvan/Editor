@@ -42,7 +42,11 @@ export interface WireMatConfig {
     metalness?: number;
     opacity?: number;
     transparent?: boolean;
-    textureUrl?: string;
+    mapUrl?: string | null;
+    repeatX?: number; // mm
+    repeatY?: number; // mm
+    rotation?: number; // degrees
+    flipY?: boolean;
 }
 
 /** Hole data for wall openings */
@@ -72,8 +76,6 @@ export interface WireWall {
     materialInner?: WireMatConfig;
     visible: boolean;
     transparent?: boolean;
-    innerMaterial?: any;
-    outerMaterial?: any;
 }
 
 /** Item (furniture / fixture) entity */
@@ -124,12 +126,18 @@ export interface SceneUpdatePayload {
 // ── CAMERA UPDATE ─────────────────────────────────────────────────────────────
 
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
+export type CameraType = 'PERSPECTIVE' | 'WALK' | 'TOP';
 
 export interface CameraUpdatePayload {
-    position: [number, number, number];
-    target: [number, number, number];
+    position?: [number, number, number];
+    target?: [number, number, number];
     fov?: number;
     mode?: InteractionMode3D;
+    cameraType?: CameraType;       // view configuration type (PERSPECTIVE / WALK / TOP)
+    clipping?: number;             // near clip distance in mm
+    tilt?: number;                 // vertical angle in degrees (UI panel)
+    correction?: boolean;          // 2-point perspective lens shift
+    height?: number;               // camera altitude in mm (UI panel)
 }
 
 // ── LIGHTING UPDATE ───────────────────────────────────────────────────────────
@@ -148,6 +156,11 @@ export interface LightingUpdatePayload {
     quality?: 'LOW' | 'HIGH';
     performanceMode?: 'LOW' | 'BALANCED' | 'HIGH';
     assetLightMetas?: AssetLightMetaWire[];
+    sunAzimuth?: number;
+    sunAltitude?: number;
+    nightLightOn?: boolean;
+    assetLightIntensity?: number;
+    assetLightTemperature?: number;
 }
 
 // ── ASSET LOAD ────────────────────────────────────────────────────────────────
@@ -161,9 +174,15 @@ export interface AssetLoadPayload {
 // ── RENDER CONTROL ────────────────────────────────────────────────────────────
 
 export interface RenderControlPayload {
-    action: 'start' | 'stop' | 'resize';
+    action: 'start' | 'stop' | 'resize' | 'preview' | 'screenshot' | 'render_data';
     size?: { width: number; height: number };
     dpr?: number;
+    renderParams?: {
+        width: number;
+        height: number;
+        aspectRatio: number;
+        clearAreaPercentage?: number;
+    };
 }
 
 // ── INPUT EVENTS ──────────────────────────────────────────────────────────────
@@ -268,6 +287,26 @@ export interface ItemTransformPayload {
     walls: Array<{ wallId: string; dist: number }>; // nearby walls for snap indicator
 }
 
+export interface ScreenshotPayload {
+    imageData: Uint8ClampedArray;
+    width: number;
+    height: number;
+}
+
+export interface RenderDataPayload {
+    camera: {
+        position: [number, number, number];
+        target: [number, number, number];
+        fov: number;
+    };
+    lighting: {
+        timeOfDay: 'day' | 'night';
+        sunAzimuth: number;
+        sunAltitude: number;
+        nightLightOn: boolean;
+    };
+}
+
 
 export type WorkerOutMessage =
     | { type: 'READY';            payload: ReadyPayload }
@@ -275,5 +314,9 @@ export type WorkerOutMessage =
     | { type: 'CAMERA_SYNC';      payload: CameraSyncPayload }
     | { type: 'ASSET_LOADED';     payload: AssetLoadedPayload }
     | { type: 'ITEM_TRANSFORM';   payload: ItemTransformPayload }
-    | { type: 'ERROR';            payload: ErrorPayload };
+    | { type: 'SELECT_ENTITY';    payload: { id: string; type: string; faceIndex?: number } }
+    | { type: 'CLEAR_SELECTION';  payload: {} }
+    | { type: 'ERROR';            payload: ErrorPayload }
+    | { type: 'SCREENSHOT_READY'; payload: ScreenshotPayload }
+    | { type: 'RENDER_DATA_READY';payload: RenderDataPayload };
 

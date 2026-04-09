@@ -46,6 +46,7 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
     const clearSelection = useUIStore(s => s.clearSelection);
     const hideFloatingToolbar = useUIStore(s => s.hideFloatingToolbar);
     const openEditorDialog = useUIStore(s => s.openEditorDialog);
+    const selectedFace = useUIStore(s => s.selectedFace);
 
     // Reactive entity data for conditional logic (lock/visibility state)
     const layer = useSceneStore(s => s.activeLayer);
@@ -87,7 +88,14 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
                 label: 'Delete',
             };
             actions.wallEditor = {
-                handler: () => openEditorDialog('wall_editor', entityId),
+                handler: () => {
+                    // 3D: map face selection (left → outer, right → inner)
+                    // 2D: no face selected → pass undefined so editor shows side toggle
+                    const side = selectedFace
+                        ? (selectedFace === 'right' ? 'inner' as const : 'outer' as const)
+                        : undefined;
+                    openEditorDialog('wall_editor', entityId, side);
+                },
                 label: 'Wall Editor',
             };
         }
@@ -181,5 +189,5 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
         deleteHole, copyHole, flipHoleHorizontal, flipHoleVertical, centerHole,
         copyExternalArea, lockExternalArea, deleteExternalArea,
         copyStructure, flipStructureHorizontal, flipStructureVertical, lockStructure, deleteStructure,
-        openEditorDialog]);
+        openEditorDialog, selectedFace]);
 }

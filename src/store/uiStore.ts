@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { type Unit } from '../core/utils/units';
-import type { AssetLightMetaWire as AssetLightMeta } from '../renderer/3d/worker/protocol';
+import type { AssetLightMetaWire as AssetLightMeta, CameraType } from '../renderer/3d/worker/protocol';
+export type { AssetLightMeta, CameraType };
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/zoomScale';
 
 export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
@@ -11,6 +12,20 @@ export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
 export type PlacementMode = 'FLOOR' | 'CEILING';
 export type Editor2DMode = 'draw' | 'presentation';
 export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'structure' | 'hole' | 'external_area' | null;
+export type EditorDialogType = 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'replace_model' | null;
+export type SaveStatus = 'SAVED' | 'DIRTY' | 'SAVING' | 'ERROR';
+
+export interface RenderLoaderState {
+    loading: boolean;
+    type: 'REALISTIC' | 'AI';
+    step: 'SCREENSHOT' | 'RENDER' | 'AI_RENDER';
+}
+
+export interface EditorDialogState {
+    type: EditorDialogType;
+    entityId: string | null;
+    side: 'inner' | 'outer' | null;
+}
 
 export interface VisibilitySettings {
     floor: boolean;
@@ -48,6 +63,7 @@ interface UIStore {
     hideCeilingFromAbove: boolean;
     showFloorList: boolean;
     rightPanelOpen: boolean;
+    leftPanelOpen: boolean;
     previewExpanded: boolean;
     previewHeight: number;
     previewWidth: number;
@@ -56,7 +72,7 @@ interface UIStore {
         wallId: string | null;
         offset: number;
         valid: boolean;
-        type: 'door' | 'window';
+        type: 'door' | 'window' | 'sliding' | 'opening';
         width: number;
         height: number;
         thickness: number;
@@ -124,11 +140,52 @@ interface UIStore {
         entityId: string | null;
     };
 
+    // Camera properties (UI panel controls)
+    cameraFOV: number;
+    cameraClipping: number;
+    cameraHeight: number;
+    cameraTilt: number;
+    cameraProjection: 'perspective' | 'orthogonal';
+    cameraCorrection: boolean;
+    // Render mode camera type selection (PERSPECTIVE / WALK / TOP)
+    renderCameraType: CameraType;
+
+    setCameraFOV: (v: number) => void;
+    setCameraClipping: (v: number) => void;
+    setCameraHeight: (v: number) => void;
+    setCameraTilt: (v: number) => void;
+    setCameraProjection: (v: 'perspective' | 'orthogonal') => void;
+    setCameraCorrection: (v: boolean) => void;
+    setRenderCameraType: (v: CameraType) => void;
+
+    // Advanced Lighting & Render Settings
+    sunAzimuth: number;    // 0 to 360 degrees
+    sunAltitude: number;   // 0 to 90 degrees
+    nightLightOn: boolean;
+    renderAspectRatio: '16:9' | '4:3' | '3:4' | '1:1';
+    renderResolution: 'Draft' | '1K' | '2K' | '4K' | '8K';
+    // Artificial light settings
+    assetLightIntensity: number;   // 0 to 2
+    assetLightTemperature: number; // Kelvin (2000 to 7500)
+
+    setSunAzimuth: (v: number) => void;
+    setSunAltitude: (v: number) => void;
+    setNightLightOn: (v: boolean) => void;
+    setAssetLightIntensity: (v: number) => void;
+    setAssetLightTemperature: (v: number) => void;
+    setRenderAspectRatio: (v: '16:9' | '4:3' | '3:4' | '1:1') => void;
+    setRenderResolution: (v: 'Draft' | '1K' | '2K' | '4K' | '8K') => void;
+
     // Editor dialog state
-    editorDialog: {
-        type: 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'replace_model' | null;
-        entityId: string | null;
-    };
+    editorDialog: EditorDialogState;
+
+    // Project saving state
+    saveStatus: SaveStatus;
+    setSaveStatus: (v: SaveStatus) => void;
+
+    // Render Loader state
+    renderLoader: RenderLoaderState;
+    setRenderLoader: (v: Partial<RenderLoaderState>) => void;
 
     // Actions
     setViewMode: (m: '2d' | '3d') => void;
@@ -150,6 +207,7 @@ interface UIStore {
     toggleCeilingHideFromAbove: () => void;
     toggleFloorList: () => void;
     toggleRightPanel: () => void;
+    toggleLeftPanel: () => void;
     togglePreviewExpanded: () => void;
     setPreviewHeight: (h: number) => void;
     setPreviewWidth: (w: number) => void;
@@ -174,7 +232,7 @@ interface UIStore {
     setEditor2DMode: (m: Editor2DMode) => void;
     showFloatingToolbar: (type: FloatingToolbarType, entityId: string | null, position: { x: number; y: number } | null) => void;
     hideFloatingToolbar: () => void;
-    openEditorDialog: (type: UIStore['editorDialog']['type'], entityId: string) => void;
+    openEditorDialog: (type: UIStore['editorDialog']['type'], entityId: string, side?: 'inner' | 'outer') => void;
     closeEditorDialog: () => void;
 }
 
@@ -231,6 +289,7 @@ export const useUIStore = create<UIStore>((set) => ({
     editorDialog: {
         type: null,
         entityId: null,
+        side: null,
     },
     zoom: BASE_ZOOM,
     panX: 0,
@@ -243,6 +302,7 @@ export const useUIStore = create<UIStore>((set) => ({
     hideCeilingFromAbove: true,
     showFloorList: true,
     rightPanelOpen: false,
+    leftPanelOpen: true,
     previewExpanded: true,
     previewHeight: 260,
     previewWidth: 290,
@@ -252,6 +312,43 @@ export const useUIStore = create<UIStore>((set) => ({
     activePopoverId: null,
     isDraggingModel: false,
     assetLightMetas: [],
+    cameraFOV: 60,
+    cameraClipping: 100,
+    cameraHeight: 2808,
+    cameraTilt: 10,
+    cameraProjection: 'perspective',
+    cameraCorrection: false,
+    renderCameraType: 'PERSPECTIVE',
+
+    sunAzimuth: 225,
+    sunAltitude: 45,
+    nightLightOn: true,
+    assetLightIntensity: 1.0,
+    assetLightTemperature: 3000,
+    renderAspectRatio: '16:9',
+    renderResolution: 'Draft',
+    saveStatus: 'SAVED',
+    renderLoader: {
+        loading: false,
+        type: 'REALISTIC',
+        step: 'SCREENSHOT'
+    },
+
+    setCameraFOV: (v) => set({ cameraFOV: v }),
+    setCameraClipping: (v) => set({ cameraClipping: v }),
+    setCameraHeight: (v) => set({ cameraHeight: v }),
+    setCameraTilt: (v) => set({ cameraTilt: v }),
+    setCameraProjection: (v) => set({ cameraProjection: v }),
+    setCameraCorrection: (v) => set({ cameraCorrection: v }),
+    setRenderCameraType: (v) => set({ renderCameraType: v }),
+
+    setSunAzimuth: (v) => set({ sunAzimuth: v }),
+    setSunAltitude: (v) => set({ sunAltitude: v }),
+    setNightLightOn: (v) => set({ nightLightOn: v }),
+    setAssetLightIntensity: (v) => set({ assetLightIntensity: v }),
+    setAssetLightTemperature: (v) => set({ assetLightTemperature: v }),
+    setRenderAspectRatio: (v) => set({ renderAspectRatio: v }),
+    setRenderResolution: (v) => set({ renderResolution: v }),
 
     setViewMode: (m) => set({ viewMode: m }),
     setInteractionMode3D: (m) => set({ interactionMode3D: m }),
@@ -277,6 +374,7 @@ export const useUIStore = create<UIStore>((set) => ({
     toggleCeilingHideFromAbove: () => set((s) => ({ hideCeilingFromAbove: !s.hideCeilingFromAbove })),
     toggleFloorList: () => set((s) => ({ showFloorList: !s.showFloorList })),
     toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
+    toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
     togglePreviewExpanded: () => set((s) => ({ previewExpanded: !s.previewExpanded })),
     setPreviewHeight: (h) => set({ previewHeight: Math.max(100, Math.min(1200, h)) }),
     setPreviewWidth: (w) => set({ previewWidth: Math.max(290, Math.min(1200, w)) }),
@@ -292,14 +390,28 @@ export const useUIStore = create<UIStore>((set) => ({
     setPreviewItem: (p) => set({ previewItem: p }),
     setPreviewItemAndTool: (p) => set(() => {
         if (p && p.slug === 'hole') {
+            // Detect hole subtype from name/type for correct 2D rendering
+            const nameLabel = `${p.name || ''}`.toLowerCase();
+            let holeType: 'door' | 'window' | 'sliding' | 'opening' = 'door';
+            let toolType: Tool2D = 'door';
+            if (nameLabel.includes('opening')) {
+                holeType = 'opening';
+                toolType = 'door';
+            } else if (nameLabel.includes('sliding')) {
+                holeType = 'sliding';
+                toolType = 'door';
+            } else if (nameLabel.includes('window')) {
+                holeType = 'window';
+                toolType = 'window';
+            }
             return {
                 previewItem: null,
-                tool: 'door',
+                tool: toolType,
                 previewHole: {
                     wallId: null,
                     offset: 0,
                     valid: true,
-                    type: 'door',
+                    type: holeType,
                     width: p.width,
                     height: p.height,
                     thickness: p.depth,
@@ -341,16 +453,18 @@ export const useUIStore = create<UIStore>((set) => ({
         visibilitySettings: { ...s.visibilitySettings, [key]: !s.visibilitySettings[key] }
     })),
     setEditor2DMode: (m) => set({ editor2DMode: m }),
-    showFloatingToolbar: (type, entityId, position) => set({ 
+    showFloatingToolbar: (type, entityId, position) => set({
         floatingToolbar: { type, entityId, position }
     }),
     hideFloatingToolbar: () => set({
         floatingToolbar: { type: null, position: null, entityId: null }
     }),
-    openEditorDialog: (type, entityId) => set({
-        editorDialog: { type, entityId }
+    openEditorDialog: (type, entityId, side) => set({
+        editorDialog: { type, entityId, side: side ?? null }
     }),
     closeEditorDialog: () => set({
-        editorDialog: { type: null, entityId: null }
+        editorDialog: { type: null, entityId: null, side: null }
     }),
+    setSaveStatus: (v) => set({ saveStatus: v }),
+    setRenderLoader: (v) => set((s) => ({ renderLoader: { ...s.renderLoader, ...v } })),
 }));

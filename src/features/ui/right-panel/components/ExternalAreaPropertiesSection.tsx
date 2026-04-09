@@ -84,7 +84,7 @@ export const ExternalAreaPropertiesSection: React.FC<ExternalAreaPropertiesSecti
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{Math.round(selection.properties.thickness?.length ?? 20)}mm</span>
+                <span style={valStyle}>{formatDimension(selection.properties.thickness?.length ?? 20, unit)}</span>
             </div>
         </>
     );

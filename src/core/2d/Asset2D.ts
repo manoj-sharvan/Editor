@@ -20,7 +20,7 @@ export class Asset2D {
 
         this.body = new Graphics();
         this.label = new Text({
-            text: item.name ?? (item.mounting_type === 'wall_mounted' ? 'Line Mounted' : 'Layer Item'),
+            text: item.name ?? (item.mounting_type === 'wall_mount' || item.mounting_type === 'wall_mounted' ? 'Line Mounted' : 'Layer Item'),
             style: new TextStyle({
                 fontSize: 14,
                 fill: 0x000000,

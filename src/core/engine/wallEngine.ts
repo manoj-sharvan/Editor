@@ -1,6 +1,17 @@
 import { v4 as uuid } from 'uuid';
 import type { Layer, Line } from '../models/Scene';
 import { addWallWithIntersections, runCollinearMerge } from '../geometry/wallGeometry';
+import {
+    DEFAULT_WALL_THICKNESS,
+    DEFAULT_WALL_HEIGHT,
+    DEFAULT_WALL_COLOR_HASH,
+    DEFAULT_ALIGNMENT,
+    MATERIAL_CODE_DEFAULT,
+    DEFAULT_ROUGHNESS,
+    DEFAULT_METALNESS,
+    DEFAULT_REPEAT_MM,
+    EMPTY_MATERIAL_URLS,
+} from '../constants/materialConstants';
 
 export const wallEngine = {
     /** Add a basic wall segment between two vertices */
@@ -8,13 +19,21 @@ export const wallEngine = {
         if (startId === endId) return null;
         const id = uuid();
 
-        const thickness = opts.properties?.thickness?.length ?? 200;
-        const height = opts.properties?.height?.length ?? 2800;
-        const color = opts.properties?.color ?? '#b0bec5';
-        const alignment = opts.properties?.alignment ?? 'center';
+        const thickness = opts.properties?.thickness?.length ?? DEFAULT_WALL_THICKNESS;
+        const height = opts.properties?.height?.length ?? DEFAULT_WALL_HEIGHT;
+        const color = opts.properties?.color ?? DEFAULT_WALL_COLOR_HASH;
+        const alignment = opts.properties?.alignment ?? DEFAULT_ALIGNMENT;
         const bearingType = opts.properties?.bearingType ?? false;
 
-        const defaultMat = { code: 'DEFAULT', color, roughness: 0.8, metalness: 0, };
+        const defaultMat = {
+            code: MATERIAL_CODE_DEFAULT,
+            color,
+            roughness: DEFAULT_ROUGHNESS,
+            metalness: DEFAULT_METALNESS,
+            repeatX: DEFAULT_REPEAT_MM,
+            repeatY: DEFAULT_REPEAT_MM,
+            ...EMPTY_MATERIAL_URLS,
+        };
 
         layer.lines[id] = {
             id,
@@ -40,10 +59,10 @@ export const wallEngine = {
     /** Add a wall with automatic splitting and intersection handling */
     addWallSmart: (layer: Layer, startId: string, endId: string, opts: Partial<Line> = {}) => {
         addWallWithIntersections(layer, startId, endId, {
-            thickness: opts.properties?.thickness?.length ?? 200,
-            height: opts.properties?.height?.length ?? 2800,
-            color: opts.properties?.color ?? '#b0bec5',
-            alignment: opts.properties?.alignment ?? 'center',
+            thickness: opts.properties?.thickness?.length ?? DEFAULT_WALL_THICKNESS,
+            height: opts.properties?.height?.length ?? DEFAULT_WALL_HEIGHT,
+            color: opts.properties?.color ?? DEFAULT_WALL_COLOR_HASH,
+            alignment: opts.properties?.alignment ?? DEFAULT_ALIGNMENT,
         });
     },
 

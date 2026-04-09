@@ -9,26 +9,49 @@ import { SelectionPropertiesSection } from './SelectionPropertiesSection';
 import { FloorsSection } from './FloorsSection';
 import { DefaultDesignSection } from './DefaultDesignSection';
 import { ViewSettingsSection } from './ViewSettingsSection';
+import { CameraPropertiesSection } from './CameraPropertiesSection';
 import { TestAssetsSection } from './TestAssetsSection';
 
 export const RightPanel: React.FC = () => {
-    const appTheme = useUIStore(s => s.theme);
+    const appTheme       = useUIStore(s => s.theme);
     const rightPanelOpen = useUIStore(s => s.rightPanelOpen);
     const toggleRightPanel = useUIStore(s => s.toggleRightPanel);
-    const previewExpanded = useUIStore(s => s.previewExpanded);
+    const previewExpanded  = useUIStore(s => s.previewExpanded);
+    const previewHeight    = useUIStore(s => s.previewHeight);
+
+    // ── Reactive mode reads (hooks, not .getState()) ──────────────────────────
+    const viewMode          = useUIStore(s => s.viewMode);
+    const interactionMode3D = useUIStore(s => s.interactionMode3D);
+
     const wallCount = useSceneStore(s => Object.keys(s.activeLayer.lines).length);
     const roomCount = useSceneStore(s => Object.keys(s.activeLayer.areas).length);
-    const previewHeight = useUIStore(s => s.previewHeight);
-    const t = appTheme === 'dark' ? dk : lt;
+
+    const t      = appTheme === 'dark' ? dk : lt;
     const styles = React.useMemo(() => getSharedStyles(t), [t]);
     const { rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle } = styles;
 
     const PANEL_WIDTH = 290;
     const previewHeightbasedonexpand = previewExpanded ? previewHeight : 44;
 
+    // ── Section visibility rules ───────────────────────────────────────────────
+    // 2D mode     → all sections visible (no camera)
+    // 3D EDIT     → all sections visible + camera section
+    // 3D WALK     → camera section only
+    // 3D RENDER   → camera section only
+    const is2D      = viewMode === '2d';
+    const is3DEdit  = viewMode === '3d' && interactionMode3D === 'EDIT';
+    const is3DCamera = viewMode === '3d' && (interactionMode3D === 'WALK' || interactionMode3D === 'RENDER');
+
+    // Show the full edit panel in 2D or 3D-EDIT
+    const showEditSections   = is2D || is3DEdit;
+    // Show camera panel in 3D (all 3D modes)
+    const showCameraSection  = viewMode === '3d';
+    // Show 2D-only view settings
+    const showViewSettings   = is2D;
+
     return (
         <>
-            {/* ── Slide Toggle Button (matches left panel style) ── */}
+            {/* ── Slide Toggle Button ── */}
             <button
                 onClick={toggleRightPanel}
                 aria-label={rightPanelOpen ? 'Close properties panel' : 'Open properties panel'}
@@ -108,18 +131,62 @@ export const RightPanel: React.FC = () => {
                         flex: 1,
                         overflowY: 'auto',
                         overflowX: 'hidden',
-                        padding: '14px 12px',
+                        padding: '8px 6px',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 0
                     }}
                 >
-                    {/* ─────── SECTIONS ─────── */}
-                    <SelectionPropertiesSection t={t} rowStyle={rowStyle} labelStyle={labelStyle} inputWrapperStyle={inputWrapperStyle} rangeInputStyle={rangeInputStyle} valStyle={valStyle} />
-                    <FloorsSection t={t} />
-                    <TestAssetsSection t={t} />
-                    <DefaultDesignSection t={t} rowStyle={rowStyle} labelStyle={labelStyle} inputWrapperStyle={inputWrapperStyle} rangeInputStyle={rangeInputStyle} valStyle={valStyle} />
-                    <ViewSettingsSection t={t} rowStyle={rowStyle} labelStyle={labelStyle} />
+                    {/* ── WALK / RENDER mode: Camera Settings only ── */}
+                    {is3DCamera && (
+                        <CameraPropertiesSection
+                            t={t}
+                            rowStyle={rowStyle}
+                            labelStyle={labelStyle}
+                            inputWrapperStyle={inputWrapperStyle}
+                            rangeInputStyle={rangeInputStyle}
+                            valStyle={valStyle}
+                        />
+                    )}
+
+                    {/* ── 2D / 3D-EDIT mode: Full panel ── */}
+                    {showEditSections && (
+                        <>
+                            <SelectionPropertiesSection
+                                t={t}
+                                rowStyle={rowStyle}
+                                labelStyle={labelStyle}
+                                inputWrapperStyle={inputWrapperStyle}
+                                rangeInputStyle={rangeInputStyle}
+                                valStyle={valStyle}
+                            />
+                            <FloorsSection t={t} />
+                            <TestAssetsSection t={t} />
+                            <DefaultDesignSection
+                                t={t}
+                                rowStyle={rowStyle}
+                                labelStyle={labelStyle}
+                                inputWrapperStyle={inputWrapperStyle}
+                                rangeInputStyle={rangeInputStyle}
+                                valStyle={valStyle}
+                            />
+                            {/* Camera section is also visible in 3D EDIT mode */}
+                            {showCameraSection && (
+                                <CameraPropertiesSection
+                                    t={t}
+                                    rowStyle={rowStyle}
+                                    labelStyle={labelStyle}
+                                    inputWrapperStyle={inputWrapperStyle}
+                                    rangeInputStyle={rangeInputStyle}
+                                    valStyle={valStyle}
+                                />
+                            )}
+                            {/* 2D-only view settings */}
+                            {showViewSettings && (
+                                <ViewSettingsSection t={t} rowStyle={rowStyle} labelStyle={labelStyle} />
+                            )}
+                        </>
+                    )}
                 </div>
 
                 {/* ── Footer Statistics ── */}
