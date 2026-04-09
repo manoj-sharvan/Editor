@@ -20,6 +20,8 @@ import { BuildToolsContent } from './buildTools/BuildToolsContent';
 import { ToolbarPopover } from './ToolbarPopover';
 import { ModelsPanel } from './models';
 import { FloorPlanManager } from '../floor-panel';
+import { FloorPlanGeneratorDialog } from '../../export/ExportPlanDialog';
+import { AIChatbot } from '../../chatbot/AIChatbot';
 
 // ============================================
 
@@ -34,6 +36,7 @@ export const Toolbar: React.FC = () => {
     const isDark = useUIStore((s) => s.theme) === 'dark';
 
     const [isToolbarOpen, setIsToolbarOpen] = useState(true);
+    const [isChatbotOpen, setIsChatbotOpen] = useState(false);
     const activePopoverId = useUIStore((s) => s.activePopoverId);
     const setActivePopoverId = useUIStore((s) => s.setActivePopoverId);
 
@@ -333,6 +336,7 @@ export const Toolbar: React.FC = () => {
                         <Box sx={{ mt: 1.5 }}>
                             <Tooltip title="AI Assistant" placement="right" arrow disableInteractive>
                                 <IconButton
+                                    onClick={() => setIsChatbotOpen(!isChatbotOpen)}
                                     sx={{
                                         width: 44,
                                         height: 44,
@@ -355,6 +359,9 @@ export const Toolbar: React.FC = () => {
                 </Box>
             </Box>
 
+            {/* AI Chatbot Widget */}
+            <AIChatbot open={isChatbotOpen} onClose={() => setIsChatbotOpen(false)} />
+
             {/* Dynamic Toolbar Popover Overlay */}
             <ToolbarPopover
                 isOpen={Boolean(activePopoverId)}
@@ -372,7 +379,7 @@ export const Toolbar: React.FC = () => {
                 {activePopoverId === 'render' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Render options coming soon!</Typography></Box>}
                 {activePopoverId === 'vastu' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Vastu analysis module.</Typography></Box>}
                 {activePopoverId === 'cost' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Real-time cost estimation.</Typography></Box>}
-                {activePopoverId === 'export-plan' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Export plan formats.</Typography></Box>}
+                {activePopoverId === 'export-plan' && <FloorPlanGeneratorDialog open={true} onClose={() => setActivePopoverId(null)} />}
             </ToolbarPopover>
         </>
     );
