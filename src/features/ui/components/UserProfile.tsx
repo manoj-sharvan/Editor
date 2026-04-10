@@ -7,7 +7,6 @@ import {
     Button
 } from '@mui/material';
 import { 
-    ChevronDown,
     Mail,
     Shield
 } from 'lucide-react';

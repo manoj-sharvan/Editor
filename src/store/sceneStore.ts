@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure, ProjectTool } from '../core/models/Scene';
 import type { MaterialConfig } from '../core/models/Item';
+import type { HoleMaterialConfig } from '../core/models/Hole';
 import { wallEngine } from '../core/engine/wallEngine';
 import { areaEngine } from '../core/engine/areaEngine';
 import { holeEngine } from '../core/engine/holeEngine';
@@ -59,6 +60,7 @@ interface SceneStore {
 
     addHole: (wallId: string, hole: Omit<Hole, 'id'>) => void;
     updateHole: (id: string, updates: Partial<Hole>) => void;
+    updateHoleMaterialOverride: (holeId: string, meshName: string, config: Partial<HoleMaterialConfig>) => void;
     deleteHole: (wallId: string, holeId: string) => void;
     copyHole: (id: string) => void;
     flipHoleHorizontal: (id: string) => void;
@@ -432,6 +434,8 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
 
     addHole: (wid, hole) => get().mutate((f) => holeEngine.addHole(f, wid, hole)),
     updateHole: (id, updates) => get().mutate((f) => holeEngine.updateHole(f, id, updates)),
+    updateHoleMaterialOverride: (holeId, meshName, config) =>
+        get().mutate((f) => holeEngine.updateMaterialOverride(f, holeId, meshName, config)),
     deleteHole: (wid, hid) => get().mutate((f) => holeEngine.deleteHole(f, wid, hid)),
     copyHole: (id) => get().mutate((f) => holeEngine.copyHole(f, id)),
     flipHoleHorizontal: (id) => get().mutate((f) => {
@@ -531,7 +535,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     },
 
     importProject: (p: Project) => {
-        // Convert CM → MM if needed using shared utility
+        // Convert CM → MM if needed
         UnitConverter.convertCmToMm(p);
 
         const floorId = p.selectedLayer || Object.keys(p.layers)[0];
