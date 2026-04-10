@@ -6299,10 +6299,10 @@ class EditorWorker {
                                     const dimStr = formatDimension(value, this.ui.unit as any);
                                     const lbl = this.getOverlayText({
                                         text: dimStr,
-                                        targetSize: 11 / z,
+                                        targetSize: Math.min(500, 13 / z),
                                         fill: segType === 'width' ? 0xFFFFFF : 0x333333,
-                                        fontFamily: 'Inter, sans-serif',
-                                        fontWeight: segType === 'width' ? 'bold' : 'normal',
+                                        fontFamily: 'Nunito, sans-serif',
+                                        fontWeight: segType === 'width' ? 'bold' : '600',
                                     });
 
                                     // Rotate text to align with wall; flip if upside-down
@@ -6315,8 +6315,8 @@ class EditorWorker {
                                     // cos/sin of textAngle give the local X/Y axes of the label
                                     const ca = Math.cos(textAngle);
                                     const sa = Math.sin(textAngle);
-                                    const padX = 5 / z;
-                                    const padY = 3 / z;
+                                    const padX = 8 / z;
+                                    const padY = 4 / z;
                                     // lbl.width/height are scaled visual size; get half-extents
                                     const halfW = lbl.width / 2 + padX;
                                     const halfH = lbl.height / 2 + padY;
