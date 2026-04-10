@@ -2881,6 +2881,32 @@ class EditorWorker {
     // Confirm drawing length — place endpoint at exact distance
     // ─────────────────────────────────────────────────────────────────────
     public handleConfirmDrawingLength(lengthMm: number) {
+        // ── External area tool: add a point at the exact typed distance ──
+        if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) {
+            const lastPt = this.externalAreaPoints[this.externalAreaPoints.length - 1];
+            const dx = this.mouse.x - lastPt.x;
+            const dy = this.mouse.y - lastPt.y;
+            const currentLen = Math.hypot(dx, dy);
+            if (currentLen < 0.01) return;
+
+            const ux = dx / currentLen;
+            const uy = dy / currentLen;
+            const endX = lastPt.x + ux * lengthMm;
+            const endY = lastPt.y + uy * lengthMm;
+
+            // Update mouse position to exact endpoint
+            this.mouse.x = endX;
+            this.mouse.y = endY;
+
+            this.externalAreaPoints.push({ x: endX, y: endY });
+
+            // Clear drawing dimension since the segment is committed
+            self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
+            this.renderOverlay();
+            return;
+        }
+
+        // ── Wall tool: place endpoint at exact distance ──
         if (this.drawStartX === undefined || this.drawStartY === undefined) return;
 
         const dx = this.mouse.x - this.drawStartX;
