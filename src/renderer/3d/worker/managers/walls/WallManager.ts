@@ -78,6 +78,7 @@ export class WallManager {
     }
 
     addWall(data: WireWall): void {
+        this.removeWall(data.id);
         if (!data.visible) return;
         const geo = new THREE.BufferGeometry();
         applyBuffers(geo, buildWallGeometry(data.footprint, data.height, data.holes));
@@ -156,7 +157,12 @@ export class WallManager {
     }
 
     dispose(): void {
-        this.walls.forEach(m => { this.scene.remove(m); m.geometry.dispose(); });
+        this.walls.forEach(m => { 
+            this.scene.remove(m); 
+            m.geometry.dispose(); 
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            mats.forEach(mat => mat?.dispose());
+        });
         this.walls.clear();
         this.wallMatsTransparent.forEach(m => m.dispose());
     }

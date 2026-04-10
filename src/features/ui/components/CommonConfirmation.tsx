@@ -1,12 +1,11 @@
 import React from 'react';
-import { 
-    Dialog, 
-    DialogTitle, 
-    DialogContent, 
-    DialogActions, 
-    Button, 
-    Typography, 
-    Box, 
+import {
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogActions,
+    Button,
+    Typography,
     IconButton,
     useTheme
 } from '@mui/material';
@@ -54,8 +53,8 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
     };
 
     return (
-        <Dialog 
-            open={open} 
+        <Dialog
+            open={open}
             onClose={onCancel}
             PaperProps={{
                 sx: {
@@ -92,7 +91,7 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
                     <X size={20} />
                 </IconButton>
             </DialogTitle>
-            
+
             <DialogContent sx={{ px: 3, pb: 2 }}>
                 <Typography sx={{ color: 'text.secondary', lineHeight: 1.6, fontSize: '0.95rem' }}>
                     {message}
@@ -100,11 +99,11 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
             </DialogContent>
 
             <DialogActions sx={{ p: 2, px: 3, gap: 1 }}>
-                <Button 
-                    onClick={onCancel} 
-                    sx={{ 
-                        textTransform: 'none', 
-                        fontWeight: 700, 
+                <Button
+                    onClick={onCancel}
+                    sx={{
+                        textTransform: 'none',
+                        fontWeight: 700,
                         color: 'text.secondary',
                         borderRadius: '10px',
                         px: 3
@@ -112,9 +111,9 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
                 >
                     {cancelLabel}
                 </Button>
-                <Button 
-                    onClick={onConfirm} 
-                    variant="contained" 
+                <Button
+                    onClick={onConfirm}
+                    variant="contained"
                     autoFocus
                     sx={{
                         textTransform: 'none',

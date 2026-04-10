@@ -1,13 +1,37 @@
 import type { BaseElement } from './BaseElement';
 
+export interface HoleMaterialConfig {
+    roughness?: number;
+    metalness?: number;
+    opacity?: number;
+    emissive?: string;
+    color?: string; // hex string, e.g., "8c6969"
+    isColorEdited?: boolean;
+    transparent?: boolean | null;
+    mapUrl?: string | null;
+    normalUrl?: string | null;
+    roughnessUrl?: string | null;
+    metalnessUrl?: string | null;
+    aoUrl?: string | null;
+    emissionUrl?: string | null;
+    displacementUrl?: string | null;
+    code?: string | null;
+
+    repeat?: [number, number];
+    rotation: number;
+    flipY: boolean;
+}
+
+export interface HoleMaterials {
+    [materialName: string]: HoleMaterialConfig;
+}
+
 export interface HoleProperties extends Record<string, any> {
     width: { length: number };
     height: { length: number };
     altitude: { length: number };
     thickness: { length: number };
 }
-
-export interface Materials extends Record<string, any> { }
 
 export interface Hole extends BaseElement {
     line: string; // parent line id
@@ -20,5 +44,5 @@ export interface Hole extends BaseElement {
         SVG_URL?: string | null;
         GLB_File_URL: string | null;
     };
-    materials?: Materials;
+    materials?: HoleMaterials;
 }

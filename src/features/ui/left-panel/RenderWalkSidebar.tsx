@@ -8,22 +8,32 @@ import { lt, dk } from '../right-panel/theme';
 // ── Mock Environment Data ─────────────────────────────────────────────────────
 
 const ENVIRONMENTS = [
-    { id: 'env_sky', name: 'Skyscraper', thumb: 'https://images.unsplash.com/photo-1428366890462-dd4baecf492b?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60' },
-    { id: 'env_dt', name: 'Downtown', thumb: 'https://images.unsplash.com/photo-1546436836-07a91091f160?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60' },
-    { id: 'env_dtn', name: 'Downtown Night', thumb: 'https://images.unsplash.com/photo-1477414348463-c0eb7f1359b6?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60' },
-    { id: 'env_lawn', name: 'Lawn', thumb: 'https://images.unsplash.com/photo-1558904541-efa8fced62cc?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60' },
-    { id: 'env_town', name: 'Town', thumb: 'https://images.unsplash.com/photo-1514565131-fce0801e5785?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60' },
-    { id: 'env_wild', name: 'Wilderness', thumb: 'https://images.unsplash.com/photo-1501854140801-50d01698950b?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60' },
-    { id: 'env_sea', name: 'Seascape', thumb: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60' }
+    { id: 'env_sky', name: 'Skyscraper', thumb: 'https://images.unsplash.com/photo-1428366890462-dd4baecf492b?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_08_1k.hdr' },
+    { id: 'env_dt', name: 'Downtown', thumb: 'https://images.unsplash.com/photo-1546436836-07a91091f160?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/noon_grass_1k.hdr' },
+    { id: 'env_dtn', name: 'Downtown Night', thumb: 'https://images.unsplash.com/photo-1477414348463-c0eb7f1359b6?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/shanghai_bund_1k.hdr' },
+    { id: 'env_lawn', name: 'Lawn', thumb: 'https://images.unsplash.com/photo-1558904541-efa8fced62cc?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/noon_grass_1k.hdr' },
+    { id: 'env_town', name: 'Town', thumb: 'https://images.unsplash.com/photo-1514565131-fce0801e5785?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/venice_sunset_1k.hdr' },
+    { id: 'env_wild', name: 'Wilderness', thumb: 'https://images.unsplash.com/photo-1501854140801-50d01698950b?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/autoshop_01_1k.hdr' },
+    { id: 'env_sea', name: 'Seascape', thumb: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/vignaioli_night_1k.hdr' }
 ];
 
 // ── Environment Section ───────────────────────────────────────────────────────
 
 const EnvironmentPanel: React.FC<{ t: any }> = ({ t }) => {
     const appTheme = useUIStore(s => s.theme);
-    // We'll use local state for mocked environment selection for now
-    const [selectedEnv, setSelectedEnv] = useState('env_wild');
+    const envUrl = useUIStore(s => s.envUrl);
+    const envEnabled = useUIStore(s => s.envEnabled);
+    const envBackground = useUIStore(s => s.envBackground);
+    const setEnvUrl = useUIStore(s => s.setEnvUrl);
+    const setEnvEnabled = useUIStore(s => s.setEnvEnabled);
+    const setEnvBackground = useUIStore(s => s.setEnvBackground);
+
     const [tab, setTab] = useState<'public' | 'uploads'>('public');
+
+    const handleSelect = (url: string) => {
+        setEnvUrl(url);
+        if (url !== '') setEnvEnabled(true);
+    };
 
     return (
         <Box>
@@ -58,9 +68,9 @@ const EnvironmentPanel: React.FC<{ t: any }> = ({ t }) => {
             {/* Grid */}
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 12px' }}>
                 {ENVIRONMENTS.map(env => {
-                    const isSelected = selectedEnv === env.id;
+                    const isSelected = envUrl === env.hdrUrl;
                     return (
-                        <Box key={env.id} onClick={() => setSelectedEnv(env.id)} sx={{ cursor: 'pointer', position: 'relative' }}>
+                        <Box key={env.id} onClick={() => handleSelect(env.hdrUrl)} sx={{ cursor: 'pointer', position: 'relative' }}>
                             <Box sx={{
                                 width: '100%', aspectRatio: '16/10', borderRadius: '4px', overflow: 'hidden',
                                 border: isSelected ? `2px solid ${t.accent}` : `2px solid ${t.border}`,
@@ -93,6 +103,34 @@ const EnvironmentPanel: React.FC<{ t: any }> = ({ t }) => {
                         <Typography sx={{ fontSize: '11px', color: t.floorItemText, fontWeight: 600 }}>More</Typography>
                         <ImageIcon size={18} color={t.textMuted} />
                     </Box>
+                </Box>
+            </Box>
+
+            {/* HDR Toggles */}
+            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', mt: 2 }}>
+                <Box
+                    onClick={() => setEnvEnabled(!envEnabled)}
+                    sx={{
+                        flex: 1, py: 1, textAlign: 'center', borderRadius: '4px', cursor: 'pointer',
+                        border: `1px solid ${envEnabled ? t.accent : t.border}`,
+                        bgcolor: envEnabled ? `${t.accent}11` : t.toggleBg,
+                        color: envEnabled ? t.accent : t.textMuted,
+                        fontSize: '11px', fontWeight: 700, transition: 'all 0.2s',
+                    }}
+                >
+                    {envEnabled ? 'Lighting On' : 'Lighting Off'}
+                </Box>
+                <Box
+                    onClick={() => setEnvBackground(!envBackground)}
+                    sx={{
+                        flex: 1, py: 1, textAlign: 'center', borderRadius: '4px', cursor: 'pointer',
+                        border: `1px solid ${envBackground ? t.accent : t.border}`,
+                        bgcolor: envBackground ? `${t.accent}11` : t.toggleBg,
+                        color: envBackground ? t.accent : t.textMuted,
+                        fontSize: '11px', fontWeight: 700, transition: 'all 0.2s',
+                    }}
+                >
+                    {envBackground ? 'BG Visible' : 'BG Hidden'}
                 </Box>
             </Box>
         </Box>

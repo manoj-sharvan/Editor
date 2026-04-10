@@ -7,5 +7,11 @@ export const API_ENDPOINTS = {
     AUTH: {
         LOGIN: '/auth/login',
         LOGOUT: '/auth/logout',
+    },
+    INSPIRATIONS: {
+        GET_CATEGORIES: '/Inspiration/GetAllCategories',
+        GET_GLOBAL: '/Inspiration/GetAllActiveInspirations',
+        GET_MY: '/Inspiration/GetMyInspirations',
+        GET_ROOM_TYPES: '/Inspiration/GetAllRoomTypes',
     }
 };

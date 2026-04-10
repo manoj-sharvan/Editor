@@ -5,6 +5,10 @@ const MaterialEditor = lazy(() =>
     import('../editors/material-editor/MaterialEditor').then(m => ({ default: m.MaterialEditor }))
 );
 
+const ItemMaterialEditor = lazy(() =>
+    import('../editors/material-editor-3d/ItemMaterialEditor').then(m => ({ default: m.ItemMaterialEditor }))
+);
+
 const dialogTitles: Record<string, string> = {
     wall_editor: 'Wall Editor',
     floor_editor: 'Floor Editor',
@@ -21,27 +25,22 @@ export const EditorDialogPlaceholder: React.FC = React.memo(() => {
 
     if (!dialogType) return null;
 
-    // Render the real Material Editor when available
+    let content: React.ReactNode = null;
+
     if (dialogType === 'wall_editor' && entityId) {
-        return (
-            <Suspense fallback={<EditorLoadingFallback />}>
-                <MaterialEditor elementId={entityId} side={dialogSide} onClose={close} editorMode="wall" />
-            </Suspense>
-        );
+        content = <MaterialEditor elementId={entityId} side={dialogSide} onClose={close} editorMode="wall" />;
+    } else if (dialogType === 'floor_editor' && entityId) {
+        content = <MaterialEditor elementId={entityId} side={null} onClose={close} editorMode="floor" />;
+    } else if (dialogType === 'ceiling_editor' && entityId) {
+        content = <MaterialEditor elementId={entityId} side={null} onClose={close} editorMode="ceiling" />;
+    } else if (dialogType === 'material_editor' && entityId) {
+        content = <ItemMaterialEditor entityId={entityId} onClose={close} />;
     }
 
-    if (dialogType === 'floor_editor' && entityId) {
+    if (content) {
         return (
             <Suspense fallback={<EditorLoadingFallback />}>
-                <MaterialEditor elementId={entityId} side={null} onClose={close} editorMode="floor" />
-            </Suspense>
-        );
-    }
-
-    if (dialogType === 'ceiling_editor' && entityId) {
-        return (
-            <Suspense fallback={<EditorLoadingFallback />}>
-                <MaterialEditor elementId={entityId} side={null} onClose={close} editorMode="ceiling" />
+                {content}
             </Suspense>
         );
     }

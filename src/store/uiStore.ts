@@ -167,6 +167,9 @@ interface UIStore {
     // Artificial light settings
     assetLightIntensity: number;   // 0 to 2
     assetLightTemperature: number; // Kelvin (2000 to 7500)
+    envUrl: string;
+    envEnabled: boolean;
+    envBackground: boolean;
 
     setSunAzimuth: (v: number) => void;
     setSunAltitude: (v: number) => void;
@@ -175,6 +178,9 @@ interface UIStore {
     setAssetLightTemperature: (v: number) => void;
     setRenderAspectRatio: (v: '16:9' | '4:3' | '3:4' | '1:1') => void;
     setRenderResolution: (v: 'Draft' | '1K' | '2K' | '4K' | '8K') => void;
+    setEnvUrl: (v: string) => void;
+    setEnvEnabled: (v: boolean) => void;
+    setEnvBackground: (v: boolean) => void;
 
     // Editor dialog state
     editorDialog: EditorDialogState;
@@ -183,9 +189,23 @@ interface UIStore {
     saveStatus: SaveStatus;
     setSaveStatus: (v: SaveStatus) => void;
 
+    // 3D Scene intensive tasks (Shader compilation, heavy sync)
+    is3DSyncing: boolean;
+    set3DSyncing: (v: boolean) => void;
+
     // Render Loader state
     renderLoader: RenderLoaderState;
     setRenderLoader: (v: Partial<RenderLoaderState>) => void;
+    lightingDebug: {
+        edit: { ambientIntensity: number; dir1Intensity: number; dir2Intensity: number; };
+        real: {
+            sunIntensity: number; sunColor: string;
+            hemiSkyColor: string; hemiGroundColor: string; hemiIntensity: number;
+            ambientColor: string; ambientIntensity: number;
+            exposure: number; fogColor: string; fogNear: number; fogFar: number;
+        };
+    };
+    setLightingDebug: (path: string, value: any) => void;
 
     // Actions
     setViewMode: (m: '2d' | '3d') => void;
@@ -257,6 +277,25 @@ function getStructureDefaults(type: string, _subtype?: string) {
 
 export const useUIStore = create<UIStore>((set) => ({
     viewMode: '2d',
+    lightingDebug: {
+        edit: { ambientIntensity: 0.7, dir1Intensity: 1.0, dir2Intensity: 0.6 },
+        real: {
+            sunIntensity: 5.0, sunColor: '#fff1d6', hemiSkyColor: '#cae9ff', hemiGroundColor: '#444455',
+            hemiIntensity: 0.25, ambientColor: '#ffffff', ambientIntensity: 0.4, exposure: 0.95,
+            fogColor: '#d0d0d0', fogNear: 20, fogFar: 55
+        }
+    },
+    setLightingDebug: (path, value) => set((s) => {
+        const parts = path.split('.');
+        const next = JSON.parse(JSON.stringify(s.lightingDebug));
+        let curr = next;
+        for (let i = 0; i < parts.length - 1; i++) {
+            if (!curr[parts[i]]) curr[parts[i]] = {};
+            curr = curr[parts[i]];
+        }
+        curr[parts[parts.length - 1]] = value;
+        return { lightingDebug: next };
+    }),
     interactionMode3D: 'EDIT',
     performanceMode: 'BALANCED',
     theme: 'light',
@@ -327,6 +366,9 @@ export const useUIStore = create<UIStore>((set) => ({
     assetLightTemperature: 3000,
     renderAspectRatio: '16:9',
     renderResolution: 'Draft',
+    envUrl: '',
+    envEnabled: false,
+    envBackground: false,
     saveStatus: 'SAVED',
     renderLoader: {
         loading: false,
@@ -349,6 +391,9 @@ export const useUIStore = create<UIStore>((set) => ({
     setAssetLightTemperature: (v) => set({ assetLightTemperature: v }),
     setRenderAspectRatio: (v) => set({ renderAspectRatio: v }),
     setRenderResolution: (v) => set({ renderResolution: v }),
+    setEnvUrl: (v) => set({ envUrl: v }),
+    setEnvEnabled: (v) => set({ envEnabled: v }),
+    setEnvBackground: (v) => set({ envBackground: v }),
 
     setViewMode: (m) => set({ viewMode: m }),
     setInteractionMode3D: (m) => set({ interactionMode3D: m }),
@@ -466,5 +511,9 @@ export const useUIStore = create<UIStore>((set) => ({
         editorDialog: { type: null, entityId: null, side: null }
     }),
     setSaveStatus: (v) => set({ saveStatus: v }),
+
+    is3DSyncing: false,
+    set3DSyncing: (v) => set({ is3DSyncing: v }),
+
     setRenderLoader: (v) => set((s) => ({ renderLoader: { ...s.renderLoader, ...v } })),
 }));

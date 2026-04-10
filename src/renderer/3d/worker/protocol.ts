@@ -33,7 +33,7 @@ export interface InitPayload {
 
 // ── SCENE UPDATE ──────────────────────────────────────────────────────────────
 
-export type SceneEntityType = 'wall' | 'item' | 'area' | 'externalArea';
+export type SceneEntityType = 'wall' | 'item' | 'area' | 'externalArea' | 'structure';
 
 /** Material config sent to the worker (serializable snapshot) */
 export interface WireMatConfig {
@@ -88,8 +88,8 @@ export interface WireItem {
     scale: [number, number, number];    // flip only: [±1, 1, ±1]
     visible: boolean;
     /** Physical dimensions in mm — used to scale the GLB to exact size */
-    itemWidth:  number; // mm (x)
-    itemDepth:  number; // mm (z)
+    itemWidth: number; // mm (x)
+    itemDepth: number; // mm (z)
     itemHeight: number; // mm (y)
 }
 
@@ -109,18 +109,73 @@ export interface WireArea {
     ceilMaterial?: any;
 }
 
+/** Structure material config */
+export interface WireStructureMaterial {
+    color?: string;
+    roughness?: number;
+    metalness?: number;
+    opacity?: number;
+    mapUrl?: string | null;
+    repeatX?: number;   // mm
+    repeatY?: number;   // mm
+    rotation?: number;  // degrees
+    flipY?: boolean;
+}
+
+/** StairFlight wire format */
+export interface WireStairFlight {
+    step_count: number;
+    riser_height: number;   // mm
+    tread_depth: number;    // mm
+    has_landing?: boolean;
+    landing_length?: number; // mm
+}
+
+/** Structure entity sent to the worker — all dimensions in mm */
+export interface WireStructure {
+    id: string;
+    type: 'structure';
+    structure_type: string;
+    // Position in mm (scene X/Y)
+    x: number;  // mm
+    y: number;  // mm
+    altitude: number;         // mm
+    layerAltitude?: number;   // mm (layer base height, for multi-floor)
+    rotation: number;         // degrees
+    // Dimensions mm
+    width: number;
+    depth: number;
+    height: number;
+    // Stair-specific
+    stairType?: string;
+    stairFlights?: WireStairFlight[];
+    stairTurnDir?: string;
+    stairBottomType?: string;
+    // Ramp
+    slope?: number;
+    runLength?: number; // mm
+    // False ceiling
+    dropHeight?: number;    // mm
+    patternType?: string;
+    // Materials keyed by part name
+    materials?: Record<string, WireStructureMaterial>;
+    visible: boolean;
+}
+
 /** Partial update — only the changed fields */
 export interface WireEntityUpdate {
     id: string;
-    changes: Partial<WireWall> | Partial<WireItem> | Partial<WireArea>;
+    changes: Partial<WireWall> | Partial<WireItem> | Partial<WireArea> | Partial<WireStructure>;
 }
 
 export interface SceneUpdatePayload {
-    adds?: Array<WireWall | WireItem | WireArea>;
+    adds?: Array<WireWall | WireItem | WireArea | WireStructure>;
     updates?: WireEntityUpdate[];
     removes?: string[];   // ids
     /** Whole-scene transparency toggle */
     wallTransparency?: boolean;
+    /** Whether to clear all existing entities before applying adds */
+    clearAll?: boolean;
 }
 
 // ── CAMERA UPDATE ─────────────────────────────────────────────────────────────
@@ -161,6 +216,9 @@ export interface LightingUpdatePayload {
     nightLightOn?: boolean;
     assetLightIntensity?: number;
     assetLightTemperature?: number;
+    envUrl?: string;
+    envEnabled?: boolean;
+    envBackground?: boolean;
 }
 
 // ── ASSET LOAD ────────────────────────────────────────────────────────────────
@@ -225,13 +283,13 @@ export interface InputEventPayload {
 // ── DISCRIMINATED UNION (Main → Worker) ──────────────────────────────────────
 
 export type WorkerInMessage =
-    | { type: 'INIT';           payload: InitPayload }
-    | { type: 'SCENE_UPDATE';   payload: SceneUpdatePayload }
-    | { type: 'CAMERA_UPDATE';  payload: CameraUpdatePayload }
+    | { type: 'INIT'; payload: InitPayload }
+    | { type: 'SCENE_UPDATE'; payload: SceneUpdatePayload }
+    | { type: 'CAMERA_UPDATE'; payload: CameraUpdatePayload }
     | { type: 'LIGHTING_UPDATE'; payload: LightingUpdatePayload }
-    | { type: 'ASSET_LOAD';     payload: AssetLoadPayload }
+    | { type: 'ASSET_LOAD'; payload: AssetLoadPayload }
     | { type: 'RENDER_CONTROL'; payload: RenderControlPayload }
-    | { type: 'INPUT_EVENT';    payload: InputEventPayload };
+    | { type: 'INPUT_EVENT'; payload: InputEventPayload };
 
 // ═════════════════════════════════════════════════════════════════════════════
 // WORKER → MAIN  (outputs)
@@ -245,6 +303,7 @@ export interface RaycastHitPayload {
     wallId: string | null;
     holeId: string | null;   // door / window GLB that was clicked
     itemId: string | null;
+    structureId?: string | null;
     /** Area (floor / ceiling slab) that was clicked */
     areaId?: string;
     /** true = floor face, false = ceiling face */
@@ -309,14 +368,16 @@ export interface RenderDataPayload {
 
 
 export type WorkerOutMessage =
-    | { type: 'READY';            payload: ReadyPayload }
-    | { type: 'RAYCAST_HIT';      payload: RaycastHitPayload }
-    | { type: 'CAMERA_SYNC';      payload: CameraSyncPayload }
-    | { type: 'ASSET_LOADED';     payload: AssetLoadedPayload }
-    | { type: 'ITEM_TRANSFORM';   payload: ItemTransformPayload }
-    | { type: 'SELECT_ENTITY';    payload: { id: string; type: string; faceIndex?: number } }
-    | { type: 'CLEAR_SELECTION';  payload: {} }
-    | { type: 'ERROR';            payload: ErrorPayload }
+    | { type: 'READY'; payload: ReadyPayload }
+    | { type: 'RAYCAST_HIT'; payload: RaycastHitPayload }
+    | { type: 'CAMERA_SYNC'; payload: CameraSyncPayload }
+    | { type: 'ASSET_LOADED'; payload: AssetLoadedPayload }
+    | { type: 'ITEM_TRANSFORM'; payload: ItemTransformPayload }
+    | { type: 'SELECT_ENTITY'; payload: { id: string; type: string; faceIndex?: number } }
+    | { type: 'CLEAR_SELECTION'; payload: {} }
+    | { type: 'ERROR'; payload: ErrorPayload }
     | { type: 'SCREENSHOT_READY'; payload: ScreenshotPayload }
-    | { type: 'RENDER_DATA_READY';payload: RenderDataPayload };
+    | { type: 'COMPILING_START'; payload: {} }
+    | { type: 'COMPILING_END'; payload: {} }
+    | { type: 'RENDER_DATA_READY'; payload: RenderDataPayload };
 

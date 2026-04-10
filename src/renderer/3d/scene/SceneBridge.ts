@@ -26,7 +26,7 @@ import { RenderWorkerManager } from '../core/RenderWorkerManager';
 import { computeJoins, lOff, rOff } from '../../../core/geometry/wallGeometry';
 
 import type {
-    WireWall, WireItem, WireArea, SceneUpdatePayload,
+    WireWall, WireItem, WireArea, WireStructure, SceneUpdatePayload,
     RaycastHitPayload, CameraSyncPayload, WireHole,
 } from '../worker/protocol';
 
@@ -196,6 +196,43 @@ function externalAreaToWire(id: string, ea: any, layer: Layer): WireArea | null 
     };
 }
 
+function structureToWire(id: string, s: any, layerAltitude: number): WireStructure {
+    const p = s.properties ?? {};
+    return {
+        id,
+        type: 'structure',
+        structure_type: s.structure_type,
+        x: s.x,
+        y: s.y,
+        altitude: p.altitude?.length ?? 0,
+        layerAltitude,
+        rotation: s.rotation ?? 0,
+        width: p.width?.length ?? 1000,
+        depth: p.depth?.length ?? 1000,
+        height: p.height?.length ?? 1000,
+        // Stair
+        stairType: p.stair?.stair_type,
+        stairFlights: p.stair?.flights?.map((f: any) => ({
+            step_count: f.step_count ?? 10,
+            riser_height: f.riser_height ?? 0,
+            tread_depth: f.tread_depth ?? 0,
+            has_landing: f.has_landing,
+            landing_length: f.landing_length ?? 0,
+        })),
+        stairTurnDir: p.stair?.turn_direction,
+        stairBottomType: p.stair?.bottom_type,
+        // Ramp
+        slope: p.slope,
+        runLength: p.run_length?.length,
+        // False ceiling
+        dropHeight: p.drop_height?.length,
+        patternType: p.pattern_type,
+        // Materials
+        materials: s.materials,
+        visible: s.visible !== false,
+    };
+}
+
 // ── SceneBridge ───────────────────────────────────────────────────────────────
 
 export class SceneBridge {
@@ -208,17 +245,19 @@ export class SceneBridge {
     private prevItems: Record<string, Item> = {};
     private prevAreas: Record<string, Area> = {};
     private prevExternalAreas: Record<string, any> = {};
+    private prevStructures: Record<string, any> = {};
 
     private prevLightingMode = 'day';
     private prevInteractionMode = 'EDIT';
     private prevWallTransparency = false;
     private prevPerformanceMode = 'BALANCED';
+    private prevLayerId: string | null = null;
     private prevTheme = 'light';
 
     // Camera sync back-pressure — don't echo if worker is the source
     private receivingCameraSync = false;
 
-    constructor() {}
+    constructor() { }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -240,9 +279,23 @@ export class SceneBridge {
     private _subscribeToStores(): void {
         // Scene store — wall/vertex/hole/item/area diffs
         const sceneSub = useSceneStore.subscribe((state, _prev) => {
-            this._diffAndSend(state.activeLayer);
+            const layer = state.activeLayer;
+            if (!layer) return;
+
+            if (layer.id !== this.prevLayerId) {
+                this.prevLayerId = layer.id;
+                console.log('[SceneBridge] Active layer changed to:', layer.id, '- triggering full sync');
+                this._fullSceneSync();
+                return;
+            }
+
+            this._diffAndSend(layer);
         });
         this.unsubscribers.push(sceneSub);
+        
+        // Ensure starting layer ID is captured if already present
+        const initialLayer = useSceneStore.getState().activeLayer;
+        if (initialLayer) this.prevLayerId = initialLayer.id;
 
         // UI store — lighting, interactionMode, wallTransparency, performanceMode, camera props
         const uiSub = useUIStore.subscribe((state, prev) => {
@@ -272,7 +325,10 @@ export class SceneBridge {
                 state.sunAltitude !== prev.sunAltitude ||
                 state.nightLightOn !== prev.nightLightOn ||
                 state.assetLightIntensity !== prev.assetLightIntensity ||
-                state.assetLightTemperature !== prev.assetLightTemperature
+                state.assetLightTemperature !== prev.assetLightTemperature ||
+                state.envUrl !== prev.envUrl ||
+                state.envEnabled !== prev.envEnabled ||
+                state.envBackground !== prev.envBackground
             );
 
             if (lightingOrModeChanged) {
@@ -293,6 +349,9 @@ export class SceneBridge {
                     nightLightOn: state.nightLightOn,
                     assetLightIntensity: state.assetLightIntensity,
                     assetLightTemperature: state.assetLightTemperature,
+                    envUrl: state.envUrl,
+                    envEnabled: state.envEnabled,
+                    envBackground: state.envBackground,
                 });
             }
 
@@ -335,7 +394,7 @@ export class SceneBridge {
 
     // ── Scene diff ────────────────────────────────────────────────────────────
 
-    private _diffAndSend(layer: Layer): void {
+    private _diffAndSend(layer: Layer, clearAll = false): void {
         const walls = layer.lines ?? {};
         const vertices = layer.vertices ?? {};
         const holes = layer.holes ?? {};
@@ -445,9 +504,9 @@ export class SceneBridge {
                 for (let i = 0; i < lightMetas.length; i++) {
                     const c = currentMetas[i];
                     const n = lightMetas[i];
-                    if (c.id !== n.id || 
-                        Math.abs(c.x - n.x) > 0.001 || 
-                        Math.abs(c.y - n.y) > 0.001 || 
+                    if (c.id !== n.id ||
+                        Math.abs(c.x - n.x) > 0.001 ||
+                        Math.abs(c.y - n.y) > 0.001 ||
                         Math.abs(c.z - n.z) > 0.001) {
                         metasChanged = true;
                         break;
@@ -497,8 +556,31 @@ export class SceneBridge {
             }
         });
 
-        if (adds.length > 0 || updates.length > 0 || removes.length > 0) {
-            RenderWorkerManager.send('SCENE_UPDATE', { adds, updates, removes });
+        // ── Structures ───────────────────────────────────────────────────────
+        const structures = layer.structures ?? {};
+        const prevStructureIds = new Set(Object.keys(this.prevStructures));
+        const nextStructureIds = new Set(Object.keys(structures));
+
+        prevStructureIds.forEach(id => { if (!nextStructureIds.has(id)) removes.push(id); });
+
+        nextStructureIds.forEach(id => {
+            const s = structures[id];
+            if (s !== this.prevStructures[id]) {
+                const wire = structureToWire(id, s, layer.altitude ?? 0);
+                console.log('[SceneBridge] structure', prevStructureIds.has(id) ? 'update' : 'add', id, wire.structure_type, { x: wire.x, y: wire.y, w: wire.width, h: wire.height });
+                if (prevStructureIds.has(id)) updates.push({ id, changes: wire });
+                else adds.push(wire);
+            }
+        });
+
+        if (adds.length > 0 || updates.length > 0 || removes.length > 0 || clearAll) {
+            const sAdds = adds.filter(e => e.type === 'structure').length;
+            if (sAdds > 0) console.log('[SceneBridge] SCENE_UPDATE sending', sAdds, 'structure add(s)');
+            RenderWorkerManager.send('SCENE_UPDATE', {
+                adds, updates, removes,
+                wallTransparency: this.prevWallTransparency,
+                clearAll
+            });
         }
 
         // Save snapshots
@@ -508,6 +590,7 @@ export class SceneBridge {
         this.prevItems = items;
         this.prevAreas = areas;
         this.prevExternalAreas = externalAreas;
+        this.prevStructures = structures;
     }
 
     // ── Full initial syncs ────────────────────────────────────────────────────
@@ -552,7 +635,8 @@ export class SceneBridge {
         this.prevItems = {};
         this.prevAreas = {};
         this.prevExternalAreas = {};
-        this._diffAndSend(useSceneStore.getState().activeLayer);
+        this.prevStructures = {};
+        this._diffAndSend(useSceneStore.getState().activeLayer, true);
     }
 
     private _fullLightingSync(): void {
@@ -573,6 +657,9 @@ export class SceneBridge {
             nightLightOn: ui.nightLightOn,
             assetLightIntensity: ui.assetLightIntensity,
             assetLightTemperature: ui.assetLightTemperature,
+            envUrl: ui.envUrl,
+            envEnabled: ui.envEnabled,
+            envBackground: ui.envBackground,
         });
     }
 
@@ -607,6 +694,8 @@ export class SceneBridge {
                 ui.select('hole', payload.holeId);
             } else if (payload.itemId) {
                 ui.select('item', payload.itemId);
+            } else if (payload.structureId) {
+                ui.select('structure', payload.structureId);
             } else if (payload.areaId) {
                 if (useSceneStore.getState().activeLayer?.externalAreas?.[payload.areaId]) {
                     ui.select('external_area', payload.areaId);
@@ -627,6 +716,16 @@ export class SceneBridge {
             this.receivingCameraSync = false;
         });
 
+        const unsubCompilingStart = RenderWorkerManager.onMessage('COMPILING_START', () => {
+            // Trigger the 3D-specific sync loader
+            useUIStore.getState().set3DSyncing(true);
+        });
+
+        const unsubCompilingEnd = RenderWorkerManager.onMessage('COMPILING_END', () => {
+            // Hide the 3D-specific sync loader
+            useUIStore.getState().set3DSyncing(false);
+        });
+
         // ── Gizmo transform: only commit on final drag-end (isDragging=false) ──
         // During dragging the worker moves the LOD live (0-copy, no store writes).
         // On release we write back to sceneStore so the 2D plan stays in sync.
@@ -634,8 +733,8 @@ export class SceneBridge {
             if (payload.isDragging) return; // skip preview frames
             const { itemId, position, rotationY } = payload;
             // Convert metres → mm for sceneStore (which stores mm)
-            const x   = position[0] * 1000;
-            const y   = position[2] * 1000; // z in 3D = y in 2D plan
+            const x = position[0] * 1000;
+            const y = position[2] * 1000; // z in 3D = y in 2D plan
             const alt = position[1] * 1000;
             useSceneStore.getState().updateItem(itemId, {
                 x,
@@ -649,7 +748,7 @@ export class SceneBridge {
             });
         });
 
-        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform);
+        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubCompilingStart, unsubCompilingEnd);
     }
 
 }

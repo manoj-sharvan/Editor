@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import type { WireWall, WireItem, WireArea, WireEntityUpdate } from './protocol';
+import type { WireWall, WireItem, WireArea, WireStructure, WireEntityUpdate } from './protocol';
 import { AreaManager } from './managers/areas/AreaManager';
 import { ExternalAreaManager } from './managers/areas/ExternalAreaManager';
 import { ItemManager } from './managers/assets/ItemManager';
 import { WallManager } from './managers/walls/WallManager';
 import { HoleManager } from './managers/holes/HoleManager';
 import { HighlightManager } from './managers/common/HighlightManager';
+import { StructureManager } from './managers/structures/StructureManager';
 import { sc } from './managers/common/Utils';
 
 export class RenderSceneManager {
@@ -17,6 +18,7 @@ export class RenderSceneManager {
     private holeManager: HoleManager;
     private wallManager: WallManager;
     private highlightManager: HighlightManager;
+    private structureManager: StructureManager;
 
     private _raycaster = new THREE.Raycaster();
     private _ndcVec = new THREE.Vector2();
@@ -28,6 +30,7 @@ export class RenderSceneManager {
         this.holeManager = new HoleManager(this.scene);
         this.wallManager = new WallManager(this.scene, this.holeManager);
         this.highlightManager = new HighlightManager(this.scene, this.wallManager, this.holeManager, this.areaManager, this.externalAreaManager);
+        this.structureManager = new StructureManager(this.scene);
     }
 
     setSunLight(light: THREE.DirectionalLight): void {
@@ -77,6 +80,14 @@ export class RenderSceneManager {
         else this.areaManager.removeArea(id);
     }
 
+    // ── Structures ────────────────────────────────────────────────────────
+
+    addStructure(data: WireStructure): void { this.structureManager.addStructure(data); }
+    updateStructure(update: WireEntityUpdate): void { this.structureManager.updateStructure(update); }
+    removeStructure(id: string): void { this.structureManager.removeStructure(id); }
+    setStructureHover(id: string | null): void { this.structureManager.setHover(id); }
+    setStructureSelected(id: string | null): void { this.structureManager.setSelected(id); }
+
     // ── Highlights ────────────────────────────────────────────────────────
 
     updateOutlineResolution(width: number, height: number): void { this.highlightManager.updateOutlineResolution(width, height); }
@@ -91,7 +102,7 @@ export class RenderSceneManager {
         canvasLeft: number, canvasTop: number,
         canvasWidth: number, canvasHeight: number,
         camera: THREE.Camera,
-    ): { wallId: string | null; itemId: string | null; point: THREE.Vector3; faceNormal: THREE.Vector3 | null; faceGroup: number | null; holeId: string | null; areaId: string | null; isFloor: boolean | null } {
+    ): { wallId: string | null; itemId: string | null; structureId: string | null; point: THREE.Vector3; faceNormal: THREE.Vector3 | null; faceGroup: number | null; holeId: string | null; areaId: string | null; isFloor: boolean | null } {
         this._ndcVec.set(
             ((clientX - canvasLeft) / canvasWidth) * 2 - 1,
             -((clientY - canvasTop) / canvasHeight) * 2 + 1,
@@ -107,7 +118,7 @@ export class RenderSceneManager {
             while (obj) {
                 if (obj.name.startsWith('hole-')) {
                     const holeId = obj.name.slice('hole-'.length);
-                    return { wallId: null, itemId: null, point: holeHits[0].point, faceNormal: null, faceGroup: null, holeId, areaId: null, isFloor: null };
+                    return { wallId: null, itemId: null, structureId: null, point: holeHits[0].point, faceNormal: null, faceGroup: null, holeId, areaId: null, isFloor: null };
                 }
                 obj = obj.parent;
             }
@@ -119,7 +130,7 @@ export class RenderSceneManager {
                         while (cur) {
                             if (cur === group) {
                                 const holeId = group.name.slice('hole-'.length);
-                                return { wallId: null, itemId: null, point: holeHits[0].point, faceNormal: null, faceGroup: null, holeId, areaId: null, isFloor: null };
+                                return { wallId: null, itemId: null, structureId: null, point: holeHits[0].point, faceNormal: null, faceGroup: null, holeId, areaId: null, isFloor: null };
                             }
                             cur = cur.parent;
                         }
@@ -137,7 +148,22 @@ export class RenderSceneManager {
             while (obj) {
                 if (obj.name.startsWith('item-')) {
                     const itemId = obj.name.slice('item-'.length);
-                    return { wallId: null, itemId, point: itemHits[0].point, faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+                    return { wallId: null, itemId, structureId: null, point: itemHits[0].point, faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+                }
+                obj = obj.parent;
+            }
+        }
+
+        // ── Structures ───────────────────────────────────────────────
+        const structureObjects: THREE.Object3D[] = [];
+        this.structureManager.getStructures().forEach(group => structureObjects.push(group));
+        const structureHits = this._raycaster.intersectObjects(structureObjects, true);
+        if (structureHits.length > 0) {
+            let obj: THREE.Object3D | null = structureHits[0].object;
+            while (obj) {
+                // userData is set on the root group in StructureManager
+                if (obj.userData && obj.userData.type === 'structure' && obj.userData.id) {
+                    return { wallId: null, itemId: null, structureId: obj.userData.id, point: structureHits[0].point, faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
                 }
                 obj = obj.parent;
             }
@@ -149,10 +175,11 @@ export class RenderSceneManager {
         const extAreaMeshes = this.externalAreaManager.getMeshes();
 
         const combinedMeshes = [...wallMeshes, ...areaMeshes, ...extAreaMeshes];
-        if (combinedMeshes.length === 0) return { wallId: null, itemId: null, point: new THREE.Vector3(), faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+        if (combinedMeshes.length === 0) return { wallId: null, itemId: null, structureId: null, point: new THREE.Vector3(), faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
 
         const hits = this._raycaster.intersectObjects(combinedMeshes, false);
-        if (hits.length === 0) return { wallId: null, itemId: null, point: new THREE.Vector3(), faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+        if (hits.length === 0) return { wallId: null, itemId: null, structureId: null, point: new THREE.Vector3(), faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+
 
         const hit = hits[0];
 
@@ -164,6 +191,7 @@ export class RenderSceneManager {
             return {
                 wallId: null,
                 itemId: null,
+                structureId: null,
                 point: hit.point,
                 faceNormal,
                 faceGroup: null,
@@ -179,6 +207,7 @@ export class RenderSceneManager {
             return {
                 wallId: null,
                 itemId: null,
+                structureId: null,
                 point: hit.point,
                 faceNormal,
                 faceGroup: null,
@@ -214,7 +243,7 @@ export class RenderSceneManager {
             if (normDist < bestDist) { bestDist = normDist; bestWallId = wallId; }
         });
 
-        return { wallId: bestWallId, itemId: null, point: hit.point, faceNormal, faceGroup, holeId: null, areaId: null, isFloor: null };
+        return { wallId: bestWallId, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup, holeId: null, areaId: null, isFloor: null };
     }
 
     // ── Dispose ──────────────────────────────────────────────────────────
@@ -225,5 +254,10 @@ export class RenderSceneManager {
         this.holeManager.dispose();
         this.itemManager.dispose();
         this.areaManager.dispose();
+        this.structureManager.dispose();
+    }
+
+    clearAllEntities(): void {
+        this.dispose();
     }
 }

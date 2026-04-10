@@ -23,9 +23,11 @@ import React, { useRef, useEffect } from 'react';
 import { RenderWorkerManager } from '../core/RenderWorkerManager';
 import { SceneBridge }          from './SceneBridge';
 import { GizmoHUD }             from '../components/gizmoControls/GizmoHUD';
+import { ViewportGizmoHUD }     from '../components/gizmoControls/ViewportGizmoHUD';
 import { setGizmoHUDState }     from '../components/gizmoControls/gizmoState';
 import { WallFaceTooltip }      from './WallFaceTooltip';
 import { useUIStore }           from '../../../store/uiStore';
+import { InnerSectionLoader }   from '../../../ui/components/InnerSectionLoader';
 import { SelectionContextMenu } from '../../../features/ui/EntityToolbar';
 
 export const OffscreenScene3D: React.FC = () => {
@@ -38,6 +40,7 @@ export const OffscreenScene3D: React.FC = () => {
     const interactionMode = useUIStore(s => s.interactionMode3D);
     const selectedType    = useUIStore(s => s.selectedType);
     const selectedId      = useUIStore(s => s.selectedId);
+    const is3DSyncing     = useUIStore(s => s.is3DSyncing);
 
     // Persisted gizmo mode (translate / rotate) across re-renders
     const gizmoModeRef    = useRef<'translate' | 'rotate'>('translate');
@@ -383,8 +386,42 @@ export const OffscreenScene3D: React.FC = () => {
     // ── Render ────────────────────────────────────────────────────────────────
     return (
         <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
+            {/* Dedicated 3D-Sync Overlay (Shaders/Compilation/Initial Boot) */}
+            {(is3DSyncing || !workerReady) && (
+                <div style={{ 
+                    position: 'absolute', 
+                    top: 0, 
+                    left: 0, 
+                    width: '100%', 
+                    height: '100%', 
+                    zIndex: 200, 
+                    display: 'flex', 
+                    flexDirection: 'column',
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    background: 'rgba(15, 23, 42, 0.65)', 
+                    backdropFilter: 'blur(8px)',
+                }}>
+                    <InnerSectionLoader />
+                    <div style={{ 
+                        color: '#fff', 
+                        marginTop: '-20px', 
+                        fontFamily: 'Inter, sans-serif', 
+                        fontSize: '0.85rem', 
+                        fontWeight: 600,
+                        letterSpacing: '0.02em',
+                        opacity: 0.9 
+                    }}>
+                        {!workerReady ? 'Loading 3D Engine...' : 'Synchronizing Scene...'}
+                    </div>
+                </div>
+            )}
+
             {/* DOM overlay — position/rotation gizmo */}
             <GizmoHUD />
+
+            {/* DOM overlay — 3D Viewport Controls */}
+            {viewMode === '3d' && interactionMode === 'EDIT' && <ViewportGizmoHUD />}
 
             {/* The only GPU canvas — owned by the render worker */}
             <canvas

@@ -63,6 +63,17 @@ export const DrawingDimensionInput: React.FC<DrawingDimensionInputProps> = ({
         e.stopPropagation();
         if (e.key === 'Enter') handleConfirm();
         else if (e.key === 'Escape') onCancel();
+        else if (/^\d$/.test(e.key) && !hasUserTyped) {
+            // First digit typed — clear the live dimension and start fresh
+            e.preventDefault();
+            setHasUserTyped(true);
+            setValue(e.key);
+            // Place cursor at end
+            setTimeout(() => {
+                const len = inputRef.current?.value.length ?? 0;
+                inputRef.current?.setSelectionRange(len, len);
+            }, 0);
+        }
     };
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {

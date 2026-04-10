@@ -1,4 +1,4 @@
-import React, { useRef, useCallback, useEffect, useState, useMemo } from 'react';
+import React, { useRef, useCallback, useEffect, useLayoutEffect, useState, useMemo } from 'react';
 import type { Line, LineMaterial } from '../../../core/models/Line';
 import type { Area, CustomShape } from '../../../core/models/Area';
 import type { Vertex } from '../../../core/models/Vertex';
@@ -109,6 +109,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     const stateRef = useRef({ zoom: 1, panX: 0, panY: 0 });
     const [zoomDisplay, setZoomDisplay] = useState(100);
     const isPanning = useRef(false);
+    const [isPanningState, setIsPanningState] = useState(false);
     const panStart = useRef({ x: 0, y: 0, px: 0, py: 0 });
     const rafId = useRef(0);
 
@@ -435,7 +436,9 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         }
     }, [isFloor, floorPolygon, element, faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, unit, currentMaterial, side, resolvedTextureUrl, textureLoaded, isDrawingMode, drawPoints, currentMousePos, customShapes, selectedShapeId, innerFloorPolygon, splitLines, selectedSplitLineId, hoveredEdge]);
 
-    drawRef.current = draw;
+    useLayoutEffect(() => {
+        drawRef.current = draw;
+    });
 
     const scheduleDraw = useCallback(() => {
         cancelAnimationFrame(rafId.current);
@@ -548,10 +551,12 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         }
 
         isPanning.current = true;
+        setIsPanningState(true);
         panStart.current = { x: e.clientX, y: e.clientY, px: stateRef.current.panX, py: stateRef.current.panY };
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
     }, [isDrawingMode, isFloor, onCanvasClick, splitLines, onSplitLineDragStart, customShapes, onShapeDragStart, selectedShapeId, onEdgeDragStart]);
 
+    // Keep isPanningState in sync with the isPanning ref for cursor rendering
     const handlePointerMove = useCallback((e: React.PointerEvent) => {
         // In drawing mode, report world position for snap preview
         if (isDrawingMode && isFloor && onCanvasMouseMove && canvasRef.current) {
@@ -685,6 +690,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             return;
         }
         isPanning.current = false;
+        setIsPanningState(false);
     }, [onSplitLineDragEnd, onShapeDragEnd, onEdgeDragEnd]);
 
     const handleContextMenu = useCallback((e: React.MouseEvent) => {
@@ -752,7 +758,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             )}
             <canvas
                 ref={canvasRef}
-                style={{ width: '100%', height: '100%', cursor: isDrawingMode ? 'crosshair' : isPanning.current ? 'grabbing' : 'grab' }}
+                style={{ width: '100%', height: '100%', cursor: isDrawingMode ? 'crosshair' : isPanningState ? 'grabbing' : 'grab' }}
                 onWheel={handleWheel}
                 onClick={handleCanvasClick}
                 onPointerDown={handlePointerDown}

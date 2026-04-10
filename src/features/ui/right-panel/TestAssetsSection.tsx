@@ -65,6 +65,31 @@ const TEST_ASSETS = [
         url: '/src/TestRoom/TestRoom/EUWindow_LP.glb',
         size: { width: 1500, height: 1200, depth: 200, altitude: 900 }
     },
+     {
+        id: 'blueottoman',
+        name: 'blue Ottoman',
+        url: '/src/TestRoom/metaasset/meta_ottoman_blue.glb',
+        size: { width: 1500, height: 1200, depth: 200, altitude: 0 }
+    },
+{
+        id: 'redottoman',
+        name: 'Red Ottoman',
+        url: '/src/TestRoom/metaasset/meta_ottoman_red.glb',
+        size: { width: 1500, height: 1200, depth: 200, altitude: 0 }
+    },
+{
+        id: 'white1sofa',
+        name: 'Sofa White',
+        url: '/src/TestRoom/metaasset/meta_whitesofa.glb',
+        size: { width: 1500, height: 3500, depth: 1500, altitude: 0 }
+    },
+    
+// meta_ottoman_red
+// meta_whitesofa
+// meta_sofa3seat_red
+// meta_bed
+// meta_2seatsofa_white
+// meta_cupboard
 ] as const;
 
 interface TestAssetsSectionProps {

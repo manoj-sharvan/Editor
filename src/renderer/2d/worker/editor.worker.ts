@@ -2881,6 +2881,32 @@ class EditorWorker {
     // Confirm drawing length — place endpoint at exact distance
     // ─────────────────────────────────────────────────────────────────────
     public handleConfirmDrawingLength(lengthMm: number) {
+        // ── External area tool: add a point at the exact typed distance ──
+        if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) {
+            const lastPt = this.externalAreaPoints[this.externalAreaPoints.length - 1];
+            const dx = this.mouse.x - lastPt.x;
+            const dy = this.mouse.y - lastPt.y;
+            const currentLen = Math.hypot(dx, dy);
+            if (currentLen < 0.01) return;
+
+            const ux = dx / currentLen;
+            const uy = dy / currentLen;
+            const endX = lastPt.x + ux * lengthMm;
+            const endY = lastPt.y + uy * lengthMm;
+
+            // Update mouse position to exact endpoint
+            this.mouse.x = endX;
+            this.mouse.y = endY;
+
+            this.externalAreaPoints.push({ x: endX, y: endY });
+
+            // Clear drawing dimension since the segment is committed
+            self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
+            this.renderOverlay();
+            return;
+        }
+
+        // ── Wall tool: place endpoint at exact distance ──
         if (this.drawStartX === undefined || this.drawStartY === undefined) return;
 
         const dx = this.mouse.x - this.drawStartX;
@@ -3663,11 +3689,13 @@ class EditorWorker {
                     };
                 } else if (hit.type === 'item') {
                     const item = this.activeLayer.items[hit.id];
-                    this.dragState = {
-                        type: 'item', id: hit.id,
-                        startX: e.clientX, startY: e.clientY,
-                        origPos: { x: item.x, y: item.y }
-                    };
+                    if (item && !item.isLock) {
+                        this.dragState = {
+                            type: 'item', id: hit.id,
+                            startX: e.clientX, startY: e.clientY,
+                            origPos: { x: item.x, y: item.y }
+                        };
+                    }
                 } else if (hit.type === 'structure') {
                     const struct = this.activeLayer.structures[hit.id];
                     if (struct && !struct.isLock) {
@@ -3695,7 +3723,7 @@ class EditorWorker {
                     }
                 } else if (hit.type === 'external_area') {
                     const ea = this.activeLayer.externalAreas[hit.id];
-                    if (ea) {
+                    if (ea && !ea.isLock) {
                         this.dragState = {
                             type: 'external_area', id: hit.id,
                             startX: e.clientX, startY: e.clientY,
@@ -3799,6 +3827,7 @@ class EditorWorker {
             const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
             let pos = { x: this.dragState.origPos.x + dx, y: this.dragState.origPos.y + dy };
+            let mergeVertId: string | undefined;
 
             // Snap-to-origin check
             const ORIGIN_SNAP = 15 / this.ui.zoom;
@@ -3809,9 +3838,15 @@ class EditorWorker {
             } else {
                 const snapMagnetic = true;
                 const snp = snapPoint(pos, this.activeLayer, 100,
-                    this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, undefined, snapMagnetic);
+                    this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom,
+                    [this.dragState.id], undefined, snapMagnetic);
                 pos.x = snp.x;
                 pos.y = snp.y;
+                // If snapped to an existing vertex, pass its ID for topology merge
+                if (snp.snappedVertexId && snp.snappedVertexId !== this.dragState.id
+                    && this.activeLayer.vertices[snp.snappedVertexId]) {
+                    mergeVertId = snp.snappedVertexId;
+                }
             }
 
             // Only commit to history if position actually changed
@@ -3819,7 +3854,7 @@ class EditorWorker {
             if (!noChange) {
                 self.postMessage({
                     type: 'COMMIT_VERTEX_MOVE',
-                    payload: { id: this.dragState.id, x: pos.x, y: pos.y, done: true }
+                    payload: { id: this.dragState.id, x: pos.x, y: pos.y, done: true, snappedVertexId: mergeVertId }
                 });
             }
         } else if (this.dragState?.type === 'item') {
