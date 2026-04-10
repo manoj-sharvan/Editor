@@ -8,9 +8,6 @@ import {
     Button,
     Slider,
     Divider,
-    Accordion,
-    AccordionSummary,
-    AccordionDetails,
     IconButton,
     Tabs,
     Tab,
@@ -274,7 +271,13 @@ export const ItemMaterialEditor: React.FC<ItemMaterialEditorProps> = React.memo(
             .then((blobUrl) => {
                 if (!cancelled) {
                     console.log('[ItemMaterialEditor] GLB blob resolved:', blobUrl);
-                    setResolvedGlbUrl(blobUrl);
+                    // flushSync forces React to process this state update immediately.
+                    // Without it, React 18's concurrent batching can defer the re-render
+                    // indefinitely — the Canvas never receives SceneModel as a child
+                    // until an external event (e.g. dev-tools resize) flushes the queue.
+                    flushSync(() => {
+                        setResolvedGlbUrl(blobUrl);
+                    });
                 }
             })
             .catch((err) => {
@@ -379,6 +382,8 @@ export const ItemMaterialEditor: React.FC<ItemMaterialEditorProps> = React.memo(
 
     // Drag logic for materials list
     const handleMaterialsListMouseDown = useCallback((e: React.MouseEvent) => {
+        e.stopPropagation(); // Prevent bubbling to parent (would interfere with toggle)
+        e.preventDefault();  // Prevent MUI focus/click handling
         if (materialsListRef.current) {
             const rect = materialsListRef.current.getBoundingClientRect();
             setMaterialsListDragOffset({ x: e.clientX - rect.left, y: e.clientY - rect.top });
@@ -394,7 +399,13 @@ export const ItemMaterialEditor: React.FC<ItemMaterialEditorProps> = React.memo(
         const up = () => setIsMaterialsListDragging(false);
         document.addEventListener('mousemove', move);
         document.addEventListener('mouseup', up);
-        return () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); };
+        // Also reset on pointer cancel / blur to prevent stuck drag state
+        window.addEventListener('blur', up);
+        return () => {
+            document.removeEventListener('mousemove', move);
+            document.removeEventListener('mouseup', up);
+            window.removeEventListener('blur', up);
+        };
     }, [isMaterialsListDragging, materialsListDragOffset]);
 
     // ── Texture category selection ──
@@ -618,37 +629,43 @@ export const ItemMaterialEditor: React.FC<ItemMaterialEditorProps> = React.memo(
                         maxWidth: 450,
                     }}
                 >
-                    <Accordion
-                        expanded={accordionExpanded}
-                        onChange={(_, expanded) => setAccordionExpanded(expanded)}
+                    <Box
                         sx={{
-                            borderRadius: '16px !important',
+                            borderRadius: '16px',
                             boxShadow: isDark ? '0 8px 32px rgba(0,0,0,0.5)' : '0 8px 24px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)',
                             bgcolor: isDark ? '#0e1621' : 'rgba(255, 255, 255, 0.7)',
                             backdropFilter: 'blur(16px)',
                             WebkitBackdropFilter: 'blur(16px)',
                             border: isDark ? '1px solid rgba(0, 229, 255, 0.1)' : '1px solid rgba(0,0,0,0.08)',
-                            overflow: 'visible',
                             position: 'relative',
-                            '&::before': { display: 'none' },
+                            overflow: 'hidden',
                         }}
                     >
-                        {/* Drag handle — absolute top-left */}
+                        {/* Header: drag handle + title + collapse toggle */}
                         <Box
-                            component="span"
-                            onMouseDown={handleMaterialsListMouseDown}
                             sx={{
-                                position: 'absolute', top: 12, left: 12, zIndex: 10002,
-                                cursor: 'grab', '&:active': { cursor: 'grabbing' },
+                                display: 'flex', alignItems: 'center',
+                                minHeight: 48, pl: 1, pr: 1, py: 0,
+                                cursor: 'default', userSelect: 'none',
                             }}
                         >
-                            <DragIndicatorIcon sx={{ fontSize: 20, color: isDark ? '#4a607a' : '#64748B', '&:hover': { color: '#29B0A1' } }} />
-                        </Box>
-                        <AccordionSummary
-                            expandIcon={<ExpandMoreIcon sx={{ color: isDark ? '#8da0b2' : '#64748B' }} />}
-                            sx={{ minHeight: 48, pl: 5, pr: 2, py: 0, '& .MuiAccordionSummary-content': { m: 0 } }}
-                        >
-                            <Box>
+                            {/* Drag handle */}
+                            <Box
+                                component="span"
+                                onMouseDown={handleMaterialsListMouseDown}
+                                sx={{
+                                    cursor: 'grab', '&:active': { cursor: 'grabbing' },
+                                    display: 'flex', alignItems: 'center', px: 0.5,
+                                }}
+                            >
+                                <DragIndicatorIcon sx={{ fontSize: 20, color: isDark ? '#4a607a' : '#64748B', '&:hover': { color: '#29B0A1' } }} />
+                            </Box>
+
+                            {/* Title — click toggles expand/collapse */}
+                            <Box
+                                onClick={() => setAccordionExpanded(prev => !prev)}
+                                sx={{ flex: 1, cursor: 'pointer', pl: 1 }}
+                            >
                                 <Typography sx={{ fontSize: '1rem', fontWeight: 800, color: isDark ? '#dde6f0' : '#1E293B', fontFamily: "'Nunito', sans-serif" }}>
                                     Materials
                                 </Typography>
@@ -656,27 +673,44 @@ export const ItemMaterialEditor: React.FC<ItemMaterialEditorProps> = React.memo(
                                     {materialOptions.length} layers found
                                 </Typography>
                             </Box>
-                        </AccordionSummary>
-                        <AccordionDetails sx={{
-                            px: 2, pb: 2, pt: 0,
-                            maxHeight: 300, overflowY: 'auto',
-                            '&::-webkit-scrollbar': { width: 4 },
-                            '&::-webkit-scrollbar-thumb': { bgcolor: 'rgba(0,0,0,0.1)', borderRadius: 10 },
-                        }}>
-                            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
-                                {materialOptions.map((opt) => (
-                                    <MaterialOptionImage
-                                        key={opt.label}
-                                        imageUrl={opt.image}
-                                        color={opt.color}
-                                        label={opt.label}
-                                        isSelected={selectedMaterial === opt.label}
-                                        onClick={() => handleMaterialSelect(opt.label)}
-                                    />
-                                ))}
+
+                            {/* Chevron toggle */}
+                            <IconButton
+                                size="small"
+                                onClick={() => setAccordionExpanded(prev => !prev)}
+                                sx={{ mr: 0.5 }}
+                            >
+                                <ExpandMoreIcon sx={{
+                                    color: isDark ? '#8da0b2' : '#64748B',
+                                    transform: accordionExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                                    transition: 'transform 0.25s ease',
+                                }} />
+                            </IconButton>
+                        </Box>
+
+                        {/* Collapsible content */}
+                        {accordionExpanded && (
+                            <Box sx={{
+                                px: 2, pb: 2, pt: 0,
+                                maxHeight: 300, overflowY: 'auto',
+                                '&::-webkit-scrollbar': { width: 4 },
+                                '&::-webkit-scrollbar-thumb': { bgcolor: 'rgba(0,0,0,0.1)', borderRadius: 10 },
+                            }}>
+                                <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+                                    {materialOptions.map((opt) => (
+                                        <MaterialOptionImage
+                                            key={opt.label}
+                                            imageUrl={opt.image}
+                                            color={opt.color}
+                                            label={opt.label}
+                                            isSelected={selectedMaterial === opt.label}
+                                            onClick={() => handleMaterialSelect(opt.label)}
+                                        />
+                                    ))}
+                                </Box>
                             </Box>
-                        </AccordionDetails>
-                    </Accordion>
+                        )}
+                    </Box>
                 </Box>
 
                 {/* ── Left Sidebar: Appearance ── */}

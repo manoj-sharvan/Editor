@@ -692,21 +692,66 @@ export const Editor2D: React.FC = () => {
 
                 case 'LOAD_IMAGE_URL': {
                     const { id, url } = data.payload;
-                    const img = new Image();
-                    img.crossOrigin = 'anonymous';
-                    img.onload = () => {
-                        createImageBitmap(img).then(bmp => {
+                    // Fetch → fix MIME → createImageBitmap pipeline.
+                    // Azure Blob Storage often serves assets as application/octet-stream
+                    // when Content-Type wasn't set during upload, causing both
+                    // createImageBitmap and Image to fail decoding.
+                    fetch(url)
+                        .then(res => {
+                            if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+                            return res.blob();
+                        })
+                        .then(blob => {
+                            // Fix MIME type: Azure may serve files as application/octet-stream
+                            let typedBlob = blob;
+                            if (!blob.type || blob.type === 'application/octet-stream' || blob.type === 'application/xml') {
+                                const lower = url.split('?')[0].toLowerCase();
+                                let mime = '';
+                                if (lower.endsWith('.svg')) mime = 'image/svg+xml';
+                                else if (lower.endsWith('.png')) mime = 'image/png';
+                                else if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) mime = 'image/jpeg';
+                                else if (lower.endsWith('.webp')) mime = 'image/webp';
+                                else if (lower.endsWith('.gif')) mime = 'image/gif';
+                                if (mime) typedBlob = new Blob([blob], { type: mime });
+                            }
+
+                            // For SVGs, always use Image + canvas path (createImageBitmap
+                            // regularly fails on SVGs without intrinsic width/height)
+                            const isSvg = url.split('?')[0].toLowerCase().endsWith('.svg');
+                            if (isSvg) {
+                                const svgBlobUrl = URL.createObjectURL(typedBlob);
+                                return new Promise<ImageBitmap>((resolve, reject) => {
+                                    const img = new Image();
+                                    img.onload = () => {
+                                        URL.revokeObjectURL(svgBlobUrl);
+                                        const w = img.naturalWidth || 1024;
+                                        const h = img.naturalHeight || 1024;
+                                        const cvs = document.createElement('canvas');
+                                        cvs.width = w;
+                                        cvs.height = h;
+                                        const ctx = cvs.getContext('2d');
+                                        if (!ctx) { reject(new Error('no 2d context')); return; }
+                                        ctx.drawImage(img, 0, 0, w, h);
+                                        createImageBitmap(cvs).then(resolve, reject);
+                                    };
+                                    img.onerror = () => {
+                                        URL.revokeObjectURL(svgBlobUrl);
+                                        reject(new Error('SVG Image element failed'));
+                                    };
+                                    img.src = svgBlobUrl;
+                                });
+                            }
+
+                            // Raster images: direct createImageBitmap (fast path)
+                            return createImageBitmap(typedBlob);
+                        })
+                        .then(bmp => {
                             worker.postMessage({ type: 'IMAGE_LOADED', payload: { id, bitmap: bmp } }, [bmp]);
-                        }).catch((e) => {
-                            console.error('[Main] createImageBitmap failed', e);
+                        })
+                        .catch((e) => {
+                            console.error('[Main] Image load failed:', url, 'blob-type:', e.message || e);
                             worker.postMessage({ type: 'IMAGE_ERROR', payload: { id } });
                         });
-                    };
-                    img.onerror = () => {
-                        console.error('[Main] main thread Image() failed to load', url);
-                        worker.postMessage({ type: 'IMAGE_ERROR', payload: { id } });
-                    };
-                    img.src = url;
                     break;
                 }
             }

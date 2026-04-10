@@ -5447,7 +5447,8 @@ class EditorWorker {
                     container.addChild(spr);
 
                     this.scheduleRender(true);
-                }).catch(() => {
+                }).catch((err) => {
+                    console.error('[Worker] Presentation image load failed for', item.name, url, err?.message || err);
                     // Load failed; just leave the fallback we already drew above
                 });
 
