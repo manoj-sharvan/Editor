@@ -2,7 +2,9 @@ import React, { useCallback, useState, useMemo, useEffect } from 'react';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import type { LineMaterial } from '../../../core/models/Line';
+import type { Line } from '../../../core/models/Line';
 import type { AreaMaterialConfig } from '../../../core/models/Area';
+import type { Area } from '../../../core/models/Area';
 import type { TextureLibraryItem, WallSide, EditorMode, TextureTab } from '../shared/editorTypes';
 import { calculateInnerPolygon } from '../../../core/geometry/polygonUtils';
 import type { Point2D } from '../../../core/geometry/polygonUtils';
@@ -331,7 +333,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     }, [isSurface, activeSide, currentMaterial, floorDrawing]);
 
     const handleColorChange = useCallback((color: string) => {
-        const hexColor = color.replace('#', '');
+        const hexColor = color.startsWith('#') ? color : `#${color}`;
         const clearTextureUrls = activeTab === 'color';
         const materialUpdate = {
             ...currentMaterial,
@@ -433,11 +435,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                         material: draftSurfaceMaterial,
                         customShapes: draftSurfaceShapes,
                     },
-                } as any);
+                } as Partial<Area>);
             }
         } else if (draftWallMaterials) {
-            updateWall(elementId, { inner_properties: { material: draftWallMaterials.inner } } as any);
-            updateWall(elementId, { outer_properties: { material: draftWallMaterials.outer } } as any);
+            updateWall(elementId, { inner_properties: { material: draftWallMaterials.inner } } as Partial<Line>);
+            updateWall(elementId, { outer_properties: { material: draftWallMaterials.outer } } as Partial<Line>);
         }
         onClose();
     }, [isSurface, draftSurfaceMaterial, draftSurfaceShapes, draftWallMaterials, updateArea, updateWall, elementId, surfaceKey, onClose]);

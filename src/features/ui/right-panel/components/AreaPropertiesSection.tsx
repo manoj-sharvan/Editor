@@ -4,7 +4,7 @@ import type { ThemeTokens } from '../theme';
 import { formatDimension } from '../../../../core/utils/units';
 
 const toColorInputValue = (color?: string) => `#${(color || 'ffffff').replace('#', '')}`;
-const toStoredColorValue = (color: string) => color.replace('#', '');
+const toStoredColorValue = (color: string) => color.startsWith('#') ? color : `#${color}`;
 
 interface AreaPropertiesSectionProps {
     selectedId: string;

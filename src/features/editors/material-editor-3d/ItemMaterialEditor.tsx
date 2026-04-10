@@ -454,7 +454,7 @@ export const ItemMaterialEditor: React.FC<ItemMaterialEditorProps> = React.memo(
         flushSync(() => {
             setOverrides((prev) => {
                 const prevOverride = prev[selectedMaterial] || {};
-                const colorOverride: any = { ...prevOverride, color: color.replace('#', '') };
+                const colorOverride: any = { ...prevOverride, color: color.startsWith('#') ? color : `#${color}` };
 
                 if (prevOverride.mapUrl) {
                     colorOverride.isColorEdited = false;
@@ -480,7 +480,7 @@ export const ItemMaterialEditor: React.FC<ItemMaterialEditorProps> = React.memo(
                 const prevOverride = prev[selectedMaterial] || {};
                 const colorOverride: any = {
                     ...prevOverride,
-                    color: color.replace('#', ''),
+                    color: color.startsWith('#') ? color : `#${color}`,
                     isColorEdited: true,
                     mapUrl: '',
                     normalUrl: '',

@@ -7,14 +7,14 @@ export const DEFAULT_ROUGHNESS = 0.8;
 /** Default material metalness */
 export const DEFAULT_METALNESS = 0;
 
-/** Default wall color (hex without #) */
-export const DEFAULT_WALL_COLOR = 'b0bec5';
+/** Default wall color (hex with #) */
+export const DEFAULT_WALL_COLOR = '#b0bec5';
 
 /** Default wall color with # prefix */
 export const DEFAULT_WALL_COLOR_HASH = '#b0bec5';
 
-/** Color applied when a texture is selected (hex without #) */
-export const TEXTURE_APPLIED_COLOR = 'ffffff';
+/** Color applied when a texture is selected (hex with #) */
+export const TEXTURE_APPLIED_COLOR = '#ffffff';
 
 /** Fallback color for 3D materials */
 export const DEFAULT_MATERIAL_COLOR = '#ffffff';

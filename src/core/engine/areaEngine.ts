@@ -263,7 +263,7 @@ export const areaEngine = {
     moveExternalArea: (layer: Layer, id: string, dx: number, dy: number) => {
         if (!layer.externalAreas) return;
         const area = layer.externalAreas[id];
-        if (!area) return;
+        if (!area || area.isLock) return;
 
         area.vertices.forEach(vid => {
             const v = layer.vertices[vid];
