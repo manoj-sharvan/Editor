@@ -71,7 +71,7 @@ api.interceptors.response.use(
                 const { refreshToken } = useAuthStore.getState();
                 if (!refreshToken) throw new Error('No refresh token available');
 
-                const response = await axios.post(`${api.defaults.baseURL}/auth/refresh-token`, { refreshToken });
+                const response = await axios.post(`${api.defaults.baseURL}/Login/RefreshToken`, { refreshToken });
                 const newAccessToken = response.data.accessToken;
                 const newRefreshToken = response.data.refreshToken || refreshToken;
 
@@ -96,7 +96,7 @@ api.interceptors.response.use(
             switch (error.response.status) {
                 case 401:
                     console.warn('Unauthorized access');
-                    // useAuthStore.getState().logout();
+                    useAuthStore.getState().logout();
                     break;
                 case 403:
                     console.warn('Forbidden access');

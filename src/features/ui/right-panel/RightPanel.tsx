@@ -13,20 +13,20 @@ import { CameraPropertiesSection } from './CameraPropertiesSection';
 import { TestAssetsSection } from './TestAssetsSection';
 
 export const RightPanel: React.FC = () => {
-    const appTheme       = useUIStore(s => s.theme);
+    const appTheme = useUIStore(s => s.theme);
     const rightPanelOpen = useUIStore(s => s.rightPanelOpen);
     const toggleRightPanel = useUIStore(s => s.toggleRightPanel);
-    const previewExpanded  = useUIStore(s => s.previewExpanded);
-    const previewHeight    = useUIStore(s => s.previewHeight);
+    const previewExpanded = useUIStore(s => s.previewExpanded);
+    const previewHeight = useUIStore(s => s.previewHeight);
 
     // ── Reactive mode reads (hooks, not .getState()) ──────────────────────────
-    const viewMode          = useUIStore(s => s.viewMode);
+    const viewMode = useUIStore(s => s.viewMode);
     const interactionMode3D = useUIStore(s => s.interactionMode3D);
 
     const wallCount = useSceneStore(s => Object.keys(s.activeLayer.lines).length);
     const roomCount = useSceneStore(s => Object.keys(s.activeLayer.areas).length);
 
-    const t      = appTheme === 'dark' ? dk : lt;
+    const t = appTheme === 'dark' ? dk : lt;
     const styles = React.useMemo(() => getSharedStyles(t), [t]);
     const { rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle } = styles;
 
@@ -38,16 +38,16 @@ export const RightPanel: React.FC = () => {
     // 3D EDIT     → all sections visible + camera section
     // 3D WALK     → camera section only
     // 3D RENDER   → camera section only
-    const is2D      = viewMode === '2d';
-    const is3DEdit  = viewMode === '3d' && interactionMode3D === 'EDIT';
+    const is2D = viewMode === '2d';
+    const is3DEdit = viewMode === '3d' && interactionMode3D === 'EDIT';
     const is3DCamera = viewMode === '3d' && (interactionMode3D === 'WALK' || interactionMode3D === 'RENDER');
 
     // Show the full edit panel in 2D or 3D-EDIT
-    const showEditSections   = is2D || is3DEdit;
+    const showEditSections = is2D || is3DEdit;
     // Show camera panel in 3D (all 3D modes)
-    const showCameraSection  = viewMode === '3d';
+    const showCameraSection = viewMode === '3d';
     // Show 2D-only view settings
-    const showViewSettings   = is2D;
+    const showViewSettings = is2D;
 
     return (
         <>

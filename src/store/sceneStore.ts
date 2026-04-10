@@ -115,7 +115,7 @@ const createInitialFloor = (): Layer => ({
 
 const USE_STRESS_TEST = false;
 const initialFloor = USE_STRESS_TEST ? generateStressTestFloor(5000) : createInitialFloor();
-
+const EDITORVERSION = import.meta.env.VITE_EDITOR_VERSION || '2.0.0';
 const initialProject: Project = {
     id: uuid(),
     name: 'New Project',
@@ -123,7 +123,7 @@ const initialProject: Project = {
     selectedLayer: initialFloor.id,
     layers: { [initialFloor.id]: initialFloor },
     directionangle: 0,
-    version: '1.0.0',
+    version: EDITORVERSION,
 };
 
 export const useSceneStore = create<SceneStore>((set, get) => ({

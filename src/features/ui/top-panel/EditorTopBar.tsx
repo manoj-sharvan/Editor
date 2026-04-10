@@ -150,65 +150,65 @@ export const EditorTopBar: React.FC = () => {
                     {viewMode === '2d' && (
                         <>
                             {((import.meta as any).env?.DEV) && (
-                                <Button
-                                    variant="outlined"
-                                    size="small"
-                                    color="secondary"
-                                    onClick={async () => {
-                                        try {
-                                            const res = await modelService.fetchModels()
-                                            const items = Array.isArray(res) ? res : [];
-                                            if (!items.length) return alert('No items found');
+                                    <Button
+                                        variant="outlined"
+                                        size="small"
+                                        color="secondary"
+                                        onClick={async () => {
+                                            try {
+                                                const res = await modelService.fetchModels()
+                                                const items = Array.isArray(res) ? res : [];
+                                                if (!items.length) return alert('No items found');
 
-                                            useSceneStore.getState().mutate(state => {
-                                                let col = 0, row = 0;
-                                                for (let i = 0; i < items.length; i++) {
-                                                    const model = items[i % items.length];
-                                                    const asset = model.asset3D;
-                                                    if (!asset) continue;
+                                                useSceneStore.getState().mutate(state => {
+                                                    let col = 0, row = 0;
+                                                    for (let i = 0; i < items.length; i++) {
+                                                        const model = items[i % items.length];
+                                                        const asset = model.asset3D;
+                                                        if (!asset) continue;
 
-                                                    const id = uuid();
-                                                    state.items[id] = {
-                                                        id,
-                                                        type: 'item',
-                                                        selected: false,
-                                                        x: col * 1200 - 15000,
-                                                        y: row * 1200 - 15000,
-                                                        rotation: 0,
-                                                        visible: true,
-                                                        flipX: false,
-                                                        flipZ: false,
-                                                        prototype: '',
-                                                        assetId: asset.asset3D_Id?.toString() || 'test',
-                                                        name: asset.label || model.vendorProductName || 'Stress Test Item',
-                                                        properties: {
-                                                            width: { length: asset.width || 1000 },
-                                                            depth: { length: asset.thickness || 1000 },
-                                                            height: { length: asset.height || 1000 },
-                                                            altitude: { length: asset.altitude || 0 }
-                                                        },
-                                                        asset_urls: {
-                                                            SVG_URL: asset.svg_Url,
-                                                            GLB_File_URL: asset.glb_Url,
-                                                            thumbnail_url: asset.thumbnail_Url
-                                                        }
-                                                    };
-                                                    col++;
-                                                    if (col > 40) { col = 0; row++; }
-                                                }
-                                            });
-                                        } catch (e) {
-                                            alert('Failed to load stress test. Check CORS/Network.');
-                                            console.error(e);
-                                        }
-                                    }}
-                                >
-                                    Stress Test API
-                                </Button>
+                                                        const id = uuid();
+                                                        state.items[id] = {
+                                                            id,
+                                                            type: 'item',
+                                                            selected: false,
+                                                            x: col * 1200 - 15000,
+                                                            y: row * 1200 - 15000,
+                                                            rotation: 0,
+                                                            visible: true,
+                                                            flipX: false,
+                                                            flipZ: false,
+                                                            prototype: '',
+                                                            assetId: asset.asset3D_Id?.toString() || 'test',
+                                                            name: asset.label || model.vendorProductName || 'Stress Test Item',
+                                                            properties: {
+                                                                width: { length: asset.width || 1000 },
+                                                                depth: { length: asset.thickness || 1000 },
+                                                                height: { length: asset.height || 1000 },
+                                                                altitude: { length: asset.altitude || 0 }
+                                                            },
+                                                            asset_urls: {
+                                                                SVG_URL: asset.svg_Url,
+                                                                GLB_File_URL: asset.glb_Url,
+                                                                thumbnail_url: asset.thumbnail_Url
+                                                            }
+                                                        };
+                                                        col++;
+                                                        if (col > 40) { col = 0; row++; }
+                                                    }
+                                                });
+                                            } catch (e) {
+                                                alert('Failed to load stress test. Check CORS/Network.');
+                                                console.error(e);
+                                            }
+                                        }}
+                                    >
+                                        Stress Test API
+                                    </Button>
                             )}
                         </>
                     )}
-                  
+
                 </Box>
             )}
 
@@ -249,15 +249,15 @@ export const EditorTopBar: React.FC = () => {
                         </CommonIconButton>
                     </Tooltip>)}
                     <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".json" onChange={handleImportJSON} />
-                  
+
                 </>
 
 
-                    <SaveProject />
+                <SaveProject />
 
-                    <Notification />
-                    <UserProfile />
-             
+                <Notification />
+                <UserProfile />
+
             </Box>
 
             <SettingsModal open={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />

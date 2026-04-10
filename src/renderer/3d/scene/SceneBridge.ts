@@ -256,7 +256,7 @@ export class SceneBridge {
     // Camera sync back-pressure — don't echo if worker is the source
     private receivingCameraSync = false;
 
-    constructor() {}
+    constructor() { }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -310,7 +310,10 @@ export class SceneBridge {
                 state.sunAltitude !== prev.sunAltitude ||
                 state.nightLightOn !== prev.nightLightOn ||
                 state.assetLightIntensity !== prev.assetLightIntensity ||
-                state.assetLightTemperature !== prev.assetLightTemperature
+                state.assetLightTemperature !== prev.assetLightTemperature ||
+                state.envUrl !== prev.envUrl ||
+                state.envEnabled !== prev.envEnabled ||
+                state.envBackground !== prev.envBackground
             );
 
             if (lightingOrModeChanged) {
@@ -331,6 +334,9 @@ export class SceneBridge {
                     nightLightOn: state.nightLightOn,
                     assetLightIntensity: state.assetLightIntensity,
                     assetLightTemperature: state.assetLightTemperature,
+                    envUrl: state.envUrl,
+                    envEnabled: state.envEnabled,
+                    envBackground: state.envBackground,
                 });
             }
 
@@ -483,9 +489,9 @@ export class SceneBridge {
                 for (let i = 0; i < lightMetas.length; i++) {
                     const c = currentMetas[i];
                     const n = lightMetas[i];
-                    if (c.id !== n.id || 
-                        Math.abs(c.x - n.x) > 0.001 || 
-                        Math.abs(c.y - n.y) > 0.001 || 
+                    if (c.id !== n.id ||
+                        Math.abs(c.x - n.x) > 0.001 ||
+                        Math.abs(c.y - n.y) > 0.001 ||
                         Math.abs(c.z - n.z) > 0.001) {
                         metasChanged = true;
                         break;
@@ -632,6 +638,9 @@ export class SceneBridge {
             nightLightOn: ui.nightLightOn,
             assetLightIntensity: ui.assetLightIntensity,
             assetLightTemperature: ui.assetLightTemperature,
+            envUrl: ui.envUrl,
+            envEnabled: ui.envEnabled,
+            envBackground: ui.envBackground,
         });
     }
 
@@ -688,6 +697,16 @@ export class SceneBridge {
             this.receivingCameraSync = false;
         });
 
+        const unsubCompilingStart = RenderWorkerManager.onMessage('COMPILING_START', () => {
+            // Trigger the 3D-specific sync loader
+            useUIStore.getState().set3DSyncing(true);
+        });
+
+        const unsubCompilingEnd = RenderWorkerManager.onMessage('COMPILING_END', () => {
+            // Hide the 3D-specific sync loader
+            useUIStore.getState().set3DSyncing(false);
+        });
+
         // ── Gizmo transform: only commit on final drag-end (isDragging=false) ──
         // During dragging the worker moves the LOD live (0-copy, no store writes).
         // On release we write back to sceneStore so the 2D plan stays in sync.
@@ -695,8 +714,8 @@ export class SceneBridge {
             if (payload.isDragging) return; // skip preview frames
             const { itemId, position, rotationY } = payload;
             // Convert metres → mm for sceneStore (which stores mm)
-            const x   = position[0] * 1000;
-            const y   = position[2] * 1000; // z in 3D = y in 2D plan
+            const x = position[0] * 1000;
+            const y = position[2] * 1000; // z in 3D = y in 2D plan
             const alt = position[1] * 1000;
             useSceneStore.getState().updateItem(itemId, {
                 x,
@@ -710,7 +729,7 @@ export class SceneBridge {
             });
         });
 
-        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform);
+        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubCompilingStart, unsubCompilingEnd);
     }
 
 }

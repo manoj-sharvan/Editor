@@ -48,13 +48,37 @@ export interface AuthUser {
     regionCode: string;
 }
 
+
+// Project Root Interface
+export interface ProjectBasicDetails {
+  projectId: number;
+  projectName: string;
+  projectLocation: string;
+  projectTypeId: number;
+  constructionTypeId: number;
+  projectType: 'NewProject' | string;
+  constructionType: 'Residencial' | string;
+  siteArea: number;
+  noOfFloor: number;
+  budgetRange: string;
+  buildingLayoutJson: string;
+
+  isArchive: boolean;
+
+  createdDate: string; // ISO string
+  updatedDate: string; // ISO string
+}
+
+
 export interface AuthState {
     user: AuthUser | null;
+    projectBasicDetails : ProjectBasicDetails | null; 
     accessToken: string | null;
     refreshToken: string | null;
     isAuthenticated: boolean;
     isViewMode: boolean; // True if using URL token directly without cookies
     setAuth: (data: Partial<AuthUser> & { accessToken: string; refreshToken: string }, isViewMode?: boolean) => void;
+    setProjectBasicDetails: (data : ProjectBasicDetails ) => void;
     setTokens: (accessToken: string, refreshToken: string) => void;
     setViewModeToken: (accessToken: string) => void;
     logout: () => void;
@@ -62,9 +86,10 @@ export interface AuthState {
 
 export const useAuthStore = create<AuthState>()((set) => ({
     user: null,
+    projectBasicDetails: null,
     accessToken: getCookie('accessToken'),
     refreshToken: getCookie('refreshToken'),
-    isAuthenticated:  true,
+    isAuthenticated:  false,
     isViewMode: false,
 
     setAuth: (data, isViewMode = false) => {
@@ -74,6 +99,9 @@ export const useAuthStore = create<AuthState>()((set) => ({
             setCookie('refreshToken', refreshToken);
         }
         set({ user: user as AuthUser, accessToken, refreshToken, isAuthenticated: true, isViewMode });
+    },
+    setProjectBasicDetails: (data : ProjectBasicDetails ) => {
+        set({ projectBasicDetails : data });
     },
 
     setTokens: (accessToken, refreshToken) => {

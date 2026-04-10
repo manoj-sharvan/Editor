@@ -88,8 +88,8 @@ export interface WireItem {
     scale: [number, number, number];    // flip only: [±1, 1, ±1]
     visible: boolean;
     /** Physical dimensions in mm — used to scale the GLB to exact size */
-    itemWidth:  number; // mm (x)
-    itemDepth:  number; // mm (z)
+    itemWidth: number; // mm (x)
+    itemDepth: number; // mm (z)
     itemHeight: number; // mm (y)
 }
 
@@ -214,6 +214,9 @@ export interface LightingUpdatePayload {
     nightLightOn?: boolean;
     assetLightIntensity?: number;
     assetLightTemperature?: number;
+    envUrl?: string;
+    envEnabled?: boolean;
+    envBackground?: boolean;
 }
 
 // ── ASSET LOAD ────────────────────────────────────────────────────────────────
@@ -278,13 +281,13 @@ export interface InputEventPayload {
 // ── DISCRIMINATED UNION (Main → Worker) ──────────────────────────────────────
 
 export type WorkerInMessage =
-    | { type: 'INIT';           payload: InitPayload }
-    | { type: 'SCENE_UPDATE';   payload: SceneUpdatePayload }
-    | { type: 'CAMERA_UPDATE';  payload: CameraUpdatePayload }
+    | { type: 'INIT'; payload: InitPayload }
+    | { type: 'SCENE_UPDATE'; payload: SceneUpdatePayload }
+    | { type: 'CAMERA_UPDATE'; payload: CameraUpdatePayload }
     | { type: 'LIGHTING_UPDATE'; payload: LightingUpdatePayload }
-    | { type: 'ASSET_LOAD';     payload: AssetLoadPayload }
+    | { type: 'ASSET_LOAD'; payload: AssetLoadPayload }
     | { type: 'RENDER_CONTROL'; payload: RenderControlPayload }
-    | { type: 'INPUT_EVENT';    payload: InputEventPayload };
+    | { type: 'INPUT_EVENT'; payload: InputEventPayload };
 
 // ═════════════════════════════════════════════════════════════════════════════
 // WORKER → MAIN  (outputs)
@@ -363,14 +366,16 @@ export interface RenderDataPayload {
 
 
 export type WorkerOutMessage =
-    | { type: 'READY';            payload: ReadyPayload }
-    | { type: 'RAYCAST_HIT';      payload: RaycastHitPayload }
-    | { type: 'CAMERA_SYNC';      payload: CameraSyncPayload }
-    | { type: 'ASSET_LOADED';     payload: AssetLoadedPayload }
-    | { type: 'ITEM_TRANSFORM';   payload: ItemTransformPayload }
-    | { type: 'SELECT_ENTITY';    payload: { id: string; type: string; faceIndex?: number } }
-    | { type: 'CLEAR_SELECTION';  payload: {} }
-    | { type: 'ERROR';            payload: ErrorPayload }
+    | { type: 'READY'; payload: ReadyPayload }
+    | { type: 'RAYCAST_HIT'; payload: RaycastHitPayload }
+    | { type: 'CAMERA_SYNC'; payload: CameraSyncPayload }
+    | { type: 'ASSET_LOADED'; payload: AssetLoadedPayload }
+    | { type: 'ITEM_TRANSFORM'; payload: ItemTransformPayload }
+    | { type: 'SELECT_ENTITY'; payload: { id: string; type: string; faceIndex?: number } }
+    | { type: 'CLEAR_SELECTION'; payload: {} }
+    | { type: 'ERROR'; payload: ErrorPayload }
     | { type: 'SCREENSHOT_READY'; payload: ScreenshotPayload }
-    | { type: 'RENDER_DATA_READY';payload: RenderDataPayload };
+    | { type: 'COMPILING_START'; payload: {} }
+    | { type: 'COMPILING_END'; payload: {} }
+    | { type: 'RENDER_DATA_READY'; payload: RenderDataPayload };
 

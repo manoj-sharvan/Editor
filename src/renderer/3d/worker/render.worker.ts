@@ -149,6 +149,7 @@ function handleInit(payload: InitPayload): void {
     }
 
     renderer.setSize(size.width, size.height, false);
+    (self as any).renderer = renderer;
     renderer.setPixelRatio(Math.min(dpr, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;

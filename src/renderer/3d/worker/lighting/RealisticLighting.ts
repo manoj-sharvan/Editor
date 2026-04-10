@@ -9,96 +9,88 @@ export class RealisticLighting {
     private assetGroup: THREE.Group;
 
     constructor(scene: THREE.Scene) {
-        // Sun
-        this.sun = new THREE.DirectionalLight(0xfff1d6, 4.0);
+        this.sun = new THREE.DirectionalLight(0xffffff, 3.5);
         this.sun.castShadow = true;
-        this.sun.shadow.mapSize.set(1024, 1024);
-        this.sun.shadow.camera.left = -25;
-        this.sun.shadow.camera.right = 25;
-        this.sun.shadow.camera.top = 25;
-        this.sun.shadow.camera.bottom = -25;
-        this.sun.shadow.camera.near = 1;
-        this.sun.shadow.camera.far = 60;
-        // Fix shadow acne and striping on walls by pushing shadows out along surfaces
-        this.sun.shadow.bias = -0.0001;
-        this.sun.shadow.normalBias = 0.05;
-        scene.add(this.sun);
-        scene.add(this.sun.target);
+        this.sun.shadow.mapSize.set(2048, 2048);
 
-        // Hemi
-        this.hemi = new THREE.HemisphereLight(0xcae9ff, 0x444455, 0.25);
-        scene.add(this.hemi);
+        scene.add(this.sun, this.sun.target);
 
-        // Ambient
-        this.ambient = new THREE.AmbientLight(0xffffff, 0.2);
-        scene.add(this.ambient);
+        this.hemi = new THREE.HemisphereLight(0xcae9ff, 0x999966, 0.3);
+        this.ambient = new THREE.AmbientLight(0xffffff, 0.15);
 
-        // Sky
+        scene.add(this.hemi, this.ambient);
+
         this.sky = new Sky();
         this.sky.scale.setScalar(450000);
-        const phi = THREE.MathUtils.degToRad(75);
-        const theta = THREE.MathUtils.degToRad(225);
-        const sunPos = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
-        this.sky.material.uniforms['sunPosition'].value.copy(sunPos);
         scene.add(this.sky);
 
-        // Asset Lights
         this.assetGroup = new THREE.Group();
         scene.add(this.assetGroup);
 
         this.setVisible(false);
     }
 
-    setVisible(visible: boolean): void {
-        this.sun.visible = visible;
-        this.hemi.visible = visible;
-        this.ambient.visible = visible;
-        this.sky.visible = visible;
-        this.assetGroup.visible = visible;
+    setVisible(v: boolean) {
+        this.sun.visible = v;
+        this.hemi.visible = v;
+        this.ambient.visible = v;
+        this.sky.visible = v;
+        this.assetGroup.visible = v;
     }
 
-    update(timeOfDay: 'day' | 'night', renderer: THREE.WebGLRenderer, sunAzimuth: number, sunAltitude: number, _nightLightOn: boolean): void {
-        const isDay = timeOfDay === 'day';
+    update(
+        timeOfDay: string,
+        renderer: THREE.WebGLRenderer,
+        azimuth: number,
+        altitude: number,
+        envEnabled: boolean = false
+    ) {
+        // 🌞 Sun position (sky model)
+        const phi = THREE.MathUtils.degToRad(90 - altitude);
+        const theta = THREE.MathUtils.degToRad(azimuth);
 
-        if (isDay) {
-            // Lower sun slightly to prevent blowing out exteriors
-            this.sun.intensity = 2.8;
-            // Significantly boost ambient and hemi lights so indoor shadows are well-lit
-            this.ambient.intensity = 0.5;
-            this.hemi.intensity = 0.5;
-            this.sky.visible = true;
-            renderer.toneMappingExposure = 0.95;
+        const sunPosition = new THREE.Vector3();
+        sunPosition.setFromSphericalCoords(1, phi, theta);
 
-            // Update sun position using azimuth and altitude
-            const phi = THREE.MathUtils.degToRad(90 - sunAltitude);
-            const theta = THREE.MathUtils.degToRad(sunAzimuth);
-            const sunPos = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
-            this.sky.material.uniforms['sunPosition'].value.copy(sunPos);
-            // WorkerLightingManager will handle translating this direction based on camera pos
-        } else {
-            this.sun.intensity = 0.0;
-            this.ambient.intensity = 0.01;
-            this.hemi.intensity = 0.02;
-            this.sky.visible = false;
-            renderer.toneMappingExposure = 1.1;
+        // Update directional light (Sun)
+        this.sun.position.copy(sunPosition.multiplyScalar(100));
+        this.sun.target.position.set(0, 0, 0); // ensure it points at center or follow camera
+        this.sun.target.updateMatrixWorld();
+
+        if (this.sky) {
+            this.sky.material.uniforms['sunPosition'].value.copy(sunPosition);
         }
+
+        // 🌤️ Day/Night intensity
+        const isNight = altitude < 0;
+
+        if (timeOfDay === 'night') {
+            // 🌙 NIGHT MODE
+            this.sun.intensity = 0;
+            this.sky.visible = false;
+            this.hemi.intensity = 0.1;
+            // Optional moonlight tint
+            this.hemi.color.set(0x223355);
+            this.hemi.groundColor.set(0x111111);
+        } else {
+            // ☀️ DAY MODE
+            this.sun.intensity = 3;
+            // Only show Sky if Environment is DISABLED
+            this.sky.visible = !isNight && !envEnabled; 
+            this.hemi.intensity = 0.6;
+
+            this.hemi.color.set(0xffffff);
+            this.hemi.groundColor.set(0x888866);
+        }
+
+        // 🎯 Exposure control
+        renderer.toneMappingExposure = isNight ? 0.6 : 1.0;
     }
 
-    getAssetGroup(): THREE.Group {
-        return this.assetGroup;
-    }
+    getSun() { return this.sun; }
+    getAssetGroup() { return this.assetGroup; }
 
-    getSun(): THREE.DirectionalLight {
-        return this.sun;
-    }
-
-    dispose(scene: THREE.Scene): void {
-        scene.remove(this.sun, this.sun.target, this.hemi, this.ambient, this.sky, this.assetGroup);
-        this.sun.dispose();
-        this.hemi.dispose();
-        this.ambient.dispose();
-        this.sky.material.dispose();
-        this.sky.geometry.dispose();
-        // Point lights in assetGroup should be disposed separately
+    dispose(scene: THREE.Scene) {
+        scene.remove(this.sun, this.hemi, this.ambient, this.sky, this.assetGroup);
     }
 }
