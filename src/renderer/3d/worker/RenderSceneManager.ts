@@ -256,4 +256,8 @@ export class RenderSceneManager {
         this.areaManager.dispose();
         this.structureManager.dispose();
     }
+
+    clearAllEntities(): void {
+        this.dispose();
+    }
 }

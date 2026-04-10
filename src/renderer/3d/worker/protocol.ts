@@ -174,6 +174,8 @@ export interface SceneUpdatePayload {
     removes?: string[];   // ids
     /** Whole-scene transparency toggle */
     wallTransparency?: boolean;
+    /** Whether to clear all existing entities before applying adds */
+    clearAll?: boolean;
 }
 
 // ── CAMERA UPDATE ─────────────────────────────────────────────────────────────

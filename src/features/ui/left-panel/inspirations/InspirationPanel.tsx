@@ -6,9 +6,6 @@ import {
     IconButton,
     Typography,
     CircularProgress,
-    Select,
-    MenuItem,
-    FormControl,
     Tabs,
     Tab,
     List,
@@ -20,8 +17,7 @@ import {
     Clear as ClearIcon,
     Search as SearchIcon,
     AutoAwesome as SparkleIcon,
-    PersonOutline as PersonIcon,
-    MeetingRoomOutlined as RoomIcon
+    PersonOutline as PersonIcon
 } from '@mui/icons-material';
 
 import { useInspirationStore } from '../../../../store/inspirationStore';

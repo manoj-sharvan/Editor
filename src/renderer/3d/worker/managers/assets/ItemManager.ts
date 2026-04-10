@@ -87,6 +87,7 @@ export class ItemManager {
     }
 
     addItem(data: WireItem): void {
+        this.removeItem(data.id);
         if (!data.glbUrl || !data.visible) return;
 
         const sc_ = (mm: number) => mm / 1000;
@@ -222,7 +223,7 @@ export class ItemManager {
         const lod = this.items.get(id);
         if (!lod) return;
         this.scene.remove(lod);
-        lod.levels.forEach(({ object }) => this.disposeObject(object));
+        this.disposeObject(lod);
         this.items.delete(id);
     }
 

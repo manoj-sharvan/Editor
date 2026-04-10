@@ -251,6 +251,7 @@ export class SceneBridge {
     private prevInteractionMode = 'EDIT';
     private prevWallTransparency = false;
     private prevPerformanceMode = 'BALANCED';
+    private prevLayerId: string | null = null;
     private prevTheme = 'light';
 
     // Camera sync back-pressure — don't echo if worker is the source
@@ -278,9 +279,23 @@ export class SceneBridge {
     private _subscribeToStores(): void {
         // Scene store — wall/vertex/hole/item/area diffs
         const sceneSub = useSceneStore.subscribe((state, _prev) => {
-            this._diffAndSend(state.activeLayer);
+            const layer = state.activeLayer;
+            if (!layer) return;
+
+            if (layer.id !== this.prevLayerId) {
+                this.prevLayerId = layer.id;
+                console.log('[SceneBridge] Active layer changed to:', layer.id, '- triggering full sync');
+                this._fullSceneSync();
+                return;
+            }
+
+            this._diffAndSend(layer);
         });
         this.unsubscribers.push(sceneSub);
+        
+        // Ensure starting layer ID is captured if already present
+        const initialLayer = useSceneStore.getState().activeLayer;
+        if (initialLayer) this.prevLayerId = initialLayer.id;
 
         // UI store — lighting, interactionMode, wallTransparency, performanceMode, camera props
         const uiSub = useUIStore.subscribe((state, prev) => {
@@ -379,7 +394,7 @@ export class SceneBridge {
 
     // ── Scene diff ────────────────────────────────────────────────────────────
 
-    private _diffAndSend(layer: Layer): void {
+    private _diffAndSend(layer: Layer, clearAll = false): void {
         const walls = layer.lines ?? {};
         const vertices = layer.vertices ?? {};
         const holes = layer.holes ?? {};
@@ -558,10 +573,14 @@ export class SceneBridge {
             }
         });
 
-        if (adds.length > 0 || updates.length > 0 || removes.length > 0) {
+        if (adds.length > 0 || updates.length > 0 || removes.length > 0 || clearAll) {
             const sAdds = adds.filter(e => e.type === 'structure').length;
             if (sAdds > 0) console.log('[SceneBridge] SCENE_UPDATE sending', sAdds, 'structure add(s)');
-            RenderWorkerManager.send('SCENE_UPDATE', { adds, updates, removes });
+            RenderWorkerManager.send('SCENE_UPDATE', {
+                adds, updates, removes,
+                wallTransparency: this.prevWallTransparency,
+                clearAll
+            });
         }
 
         // Save snapshots
@@ -617,7 +636,7 @@ export class SceneBridge {
         this.prevAreas = {};
         this.prevExternalAreas = {};
         this.prevStructures = {};
-        this._diffAndSend(useSceneStore.getState().activeLayer);
+        this._diffAndSend(useSceneStore.getState().activeLayer, true);
     }
 
     private _fullLightingSync(): void {

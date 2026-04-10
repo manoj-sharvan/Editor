@@ -161,7 +161,7 @@ export const RightPanel: React.FC = () => {
                                 valStyle={valStyle}
                             />
                             <FloorsSection t={t} />
-                            <TestAssetsSection t={t} />
+                            {import.meta.env.DEV && <TestAssetsSection t={t} />}
                             <DefaultDesignSection
                                 t={t}
                                 rowStyle={rowStyle}

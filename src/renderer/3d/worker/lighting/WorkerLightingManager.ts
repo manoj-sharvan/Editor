@@ -12,6 +12,7 @@ import { EditLighting } from './EditLighting';
 import { RealisticLighting } from './RealisticLighting';
 import { applySoftShadows } from './SoftShadows';
 import { HDRLighting } from './HDRLighting';
+import { workerAssetCache } from '../managers/common/WorkerAssetCache';
 
 const MAX_ACTIVE_LIGHTS_WALK = 5;
 const MAX_ACTIVE_LIGHTS_RENDER = 8;
@@ -160,12 +161,23 @@ export class WorkerLightingManager {
                     }
                 });
 
-                // Force compile now so the freeze is deterministic
-                renderer.compile(this.scene, camera);
+                // Frame 2 onwards: Check if all assets are loaded before finishing compilation
+                const inflightCount = workerAssetCache.getInflightCount();
+                if (inflightCount > 0) {
+                    // Still loading assets, stay in compiling state and wait
+                    return;
+                }
 
-                // Compilation done, dismiss loader
-                (self as any).postMessage({ type: 'COMPILING_END', payload: {} });
-                this._isCompiling = false;
+                try {
+                    // Force compile now so the freeze is deterministic
+                    renderer.compile(this.scene, camera);
+                } catch (err) {
+                    console.error('[WorkerLightingManager] Compilation error:', err);
+                } finally {
+                    // Compilation done, dismiss loader
+                    (self as any).postMessage({ type: 'COMPILING_END', payload: {} });
+                    this._isCompiling = false;
+                }
             }
         }
 

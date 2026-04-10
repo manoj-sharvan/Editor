@@ -148,6 +148,10 @@ export class WorkerAssetCache {
         return this.memCache.has(url);
     }
 
+    getInflightCount(): number {
+        return this.inflight.size;
+    }
+
     dispose(): void {
         this.memCache.forEach(g => this._disposeGroup(g));
         this.memCache.clear();

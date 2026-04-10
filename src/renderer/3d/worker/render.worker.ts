@@ -228,6 +228,17 @@ function _loop(now: number): void {
 function handleSceneUpdate(payload: SceneUpdatePayload): void {
     if (!sceneManager) return;
 
+    if (payload.clearAll) {
+        sceneManager.clearAllEntities();
+        // Clear highlights locally too
+        hoverHL.wallId = null; hoverHL.face = null; hoverHL.holeId = null;
+        hoverHL.areaId = null; hoverHL.isFloor = null;
+        selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+        selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
+        hoverItemId = null; selectItemId = null;
+        hoverStructureId = null; selectStructureId = null;
+    }
+
     if (payload.wallTransparency !== undefined) {
         sceneManager.setWallTransparency(payload.wallTransparency);
     }
