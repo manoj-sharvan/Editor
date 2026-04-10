@@ -130,7 +130,10 @@ export function runCollinearMerge(layer: Layer, targetVertIds?: string[]): void 
 
             if (isCollinear(a1, a2, b1) && isCollinear(a1, a2, b2)) {
                 const pts = [a1, a2, b1, b2];
-                const dx = Math.abs(pts[0].x - pts[3].x), dy = Math.abs(pts[0].y - pts[3].y);
+                // Compute dominant axis from all four points' bounding box
+                const allXs = pts.map(p => p.x), allYs = pts.map(p => p.y);
+                const dx = Math.max(...allXs) - Math.min(...allXs);
+                const dy = Math.max(...allYs) - Math.min(...allYs);
                 pts.sort((a, b) => dx >= dy ? a.x - b.x : a.y - b.y);
                 const unique = Array.from(new Set(pts.map(p => p.id)));
 
@@ -258,6 +261,17 @@ export function addWallWithIntersections(
                     splitJobMap.get(wallId)!.push({ splitVid: eid, t });
                 }
             }
+            // Reverse T-junction: check if existing wall endpoints lie on the new wall.
+            // This handles the case where segmentIntersection rejects a crossing at the
+            // endpoint of an existing wall (e.g. drawing through a corner vertex).
+            const newHalfThick = opts.thickness / 2 + 4;
+            for (const [evid, ev] of [[wall.vertices[0], wa], [wall.vertices[1], wb]] as [string, Vertex][]) {
+                if (evid === startId || evid === endId) continue;
+                const t = pointOnSegment(ev, vStart, vEnd, newHalfThick);
+                if (t !== null) {
+                    newPts.push({ id: evid, t });
+                }
+            }
         }
     }
 
@@ -281,8 +295,8 @@ export function addWallWithIntersections(
                 ...w,
                 id: sid,
                 vertices: [dedupPts[i].id, dedupPts[i + 1].id],
-                outer_properties: { material: { ...(w.outer_properties?.material ?? { code: 'DEFAULT', color: w.properties.color }) } },
-                inner_properties: { material: { ...(w.inner_properties?.material ?? { code: 'DEFAULT', color: w.properties.color }) } }
+                outer_properties: { material: { ...(w.outer_properties?.material ?? { code: 'DEFAULT' }) } },
+                inner_properties: { material: { ...(w.inner_properties?.material ?? { code: 'DEFAULT' }) } }
             };
         }
     }
@@ -500,8 +514,8 @@ export function resolveWallIntersections(layer: Layer, movedVertexIds: string[])
                 id: sid,
                 vertices: [dedupPts[i].id, dedupPts[i + 1].id],
                 holes: [],
-                outer_properties: { material: { ...(w.outer_properties?.material ?? { code: 'DEFAULT', color: w.properties.color }) } },
-                inner_properties: { material: { ...(w.inner_properties?.material ?? { code: 'DEFAULT', color: w.properties.color }) } }
+                outer_properties: { material: { ...(w.outer_properties?.material ?? { code: 'DEFAULT' }) } },
+                inner_properties: { material: { ...(w.inner_properties?.material ?? { code: 'DEFAULT' }) } }
             };
         }
     }
