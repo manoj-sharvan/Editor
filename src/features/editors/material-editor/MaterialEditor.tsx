@@ -118,9 +118,10 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
     const storeWallMaterials = useMemo<{ inner: LineMaterial; outer: LineMaterial } | null>(() => {
         if (isSurface || !wallElement) return null;
+        const defaultMat: LineMaterial = { code: 'DEFAULT', color: wallElement.properties.color };
         return {
-            inner: { ...wallElement.inner_properties.material },
-            outer: { ...wallElement.outer_properties.material },
+            inner: { ...(wallElement.inner_properties?.material ?? defaultMat) },
+            outer: { ...(wallElement.outer_properties?.material ?? defaultMat) },
         };
     }, [isSurface, wallElement]);
 

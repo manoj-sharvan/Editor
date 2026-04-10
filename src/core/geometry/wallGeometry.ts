@@ -281,8 +281,8 @@ export function addWallWithIntersections(
                 ...w,
                 id: sid,
                 vertices: [dedupPts[i].id, dedupPts[i + 1].id],
-                outer_properties: { material: { ...w.outer_properties.material } },
-                inner_properties: { material: { ...w.inner_properties.material } }
+                outer_properties: { material: { ...(w.outer_properties?.material ?? { code: 'DEFAULT', color: w.properties.color }) } },
+                inner_properties: { material: { ...(w.inner_properties?.material ?? { code: 'DEFAULT', color: w.properties.color }) } }
             };
         }
     }
@@ -500,8 +500,8 @@ export function resolveWallIntersections(layer: Layer, movedVertexIds: string[])
                 id: sid,
                 vertices: [dedupPts[i].id, dedupPts[i + 1].id],
                 holes: [],
-                outer_properties: { material: { ...w.outer_properties.material } },
-                inner_properties: { material: { ...w.inner_properties.material } }
+                outer_properties: { material: { ...(w.outer_properties?.material ?? { code: 'DEFAULT', color: w.properties.color }) } },
+                inner_properties: { material: { ...(w.inner_properties?.material ?? { code: 'DEFAULT', color: w.properties.color }) } }
             };
         }
     }
