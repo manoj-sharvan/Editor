@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -83,6 +84,7 @@ export const SceneModel: React.FC<SceneModelProps> = ({ url, overrides, onMaster
         const cached = gltfCache.get(url);
         if (cached) {
             setScene(cached);
+            invalidate();
             return;
         }
 
@@ -92,6 +94,7 @@ export const SceneModel: React.FC<SceneModelProps> = ({ url, overrides, onMaster
             .then((loadedScene) => {
                 if (!cancelled) {
                     setScene(loadedScene);
+                    invalidate(); // Force R3F to render immediately with the new scene
                 }
             })
             .catch((err) => {
@@ -99,14 +102,23 @@ export const SceneModel: React.FC<SceneModelProps> = ({ url, overrides, onMaster
             });
 
         return () => { cancelled = true; };
-    }, [url]);
+    }, [url, invalidate]);
 
     // Extract master materials from the parsed scene
     const masterMaterials = useMasterMaterials(scene);
 
-    // Notify parent when master materials are extracted
+    // Notify parent when master materials are extracted.
+    // flushSync is required because SceneModel lives inside R3F's Canvas,
+    // which uses a separate React reconciler. Without it, the state update
+    // (setMasterForPanel in the DOM tree) gets enqueued but never flushed —
+    // it only appears once an external DOM event (like a resize from opening
+    // dev tools) forces the DOM reconciler to process pending updates.
     useEffect(() => {
-        onMasterMaterialsRef.current?.(masterMaterials);
+        if (onMasterMaterialsRef.current) {
+            flushSync(() => {
+                onMasterMaterialsRef.current!(masterMaterials);
+            });
+        }
     }, [masterMaterials]);
 
     // Compute uniform scale to fit model in viewport

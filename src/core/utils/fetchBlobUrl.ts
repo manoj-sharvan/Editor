@@ -44,7 +44,12 @@ export async function fetchBlobUrl(url: string): Promise<string> {
             (typeof import.meta !== 'undefined' && import.meta.env?.VITE_BLOB_BASE_URL) ||
             DEFAULT_BLOB_BASE_URL;
         const base = basePath.endsWith('/') ? basePath.slice(0, -1) : basePath;
-        const assetPath = url.startsWith('/') ? url : `/${url}`;
+        const rawPath = url.startsWith('/') ? url.substring(1) : url;
+        // Encode each path segment to handle spaces/special chars in filenames
+        const assetPath = '/' + rawPath
+            .split('/')
+            .map(seg => encodeURIComponent(decodeURIComponent(seg)))
+            .join('/');
         finalUrl = `${base}${assetPath}`;
     }
 

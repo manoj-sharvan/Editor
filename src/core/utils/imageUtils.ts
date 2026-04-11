@@ -16,7 +16,14 @@ export function getFullImageUrl(thumbnailPath?: string): string {
         const basePath = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_BLOB_BASE_URL) || 'https://zrealtystoragedev.blob.core.windows.net/';
         const base = basePath.endsWith('/') ? basePath : `${basePath}/`;
         const relUrl = thumbnailPath.startsWith('/') ? thumbnailPath.substring(1) : thumbnailPath;
-        urlStr = `${base}${relUrl}`;
+        // Encode each path segment to handle spaces/special chars in filenames
+        // (e.g. "Pantry Rack.svg" → "Pantry%20Rack.svg"). decodeURIComponent
+        // first prevents double-encoding already-encoded segments.
+        const encodedRelUrl = relUrl
+            .split('/')
+            .map(seg => encodeURIComponent(decodeURIComponent(seg)))
+            .join('/');
+        urlStr = `${base}${encodedRelUrl}`;
     }
 
     try {
