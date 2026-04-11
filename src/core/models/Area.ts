@@ -39,7 +39,7 @@ export interface Area extends BaseElement {
     vertices: string[]; // enclosing vertex ids
     holes: string[];
     properties: AreaProperties;
-
+    misc: {};
     ceiling_properties: {
         isvisible: boolean;
         thickness?: number;
