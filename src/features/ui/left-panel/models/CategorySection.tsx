@@ -11,7 +11,6 @@ import {
 import {
     ExpandMore as ExpandMoreIcon,
     ChevronRight as ChevronRightIcon,
-    Category as CategoryIcon
 } from '@mui/icons-material';
 import type { Category } from '../../../../services/modelService';
 import { useModelStore } from '../../../../store/modelStore';
@@ -51,7 +50,7 @@ const CategoryItem = React.memo(({ category, level = 0 }: CategoryItemProps) => 
                     backgroundColor: isSelected ? `${theme.palette.primary.main}1A` : 'transparent',
                     borderRight: isSelected ? `3px solid ${theme.palette.primary.main}` : 'none',
                     '&:hover': {
-                        backgroundColor: isSelected ? `${theme.palette.primary.main}2A` : 'rgba(0,0,0,0.04)',
+                        backgroundColor: isSelected ? `${theme.palette.primary.main}2A` : (theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)'),
                     }
                 }}
             >
@@ -103,35 +102,28 @@ export const CategorySection: React.FC = () => {
     }
 
     return (
-        <Box sx={{ 
-            width: 200, 
+        <Box sx={{
+            width: 200,
             flexShrink: 0,
             display: 'flex',
             flexDirection: 'column',
-            borderRight: `1px solid ${theme.palette.divider}`, 
-              overflowY: 'scroll',
-                /* Hide scrollbar for Chrome, Safari and Opera */
-                '&::-webkit-scrollbar': {
-                    display: 'none'
-                },
+            borderRight: `1px solid ${theme.palette.divider}`,
+            overflowY: 'scroll',
+            /* Hide scrollbar for Chrome, Safari and Opera */
+            '&::-webkit-scrollbar': {
+                display: 'none'
+            },
         }}>
-            <Box sx={{
-                p: 2,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                borderBottom: `1px solid ${theme.palette.divider}`
-            }}>
-                <Typography variant="subtitle1" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <CategoryIcon fontSize="small" />
-                    Catalogs
+            <Box sx={{ p: 1.5, mt: 1, borderTop: `1px solid ${theme.palette.divider}`, borderBottom: `1px solid ${theme.palette.divider}`, bgcolor: theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.02)' }}>
+                <Typography variant="caption" sx={{ fontWeight: 800, color: theme.palette.text.secondary, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Category
                 </Typography>
             </Box>
 
-            <List component="nav" sx={{ 
-                p: 0, 
-                flexGrow: 1, 
-              
+            <List component="nav" sx={{
+                p: 0,
+                flexGrow: 1,
+                bgcolor: theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.02)' : 'transparent',
                 /* Hide scrollbar for IE, Edge and Firefox */
                 msOverflowStyle: 'none',
                 scrollbarWidth: 'none'

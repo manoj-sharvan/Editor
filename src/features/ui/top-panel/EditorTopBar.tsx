@@ -16,6 +16,7 @@ import { Notification } from '../components/Notification';
 import { SaveProject } from '../components/SaveProject';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { modelService } from '../../../services/modelService';
+import { useAuthStore } from '../../../store/authStore';
 
 // --- Custom Components extracted from ZRealty3DEditor ---
 
@@ -39,6 +40,7 @@ export const EditorTopBar: React.FC = () => {
         interactionMode3D
     } = useUIStore();
     const { project, undo, redo, importProject } = useSceneStore();
+     const projectDetails = useAuthStore(state => state.projectBasicDetails);
     const theme = useTheme();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
@@ -136,7 +138,7 @@ export const EditorTopBar: React.FC = () => {
                     style={{ height: 32, width: 'auto' }}
                 />
                 <Typography variant="h6" sx={{ fontSize: "1.05rem", fontWeight: 800, fontFamily: "Nunito", color: theme.palette.text.primary, letterSpacing: '-0.2px' }}>
-                    {project.name}
+                    { projectDetails?.projectName || "untitled" }
                 </Typography>
             </Box>
 

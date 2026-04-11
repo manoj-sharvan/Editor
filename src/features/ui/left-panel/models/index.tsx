@@ -164,15 +164,15 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                 <CategorySection />
 
                 {/* Right Panel: Filters and Grid */}
-                <Box sx={{ display: 'flex', flexDirection: 'column', flexGrow: 1, p: 2, overflowY: 'auto', backgroundColor: '#fafafa' }}>
-
+                <Box sx={{ display: 'flex', flexDirection: 'column', flexGrow: 1, p: 2, overflowY: 'auto', backgroundColor: theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.2)' : '#fafafa' }}>
+                    
                     {/* Filters Toolbar */}
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-                        <IconButton size="small" sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 1, width: 36, height: 36 }}>
-                            <SortIcon fontSize="small" color="action" />
+                        <IconButton size="small" sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 1, width: 36, height: 36, color: theme.palette.text.secondary }}>
+                            <SortIcon fontSize="small" />
                         </IconButton>
-
-                        <FormControl size="small" sx={{ minWidth: 120, bgcolor: 'white' }}>
+                        
+                        <FormControl size="small" sx={{ minWidth: 120, bgcolor: theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'white' }}>
                             <Select
                                 value="color"
                                 displayEmpty
@@ -180,7 +180,7 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                                 renderValue={() => (
                                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                         <ColorIcon fontSize="small" sx={{ color: '#4caf50' }} />
-                                        <Typography variant="body2">Color</Typography>
+                                        <Typography variant="body2" color="text.primary">Color</Typography>
                                     </Box>
                                 )}
                             >
@@ -188,15 +188,15 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                             </Select>
                         </FormControl>
 
-                        <FormControl size="small" sx={{ minWidth: 120, bgcolor: 'white' }}>
+                        <FormControl size="small" sx={{ minWidth: 120, bgcolor: theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'white' }}>
                             <Select
                                 value="style"
                                 displayEmpty
                                 sx={{ height: 36, borderRadius: 1 }}
                                 renderValue={() => (
                                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                        <StyleIcon fontSize="small" color="action" />
-                                        <Typography variant="body2">Style</Typography>
+                                        <StyleIcon fontSize="small" sx={{ color: theme.palette.text.secondary }} />
+                                        <Typography variant="body2" color="text.primary">Style</Typography>
                                     </Box>
                                 )}
                             >
@@ -205,8 +205,8 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                         </FormControl>
 
                         <Box sx={{ flexGrow: 1 }} />
-                        <IconButton size="small" sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 1, width: 36, height: 36 }}>
-                            <FilterIcon fontSize="small" color="action" />
+                        <IconButton size="small" sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 1, width: 36, height: 36, color: theme.palette.text.secondary }}>
+                            <FilterIcon fontSize="small" />
                         </IconButton>
                     </Box>
 

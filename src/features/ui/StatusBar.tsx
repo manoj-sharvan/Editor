@@ -7,6 +7,7 @@ import { TotalAreaDisplay } from "./canvascontrols/CanvasControls";
 import { useCameraStore } from "../../store/cameraStore";
 
 export const StatusBar: React.FC = () => {
+  const EDITORAPPVERSION = import.meta.env.VITE_APP_VERSION || '2.0.0';
   const { viewMode, unit, selectedId, interactionMode3D, editor2DMode } =
     useUIStore();
   const activeLayer = useSceneStore((s) => s.activeLayer);
@@ -89,7 +90,7 @@ export const StatusBar: React.FC = () => {
       </div>
 
       <div style={{ marginLeft: "auto" }} className="status-item">
-        <span>API: v1.0.4-stable</span>
+        <span>V : {EDITORAPPVERSION}</span>
       </div>
     </footer>
   );

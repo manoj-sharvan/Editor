@@ -27,7 +27,7 @@ import { NetworkStatus } from './features/ui/components/NetworkStatus';
 import './styles/global.css';
 import './styles/editor.css';
 
-import { Maximize2, Minimize2 } from 'lucide-react';
+import { Maximize2, Minimize2, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => void; children: React.ReactNode }> = ({ active, label, onExpand, children }) => {
     const previewExpanded = useUIStore(s => s.previewExpanded);
@@ -142,6 +142,51 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
                 opacity: 1,
             }}>
                 {children}
+
+                {/* ── Docked Preview Toggle Button ──────────────────────────────── */}
+                {!active && (
+                    <button
+                        onClick={togglePreviewExpanded}
+                        aria-label={previewExpanded ? 'Close Preview' : 'Open Preview'}
+                        style={{
+                            position: 'fixed',
+                            top: HEADER_HEIGHT + (dynamicHeight / 2),
+                            right: previewExpanded ? PANEL_WIDTH : 0,
+                            transform: 'translateY(-50%)',
+                            zIndex: 1200,
+                            width: 20,
+                            height: 38,
+                            borderRadius: '20px 0 0 20px',
+                            border: appTheme === 'dark'
+                                ? '1px solid rgba(0, 229, 255, 0.1)'
+                                : '1px solid rgba(0, 0, 0, 0.06)',
+                            borderRight: 'none',
+                            background: appTheme === 'dark'
+                                ? 'rgba(14, 22, 33, 0.9)'
+                                : 'rgba(255, 255, 255, 0.34)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: appTheme === 'dark' ? '#8da0b2' : '#6B7280',
+                            boxShadow: '-2px 0 8px rgba(0,0,0,0.08)',
+                            transition: 'right 0.3s cubic-bezier(0.4, 0, 0.2, 1), background 0.2s, color 0.2s',
+                            padding: 0,
+                        }}
+                        onMouseEnter={(e) => {
+                            e.currentTarget.style.background = appTheme === 'dark' ? '#00e5ff' : theme.palette.primary.main;
+                            e.currentTarget.style.color = 'white';
+                        }}
+                        onMouseLeave={(e) => {
+                            e.currentTarget.style.background = appTheme === 'dark'
+                                ? 'rgba(14, 22, 33, 0.9)'
+                                : 'rgba(255, 255, 255, 0.34)';
+                            e.currentTarget.style.color = appTheme === 'dark' ? '#8da0b2' : '#6B7280';
+                        }}
+                    >
+                        {previewExpanded ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+                    </button>
+                )}
             </div>
 
             {/* Resize Handles - ONLY SHOW WHEN INACTIVE */}
@@ -253,7 +298,7 @@ const App: React.FC = () => {
     const muiTheme = isDark ? plannerDarkTheme : plannerTheme;
     const interactionMode3D = useUIStore((s) => s.interactionMode3D);
     const renderLoader = useUIStore((s) => s.renderLoader);
-    
+
     // Network Status State
     const [isOffline, setIsOffline] = React.useState(!navigator.onLine);
     const [showBackOnline, setShowBackOnline] = React.useState(false);
@@ -381,10 +426,14 @@ const App: React.FC = () => {
                         {/* Aspect Ratio Render Overlay */}
                         <RenderAspectOverlay />
                     </div>
-
+                  {/* Bottom canvas cobtrol */}
                     <CanvasControls />
+                    {/* item , hole , area, wall select popover tools section */}
+
                     <FloatingToolbar />
+
                     <EditorDialogPlaceholder />
+
                     {(viewMode === '2d' || viewMode === '3d') && <RightPanel />}
                 </main>
 
@@ -399,9 +448,9 @@ const App: React.FC = () => {
                     type={renderLoader.type}
                 />
 
-                <NetworkStatus 
-                    showOfflineStatus={isOffline} 
-                    showOnlineStatus={showBackOnline} 
+                <NetworkStatus
+                    showOfflineStatus={isOffline}
+                    showOnlineStatus={showBackOnline}
                 />
             </div>
         </ThemeProvider>

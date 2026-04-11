@@ -120,75 +120,11 @@ const plannerTheme = createTheme({
   components: {
     MuiCssBaseline: {
       styleOverrides: () => `
-        @font-face {
-          font-family: 'Nunito';
-          src: url('/fonts/Nunito/Nunito-Light.ttf') format('truetype');
-          font-weight: 300;
-          font-style: normal;
-          font-display: swap;
-        }
-        @font-face {
-          font-family: 'Nunito';
-          src: url('/fonts/Nunito/Nunito-LightItalic.ttf') format('truetype');
-          font-weight: 300;
-          font-style: italic;
-          font-display: swap;
-        }
-        @font-face {
-          font-family: 'Nunito';
-          src: url('/fonts/Nunito/Nunito-Regular.ttf') format('truetype');
-          font-weight: 400;
-          font-style: normal;
-          font-display: swap;
-        }
-        @font-face {
-          font-family: 'Nunito';
-          src: url('/fonts/Nunito/Nunito-Italic.ttf') format('truetype');
-          font-weight: 400;
-          font-style: italic;
-          font-display: swap;
-        }
-        @font-face {
-          font-family: 'Nunito';
-          src: url('/fonts/Nunito/Nunito-Medium.ttf') format('truetype');
-          font-weight: 500;
-          font-style: normal;
-          font-display: swap;
-        }
-        @font-face {
-          font-family: 'Nunito';
-          src: url('/fonts/Nunito/Nunito-SemiBold.ttf') format('truetype');
-          font-weight: 600;
-          font-style: normal;
-          font-display: swap;
-        }
-        @font-face {
-          font-family: 'Nunito';
-          src: url('/fonts/Nunito/Nunito-Bold.ttf') format('truetype');
-          font-weight: 700;
-          font-style: normal;
-          font-display: swap;
-        }
-        @font-face {
-          font-family: 'Nunito';
-          src: url('/fonts/Nunito/Nunito-ExtraBold.ttf') format('truetype');
-          font-weight: 800;
-          font-style: normal;
-          font-display: swap;
-        }
-        @font-face {
-          font-family: 'Nunito';
-          src: url('/fonts/Nunito/Nunito-Black.ttf') format('truetype');
-          font-weight: 900;
-          font-style: normal;
-          font-display: swap;
-        }
-        
         html {
           scrollBehavior: "smooth",
         }
         body {
-          font-family: 'Nunito';
+          font-family: 'Nunito', 'Inter', sans-serif;
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;
         }
