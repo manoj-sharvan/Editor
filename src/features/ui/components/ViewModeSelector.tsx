@@ -61,10 +61,11 @@ export const ViewModeSelector: React.FC = () => {
     const is2D = viewMode === '2d';
     const is3D = viewMode === '3d';
 
+    const isDark = theme.palette.mode === 'dark';
     const activeColor = "#ffffff";
-    const activeBg = `${theme.palette.primary.main}`; // 10% opacity
-    const idleGray = '#6B7280';
-    const containerBorder = '#E5E7EB';
+    const activeBg = theme.palette.primary.main;
+    const idleGray = isDark ? theme.palette.text.secondary : '#6B7280';
+    const containerBorder = theme.palette.divider;
 
     const getModeLabel2D = () => editor2DMode === 'draw' ? 'Draw' : 'Present';
     const getModeLabel3D = () => {
@@ -85,12 +86,12 @@ export const ViewModeSelector: React.FC = () => {
         <Box sx={{
             display: 'flex',
             alignItems: 'center',
-            background: '#ffffff',
-            borderRadius: '6px',
+            background: isDark ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
+            borderRadius: '10px',
             border: `1px solid ${containerBorder}`,
             padding: '4px',
             gap: '4px',
-            boxShadow: '0 1px 2px rgba(0,0,0,0.02)'
+            boxShadow: isDark ? 'none' : '0 1px 2px rgba(0,0,0,0.02)'
         }}>
             {/* 2D Segment */}
             <Box
@@ -100,14 +101,17 @@ export const ViewModeSelector: React.FC = () => {
                     display: 'flex',
                     alignItems: 'center',
                     gap: '6px',
-                    padding: '6px 10px',
-                    borderRadius: '8px',
+                    padding: '6px 12px',
+                    borderRadius: '7px',
                     cursor: 'pointer',
                     background: is2D ? activeBg : 'transparent',
                     color: is2D ? activeColor : idleGray,
                     fontWeight: 700,
                     fontSize: '14px',
-                    transition: 'all 0.2sease'
+                    transition: 'all 0.2s ease',
+                    '&:hover': {
+                        background: is2D ? activeBg : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.03)')
+                    }
                 }}
             >
                 <ActiveIcon2D size={16} strokeWidth={2.5} color={is2D ? activeColor : idleGray} />
@@ -160,14 +164,17 @@ export const ViewModeSelector: React.FC = () => {
                     display: 'flex',
                     alignItems: 'center',
                     gap: '6px',
-                    padding: '6px 10px',
-                    borderRadius: '4px',
+                    padding: '6px 12px',
+                    borderRadius: '7px',
                     cursor: 'pointer',
                     background: is3D ? activeBg : 'transparent',
                     color: is3D ? activeColor : idleGray,
                     fontWeight: 700,
                     fontSize: '14px',
-                    transition: 'all 0.2sease'
+                    transition: 'all 0.2s ease',
+                    '&:hover': {
+                        background: is3D ? activeBg : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.03)')
+                    }
                 }}
             >
                 <ActiveIcon3D size={16} strokeWidth={2.5} color={is3D ? activeColor : idleGray} />

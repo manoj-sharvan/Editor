@@ -2,11 +2,20 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { ViewportGizmo } from 'three-viewport-gizmo';
 import { useCameraStore } from '../../../../store/cameraStore';
+import { useUIStore } from '../../../../store/uiStore';
 import { RenderWorkerManager } from '../../core/RenderWorkerManager';
+import { useTheme } from '@mui/material';
 
 export const ViewportGizmoHUD: React.FC = () => {
+    const theme = useTheme();
+    const isDark = theme.palette.mode === 'dark';
+    const { rightPanelOpen } = useUIStore();
+
     const containerRef = useRef<HTMLDivElement>(null);
     const gizmoRef = useRef<ViewportGizmo | null>(null);
+
+    const BOTTOM_OFFSET = 70;
+    const RIGHT_OFFSET = rightPanelOpen ? 290 + 44 : 44;
 
     useEffect(() => {
         if (!containerRef.current) return;
@@ -15,36 +24,38 @@ export const ViewportGizmoHUD: React.FC = () => {
         const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
         renderer.setPixelRatio(window.devicePixelRatio);
         renderer.setSize(100, 100);
+        renderer.setClearColor(0x000000, 0);
 
-        // The ViewportGizmo renders onto this renderer, but does not attach its canvas for us.
-        renderer.domElement.style.position = 'absolute';
+        // Center the canvas inside the flex container
+        renderer.domElement.style.display = 'block';
         renderer.domElement.style.pointerEvents = 'none';
+        renderer.domElement.style.margin = '0 auto';
+        renderer.domElement.style.background = 'transparent';
         containerRef.current.appendChild(renderer.domElement);
 
         const gizmo = new ViewportGizmo(camera, renderer, {
             container: containerRef.current,
             placement: 'center-center',
-            size: 100,
+            size: 80,
             animated: true,
-            type: 'cube',
-            speed: 1.8,
-            lineWidth: 3,
+            type: 'sphere',
+            lineWidth: 1.5,
             background: {
-                enabled: true,
-                color: '#1a1d2e',
-                opacity: 0.1,
-                hover: { opacity: 0.25, color: '#3a3d5e' }
+                enabled: false,
+                color: '#000000',
+                opacity: 0,
+                hover: { opacity: 0, color: '#000000' }
             },
             font: {
-                family: 'JetBrains Mono, monospace',
-                weight: '800'
+                family: 'Inter, sans-serif',
+                weight: '600'
             },
-            x: { label: 'R', color: '#ff3e5e', labelColor: '#ffffff', opacity: 0.9 },
-            y: { label: 'T', color: '#6be675', labelColor: '#ffffff', opacity: 0.9 },
-            z: { label: 'F', color: '#4aa9ff', labelColor: '#ffffff', opacity: 0.9 },
-            nx: { label: 'L', color: '#8b2233', opacity: 0.6 },
-            ny: { label: 'B', color: '#3a7a3f', opacity: 0.6 },
-            nz: { label: 'K', color: '#2a6191', opacity: 0.6 }
+            x: { label: 'X', color: '#ff3355', labelColor: '#ffffff', opacity: 1 },
+            y: { label: 'Y', color: '#88dd55', labelColor: '#ffffff', opacity: 1 },
+            z: { label: 'Z', color: '#22aaff', labelColor: '#ffffff', opacity: 1 },
+            nx: { label: '', color: '#ff3355', opacity: 0.35 },
+            ny: { label: '', color: '#88dd55', opacity: 0.35 },
+            nz: { label: '', color: '#22aaff', opacity: 0.35 }
         });
 
         gizmoRef.current = gizmo;
@@ -94,9 +105,16 @@ export const ViewportGizmoHUD: React.FC = () => {
             unsub();
             gizmo.dispose();
             renderer.dispose();
-            if (containerRef.current) containerRef.current.innerHTML = '';
+            renderer.domElement.remove();
+
+            // Just in case the library injected any other helper nodes into the body/container
+            if (containerRef.current) {
+                while (containerRef.current.firstChild) {
+                    containerRef.current.removeChild(containerRef.current.firstChild);
+                }
+            }
         };
-    }, []);
+    }, [isDark]);
 
     return (
         <div
@@ -104,33 +122,17 @@ export const ViewportGizmoHUD: React.FC = () => {
             className="viewport-gizmo-container"
             style={{
                 position: 'absolute',
-                bottom: '24px',
-                right: '24px',
-                width: '110px',
-                height: '110px',
+                bottom: `${BOTTOM_OFFSET}px`,
+                right: `${RIGHT_OFFSET}px`,
+                width: '80px',
+                height: '80px',
                 zIndex: 1000,
                 pointerEvents: 'auto',
-                background: 'rgba(8, 10, 18, 0.45)',
-                backdropFilter: 'blur(16px)',
-                WebkitBackdropFilter: 'blur(16px)',
-                borderRadius: '50%',
-                border: '1px solid rgba(255, 255, 255, 0.08)',
-                boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                transition: 'transform 0.2s cubic-bezier(0.2, 0, 0.2, 1), background 0.2s ease',
+                transition: 'right 0.35s cubic-bezier(0.4, 0, 0.2, 1)',
                 cursor: 'pointer',
-            }}
-            onMouseEnter={e => {
-                e.currentTarget.style.background = 'rgba(12, 16, 32, 0.7)';
-                e.currentTarget.style.transform = 'scale(1.05)';
-                e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.2)';
-            }}
-            onMouseLeave={e => {
-                e.currentTarget.style.background = 'rgba(8, 10, 18, 0.45)';
-                e.currentTarget.style.transform = 'scale(1)';
-                e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.08)';
             }}
         />
     );

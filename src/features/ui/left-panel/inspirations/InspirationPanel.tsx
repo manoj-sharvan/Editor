@@ -215,12 +215,20 @@ export const InspirationPanel: React.FC = () => {
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', bgcolor: theme.palette.background.paper, overflow: 'hidden', position: 'relative' }}>
 
-            <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 2 }}>
+            <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 2, bgcolor: theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.1)' : 'transparent' }}>
                 <Tabs
                     value={selectedSection}
                     onChange={(_, val) => setSelectedSection(val)}
                     variant="fullWidth"
-                    sx={{ minHeight: 48 }}
+                    sx={{ 
+                        minHeight: 48,
+                        '& .MuiTab-root': {
+                            color: theme.palette.text.secondary,
+                            '&.Mui-selected': {
+                                color: theme.palette.primary.main
+                            }
+                        }
+                    }}
                 >
                     <Tab
                         label="Global"
@@ -289,10 +297,11 @@ export const InspirationPanel: React.FC = () => {
                     borderRight: `1px solid ${theme.palette.divider}`,
                     overflowY: 'auto',
                     display: 'flex',
-                    flexDirection: 'column'
+                    flexDirection: 'column',
+                    bgcolor: theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.02)' : 'transparent'
                 }}>
-                    <Box sx={{ p: 1.5, mt: 1, borderTop: `1px solid ${theme.palette.divider}`, borderBottom: `1px solid ${theme.palette.divider}` }}>
-                        <Typography variant="caption" sx={{ fontWeight: 800, color: 'text.secondary', textTransform: 'uppercase' }}>
+                    <Box sx={{ p: 1.5, mt: 1, borderTop: `1px solid ${theme.palette.divider}`, borderBottom: `1px solid ${theme.palette.divider}`, bgcolor: theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.02)' }}>
+                        <Typography variant="caption" sx={{ fontWeight: 800, color: theme.palette.text.secondary, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                             Room Types
                         </Typography>
                     </Box>
@@ -300,8 +309,22 @@ export const InspirationPanel: React.FC = () => {
                         <ListItemButton
                             selected={selectedRoomTypeId === null}
                             onClick={() => setSelectedRoomType(null)}
+                            sx={{
+                                '&.Mui-selected': {
+                                    bgcolor: theme.palette.mode === 'dark' ? 'rgba(0, 229, 255, 0.12)' : 'rgba(41, 176, 161, 0.08)',
+                                }
+                            }}
                         >
-                            <ListItemText primary="All Rooms" primaryTypographyProps={{ sx: { fontSize: '0.8rem' } }} />
+                            <ListItemText 
+                                primary="All Rooms" 
+                                primaryTypographyProps={{ 
+                                    sx: { 
+                                        fontSize: '0.8rem', 
+                                        color: selectedRoomTypeId === null ? theme.palette.primary.main : theme.palette.text.primary,
+                                        fontWeight: selectedRoomTypeId === null ? 700 : 500
+                                    } 
+                                }} 
+                            />
                         </ListItemButton>
 
                         {isRoomTypesLoading ? (
@@ -316,11 +339,20 @@ export const InspirationPanel: React.FC = () => {
                                     key={room.roomTypeId}
                                     selected={selectedRoomTypeId === room.roomTypeId}
                                     onClick={() => setSelectedRoomType(room.roomTypeId)}
+                                    sx={{
+                                        '&.Mui-selected': {
+                                            bgcolor: theme.palette.mode === 'dark' ? 'rgba(0, 229, 255, 0.12)' : 'rgba(41, 176, 161, 0.08)',
+                                        }
+                                    }}
                                 >
                                     <ListItemText
                                         primary={room.roomTypeName}
                                         primaryTypographyProps={{
-                                            sx: { fontSize: '0.8rem', fontWeight: selectedRoomTypeId === room.roomTypeId ? 600 : 400 }
+                                            sx: { 
+                                                fontSize: '0.8rem', 
+                                                color: selectedRoomTypeId === room.roomTypeId ? theme.palette.primary.main : theme.palette.text.primary,
+                                                fontWeight: selectedRoomTypeId === room.roomTypeId ? 700 : 500 
+                                            }
                                         }}
                                     />
                                 </ListItemButton>
@@ -329,7 +361,7 @@ export const InspirationPanel: React.FC = () => {
                     </List>
                 </Box>
 
-                <Box sx={{ flexGrow: 1, p: 2, overflowY: 'auto', bgcolor: '#fafafa' }}>
+                <Box sx={{ flexGrow: 1, p: 2, overflowY: 'auto', bgcolor: theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.2)' : '#fafafa' }}>
                     {isInspirationsLoading && inspirations.length === 0 ? (
                         <InnerSectionLoader />
                     ) : (
