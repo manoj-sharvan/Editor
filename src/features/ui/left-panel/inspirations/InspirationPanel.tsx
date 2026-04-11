@@ -17,19 +17,26 @@ import {
     MenuItem,
     FormControl,
     InputLabel,
-    Backdrop
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogActions,
+    Button
 } from '@mui/material';
 import {
     Clear as ClearIcon,
     Search as SearchIcon,
     AutoAwesome as SparkleIcon,
     PersonOutline as PersonIcon,
-    LocationCity as RoomIcon
+    LocationCity as RoomIcon,
+    Warning as WarningIcon
 } from '@mui/icons-material';
 
 import { useInspirationStore } from '../../../../store/inspirationStore';
 import { useSceneStore } from '../../../../store/sceneStore';
 import { useAuthStore } from '../../../../store/authStore';
+import { useNotificationStore } from '../../../../store/notificationStore';
+import { useUIStore } from '../../../../store/uiStore';
 import { InspirationCard } from './InspirationCard';
 import { inspirationService, type InspirationStyle } from '../../../../services/inspirationService';
 import { InnerSectionLoader } from '../../../../ui/components/InnerSectionLoader';
@@ -44,6 +51,7 @@ export const InspirationPanel: React.FC = () => {
 
     const user = useAuthStore(state => state.user);
     const projectDetails = useAuthStore(state => state.projectBasicDetails);
+    const setRenderLoader = useUIStore(state => state.setRenderLoader);
 
     const {
         inspirations,
@@ -64,8 +72,12 @@ export const InspirationPanel: React.FC = () => {
         loadInspirations
     } = useInspirationStore();
 
+    const showNotification = useNotificationStore(state => state.showNotification);
+    const undo = useSceneStore(state => state.undo);
+
     const [searchValue, setSearchValue] = useState('');
-    const [isApplying, setIsApplying] = useState(false);
+    const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
+    const [pendingInspiration, setPendingInspiration] = useState<InspirationStyle | null>(null);
     const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Initial load
@@ -102,34 +114,39 @@ export const InspirationPanel: React.FC = () => {
         if (node) observer.current.observe(node);
     }, [isInspirationsLoading, hasMore, currentPage, setPage]);
 
-    const onApplyInspiration = async (inspiration: InspirationStyle) => {
+    const onApplyInspiration = (inspiration: InspirationStyle) => {
         if (!targetAreaId) {
-            alert('Please select a target room first!');
+            showNotification('Please select a target room first!', 'warning');
             return;
         }
+        setPendingInspiration(inspiration);
+        setConfirmDialogOpen(true);
+    };
+
+    const handleConfirmApply = async () => {
+        if (!pendingInspiration || !targetAreaId) return;
+
+        const inspiration = pendingInspiration;
+        setConfirmDialogOpen(false);
 
         const selectedArea = activeLayer.areas[targetAreaId];
         if (!selectedArea) return;
 
         if (!user?.userId || !projectDetails?.projectId) {
-            alert('User or Project ID missing. Please ensure you are logged in and a project is active.');
+            showNotification('Authentication session expired or project not loaded. Please log in again.', 'error');
             return;
         }
 
-        setIsApplying(true);
+        setRenderLoader({ loading: true, type: 'AI', step: 'AI_RENDER' });
         try {
-            // 1. Clone the active layer to avoid mutating the main project state
             const layerClone = JSON.parse(JSON.stringify(activeLayer));
-            const scale = 0.1;
+            UnitConverter.processLayer(layerClone, 0.1, false);
 
-            // 2. Convert cloned layer to CM
-            UnitConverter.processLayer(layerClone, scale, false);
+            setRenderLoader({ loading: true, type: 'AI', step: 'RENDER' });
 
-            // 3. Extract room data from the converted layer
             const { filteredVertices, filteredLines, filteredHoles, filteredItems } = extractTargetRoomData(layerClone, targetAreaId);
-            const selectedArea = layerClone.areas[targetAreaId];
+            const selectedAreaClone = layerClone.areas[targetAreaId];
 
-            // 4. Construct final areaData structure with meta and guides
             const finalData = {
                 unit: 'cm',
                 name: project.name || 'RoomExport',
@@ -141,7 +158,7 @@ export const InspirationPanel: React.FC = () => {
                         holes: filteredHoles,
                         items: filteredItems,
                         areas: {
-                            [targetAreaId]: selectedArea
+                            [targetAreaId]: selectedAreaClone
                         }
                     }
                 },
@@ -164,8 +181,6 @@ export const InspirationPanel: React.FC = () => {
             };
 
             const additionalProp = customStringify(finalData);
-
-            // 5. Find room type name
             const selectedRoomType = roomTypes.find(rt => rt.roomTypeId === selectedRoomTypeId);
             const roomTypeName = selectedRoomType?.roomTypeName || selectedArea.properties?.label || 'General';
 
@@ -177,23 +192,29 @@ export const InspirationPanel: React.FC = () => {
                 ProjectId: projectDetails.projectId,
             };
 
-            console.log('Sending dynamic inspiration request (converted to CM):', dynamicRequestData);
-            const response = await inspirationService.applyDynamicRoomInspiration(dynamicRequestData);
-            console.log('API Response:', response);
+            setRenderLoader({ loading: true, type: 'AI', step: 'AI_RENDER' });
 
-            alert('Inspiration request successfully sent! Processing your design...');
-        } catch (error) {
+            await inspirationService.applyDynamicRoomInspiration(dynamicRequestData);
+
+            showNotification(
+                `Successfully applied ${inspiration.name}!`,
+                'success',
+                10000,
+                'Undo',
+                undo
+            );
+        } catch (error: any) {
             console.error('Failed to apply dynamic inspiration:', error);
-            alert('Failed to apply inspiration. Please try again later.');
+            const errorMsg = error.response?.data?.message || error.response?.data?.Message || error.message || 'Failed to apply inspiration. Please try again later.';
+            showNotification(errorMsg, 'error');
         } finally {
-            setIsApplying(false);
+            setRenderLoader({ loading: false });
         }
     };
 
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', bgcolor: theme.palette.background.paper, overflow: 'hidden', position: 'relative' }}>
 
-            {/* Top Navigation: Global vs My inspirations */}
             <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 2 }}>
                 <Tabs
                     value={selectedSection}
@@ -218,7 +239,6 @@ export const InspirationPanel: React.FC = () => {
                 </Tabs>
             </Box>
 
-            {/* Target Area Selector & Search Bar */}
             <Box sx={{ p: 2, borderBottom: `1px solid ${theme.palette.divider}`, display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <FormControl fullWidth size="small">
                     <InputLabel id="target-room-label" sx={{ fontSize: '0.8rem' }}>Apply to Room</InputLabel>
@@ -264,7 +284,6 @@ export const InspirationPanel: React.FC = () => {
 
             <Box sx={{ display: 'flex', flexGrow: 1, overflow: 'hidden' }}>
 
-                {/* Simplified Sidebar: Room Types */}
                 <Box sx={{
                     width: 160,
                     borderRight: `1px solid ${theme.palette.divider}`,
@@ -310,7 +329,6 @@ export const InspirationPanel: React.FC = () => {
                     </List>
                 </Box>
 
-                {/* Inspiration Grid */}
                 <Box sx={{ flexGrow: 1, p: 2, overflowY: 'auto', bgcolor: '#fafafa' }}>
                     {isInspirationsLoading && inspirations.length === 0 ? (
                         <InnerSectionLoader />
@@ -347,18 +365,46 @@ export const InspirationPanel: React.FC = () => {
                 </Box>
             </Box>
 
-            {/* Application Overlay */}
-            <Backdrop
-                sx={{ color: '#fff', zIndex: (theme) => theme.zIndex.drawer + 1, position: 'absolute' }}
-                open={isApplying}
+            <Dialog
+                open={confirmDialogOpen}
+                onClose={() => setConfirmDialogOpen(false)}
+                sx={{ zIndex: 99999 }} // High z-index to overlay editor toolbars and popovers
+                PaperProps={{
+                    sx: { borderRadius: '16px', p: 1, maxWidth: '400px' }
+                }}
             >
-                <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                    <CircularProgress color="inherit" />
-                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                        Applying Inspiration...
+                <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5, fontWeight: 700 }}>
+                    <WarningIcon color="warning" />
+                    Apply AI Inspiration?
+                </DialogTitle>
+                <DialogContent>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                        You are about to apply the <strong>{pendingInspiration?.name}</strong> style to the selected room.
+                        This will override existing materials and assets in that area.
                     </Typography>
-                </Box>
-            </Backdrop>
+                    <Typography variant="caption" sx={{ bgcolor: 'rgba(255, 152, 0, 0.1)', p: 1, borderRadius: '8px', display: 'block', color: 'warning.dark' }}>
+                        Note: This process may take a few moments to finish processing.
+                    </Typography>
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2 }}>
+                    <Button onClick={() => setConfirmDialogOpen(false)} sx={{ color: 'text.secondary', fontWeight: 600 }}>
+                        Cancel
+                    </Button>
+                    <Button
+                        onClick={handleConfirmApply}
+                        variant="contained"
+                        color="primary"
+                        sx={{
+                            borderRadius: '8px',
+                            px: 3,
+                            fontWeight: 700,
+                            boxShadow: '0 4px 12px rgba(41, 176, 161, 0.2)'
+                        }}
+                    >
+                        Apply Now
+                    </Button>
+                </DialogActions>
+            </Dialog>
         </Box>
     );
 };

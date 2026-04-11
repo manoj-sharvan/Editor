@@ -1,4 +1,4 @@
-import { Snackbar, Alert, Slide } from '@mui/material';
+import { Snackbar, Alert, Slide, Button } from '@mui/material';
 import type { AlertColor, SlideProps } from '@mui/material';
 import { useNotificationStore } from '../../../store/notificationStore';
 
@@ -7,7 +7,12 @@ function TransitionLeft(props: SlideProps) {
 }
 
 export const CommonToaster: React.FC = () => {
-    const { open, message, type, duration, hideNotification } = useNotificationStore();
+    const { open, message, type, duration, actionLabel, onAction, hideNotification } = useNotificationStore();
+
+    const handleAction = () => {
+        if (onAction) onAction();
+        hideNotification();
+    };
 
     return (
         <Snackbar
@@ -22,6 +27,18 @@ export const CommonToaster: React.FC = () => {
                 onClose={hideNotification} 
                 severity={type as AlertColor} 
                 variant="filled"
+                action={
+                    actionLabel && onAction && (
+                        <Button 
+                            color="inherit" 
+                            size="small" 
+                            onClick={handleAction}
+                            sx={{ fontWeight: 700, textTransform: 'uppercase' }}
+                        >
+                            {actionLabel}
+                        </Button>
+                    )
+                }
                 sx={{ 
                     width: '100%',
                     borderRadius: '12px',
