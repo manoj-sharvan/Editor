@@ -41,6 +41,10 @@ export const OffscreenScene3D: React.FC = () => {
     const selectedType    = useUIStore(s => s.selectedType);
     const selectedId      = useUIStore(s => s.selectedId);
     const is3DSyncing     = useUIStore(s => s.is3DSyncing);
+    // Track whether any placement preview is active so keyboard shortcuts can decide
+    const placementActive = useUIStore(s =>
+        s.previewItem != null || s.previewHole != null || s.previewStructure != null,
+    );
 
     // Persisted gizmo mode (translate / rotate) across re-renders
     const gizmoModeRef    = useRef<'translate' | 'rotate'>('translate');
@@ -309,7 +313,12 @@ export const OffscreenScene3D: React.FC = () => {
                 button: 0, buttons: 0 });
         };
 
-        const onContextMenu = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
+        const onContextMenu = (e: MouseEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            // Also forward to worker so right-click cancels placement ghost
+            send({ eventType: 'CONTEXT_MENU', x: e.clientX - getRect().left, y: e.clientY - getRect().top, button: 2, buttons: 0 });
+        };
 
         canvas.addEventListener('pointerdown',   onPointerDown  as EventListener, { passive: false });
         canvas.addEventListener('pointermove',   onPointerMove  as EventListener, { passive: false });
@@ -364,12 +373,33 @@ export const OffscreenScene3D: React.FC = () => {
 
 
 
-    // ── Keyboard proxy for Walk mode (WASD) ──────────────────────────────────
+    // ── Keyboard proxy for Walk mode (WASD) + Placement shortcuts ─────────────
+    //
+    //  Escape : cancel active placement (clears uiStore preview → SceneBridge
+    //           detects null → sends PLACEMENT_MODE null → worker removes ghost)
+    //           Falls back to clearing selection if not in placement mode.
+    //  R      : rotate ghost 15° CW (forwarded to worker via INPUT_EVENT KEY_DOWN
+    //           which PlacementManager intercepts).
+    //  WASD   : walk-mode movement keys (forwarded as-is).
+    // ────────────────────────────────────────────────────────────────────────────
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             // Don't steal events from inputs / overlays
             const t = e.target as HTMLElement;
             if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
+
+            // ── Escape: cancel placement (or clear selection if not placing) ──
+            if (e.key === 'Escape') {
+                const ui = useUIStore.getState();
+                if (ui.previewItem != null || ui.previewHole != null || ui.previewStructure != null) {
+                    // Clear all previews → SceneBridge sends PLACEMENT_MODE null
+                    ui.setTool('select');
+                    // Also tell worker directly so ghost disappears immediately
+                    RenderWorkerManager.send('PLACEMENT_CANCEL', {} as any);
+                    return; // Don't forward Escape to worker selection logic
+                }
+            }
+
             RenderWorkerManager.send('INPUT_EVENT', { eventType: 'KEY_DOWN', key: e.key } as any);
         };
         const handleKeyUp = (e: KeyboardEvent) => {
@@ -423,6 +453,46 @@ export const OffscreenScene3D: React.FC = () => {
             {/* DOM overlay — 3D Viewport Controls */}
             {viewMode === '3d' && interactionMode === 'EDIT' && <ViewportGizmoHUD />}
 
+            {/* Placement mode overlay: crosshair + "Press R to rotate / Esc to cancel" hint */}
+            {placementActive && viewMode === '3d' && (
+                <div style={{
+                    position: 'absolute',
+                    bottom: 12,
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    zIndex: 150,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    background: 'rgba(15, 23, 42, 0.82)',
+                    backdropFilter: 'blur(8px)',
+                    border: '1px solid rgba(79, 195, 247, 0.45)',
+                    borderRadius: 8,
+                    padding: '6px 14px',
+                    pointerEvents: 'none',
+                }}>
+                    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                        <circle cx="7" cy="7" r="6" stroke="#4fc3f7" strokeWidth="1.5"/>
+                        <line x1="7" y1="0" x2="7" y2="14" stroke="#4fc3f7" strokeWidth="1"/>
+                        <line x1="0" y1="7" x2="14" y2="7" stroke="#4fc3f7" strokeWidth="1"/>
+                        <circle cx="7" cy="7" r="1.5" fill="#4fc3f7"/>
+                    </svg>
+                    <span style={{
+                        fontFamily: 'Inter, system-ui, sans-serif',
+                        fontSize: '0.75rem',
+                        fontWeight: 500,
+                        color: '#e0f7fa',
+                        letterSpacing: '0.02em',
+                    }}>
+                        Click to place&nbsp;&nbsp;·&nbsp;&nbsp;
+                        <kbd style={{ fontSize: '0.7rem', background: 'rgba(255,255,255,0.12)', borderRadius: 3, padding: '1px 5px' }}>R</kbd>
+                        &nbsp;rotate&nbsp;&nbsp;·&nbsp;&nbsp;
+                        <kbd style={{ fontSize: '0.7rem', background: 'rgba(255,255,255,0.12)', borderRadius: 3, padding: '1px 5px' }}>Esc</kbd>
+                        &nbsp;cancel
+                    </span>
+                </div>
+            )}
+
             {/* The only GPU canvas — owned by the render worker */}
             <canvas
                 ref={canvasRef}
@@ -434,6 +504,7 @@ export const OffscreenScene3D: React.FC = () => {
                     outline:     'none',
                     touchAction: 'none',
                     userSelect:  'none',
+                    cursor:      placementActive ? 'crosshair' : 'default',
                 }}
                 tabIndex={0}
             />

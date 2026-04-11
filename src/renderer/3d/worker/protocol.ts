@@ -229,6 +229,59 @@ export interface AssetLoadPayload {
     draco?: boolean;
 }
 
+// ── PLACEMENT (Main → Worker) ──────────────────────────────────────────────────
+
+/**
+ * Activate / deactivate / change the placement ghost.
+ * mode=null  → deactivate
+ */
+export interface PlacementModePayload {
+    mode: 'item' | 'hole' | 'structure' | null;
+    glbUrl?: string | null;
+    width?: number;           // mm
+    depth?: number;           // mm
+    height?: number;          // mm
+    altitude?: number;        // mm  (item/structure altitude)
+    holeType?: 'door' | 'window';
+    structure_type?: string;
+    layerAltitude?: number;   // mm  (layer base height)
+}
+
+/**
+ * Move the placement ghost to the current cursor position.
+ * Sent on every POINTER_MOVE when a placement tool is active.
+ */
+export interface PlacementMovePayload {
+    x: number;           // canvas-relative cursor X
+    y: number;           // canvas-relative cursor Y
+    canvasWidth: number;
+    canvasHeight: number;
+    canvasLeft: number;
+    canvasTop: number;
+}
+
+// ── PLACEMENT (Worker → Main) ──────────────────────────────────────────────────
+
+/**
+ * Worker emits this after the user commits a placement (click).
+ * Main thread calls addItem / addHole / addStructure.
+ */
+export interface PlacementResultPayload {
+    mode: 'item' | 'hole' | 'structure';
+    /** World X in mm (= 2D plan x) */
+    x: number;
+    /** World Y (depth) in mm (= 2D plan y) */
+    y: number;
+    /** Rotation in radians */
+    rotation: number;
+    /** Altitude in mm */
+    altitude: number;
+    /** For holes: the wall id to attach to */
+    wallId?: string;
+    /** For holes: distance in mm along wall centre-line from vertex[0] */
+    offset?: number;
+}
+
 // ── RENDER CONTROL ────────────────────────────────────────────────────────────
 
 export interface RenderControlPayload {
@@ -289,7 +342,12 @@ export type WorkerInMessage =
     | { type: 'LIGHTING_UPDATE'; payload: LightingUpdatePayload }
     | { type: 'ASSET_LOAD'; payload: AssetLoadPayload }
     | { type: 'RENDER_CONTROL'; payload: RenderControlPayload }
-    | { type: 'INPUT_EVENT'; payload: InputEventPayload };
+    | { type: 'INPUT_EVENT'; payload: InputEventPayload }
+    | { type: 'PLACEMENT_MODE'; payload: PlacementModePayload }
+    | { type: 'PLACEMENT_MOVE'; payload: PlacementMovePayload }
+    | { type: 'PLACEMENT_ROTATE'; payload: { deltaRad: number } }
+    | { type: 'PLACEMENT_COMMIT'; payload: Record<string, never> }
+    | { type: 'PLACEMENT_CANCEL'; payload: Record<string, never> };
 
 // ═════════════════════════════════════════════════════════════════════════════
 // WORKER → MAIN  (outputs)
@@ -374,10 +432,11 @@ export type WorkerOutMessage =
     | { type: 'ASSET_LOADED'; payload: AssetLoadedPayload }
     | { type: 'ITEM_TRANSFORM'; payload: ItemTransformPayload }
     | { type: 'SELECT_ENTITY'; payload: { id: string; type: string; faceIndex?: number } }
-    | { type: 'CLEAR_SELECTION'; payload: {} }
+    | { type: 'CLEAR_SELECTION'; payload: Record<string, never> }
     | { type: 'ERROR'; payload: ErrorPayload }
     | { type: 'SCREENSHOT_READY'; payload: ScreenshotPayload }
-    | { type: 'COMPILING_START'; payload: {} }
-    | { type: 'COMPILING_END'; payload: {} }
-    | { type: 'RENDER_DATA_READY'; payload: RenderDataPayload };
+    | { type: 'COMPILING_START'; payload: Record<string, never> }
+    | { type: 'COMPILING_END'; payload: Record<string, never> }
+    | { type: 'RENDER_DATA_READY'; payload: RenderDataPayload }
+    | { type: 'PLACEMENT_RESULT'; payload: PlacementResultPayload };
 

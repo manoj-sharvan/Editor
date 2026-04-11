@@ -64,6 +64,7 @@ export class RenderSceneManager {
     setItemPosition(itemId: string, x: number, y: number, z: number): void { this.itemManager.setItemPosition(itemId, x, y, z); }
     setItemRotationY(itemId: string, radY: number): void { this.itemManager.setItemRotationY(itemId, radY); }
     getItems() { return this.itemManager.getItems(); }
+    getWallMeshes(): THREE.Mesh[] { return this.wallManager.getWallMeshes(); }
 
     // ── Areas & External Areas ─────────────────────────────────────────────────────────────
 

@@ -25,6 +25,8 @@ import type {
     LightingUpdatePayload,
     RenderControlPayload,
     InputEventPayload,
+    PlacementModePayload,
+    PlacementMovePayload,
 } from './protocol';
 
 import { RenderSceneManager } from './RenderSceneManager';
@@ -32,6 +34,7 @@ import { WorkerLightingManager } from './lighting/WorkerLightingManager';
 import { workerAssetCache } from './managers/common/WorkerAssetCache';
 import { setKTX2Loader } from '../../../core/engine/TextureManager';
 import { CameraManager } from './CameraManager';
+import { PlacementManager } from './managers/placement/PlacementManager';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -69,6 +72,10 @@ let selectItemId: string | null = null;
 let hoverStructureId: string | null = null;
 let selectStructureId: string | null = null;
 let lastHoverMs = 0;
+
+// ── Placement state ───────────────────────────────────────────────────────────
+
+let placementMgr: PlacementManager | null = null;
 
 // ── Gizmo drag state (item transform) ────────────────────────────────────────
 
@@ -166,6 +173,7 @@ function handleInit(payload: InitPayload): void {
 
     sceneManager = new RenderSceneManager();
     lightingManager = new WorkerLightingManager(sceneManager.scene);
+    placementMgr    = new PlacementManager(sceneManager.scene);
     sceneManager.setSunLight(lightingManager.getSunLight());
     sceneManager.updateOutlineResolution(size.width, size.height);
 
@@ -292,6 +300,27 @@ function handleCameraUpdate(payload: CameraUpdatePayload): void {
 
 function handleLightingUpdate(payload: LightingUpdatePayload): void {
     lightingManager?.update(payload);
+}
+
+// ── PLACEMENT MODE ────────────────────────────────────────────────────────────────
+
+function handlePlacementMode(payload: PlacementModePayload): void {
+    if (!placementMgr) return;
+    if (!payload.mode) {
+        placementMgr.cancel();
+        return;
+    }
+    placementMgr.setConfig({
+        mode: payload.mode,
+        glbUrl: payload.glbUrl ?? null,
+        width: payload.width ?? 500,
+        depth: payload.depth ?? 500,
+        height: payload.height ?? 500,
+        altitude: payload.altitude ?? 0,
+        holeType: payload.holeType,
+        structure_type: payload.structure_type,
+        layerAltitude: payload.layerAltitude ?? 0,
+    });
 }
 
 // ── RENDER CONTROL ────────────────────────────────────────────────────────────
@@ -688,6 +717,18 @@ function handleInput(payload: InputEventPayload): void {
                     }
                 }
             }
+
+            // ── Placement ghost (always update when active) ───────────────────────────────
+            if (placementMgr?.isActive() && cam) {
+                placementMgr.setWallMeshes(sceneManager!.getWallMeshes());
+                placementMgr.updatePosition(
+                    x, y,
+                    canvasRect.left, canvasRect.top,
+                    canvasRect.width, canvasRect.height,
+                    cam,
+                    (wx, wz, r) => sceneManager!.getNearbyWalls(wx, wz, r),
+                );
+            }
             break;
         }
 
@@ -714,6 +755,15 @@ function handleInput(payload: InputEventPayload): void {
         case 'CLICK': {
             if (mode === 'EDIT') {
                 const x = payload.x ?? 0, y = payload.y ?? 0;
+
+                // ── Placement commit: ghost click → sceneStore via PLACEMENT_RESULT ────────
+                if (placementMgr?.isActive()) {
+                    const result = placementMgr.getResult();
+                    if (result) send({ type: 'PLACEMENT_RESULT', payload: result });
+                    // Ghost stays visible — user can keep placing until Escape / tool change
+                    break;
+                }
+
                 const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
                 const ctrlKey = payload.ctrlKey ?? false;
 
@@ -791,6 +841,11 @@ function handleInput(payload: InputEventPayload): void {
         }
 
         case 'CONTEXT_MENU': {
+            // Cancel placement on right-click
+            if (placementMgr?.isActive()) {
+                placementMgr.cancel();
+                break;
+            }
             if (mode === 'EDIT') {
                 if (hoverItemId) { sceneManager!.setItemHover(null); hoverItemId = null; }
                 if (hoverHL.wallId || hoverHL.areaId) { sceneManager!.setHover(null, null, null, null, null); hoverHL.wallId = null; }
@@ -801,7 +856,19 @@ function handleInput(payload: InputEventPayload): void {
         case 'KEY_DOWN': {
             const key = payload.key ?? '';
             camMgr.walk.keys.add(key.toLowerCase());
+
+            // Rotate placement ghost with R key (15° CW per press)
+            if ((key === 'r' || key === 'R') && placementMgr?.isActive()) {
+                placementMgr.rotate(Math.PI / 12);
+            }
+
             if (key === 'Escape' && mode === 'EDIT') {
+                // Cancel placement first if active
+                if (placementMgr?.isActive()) {
+                    placementMgr.cancel();
+                    // Main thread detects previewItem/tool reset and sends PLACEMENT_MODE null
+                    break;
+                }
                 selectItemId = null;
                 sceneManager!.setItemSelected(null);
                 sceneManager!.setSelected(null, null, null, false);
@@ -826,12 +893,35 @@ function handleInput(payload: InputEventPayload): void {
 self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
     const msg = e.data;
     switch (msg.type) {
-        case 'INIT':           handleInit(msg.payload as InitPayload); break;
-        case 'SCENE_UPDATE':   handleSceneUpdate(msg.payload as SceneUpdatePayload); break;
-        case 'CAMERA_UPDATE':  handleCameraUpdate(msg.payload as CameraUpdatePayload); break;
-        case 'LIGHTING_UPDATE': handleLightingUpdate(msg.payload as LightingUpdatePayload); break;
-        case 'RENDER_CONTROL': handleRenderControl(msg.payload as RenderControlPayload); break;
-        case 'INPUT_EVENT':    handleInput(msg.payload as InputEventPayload); break;
+        case 'INIT':              handleInit(msg.payload as InitPayload); break;
+        case 'SCENE_UPDATE':      handleSceneUpdate(msg.payload as SceneUpdatePayload); break;
+        case 'CAMERA_UPDATE':     handleCameraUpdate(msg.payload as CameraUpdatePayload); break;
+        case 'LIGHTING_UPDATE':   handleLightingUpdate(msg.payload as LightingUpdatePayload); break;
+        case 'RENDER_CONTROL':    handleRenderControl(msg.payload as RenderControlPayload); break;
+        case 'INPUT_EVENT':       handleInput(msg.payload as InputEventPayload); break;
+        // ── Placement ────────────────────────────────────────────────────────
+        case 'PLACEMENT_MODE':    handlePlacementMode(msg.payload as PlacementModePayload); break;
+        case 'PLACEMENT_MOVE': {
+            if (placementMgr?.isActive() && camMgr && sceneManager) {
+                const p = msg.payload as PlacementMovePayload;
+                const cam = camMgr.activeCamera;
+                placementMgr.setWallMeshes(sceneManager.getWallMeshes());
+                placementMgr.updatePosition(
+                    p.x, p.y, p.canvasLeft, p.canvasTop, p.canvasWidth, p.canvasHeight,
+                    cam, (wx, wz, r) => sceneManager!.getNearbyWalls(wx, wz, r),
+                );
+            }
+            break;
+        }
+        case 'PLACEMENT_ROTATE':  placementMgr?.rotate((msg.payload as { deltaRad: number }).deltaRad); break;
+        case 'PLACEMENT_COMMIT': {
+            if (placementMgr?.isActive()) {
+                const result = placementMgr.getResult();
+                if (result) send({ type: 'PLACEMENT_RESULT', payload: result });
+            }
+            break;
+        }
+        case 'PLACEMENT_CANCEL':  placementMgr?.cancel(); break;
         default: break;
     }
 };

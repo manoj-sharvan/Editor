@@ -27,7 +27,7 @@ import { computeJoins, lOff, rOff } from '../../../core/geometry/wallGeometry';
 
 import type {
     WireWall, WireItem, WireArea, WireStructure, SceneUpdatePayload,
-    RaycastHitPayload, CameraSyncPayload, WireHole,
+    RaycastHitPayload, CameraSyncPayload, WireHole, PlacementResultPayload,
 } from '../worker/protocol';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -390,6 +390,73 @@ export class SceneBridge {
             });
         });
         this.unsubscribers.push(camSub);
+
+        // ── Placement preview → worker PLACEMENT_MODE ──────────────────────────────────────
+        // Watches all three preview slices. When any becomes non-null (user
+        // selected a model / door / structure from the left panel), we push
+        // PLACEMENT_MODE to the worker which creates the ghost mesh.
+        // When all three become null (Escape / tool-switch) we cancel.
+        const placementSub = useUIStore.subscribe((state, prev) => {
+            const layerAlt = useSceneStore.getState().activeLayer?.altitude ?? 0;
+
+            // ─ previewItem ─────────────────────────────────────────────────────────
+            if (state.previewItem !== prev.previewItem) {
+                const p = state.previewItem;
+                if (p) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', {
+                        mode: 'item',
+                        glbUrl: p.asset_urls?.GLB_File_URL ?? null,
+                        width: p.width,
+                        depth: p.depth,
+                        height: p.height,
+                        altitude: p.altitude ?? 0,
+                        layerAltitude: layerAlt,
+                    });
+                } else if (!state.previewHole && !state.previewStructure) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
+                }
+            }
+
+            // ─ previewHole (door / window) ──────────────────────────────────────────
+            if (state.previewHole !== prev.previewHole) {
+                const h = state.previewHole;
+                if (h) {
+                    const hType = (h.type === 'window') ? 'window' : 'door';
+                    RenderWorkerManager.send('PLACEMENT_MODE', {
+                        mode: 'hole',
+                        glbUrl: h.asset_urls?.GLB_File_URL ?? null,
+                        width: h.width,
+                        depth: h.thickness,   // hole thickness → door depth
+                        height: h.height,
+                        altitude: 0,
+                        holeType: hType,
+                        layerAltitude: layerAlt,
+                    });
+                } else if (!state.previewItem && !state.previewStructure) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
+                }
+            }
+
+            // ─ previewStructure ───────────────────────────────────────────────────
+            if (state.previewStructure !== prev.previewStructure) {
+                const s = state.previewStructure;
+                if (s) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', {
+                        mode: 'structure',
+                        glbUrl: null,
+                        width: s.width,
+                        depth: s.depth,
+                        height: s.height,
+                        altitude: s.altitude ?? 0,
+                        structure_type: s.structure_type,
+                        layerAltitude: layerAlt,
+                    });
+                } else if (!state.previewItem && !state.previewHole) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
+                }
+            }
+        });
+        this.unsubscribers.push(placementSub);
     }
 
     // ── Scene diff ────────────────────────────────────────────────────────────
@@ -748,7 +815,118 @@ export class SceneBridge {
             });
         });
 
-        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubCompilingStart, unsubCompilingEnd);
+        // ── Placement commit: worker → sceneStore ──────────────────────────────────────────────────
+        // PLACEMENT_RESULT fires each time the user left-clicks in placement mode.
+        // We call the same sceneStore actions as the 2D editor.
+        const unsubPlacement = RenderWorkerManager.onMessage('PLACEMENT_RESULT', (payload: PlacementResultPayload) => {
+            this._commitPlacement(payload);
+        });
+
+        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubCompilingStart, unsubCompilingEnd, unsubPlacement);
+    }
+
+    // ── Placement commit (worker PLACEMENT_RESULT → sceneStore) ──────────────────────────────
+
+    private _commitPlacement(payload: PlacementResultPayload): void {
+        const scene  = useSceneStore.getState();
+        const ui     = useUIStore.getState();
+        const layer  = scene.activeLayer;
+
+        // ─ Item (furniture / fixture) ───────────────────────────────────────────────
+        if (payload.mode === 'item') {
+            const p = ui.previewItem;
+            if (!p) return;
+            scene.addItem({
+                x: payload.x,
+                y: payload.y,
+                rotation: -payload.rotation,    // sceneStore convention: negated
+                flipX: false,
+                flipZ: false,
+                assetId: p.assetId ?? '',
+                mounting_type: p.mounting_type,
+                type: p.name ?? 'item',
+                name: p.name ?? 'item',
+                prototype: 'items',
+                visible: true,
+                selected: false,
+                properties: {
+                    width:    { length: p.width },
+                    depth:    { length: p.depth },
+                    height:   { length: p.height },
+                    altitude: { length: payload.altitude },
+                },
+                asset_urls: p.asset_urls as any ?? { GLB_File_URL: null },
+            });
+        }
+
+        // ─ Hole (door / window) ───────────────────────────────────────────────────
+        else if (payload.mode === 'hole') {
+            const h = ui.previewHole;
+            if (!h || !payload.wallId) return;
+
+            const wall = layer?.lines[payload.wallId];
+            if (!wall) return;
+            const va = layer?.vertices[wall.vertices[0]];
+            const vb = layer?.vertices[wall.vertices[1]];
+            if (!va || !vb) return;
+
+            // Project payload world position (mm) onto wall centre-line to get offset (mm)
+            const dx = vb.x - va.x, dy = vb.y - va.y;
+            const lenSq = dx * dx + dy * dy;
+            const wallLen = Math.sqrt(lenSq);
+            let offsetMm = wallLen / 2; // centre fallback
+            if (lenSq > 0) {
+                const t = ((payload.x - va.x) * dx + (payload.y - va.y) * dy) / lenSq;
+                const half = h.width / 2;
+                offsetMm = Math.max(half, Math.min(wallLen - half, t * wallLen));
+            }
+
+            scene.addHole(payload.wallId, {
+                line: payload.wallId,
+                offset: offsetMm,
+                flipX: false,
+                flipZ: false,
+                type: (h.type === 'window' ? 'window' : 'door') as any,
+                name: h.name ?? 'door',
+                prototype: 'holes',
+                visible: true,
+                selected: false,
+                properties: {
+                    width:     { length: h.width },
+                    height:    { length: h.height },
+                    altitude:  { length: 0 },
+                    thickness: { length: h.thickness },
+                },
+                asset_urls: h.asset_urls as any ?? { GLB_File_URL: null },
+            });
+        }
+
+        // ─ Structure ───────────────────────────────────────────────────────────────
+        else if (payload.mode === 'structure') {
+            const s = ui.previewStructure;
+            if (!s) return;
+            scene.addStructure({
+                x: payload.x,
+                y: payload.y,
+                offset: 0,
+                rotation: -payload.rotation,
+                flipX: false,
+                flipZ: false,
+                structure_type: s.structure_type as any,
+                type: 'structure',
+                name: s.structure_type,
+                prototype: 'structures',
+                visible: true,
+                selected: false,
+                isLock: false,
+                properties: {
+                    width:    { length: s.width },
+                    depth:    { length: s.depth },
+                    height:   { length: s.height },
+                    altitude: { length: payload.altitude },
+                },
+            });
+        }
     }
 
 }
