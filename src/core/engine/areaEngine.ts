@@ -22,6 +22,7 @@ export const areaEngine = {
             prototype: 'area',
             vertices: vertexIds,
             holes: [],
+            misc : {},
             properties: {
                 height: { length: 3048 },
                 type,

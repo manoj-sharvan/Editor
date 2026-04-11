@@ -1,44 +1,37 @@
 import { create } from 'zustand';
-import { inspirationService, type Inspiration, type InspirationCategory, type RoomType } from '../services/inspirationService';
+import { inspirationService, type InspirationStyle, type RoomType } from '../services/inspirationService';
 
 interface InspirationStoreState {
-    categories: InspirationCategory[];
-    isCategoriesLoading: boolean;
-
     roomTypes: RoomType[];
     isRoomTypesLoading: boolean;
-    
-    allGlobalInspirations: Inspiration[];
-    allMyInspirations: Inspiration[];
+
+    allGlobalInspirations: InspirationStyle[];
+    allMyInspirations: any[];
     
     // Displayed inspirations (filtered/paginated)
-    inspirations: Inspiration[];
+    inspirations: InspirationStyle[];
     isInspirationsLoading: boolean;
     totalInspirations: number;
 
     // Filters & Pagination
     selectedSection: 'global' | 'my';
-    selectedCategoryId: number | null;
+    selectedRoomTypeId: number | null;
+    targetAreaId: string | null; // The specific area in the scene to apply inspiration to
     searchQuery: string;
-    selectedRoom: string; // "All" or category/room type
     currentPage: number;
     perPage: number;
 
     // Actions
-    loadCategories: () => Promise<void>;
     loadRoomTypes: () => Promise<void>;
     loadInspirations: () => Promise<void>;
     setSelectedSection: (section: 'global' | 'my') => void;
-    setSelectedCategory: (id: number | null) => void;
+    setSelectedRoomType: (id: number | null) => void;
+    setTargetAreaId: (id: string | null) => void;
     setSearchQuery: (query: string) => void;
-    setSelectedRoom: (room: string) => void;
     setPage: (page: number) => void;
 }
 
 export const useInspirationStore = create<InspirationStoreState>((set, get) => ({
-    categories: [],
-    isCategoriesLoading: false,
-
     roomTypes: [],
     isRoomTypesLoading: false,
     
@@ -50,22 +43,11 @@ export const useInspirationStore = create<InspirationStoreState>((set, get) => (
     totalInspirations: 0,
 
     selectedSection: 'global',
-    selectedCategoryId: null,
+    selectedRoomTypeId: null,
+    targetAreaId: null,
     searchQuery: '',
-    selectedRoom: 'All',
     currentPage: 1,
     perPage: 12,
-
-    loadCategories: async () => {
-        set({ isCategoriesLoading: true });
-        try {
-            const data = await inspirationService.fetchCategories();
-            set({ categories: data, isCategoriesLoading: false });
-        } catch (error) {
-            console.error('Failed to fetch inspiration categories:', error);
-            set({ isCategoriesLoading: false });
-        }
-    },
 
     loadRoomTypes: async () => {
         set({ isRoomTypesLoading: true });
@@ -81,9 +63,8 @@ export const useInspirationStore = create<InspirationStoreState>((set, get) => (
     loadInspirations: async () => {
         const { 
             selectedSection, 
-            selectedCategoryId, 
+            selectedRoomTypeId, 
             searchQuery, 
-            selectedRoom,
             currentPage, 
             perPage, 
             allGlobalInspirations,
@@ -108,18 +89,18 @@ export const useInspirationStore = create<InspirationStoreState>((set, get) => (
             // Client side filtering
             let filtered = activeList.filter(i => i.isActive);
 
-            if (selectedCategoryId) {
-                filtered = filtered.filter(i => i.categoryId === selectedCategoryId);
-            }
-
-            if (selectedRoom !== 'All') {
-                filtered = filtered.filter(i => i.roomType === selectedRoom);
+            if (selectedRoomTypeId) {
+                // Check if the style rules include this room type
+                // Note: The rule check depends on how room_id relates to roomTypeId
+                filtered = filtered.filter(i => 
+                    i.rules?.some((r: any) => r.room_id === selectedRoomTypeId)
+                );
             }
 
             if (searchQuery) {
                 const lowerQ = searchQuery.toLowerCase();
                 filtered = filtered.filter(i => 
-                    i.inspirationName?.toLowerCase().includes(lowerQ) ||
+                    i.name?.toLowerCase().includes(lowerQ) ||
                     i.description?.toLowerCase().includes(lowerQ)
                 );
             }
@@ -136,22 +117,21 @@ export const useInspirationStore = create<InspirationStoreState>((set, get) => (
     },
 
     setSelectedSection: (section) => {
-        set({ selectedSection: section, currentPage: 1, selectedCategoryId: null });
+        set({ selectedSection: section, currentPage: 1, selectedRoomTypeId: null });
         get().loadInspirations();
     },
 
-    setSelectedCategory: (id) => {
-        set({ selectedCategoryId: id, currentPage: 1 });
+    setSelectedRoomType: (id) => {
+        set({ selectedRoomTypeId: id, currentPage: 1 });
         get().loadInspirations();
+    },
+
+    setTargetAreaId: (id) => {
+        set({ targetAreaId: id });
     },
 
     setSearchQuery: (query) => {
         set({ searchQuery: query, currentPage: 1 });
-        get().loadInspirations();
-    },
-
-    setSelectedRoom: (room) => {
-        set({ selectedRoom: room, currentPage: 1 });
         get().loadInspirations();
     },
 

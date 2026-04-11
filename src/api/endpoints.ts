@@ -9,9 +9,10 @@ export const API_ENDPOINTS = {
         LOGOUT: '/auth/logout',
     },
     INSPIRATIONS: {
-        GET_CATEGORIES: '/Inspiration/GetAllCategories',
+        GET_ROOM_TYPES: '/RoomMaster/GetActiveRoomType',
+        GET_STYLES: '/StyleMaster/GetAllStyleByAdmin',
         GET_GLOBAL: '/Inspiration/GetAllActiveInspirations',
         GET_MY: '/Inspiration/GetMyInspirations',
-        GET_ROOM_TYPES: '/Inspiration/GetAllRoomTypes',
+        APPLY_DYNAMIC: 'RoomInspirations/getDynamicRoomInspiration' // Based on user description
     }
 };

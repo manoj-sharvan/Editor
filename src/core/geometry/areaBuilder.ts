@@ -142,6 +142,7 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
                 prototype: 'area',
                 vertices: vertexIds,
                 holes: [],
+                misc: {},
                 properties: {
                     height: { length: 2800 },
                     type: 'room',

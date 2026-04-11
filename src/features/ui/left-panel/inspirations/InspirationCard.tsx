@@ -8,21 +8,28 @@ import {
     Tooltip,
     useTheme
 } from '@mui/material';
-import type { Inspiration } from '../../../../services/inspirationService';
+import type { InspirationStyle } from '../../../../services/inspirationService';
+import { getFullImageUrl } from '../../../../core/utils/imageUtils';
 
 interface InspirationCardProps {
-    inspiration: Inspiration;
-    onClick: (inspiration: Inspiration) => void;
+    inspiration: InspirationStyle;
+    onClick: (inspiration: InspirationStyle) => void;
 }
 
 export const InspirationCard: React.FC<InspirationCardProps> = ({ inspiration, onClick }) => {
     const theme = useTheme();
 
+    const imageUrl = inspiration.thumbnail_Url 
+        ? getFullImageUrl(inspiration.thumbnail_Url)
+        : '/placeholder_inspiration.png';
+
+    const roomType = inspiration.rules?.[0]?.room_type || 'General';
+
     return (
-        <Tooltip title={inspiration.inspirationName} arrow placement="bottom">
+        <Tooltip title={inspiration.name} arrow placement="bottom">
             <Card 
                 sx={{ 
-                    borderRadius: 2, 
+                    borderRadius: 1, 
                     overflow: 'hidden',
                     boxShadow: 'none',
                     border: `1px solid ${theme.palette.divider}`,
@@ -38,8 +45,8 @@ export const InspirationCard: React.FC<InspirationCardProps> = ({ inspiration, o
                     <CardMedia
                         component="img"
                         height="100"
-                        image={inspiration.imageUrl || '/placeholder_inspiration.png'}
-                        alt={inspiration.inspirationName}
+                        image={imageUrl}
+                        alt={inspiration.name}
                         sx={{ objectFit: 'cover' }}
                     />
                     <Box sx={{ p: 1, backgroundColor: 'background.paper' }}>
@@ -47,9 +54,9 @@ export const InspirationCard: React.FC<InspirationCardProps> = ({ inspiration, o
                             variant="caption" 
                             noWrap 
                             display="block" 
-                            sx={{ fontWeight: 600, fontSize: '0.7rem' }}
+                            sx={{ fontWeight: 600, fontSize: '0.75rem', lineHeight: 1.2 }}
                         >
-                            {inspiration.inspirationName}
+                            {inspiration.name}
                         </Typography>
                         <Typography 
                             variant="caption" 
@@ -58,7 +65,7 @@ export const InspirationCard: React.FC<InspirationCardProps> = ({ inspiration, o
                             display="block"
                             sx={{ fontSize: '0.65rem' }}
                         >
-                            {inspiration.roomType}
+                            {roomType}
                         </Typography>
                     </Box>
                 </CardActionArea>
