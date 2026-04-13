@@ -11,6 +11,7 @@ import UserProfile from '../components/UserProfile';
 import { Notification } from '../components/Notification';
 import { SaveProject } from '../components/SaveProject';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { UserFeatureList } from '../components/UserFeatureList';
 import type { CameraType } from '../../../store/uiStore';
 
 export const RenderTopBar: React.FC = () => {
@@ -172,7 +173,7 @@ export const RenderTopBar: React.FC = () => {
             {/* Right: Render Action */}
             <Box sx={{ ml: 'auto', display: 'flex', gap: 1.5, alignItems: 'center' }}>
                 <ThemeToggle />
-
+                <UserFeatureList />
                 <SaveProject />
                 <Notification />
                 <UserProfile />

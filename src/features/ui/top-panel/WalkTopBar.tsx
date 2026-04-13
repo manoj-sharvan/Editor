@@ -8,6 +8,7 @@ import UserProfile from '../components/UserProfile';
 import { Notification } from '../components/Notification';
 import { SaveProject } from '../components/SaveProject';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { UserFeatureList } from '../components/UserFeatureList';
 
 export const WalkTopBar: React.FC = () => {
     const theme = useTheme();
@@ -97,6 +98,7 @@ export const WalkTopBar: React.FC = () => {
                         Immersive First-Person View
                     </Typography>
                 </Box>
+            
             </Box>
 
         
@@ -104,7 +106,7 @@ export const WalkTopBar: React.FC = () => {
             {/* Right section: Theme + UserProfile */}
             <Box sx={{ ml: 'auto', display: 'flex', gap: 1.5, alignItems: 'center' }}>
                 <ThemeToggle />
-                
+                    <UserFeatureList />
                 <SaveProject />
                 <Notification />
                 <Box sx={{ width: '1px', height: 24, bgcolor: 'divider', mx: 0.5 }} />

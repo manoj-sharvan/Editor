@@ -2,13 +2,16 @@ import React, { useState } from 'react';
 import { Box, useTheme, Tooltip, Typography } from '@mui/material';
 import { Sparkles, Camera } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
-import { useAuthStore } from '../../../store/authStore';
 import { useSceneStore } from '../../../store/sceneStore';
 import { RenderService } from '../../../services/renderService';
 import { useRenderStore } from '../../../store/renderStore';
 import { RenderWorkerManager } from '../../../renderer/3d/core/RenderWorkerManager';
 import { useNotificationStore } from '../../../store/notificationStore';
 import { CommonConfirmation } from './CommonConfirmation';
+import { useUserFeatureStore } from '../../../store/userFeatureStore.ts';
+import { useAuthStore } from '../../../store/authStore.ts';
+import { BlenderCameraConverter } from '../../../utils/render/blendorCameraConverter.ts';
+import { AI_INSPIRATION_INSPIRATION, UPGRADE_PLAN_MESSAGE } from '../../../core/constants/featureConstants.ts';
 
 /**
  * RenderActions.tsx
@@ -17,16 +20,20 @@ import { CommonConfirmation } from './CommonConfirmation';
  */
 export const RenderActions: React.FC = () => {
     const theme = useTheme();
-    const { 
+    const {
         interactionMode3D,
         renderResolution,
         renderAspectRatio
     } = useUIStore();
     const { project } = useSceneStore();
-    const user = useAuthStore(s => s.user);
     const { addJob } = useRenderStore();
+    const { user, projectBasicDetails } = useAuthStore();
     const { setRenderLoader } = useUIStore();
     const { showNotification } = useNotificationStore();
+
+    // Feature status mapping
+    const aiFeature = useUserFeatureStore((s) => s.featureStatus[AI_INSPIRATION_INSPIRATION]);
+    const isAIEnabled = aiFeature?.isEnabled ?? false;
 
     // Dialog state
     const [confirmState, setConfirmState] = useState<{ open: boolean; type: 'REALISTIC' | 'AI' | null }>({
@@ -37,10 +44,8 @@ export const RenderActions: React.FC = () => {
     // Only visible in specific 3D intensive modes
     const isRenderMode = interactionMode3D === 'RENDER';
     const isWalkMode = interactionMode3D === 'WALK';
-    
-    if (!isRenderMode && !isWalkMode) return null;
 
-    const isAIEnabled = user?.accountType === 'Professional' || true;
+    if (!isRenderMode && !isWalkMode) return null;
 
     const commonBtnStyle = {
         display: 'flex',
@@ -79,114 +84,114 @@ export const RenderActions: React.FC = () => {
         return { width: Math.round(h * aspect), height: h };
     };
 
+    const constructBlenderPayload = (project: any, renderData: any, aspect: number, quality: string) => {
+        const threeCameraData = {
+            position: renderData.camera.position,
+            rotation: renderData.camera.rotation,
+            target: renderData.camera.target,
+            fov: renderData.camera.fov,
+            near: renderData.camera.near,
+            far: renderData.camera.far
+        };
+
+        const blenderCameraData = BlenderCameraConverter.convertCamera(threeCameraData);
+        const blenderTargetData = BlenderCameraConverter.createCameraTarget(threeCameraData.target);
+        const blenderScript = BlenderCameraConverter.generateBlenderScript(threeCameraData);
+
+        return {
+            ...project,
+            blender_camera: blenderCameraData,
+            blender_target: blenderTargetData,
+            blender_script: blenderScript,
+            threejs_camera: threeCameraData,
+            coordinate_system: "right_handed_y_up",
+            target_coordinate_system: "right_handed_z_up",
+            _lightingSettings: renderData.lighting,
+            ambient_light: { intensity: renderData.lighting.ambient },
+            directional_light: {
+                intensity: renderData.lighting.directional,
+                position: renderData.lighting.directionalPosition,
+                color: renderData.lighting.directionalColor,
+                target: renderData.lighting.directionalTarget,
+                cast_shadow: renderData.lighting.directionalCastShadow,
+                shadow_map_size: renderData.lighting.directionalShadowMapSize,
+                shadow_bias: renderData.lighting.directionalShadowBias
+            },
+            floor_plan_data: JSON.stringify(project),
+            timestamp: Date.now(),
+            aspect_ratio: renderAspectRatio,
+            render_quality: quality,
+            day_render: renderData.lighting.lightingMode === 'day',
+            night_render: renderData.lighting.lightingMode === 'night',
+        };
+    };
+
+    const processScreenshotToDataURL = async (shot: any) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = shot.width;
+        canvas.height = shot.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        const idata = new ImageData(shot.imageData as any, shot.width, shot.height);
+        ctx.putImageData(idata, 0, 0);
+        return canvas.toDataURL('image/png');
+    };
+
     const handleConfirmRender = async () => {
         const type = confirmState.type;
-        if (!type) return;
+        if (!type || !user?.userId || !projectBasicDetails?.projectId) return;
 
         setConfirmState({ open: false, type: null });
-
-        // Show start notification
         showNotification(`Starting ${type === 'AI' ? 'AI' : 'Realistic'} Render...`, 'info');
 
         try {
             let response;
             const aspect = getAspectRatio(renderAspectRatio);
             const dims = getResolutionDims(renderResolution, aspect);
+            const projectIdStr = projectBasicDetails.projectId.toString();
 
-            // Initialise loader
             setRenderLoader({ loading: true, type, step: 'SCREENSHOT' });
 
             if (type === 'REALISTIC') {
                 if (renderResolution === 'Draft') {
-                    // Optimized path for Draft: Direct high-res screenshot upload
                     const shot = await RenderWorkerManager.requestScreenshot({
-                        width: dims.width,
-                        height: dims.height,
-                        aspectRatio: aspect,
-                        clearAreaPercentage: 100
+                        width: dims.width, height: dims.height,
+                        aspectRatio: aspect, clearAreaPercentage: 100
                     });
 
                     setRenderLoader({ step: 'RENDER' });
+                    const dataURL = await processScreenshotToDataURL(shot);
 
-                    const canvas = document.createElement('canvas');
-                    canvas.width = shot.width;
-                    canvas.height = shot.height;
-                    const ctx = canvas.getContext('2d');
-                    if (ctx) {
-                        const idata = new ImageData(shot.imageData as any, shot.width, shot.height);
-                        ctx.putImageData(idata, 0, 0);
-                        const dataURL = canvas.toDataURL('image/png');
-
-                        await RenderService.uploadScreenshot(project.id, {
-                            imageData: dataURL,
-                            timestamp: new Date().toISOString(),
-                            aspect_ratio: renderAspectRatio,
-                            render_quality: 'Draft'
-                        });
-
+                    if (dataURL) {
+                        await RenderService.uploadScreenshot(projectIdStr, user.userId, dataURL);
                         showNotification('Draft preview saved to gallery!', 'success');
                     }
                 } else {
-                    // Standard Cloud Rendering path
                     const renderData = await RenderWorkerManager.requestRenderData();
-                    
-                    setRenderLoader({ step: 'RENDER' });
+                    const richPayload = constructBlenderPayload(project, renderData, aspect, renderResolution);
 
-                    response = await RenderService.startRealisticRender(project.id, {
-                        ...project,
-                        _cameraPositionalInfo: renderData.camera,
-                        _lightingSettings: renderData.lighting,
-                        aspect_ratio: renderAspectRatio,
-                        render_quality: renderResolution
+                    response = await RenderService.startRealisticRender(projectIdStr, user.userId, richPayload, {
+                        renderType: 'realistic'
                     });
                 }
-
             } else {
-                // 1. For AI / Stylized, we need a high-quality base frame buffer extraction
                 const shot = await RenderWorkerManager.requestScreenshot({
-                    width: dims.width,
-                    height: dims.height,
-                    aspectRatio: aspect,
-                    clearAreaPercentage: 100 // Full capture by default
+                    width: dims.width, height: dims.height,
+                    aspectRatio: aspect, clearAreaPercentage: 100
                 });
 
                 setRenderLoader({ step: 'RENDER' });
+                const dataURL = await processScreenshotToDataURL(shot);
 
-                // 2. Map Web Worker Uint8ClampedArray to an actual PNG DataURL
-                const canvas = document.createElement('canvas');
-                canvas.width = shot.width;
-                canvas.height = shot.height;
-                const ctx = canvas.getContext('2d');
-                if (ctx) {
-                    // Cast to any to bypass Strict SharedArrayBuffer type mismatch
-                    const idata = new ImageData(shot.imageData as any, shot.width, shot.height);
-                    ctx.putImageData(idata, 0, 0);
-                    const dataURL = canvas.toDataURL('image/png');
-
-                    // // Prompt a direct local download for the user
-                    // const downloadLink = document.createElement('a');
-                    // downloadLink.href = dataURL;
-                    // downloadLink.download = `Zlendo_Render_${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
-                    // document.body.appendChild(downloadLink);
-                    // downloadLink.click();
-                    // document.body.removeChild(downloadLink);
-
+                if (dataURL) {
                     setRenderLoader({ step: 'AI_RENDER' });
-
-                    // 3. Send image to AI processing backend
-                    response = await RenderService.startAIRender(project.id, project, {
-                        imageData: dataURL,
-                        renderQuality: 1,
-                        type: 'AI Enhanced',
-                        aspect_ratio: renderAspectRatio,
-                        render_quality: renderResolution
+                    response = await RenderService.startAIRender(projectIdStr, user.userId, dataURL, {
+                        renderType: 'Ai Rendor',
+                        renderQuality: 1
                     });
-                } else {
-                    throw new Error("Failed to create 2D context for screenshot");
                 }
             }
 
-            // Sync with render store
             if (response) {
                 addJob({
                     id: response.renderId || Math.random().toString(36).substr(2, 9),
@@ -254,12 +259,12 @@ export const RenderActions: React.FC = () => {
 
                 {/* AI Render */}
                 {isRenderMode && (
-                    <Tooltip title="Enhance with AI" arrow placement="top">
+                    <Tooltip title={isAIEnabled ? "Enhance with AI" : UPGRADE_PLAN_MESSAGE} arrow placement="top">
                         <Box
                             sx={{
                                 ...commonBtnStyle,
-                                background: isAIEnabled 
-                                    ? 'linear-gradient(135deg, #8B5CF6 0%, #D946EF 100%)' 
+                                background: isAIEnabled
+                                    ? 'linear-gradient(135deg, #8B5CF6 0%, #D946EF 100%)'
                                     : theme.palette.action.disabledBackground,
                                 color: '#fff',
                                 opacity: isAIEnabled ? 1 : 0.6,
@@ -284,9 +289,9 @@ export const RenderActions: React.FC = () => {
                 open={confirmState.open}
                 title={confirmState.type === 'AI' ? 'Confirm AI Enhancement' : 'Confirm Realistic Render'}
                 message={
-                    confirmState.type === 'AI' 
-                      ? `You are about to start an AI-enhanced stylized render at ${renderResolution} (${renderAspectRatio}). This process will consume cloud credits and take approximately 2-3 minutes. Do you want to proceed?`
-                      : `This will trigger a high-fidelity cloud render of your current scene at ${renderResolution} resolution with a ${renderAspectRatio} aspect ratio. You will be notified once the final image is ready. Proceed?`
+                    confirmState.type === 'AI'
+                        ? `You are about to start an AI-enhanced stylized render at ${renderResolution} (${renderAspectRatio}). This process will consume cloud credits and take approximately 2-3 minutes. Do you want to proceed?`
+                        : `This will trigger a high-fidelity cloud render of your current scene at ${renderResolution} resolution with a ${renderAspectRatio} aspect ratio. You will be notified once the final image is ready. Proceed?`
                 }
                 confirmLabel="Start Rendering"
                 onConfirm={handleConfirmRender}

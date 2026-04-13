@@ -1,4 +1,3 @@
-import React, { useState } from 'react';
 import { 
     Box, 
     Avatar, 
@@ -13,10 +12,20 @@ import {
 import { useUIStore } from '../../../store/uiStore';
 import { lt, dk } from '../right-panel/theme';
 import { useAuthStore } from '../../../store/authStore';
+import { useSceneStore } from '../../../store/sceneStore';
+import { ProjectService } from '../../../services/projectService';
+import { CommonConfirmation } from './CommonConfirmation';
+
+import React, { useState } from 'react';
 
 const UserProfile: React.FC = () => {
     const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-      const auth = useAuthStore.getState();
+    const [showExitConfirm, setShowExitConfirm] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
+
+    const auth = useAuthStore();
+    const { saveStatus, setSaveStatus } = useUIStore();
+    const project = useSceneStore(s => s.project);
     const appTheme = useUIStore((s: any) => s.theme);
     const t = appTheme === 'dark' ? dk : lt;
 
@@ -26,6 +35,42 @@ const UserProfile: React.FC = () => {
 
     const handleClose = () => {
         setAnchorEl(null);
+    };
+
+    const performExit = () => {
+        let url = (import.meta as any).env.VITE_APPLICATION_URL;
+        if (url) {
+            // Ensure proper slash joining
+            const baseUrl = url.endsWith('/') ? url.slice(0, -1) : url;
+            window.location.href = `${baseUrl}/dashboard`;
+        }
+    };
+
+    const handleExitClick = () => {
+        handleClose();
+        if (saveStatus === 'DIRTY') {
+            setShowExitConfirm(true);
+        } else {
+            performExit();
+        }
+    };
+
+    const handleSaveAndExit = async () => {
+        setIsSaving(true);
+        try {
+            const payload = {
+                activity: "ManualSave",
+                buildingLayoutJson: JSON.stringify(project),
+                moduleName: "FloorPlanModule",
+                projectId: auth.projectBasicDetails?.projectId
+            };
+            await ProjectService.saveProject(payload);
+            setSaveStatus('SAVED');
+            performExit();
+        } catch (error) {
+            console.error('Save failed on exit:', error);
+            setIsSaving(false);
+        }
     };
 
     const open = Boolean(anchorEl);
@@ -134,10 +179,40 @@ const UserProfile: React.FC = () => {
                     >
                         View Profile
                     </Button>
-                </Box>
 
-              
+                    <Button 
+                        fullWidth 
+                        size="small"
+                        onClick={handleExitClick}
+                        sx={{ 
+                            mt: 1, 
+                            bgcolor: 'rgba(239, 68, 68, 0.1)', 
+                            color: '#ef4444',
+                            fontWeight: 800,
+                            borderRadius: '8px',
+                            textTransform: 'none',
+                            fontSize: '12px',
+                            '&:hover': { bgcolor: 'rgba(239, 68, 68, 0.2)' }
+                        }}
+                    >
+                        Exit Tool
+                    </Button>
+                </Box>
             </Popover>
+
+            <CommonConfirmation 
+                open={showExitConfirm}
+                title="Unsaved Changes"
+                message="You have unsaved changes in your project. Would you like to save them before exiting?"
+                confirmLabel="Save & Exit"
+                secondaryConfirmLabel="Exit anyway"
+                cancelLabel="Cancel"
+                isLoading={isSaving}
+                severity="warning"
+                onConfirm={handleSaveAndExit}
+                onSecondaryConfirm={performExit}
+                onCancel={() => setShowExitConfirm(false)}
+            />
         </>
     );
 };

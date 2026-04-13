@@ -15,6 +15,7 @@ import UserProfile from '../components/UserProfile';
 import { Notification } from '../components/Notification';
 import { SaveProject } from '../components/SaveProject';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { UserFeatureList } from '../components/UserFeatureList';
 import { modelService } from '../../../services/modelService';
 import { useAuthStore } from '../../../store/authStore';
 
@@ -140,6 +141,7 @@ export const EditorTopBar: React.FC = () => {
                 <Typography variant="h6" sx={{ fontSize: "1.05rem", fontWeight: 800, fontFamily: "Nunito", color: theme.palette.text.primary, letterSpacing: '-0.2px' }}>
                     { projectDetails?.projectName || "untitled" }
                 </Typography>
+                
             </Box>
 
             {/* Center-left icon group moved to right — see Right section below */}
@@ -254,7 +256,7 @@ export const EditorTopBar: React.FC = () => {
 
                 </>
 
-
+                <UserFeatureList />
                 <SaveProject />
 
                 <Notification />
