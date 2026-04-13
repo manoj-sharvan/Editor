@@ -77,6 +77,15 @@ export class HoleManager {
         });
     }
 
+    findHoleGroup(holeId: string): THREE.Group | null {
+        for (const list of this.wallHoleModels.values()) {
+            for (const group of list) {
+                if (group.name === `hole-${holeId}`) return group as THREE.Group;
+            }
+        }
+        return null;
+    }
+
     dispose(): void {
         this.wallHoleModels.forEach((list) => list.forEach(obj => { this.scene.remove(obj); disposeObject(obj); }));
         this.wallHoleModels.clear();
@@ -128,6 +137,12 @@ export class HoleManager {
         group.position.set(pose.x, alt + h / 2, pose.z);
         group.rotation.y = pose.rotationY;
         group.name = `hole-${hole.id}`;
+        group.userData = {
+            glbUrl: hole.glbUrl,
+            holeWidth: hole.width,
+            holeHeight: hole.height,
+            holeThickness: hole.thickness,
+        };
         group.add(cloned);
 
         // Ensure every mesh has its own independent material instance

@@ -22,7 +22,7 @@
  *   RenderWorkerManager.dispose()
  */
 
-import type { WorkerInMessage, WorkerOutMessage, ScreenshotPayload, RenderDataPayload } from '../worker/protocol';
+import type { WorkerInMessage, WorkerOutMessage, ScreenshotPayload, RenderDataPayload, MaterialEditorReadyPayload } from '../worker/protocol';
 
 type MessageHandler = (payload: any) => void;
 
@@ -171,19 +171,85 @@ class _RenderWorkerManager {
     requestRenderData(): Promise<RenderDataPayload> {
         return new Promise((resolve, reject) => {
             if (!this.worker) return reject(new Error('Worker not running'));
-            
+
             const cleanup = this.onMessage('RENDER_DATA_READY', (payload: RenderDataPayload) => {
                 cleanup();
                 resolve(payload);
             });
-            
+
             this.send('RENDER_CONTROL', { action: 'render_data' });
-            
+
             // Timeout to prevent hanging
             setTimeout(() => {
                 cleanup();
                 reject(new Error('Render Data request timed out'));
             }, 2000);
+        });
+    }
+
+    /**
+     * Enter material editor mode in the render worker.
+     * Isolates the selected entity and returns its master materials.
+     */
+    private _matEditorEntryCleanup: (() => void) | null = null;
+
+    enterMaterialEditor(entityId: string, entityType: 'item' | 'hole' = 'item'): Promise<MaterialEditorReadyPayload> {
+        // Cancel any previous pending entry (rapid open/close race)
+        if (this._matEditorEntryCleanup) {
+            this._matEditorEntryCleanup();
+            this._matEditorEntryCleanup = null;
+        }
+
+        return new Promise((resolve, reject) => {
+            if (!this.worker) return reject(new Error('Worker not running'));
+
+            let settled = false;
+
+            const unsub = this.onMessage('MATERIAL_EDITOR_READY', (payload: MaterialEditorReadyPayload) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                unsub();
+                unsubErr();
+                this._matEditorEntryCleanup = null;
+                resolve(payload);
+            });
+
+            // Listen for worker-side errors (e.g. hole not found, no glbUrl)
+            const unsubErr = this.onMessage('ERROR', (payload: { message: string; context?: string }) => {
+                if (settled) return;
+                if (payload.context !== 'handleEnterMaterialEditor') return;
+                settled = true;
+                clearTimeout(timer);
+                unsub();
+                unsubErr();
+                this._matEditorEntryCleanup = null;
+                reject(new Error(payload.message));
+            });
+
+            // Stop the render loop before entering — this prevents the full scene
+            // from being painted at full viewport during the async setup.  The worker
+            // will resume the loop after the isolated view is ready.
+            this.send('RENDER_CONTROL', { action: 'stop' });
+            this.send('ENTER_MATERIAL_EDITOR', { entityId, entityType });
+
+            const timer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                unsub();
+                unsubErr();
+                this._matEditorEntryCleanup = null;
+                reject(new Error('Material editor entry timed out'));
+            }, 5000);
+
+            // Store cleanup so a subsequent call can cancel this one
+            this._matEditorEntryCleanup = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                unsub();
+                unsubErr();
+            };
         });
     }
 

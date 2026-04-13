@@ -65,6 +65,7 @@ export class RenderSceneManager {
     setItemRotation(itemId: string, rx: number, ry: number, rz: number): void { this.itemManager.setItemRotation(itemId, rx, ry, rz); }
     getItems() { return this.itemManager.getItems(); }
     getWallMeshes(): THREE.Mesh[] { return this.wallManager.getWallMeshes(); }
+    findHoleGroup(holeId: string): THREE.Group | null { return this.holeManager.findHoleGroup(holeId); }
 
     // ── Areas & External Areas ─────────────────────────────────────────────────────────────
 

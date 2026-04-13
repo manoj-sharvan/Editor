@@ -90,11 +90,11 @@ export interface WireItem {
     scale: [number, number, number];    // flip only: [±1, 1, ±1]
     visible: boolean;
     isLock?: boolean;
-    materials?: Record<string, WireStructureMaterial>;
     /** Physical dimensions in mm — used to scale the GLB to exact size */
     itemWidth: number; // mm (x)
     itemDepth: number; // mm (z)
     itemHeight: number; // mm (y)
+    materials?: Record<string, WireItemMaterialOverride>;
 }
 
 /** Area (floor/ceiling slab) entity */
@@ -168,6 +168,52 @@ export interface WireStructure {
     // Materials keyed by part name
     materials?: Record<string, WireStructureMaterial>;
     visible: boolean;
+}
+
+// ── MATERIAL EDITOR TYPES ────────────────────────────────────────────────────
+
+export interface WireTextureThumbnail {
+    dataUrl: string | null;   // 128×128 JPEG data URL from OffscreenCanvas
+    repeatX: number;
+    repeatY: number;
+    flipY: boolean;
+}
+
+export interface WireMasterMaterial {
+    name: string;
+    color: string;           // hex string
+    metalness: number;
+    roughness: number;
+    emissive: string;
+    opacity: number;
+    transparent: boolean;
+    map: WireTextureThumbnail | null;
+    normalMap: WireTextureThumbnail | null;
+    roughnessMap: WireTextureThumbnail | null;
+    metalnessMap: WireTextureThumbnail | null;
+    aoMap: WireTextureThumbnail | null;
+    displacementMap: WireTextureThumbnail | null;
+    emissiveMap: WireTextureThumbnail | null;
+}
+
+export type WireMasterMaterialsMap = Record<string, WireMasterMaterial>;
+
+export interface WireItemMaterialOverride {
+    color?: string;
+    roughness?: number;
+    metalness?: number;
+    opacity?: number;
+    isColorEdited?: boolean;
+    mapUrl?: string | null;
+    normalUrl?: string | null;
+    roughnessUrl?: string | null;
+    metalnessUrl?: string | null;
+    aoUrl?: string | null;
+    emissionUrl?: string | null;
+    displacementUrl?: string | null;
+    repeat?: [number, number];
+    rotation?: number;
+    flipY?: boolean;
 }
 
 /** Partial update — only the changed fields */
@@ -359,7 +405,19 @@ export type WorkerInMessage =
     | { type: 'PLACEMENT_MOVE'; payload: PlacementMovePayload }
     | { type: 'PLACEMENT_ROTATE'; payload: { deltaRad: number } }
     | { type: 'PLACEMENT_COMMIT'; payload: Record<string, never> }
-    | { type: 'PLACEMENT_CANCEL'; payload: Record<string, never> };
+    | { type: 'PLACEMENT_CANCEL'; payload: Record<string, never> }
+    | { type: 'ENTER_MATERIAL_EDITOR'; payload: EnterMaterialEditorPayload }
+    | { type: 'MATERIAL_OVERRIDE'; payload: MaterialOverridePayload }
+    | { type: 'COMMIT_MATERIAL_EDIT'; payload: CommitMaterialEditPayload }
+    | { type: 'EXIT_MATERIAL_EDITOR'; payload: ExitMaterialEditorPayload }
+    ;
+
+// ── MATERIAL EDITOR INBOUND PAYLOADS ─────────────────────────────────────────
+
+export interface EnterMaterialEditorPayload { entityId: string; entityType: 'item' | 'hole' }
+export interface MaterialOverridePayload { meshName: string; override: WireItemMaterialOverride }
+export interface CommitMaterialEditPayload { entityId: string; entityType: 'item' | 'hole'; overrides: Record<string, WireItemMaterialOverride> }
+export interface ExitMaterialEditorPayload { }
 
 // ═════════════════════════════════════════════════════════════════════════════
 // WORKER → MAIN  (outputs)
@@ -452,6 +510,11 @@ export interface RenderDataPayload {
 }
 
 
+// ── MATERIAL EDITOR OUTBOUND PAYLOADS ────────────────────────────────────────
+
+export interface MaterialEditorReadyPayload { masterMaterials: WireMasterMaterialsMap }
+export interface MaterialEditorClosedPayload { }
+
 export type WorkerOutMessage =
     | { type: 'READY'; payload: ReadyPayload }
     | { type: 'RAYCAST_HIT'; payload: RaycastHitPayload }
@@ -466,5 +529,7 @@ export type WorkerOutMessage =
     | { type: 'COMPILING_END'; payload: Record<string, never> }
     | { type: 'RENDER_DATA_READY'; payload: RenderDataPayload }
     | { type: 'STRUCTURE_TRANSFORM'; payload: StructureTransformPayload }
-    | { type: 'PLACEMENT_RESULT'; payload: PlacementResultPayload };
+    | { type: 'PLACEMENT_RESULT'; payload: PlacementResultPayload }
+    | { type: 'MATERIAL_EDITOR_READY'; payload: MaterialEditorReadyPayload }
+    | { type: 'MATERIAL_EDITOR_CLOSED'; payload: MaterialEditorClosedPayload };
 
