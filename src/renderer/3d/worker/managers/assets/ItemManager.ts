@@ -91,6 +91,16 @@ export class ItemManager {
         if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
     }
 
+    /** Set full 3-axis rotation (rx=pitch, ry=yaw, rz=roll) in radians.
+     *  Used by gizmo X and Z axis rotation handles. */
+    setItemRotation(itemId: string, rx: number, ry: number, rz: number): void {
+        const lod = this.items.get(itemId);
+        if (!lod) return;
+        lod.rotation.set(rx, ry, rz);
+        if (this._selectItemId === itemId) this._selectBoxHelper.update();
+        if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
+    }
+
     addItem(data: WireItem): void {
         this.removeItem(data.id);
         if (!data.glbUrl || !data.visible) return;

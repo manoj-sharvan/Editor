@@ -145,7 +145,11 @@ export interface WireStructure {
     y: number;  // mm
     altitude: number;         // mm
     layerAltitude?: number;   // mm (layer base height, for multi-floor)
-    rotation: number;         // degrees
+    rotation: number;         // degrees (Y-axis)
+    /** X-axis rotation (pitch) in radians — optional, from gizmo ROT_X */
+    rotationX?: number;
+    /** Z-axis rotation (roll) in radians — optional, from gizmo ROT_Z */
+    rotationZ?: number;
     // Dimensions mm
     width: number;
     depth: number;
@@ -334,7 +338,11 @@ export interface InputEventPayload {
     /** Gizmo-specific fields */
     gizmoItemId?: string;           // id of item being dragged
     gizmoMode?: 'translate' | 'rotate'; // current mode
-    gizmoAxis?: 'XZ' | 'Y' | 'ROT_Y';  // XZ = floor plane, Y = altitude, ROT_Y = yaw
+    /** Axis constraint for the current gizmo op.
+     *  Translate: 'X' | 'Z' | 'XZ' | 'Y' | 'FREE'
+     *  Rotate:    'ROT_X' | 'ROT_Y' | 'ROT_Z' | 'ROT_FREE'
+     */
+    gizmoAxis?: 'X' | 'Z' | 'XZ' | 'Y' | 'FREE' | 'ROT_X' | 'ROT_Y' | 'ROT_Z' | 'ROT_FREE';
 }
 
 // ── DISCRIMINATED UNION (Main → Worker) ──────────────────────────────────────
@@ -401,7 +409,11 @@ export interface AssetLoadedPayload {
 export interface ItemTransformPayload {
     itemId: string;
     position: [number, number, number]; // metres
-    rotationY: number;                  // radians
+    rotationY: number;                  // radians (Y-axis, backward compat)
+    /** Full rotation [rx, ry, rz] in radians — present when X or Z rotation is used */
+    rotation?: [number, number, number];
+    /** Position delta from drag origin [dx, dy, dz] in metres */
+    delta?: [number, number, number];
     isDragging: boolean;                // true = preview, false = final commit
     /** Wall-snap info */
     wallSnapped: boolean;
@@ -414,6 +426,8 @@ export interface StructureTransformPayload {
     y: number;          // mm
     altitude: number;   // mm
     rotation: number;   // degrees
+    /** Full rotation [rx, ry, rz] in radians — present when X or Z rotation is used */
+    rotation_full?: [number, number, number];
     isDragging: boolean;
 }
 

@@ -12,7 +12,9 @@
 
 import { useSyncExternalStore } from 'react';
 import type * as THREE from 'three';
-import type { GizmoDragInfo, GizmoMode } from './GizmoOverlay';
+import type { GizmoDragInfo, GizmoMode, GizmoMoveAxis, GizmoRotAxis } from './GizmoOverlay';
+
+export type { GizmoMoveAxis, GizmoRotAxis };
 
 export interface GizmoHUDState {
     /** Container group being controlled (null when nothing selected) */
@@ -24,6 +26,10 @@ export interface GizmoHUDState {
     dragging: boolean;
     dragInfo: GizmoDragInfo | null;
     mode: GizmoMode;
+    /** Move axis constraint — active during translate mode */
+    moveAxis: GizmoMoveAxis;
+    /** Rotate axis constraint — active during rotate mode */
+    rotAxis: GizmoRotAxis;
     /** Flag: should overlay be shown */
     visible: boolean;
 }
@@ -31,13 +37,15 @@ export interface GizmoHUDState {
 // ── Internal store ───────────────────────────────────────────────────────────
 
 let _state: GizmoHUDState = {
-    target: null,
-    camera: null,
-    canvas: null,
-    dragging: false,
-    dragInfo: null,
-    mode: 'translate',
-    visible: false,
+    target:    null,
+    camera:    null,
+    canvas:    null,
+    dragging:  false,
+    dragInfo:  null,
+    mode:      'translate',
+    moveAxis:  'XZ',
+    rotAxis:   'Y',
+    visible:   false,
 };
 
 const _listeners = new Set<() => void>();

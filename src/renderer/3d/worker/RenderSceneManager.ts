@@ -62,6 +62,7 @@ export class RenderSceneManager {
     getItemWorldPos(itemId: string): THREE.Vector3 | null { return this.itemManager.getItemWorldPos(itemId); }
     setItemPosition(itemId: string, x: number, y: number, z: number): void { this.itemManager.setItemPosition(itemId, x, y, z); }
     setItemRotationY(itemId: string, radY: number): void { this.itemManager.setItemRotationY(itemId, radY); }
+    setItemRotation(itemId: string, rx: number, ry: number, rz: number): void { this.itemManager.setItemRotation(itemId, rx, ry, rz); }
     getItems() { return this.itemManager.getItems(); }
     getWallMeshes(): THREE.Mesh[] { return this.wallManager.getWallMeshes(); }
 
@@ -90,6 +91,7 @@ export class RenderSceneManager {
     getStructureWorldPos(structureId: string): THREE.Vector3 | null { return this.structureManager.getStructureWorldPos(structureId); }
     setStructurePosition(structureId: string, x: number, y: number, z: number): void { this.structureManager.setStructurePosition(structureId, x, y, z); }
     setStructureRotationY(structureId: string, radY: number): void { this.structureManager.setStructureRotationY(structureId, radY); }
+    setStructureRotation(structureId: string, rx: number, ry: number, rz: number): void { this.structureManager.setStructureRotation(structureId, rx, ry, rz); }
     getStructures() { return this.structureManager.getStructures(); }
 
     // ── Highlights ────────────────────────────────────────────────────────
