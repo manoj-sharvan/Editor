@@ -163,18 +163,25 @@ function buildItemMenu(actions: ReturnType<typeof useEntityActions>, onHoverPrel
 }
 
 function buildHoleMenu(actions: ReturnType<typeof useEntityActions>, onHoverPreload?: () => void): MenuConfig {
+    const locked = actions.lock?.label === 'Unlock';
     return {
         title: 'Door / Window',
         editorLabel: 'Material Editor',
         editorAction: actions.materialEditor,
         onHoverPreload,
         buttons: [
-            <MenuButton key="replace" icon={<ReplaceIcon />} label="Replace" onClick={actions.replaceModel?.handler ?? (() => {})} />,
-            <MenuButton key="center" icon={<CenterIcon />} label="Center" onClick={actions.center?.handler ?? (() => {})} />,
+            <MenuButton key="replace" icon={<ReplaceIcon />} label="Replace" onClick={actions.replaceModel?.handler ?? (() => {})} disabled={locked} />,
+            <MenuButton key="center" icon={<CenterIcon />} label="Center" onClick={actions.center?.handler ?? (() => {})} disabled={locked} />,
             <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => {})} />,
-            <MenuButton key="flipH" icon={<FlipHIcon />} label="Flip Horizontal" onClick={actions.flipH?.handler ?? (() => {})} />,
-            <MenuButton key="flipV" icon={<FlipVIcon />} label="Flip Vertical" onClick={actions.flipV?.handler ?? (() => {})} />,
-            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => {})} />,
+            <MenuButton key="flipH" icon={<FlipHIcon />} label="Flip Horizontal" onClick={actions.flipH?.handler ?? (() => {})} disabled={actions.flipH?.disabled} />,
+            <MenuButton key="flipV" icon={<FlipVIcon />} label="Flip Vertical" onClick={actions.flipV?.handler ?? (() => {})} disabled={actions.flipV?.disabled} />,
+            <MenuButton
+                key="lock"
+                icon={locked ? <LockLockedIcon /> : <LockOpenIcon />}
+                label={actions.lock?.label ?? 'Lock'}
+                onClick={actions.lock?.handler ?? (() => {})}
+            />,
+            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => {})} disabled={locked} />,
         ],
     };
 }

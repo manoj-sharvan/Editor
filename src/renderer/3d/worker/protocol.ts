@@ -61,6 +61,8 @@ export interface WireHole {
     glbUrl: string | null; // null = no asset assigned (wall opening still cut)
     flipX: boolean;
     flipZ: boolean;
+    materials?: Record<string, WireStructureMaterial>;
+    isLock?: boolean;
 }
 
 /** Wall entity sent to the worker */
@@ -87,6 +89,8 @@ export interface WireItem {
     rotation: [number, number, number]; // radians
     scale: [number, number, number];    // flip only: [±1, 1, ±1]
     visible: boolean;
+    isLock?: boolean;
+    materials?: Record<string, WireStructureMaterial>;
     /** Physical dimensions in mm — used to scale the GLB to exact size */
     itemWidth: number; // mm (x)
     itemDepth: number; // mm (z)
@@ -404,6 +408,15 @@ export interface ItemTransformPayload {
     walls: Array<{ wallId: string; dist: number }>; // nearby walls for snap indicator
 }
 
+export interface StructureTransformPayload {
+    structureId: string;
+    x: number;          // mm
+    y: number;          // mm
+    altitude: number;   // mm
+    rotation: number;   // degrees
+    isDragging: boolean;
+}
+
 export interface ScreenshotPayload {
     imageData: Uint8ClampedArray;
     width: number;
@@ -438,5 +451,6 @@ export type WorkerOutMessage =
     | { type: 'COMPILING_START'; payload: Record<string, never> }
     | { type: 'COMPILING_END'; payload: Record<string, never> }
     | { type: 'RENDER_DATA_READY'; payload: RenderDataPayload }
+    | { type: 'STRUCTURE_TRANSFORM'; payload: StructureTransformPayload }
     | { type: 'PLACEMENT_RESULT'; payload: PlacementResultPayload };
 

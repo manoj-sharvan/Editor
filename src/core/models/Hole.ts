@@ -45,4 +45,5 @@ export interface Hole extends BaseElement {
         GLB_File_URL: string | null;
     };
     materials?: HoleMaterials;
+    isLock?: boolean;
 }

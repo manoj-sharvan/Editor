@@ -3556,7 +3556,7 @@ class EditorWorker {
                         }
                     } else if (handleHit.type === 'hole_resize') {
                         const hole = this.activeLayer.holes[handleHit.id];
-                        if (hole) {
+                        if (hole && !hole.isLock) {
                             const wall = this.activeLayer.lines[hole.line];
                             if (wall) {
                                 const v0 = this.activeLayer.vertices[wall.vertices[0]];
@@ -3732,7 +3732,7 @@ class EditorWorker {
                     }
                 } else if (hit.type === 'hole') {
                     const hole = this.activeLayer.holes[hit.id];
-                    if (hole) {
+                    if (hole && !hole.isLock) {
                         this.dragState = {
                             type: 'hole', id: hit.id,
                             wallId: hole.line,

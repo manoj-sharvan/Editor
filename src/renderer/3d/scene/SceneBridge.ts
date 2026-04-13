@@ -104,6 +104,8 @@ function wallToWire(
             glbUrl: toAbsoluteUrl(h.asset_urls?.GLB_File_URL) ?? null,
             flipX: h.flipX ?? false,
             flipZ: h.flipZ ?? false,
+            isLock: h.isLock ?? false,
+            materials: h.materials as any ?? undefined,
         }));
 
     return {
@@ -136,6 +138,8 @@ function itemToWire(id: string, item: Item): WireItem {
         // flip only — actual size scaling done in worker from itemWidth/Depth/Height
         scale: [item.flipX ? -1 : 1, 1, item.flipZ ? -1 : 1],
         visible: item.visible !== false,
+        isLock: item.isLock ?? false,
+        materials: item.materials as any ?? undefined,
         // Physical dimensions in mm — worker scales GLB bounding-box to exactly these
         itemWidth: item.properties?.width?.length ?? 1000,
         itemDepth: item.properties?.depth?.length ?? 600,
@@ -815,6 +819,20 @@ export class SceneBridge {
             });
         });
 
+        const unsubStructureTransform = RenderWorkerManager.onMessage('STRUCTURE_TRANSFORM', (payload) => {
+            if (payload.isDragging) return;
+            const { structureId, x, y, altitude, rotation } = payload;
+            useSceneStore.getState().updateStructure(structureId, {
+                x,
+                y,
+                rotation,
+                properties: {
+                    ...(useSceneStore.getState().activeLayer?.structures?.[structureId]?.properties ?? {}),
+                    altitude: { length: altitude },
+                },
+            });
+        });
+
         // ── Placement commit: worker → sceneStore ──────────────────────────────────────────────────
         // PLACEMENT_RESULT fires each time the user left-clicks in placement mode.
         // We call the same sceneStore actions as the 2D editor.
@@ -822,7 +840,7 @@ export class SceneBridge {
             this._commitPlacement(payload);
         });
 
-        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubCompilingStart, unsubCompilingEnd, unsubPlacement);
+        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubStructureTransform, unsubCompilingStart, unsubCompilingEnd, unsubPlacement);
     }
 
     // ── Placement commit (worker PLACEMENT_RESULT → sceneStore) ──────────────────────────────
@@ -905,6 +923,77 @@ export class SceneBridge {
         else if (payload.mode === 'structure') {
             const s = ui.previewStructure;
             if (!s) return;
+            const sType = s.structure_type;
+            const stairSub = s.stair_subtype;
+
+            // Build properties with type-specific defaults (all in MM)
+            const baseProps: any = {
+                width: { length: s.width || 500 },
+                depth: { length: s.depth || 500 },
+                height: { length: s.height || 3048 },
+                altitude: { length: payload.altitude || s.altitude || 0 },
+            };
+
+            // Add stair properties for staircases
+            if (sType === 'staircase') {
+                const isMultiFlight = stairSub && ['l_shaped', 'u_shaped', 'winder'].includes(stairSub);
+                baseProps.stair = {
+                    total_height: 3048,
+                    stair_type: stairSub || 'straight',
+                    width: s.width || 1000,
+                    flights: isMultiFlight ? [
+                        { id: 'flight-1', step_count: 6, riser_height: 152.4, tread_depth: 254, width: s.width || 1000, direction: 'forward' },
+                        { id: 'flight-2', step_count: 6, riser_height: 152.4, tread_depth: 254, width: s.width || 1000, direction: 'left' },
+                    ] : [
+                        { id: 'flight-1', step_count: 12, riser_height: 152.4, tread_depth: 254, width: s.width || 1000, direction: 'forward' },
+                    ],
+                    auto_calculate_steps: true,
+                    bottom_type: 'stepped',
+                    turn_direction: 'left',
+                };
+            }
+
+            // Add step properties 
+            if (sType === 'step') {
+                baseProps.stair = {
+                    total_height: 750,
+                    stair_type: 'straight',
+                    width: s.width || 1000,
+                    flights: [
+                        { id: 'flight-1', step_count: 5, riser_height: 150, tread_depth: 250, width: s.width || 1000, direction: 'forward' },
+                    ],
+                    auto_calculate_steps: true,
+                };
+            }
+
+            // Add ramp properties 
+            if (sType === 'ramp') {
+                baseProps.slope = 10;
+                baseProps.run_length = { length: 2000 };
+            }
+
+            // Add false ceiling properties 
+            if (sType === 'falseceiling') {
+                baseProps.drop_height = { length: 200 };
+                baseProps.pattern_type = 'coffered';
+            }
+
+            // Build materials
+            const defaultMat = { color: '#999999', repeat: [1, 1] as [number, number] };
+            let materials: any = undefined;
+            if (sType === 'squarecolumn' || sType === 'circlecolumn') materials = { Column: defaultMat };
+            else if (sType === 'beam') materials = { Beam: defaultMat };
+            else if (sType === 'staircase') materials = {
+                StaircaseTop: defaultMat, StaircaseBottom: defaultMat, StaircaseSides: defaultMat,
+                LandingTop: defaultMat, LandingBottom: defaultMat, LandingSides: defaultMat,
+            };
+            else if (sType === 'step') materials = { Step: defaultMat };
+            else if (sType === 'ramp') materials = { Ramp: defaultMat };
+            else if (sType === 'falseceiling') materials = {
+                'False Ceiling': { ...defaultMat, color: '#ffb87a' },
+                'Drop Section': defaultMat,
+            };
+
             scene.addStructure({
                 x: payload.x,
                 y: payload.y,
@@ -912,20 +1001,20 @@ export class SceneBridge {
                 rotation: -payload.rotation,
                 flipX: false,
                 flipZ: false,
-                structure_type: s.structure_type as any,
+                structure_type: sType as any,
                 type: 'structure',
-                name: s.structure_type,
+                name: sType,
                 prototype: 'structures',
                 visible: true,
                 selected: false,
                 isLock: false,
-                properties: {
-                    width:    { length: s.width },
-                    depth:    { length: s.depth },
-                    height:   { length: s.height },
-                    altitude: { length: payload.altitude },
-                },
+                properties: baseProps,
+                materials: materials,
             });
+            
+            ui.setPreviewStructure(null);
+            ui.clearSelection();
+            ui.setTool('select');
         }
     }
 

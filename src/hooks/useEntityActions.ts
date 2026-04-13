@@ -31,6 +31,7 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
     const lockItem = useSceneStore(s => s.lockItem);
     const deleteHole = useSceneStore(s => s.deleteHole);
     const copyHole = useSceneStore(s => s.copyHole);
+    const lockHole = useSceneStore(s => s.lockHole);
     const flipHoleHorizontal = useSceneStore(s => s.flipHoleHorizontal);
     const flipHoleVertical = useSceneStore(s => s.flipHoleVertical);
     const centerHole = useSceneStore(s => s.centerHole);
@@ -140,14 +141,16 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
         // ── Hole actions ────────────────────────────────────────────────
         if (entityType === 'hole') {
             const hole = entityData as any;
+            const locked = hole?.isLock ?? false;
             actions.replaceModel = {
                 handler: () => openEditorDialog('replace_model', entityId),
                 label: 'Replace',
             };
             actions.center = { handler: () => centerHole(entityId), label: 'Center' };
             actions.copy = { handler: () => copyHole(entityId), label: 'Copy' };
-            actions.flipH = { handler: () => flipHoleHorizontal(entityId), label: 'Flip Horizontal' };
-            actions.flipV = { handler: () => flipHoleVertical(entityId), label: 'Flip Vertical' };
+            actions.flipH = { handler: () => flipHoleHorizontal(entityId), label: 'Flip Horizontal', disabled: locked };
+            actions.flipV = { handler: () => flipHoleVertical(entityId), label: 'Flip Vertical', disabled: locked };
+            actions.lock = { handler: () => lockHole(entityId), label: locked ? 'Unlock' : 'Lock' };
             actions.delete = {
                 handler: () => {
                     if (hole) deleteHole(hole.line, entityId);
@@ -186,7 +189,7 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
         splitWall, toggleWallVisibility, deleteWall,
         deleteArea, copyArea, deleteItem, copyItem, mirrorItem,
         flipItemHorizontal, flipItemVertical, lockItem,
-        deleteHole, copyHole, flipHoleHorizontal, flipHoleVertical, centerHole,
+        deleteHole, copyHole, lockHole, flipHoleHorizontal, flipHoleVertical, centerHole,
         copyExternalArea, lockExternalArea, deleteExternalArea,
         copyStructure, flipStructureHorizontal, flipStructureVertical, lockStructure, deleteStructure,
         openEditorDialog, selectedFace]);

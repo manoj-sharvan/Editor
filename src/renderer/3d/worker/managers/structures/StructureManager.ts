@@ -586,7 +586,11 @@ export class StructureManager {
         
         [this._hoverBoxHelper, this._selectBoxHelper].forEach(bh => {
             bh.visible = false;
-            bh.material.depthTest = false;
+            const mat = bh.material as THREE.LineBasicMaterial;
+            mat.depthTest = false;
+            mat.transparent = true;
+            mat.opacity = 0.8;
+            bh.frustumCulled = false;
             bh.renderOrder = 999;
             this.scene.add(bh);
         });
@@ -594,9 +598,10 @@ export class StructureManager {
 
     setHover(structureId: string | null): void {
         this._hoverStructureId = structureId;
-        if (structureId) {
+        if (structureId && structureId !== this._selectStructureId) {
             const group = this.groups.get(structureId);
             if (group) {
+                group.updateMatrixWorld(true);
                 this._hoverBoxHelper.setFromObject(group);
                 this._hoverBoxHelper.visible = true;
                 return;
@@ -607,9 +612,14 @@ export class StructureManager {
 
     setSelected(structureId: string | null): void {
         this._selectStructureId = structureId;
+        if (this._hoverStructureId === structureId) {
+            this._hoverBoxHelper.visible = false;
+        }
+
         if (structureId) {
             const group = this.groups.get(structureId);
             if (group) {
+                group.updateMatrixWorld(true);
                 this._selectBoxHelper.setFromObject(group);
                 this._selectBoxHelper.visible = true;
                 return;
@@ -619,6 +629,28 @@ export class StructureManager {
     }
 
     getStructures() { return this.groups; }
+
+    getStructureWorldPos(structureId: string): THREE.Vector3 | null {
+        const group = this.groups.get(structureId);
+        if (!group) return null;
+        return group.position.clone();
+    }
+
+    setStructurePosition(structureId: string, x: number, y: number, z: number): void {
+        const group = this.groups.get(structureId);
+        if (!group) return;
+        group.position.set(x, y, z);
+        if (this._selectStructureId === structureId) this._selectBoxHelper.update();
+        if (this._hoverStructureId === structureId) this._hoverBoxHelper.update();
+    }
+
+    setStructureRotationY(structureId: string, radY: number): void {
+        const group = this.groups.get(structureId);
+        if (!group) return;
+        group.rotation.y = radY;
+        if (this._selectStructureId === structureId) this._selectBoxHelper.update();
+        if (this._hoverStructureId === structureId) this._hoverBoxHelper.update();
+    }
 
     addStructure(data: WireStructure): void {
         if (!data.visible) return;
@@ -633,8 +665,16 @@ export class StructureManager {
         this.scene.add(group);
         this.groups.set(data.id, group);
 
-        if (this._selectStructureId === data.id) this._selectBoxHelper.update();
-        if (this._hoverStructureId === data.id) this._hoverBoxHelper.update();
+        if (this._selectStructureId === data.id) {
+            this._selectBoxHelper.setFromObject(group);
+            this._selectBoxHelper.visible = true;
+            this._selectBoxHelper.update();
+        }
+        if (this._hoverStructureId === data.id) {
+            this._hoverBoxHelper.setFromObject(group);
+            this._hoverBoxHelper.visible = true;
+            this._hoverBoxHelper.update();
+        }
 
         // Async textures
         if (data.materials) {
@@ -696,10 +736,11 @@ export class StructureManager {
 
     dispose(): void {
         this.groups.forEach((_, id) => this._removeExisting(id));
-        this.scene.remove(this._hoverBoxHelper, this._selectBoxHelper);
-        this._hoverBoxHelper.geometry.dispose();
-        this._selectBoxHelper.geometry.dispose();
-        (this._hoverBoxHelper.material as THREE.Material).dispose();
-        (this._selectBoxHelper.material as THREE.Material).dispose();
+        this._hoverStructureId = null;
+        this._selectStructureId = null;
+        this._hoverBoxHelper.visible = false;
+        this._selectBoxHelper.visible = false;
+        // Note: We do NOT remove _hoverBoxHelper or _selectBoxHelper from the scene
+        // because the manager instance is reused after a clearAllEntities() call.
     }
 }

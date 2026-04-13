@@ -63,6 +63,7 @@ interface SceneStore {
     updateHoleMaterialOverride: (holeId: string, meshName: string, config: Partial<HoleMaterialConfig>) => void;
     deleteHole: (wallId: string, holeId: string) => void;
     copyHole: (id: string) => void;
+    lockHole: (id: string) => void;
     flipHoleHorizontal: (id: string) => void;
     flipHoleVertical: (id: string) => void;
     centerHole: (id: string) => void;
@@ -438,6 +439,10 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         get().mutate((f) => holeEngine.updateMaterialOverride(f, holeId, meshName, config)),
     deleteHole: (wid, hid) => get().mutate((f) => holeEngine.deleteHole(f, wid, hid)),
     copyHole: (id) => get().mutate((f) => holeEngine.copyHole(f, id)),
+    lockHole: (id) => get().mutate((f) => {
+        const hole = f.holes[id];
+        if (hole) holeEngine.updateHole(f, id, { isLock: !hole.isLock });
+    }),
     flipHoleHorizontal: (id) => get().mutate((f) => {
         const hole = f.holes[id];
         if (hole) holeEngine.updateHole(f, id, { flipX: !hole.flipX });

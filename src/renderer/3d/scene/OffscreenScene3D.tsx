@@ -23,6 +23,7 @@ import React, { useRef, useEffect } from 'react';
 import { RenderWorkerManager } from '../core/RenderWorkerManager';
 import { SceneBridge }          from './SceneBridge';
 import { GizmoHUD }             from '../components/gizmoControls/GizmoHUD';
+import { useSceneStore }        from '../../../store/sceneStore';
 import { ViewportGizmoHUD }     from '../components/gizmoControls/ViewportGizmoHUD';
 import { setGizmoHUDState }     from '../components/gizmoControls/gizmoState';
 import { WallFaceTooltip }      from './WallFaceTooltip';
@@ -353,23 +354,42 @@ export const OffscreenScene3D: React.FC = () => {
                 dragging: payload.isDragging,
             });
         });
+        const unsubStructure = RenderWorkerManager.onMessage('STRUCTURE_TRANSFORM', (payload) => {
+            setGizmoHUDState({
+                visible: true,
+                dragInfo: {
+                    delta: { x: 0, y: 0, z: 0 },
+                    position: { x: payload.x / 1000, y: payload.altitude / 1000, z: payload.y / 1000 },
+                    rotationDeg: payload.rotation,
+                    snapped: false,
+                    floorSnap: false,
+                    mode: gizmoModeRef.current,
+                },
+                dragging: payload.isDragging,
+            });
+        });
         // Expose mode-change callback for GizmoHUD mode toggle buttons
         (window as any).__gizmoModeCallback = (m: 'translate' | 'rotate') => {
             gizmoModeRef.current = m;
             setGizmoHUDState({ mode: m });
         };
-        return () => { unsub(); };
+        return () => { unsub(); unsubStructure(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     // ── Show/hide GizmoHUD when item is selected ──────────────────────────────
+    const isEntityLocked = useSceneStore(s => {
+        if (selectedType === 'item' && selectedId) return s.activeLayer.items[selectedId]?.isLock;
+        if (selectedType === 'structure' && selectedId) return s.activeLayer.structures?.[selectedId]?.isLock;
+        return false;
+    });
     useEffect(() => {
-        if (selectedType === 'item' && selectedId) {
+        if ((selectedType === 'item' || selectedType === 'structure') && selectedId && !isEntityLocked) {
             setGizmoHUDState({ visible: true, mode: gizmoModeRef.current });
         } else {
             setGizmoHUDState({ visible: false, dragInfo: null });
         }
-    }, [selectedType, selectedId]);
+    }, [selectedType, selectedId, isEntityLocked]);
 
 
 
