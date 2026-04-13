@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { workerAssetCache } from '../common/WorkerAssetCache';
 import type { WireHole } from '../../protocol';
 import { sc, disposeObject } from '../common/Utils';
+import { applyWireMaterialOverrides } from '../common/MaterialUtils';
 
 export class HoleManager {
     private wallHoleModels = new Map<string, THREE.Object3D[]>();
+    private _hoverHoleId: string | null = null;
+    private _selectHoleId: string | null = null;
     private readonly scene: THREE.Scene;
 
     constructor(scene: THREE.Scene) {
@@ -31,6 +34,16 @@ export class HoleManager {
         }
     }
 
+    /** Re-apply material overrides to an already-placed hole model */
+    applyHoleMaterials(holeId: string, materials: Record<string, import('../../protocol').WireStructureMaterial>): void {
+        this.wallHoleModels.forEach(list => {
+            for (const group of list) {
+                if (group.name !== `hole-${holeId}`) continue;
+                applyWireMaterialOverrides(group, materials);
+            }
+        });
+    }
+
     removeHoleModels(wallId: string): void {
         const list = this.wallHoleModels.get(wallId);
         if (!list) return;
@@ -39,6 +52,9 @@ export class HoleManager {
     }
 
     applyHoleHighlight(holeId: string, on: boolean, isSelect: boolean): void {
+        if (isSelect) this._selectHoleId = on ? holeId : null;
+        else this._hoverHoleId = on ? holeId : null;
+
         this.wallHoleModels.forEach(list => {
             for (const group of list) {
                 if (group.name !== `hole-${holeId}`) continue;
@@ -64,6 +80,8 @@ export class HoleManager {
     dispose(): void {
         this.wallHoleModels.forEach((list) => list.forEach(obj => { this.scene.remove(obj); disposeObject(obj); }));
         this.wallHoleModels.clear();
+        this._hoverHoleId = null;
+        this._selectHoleId = null;
     }
 
     private _placeHoleModel(
@@ -77,15 +95,19 @@ export class HoleManager {
         const d = sc(hole.thickness);
         const alt = sc(hole.altitude);
 
-        obj.scale.set(1, 1, 1);
-        obj.position.set(0, 0, 0);
-        obj.updateMatrixWorld(true);
+        // Clone the model before any mutation so the cache stays clean.
+        // Two doors with the same GLB would otherwise share transform state.
+        const cloned = obj.clone(true);
+
+        cloned.scale.set(1, 1, 1);
+        cloned.position.set(0, 0, 0);
+        cloned.updateMatrixWorld(true);
 
         const bbox = new THREE.Box3();
-        obj.traverse(child => {
+        cloned.traverse(child => {
             if ((child as THREE.Mesh).isMesh) bbox.expandByObject(child);
         });
-        if (bbox.isEmpty()) bbox.setFromObject(obj);
+        if (bbox.isEmpty()) bbox.setFromObject(cloned);
 
         const size = new THREE.Vector3(); bbox.getSize(size);
         const center = new THREE.Vector3(); bbox.getCenter(center);
@@ -97,35 +119,48 @@ export class HoleManager {
         const fx = hole.flipX ? -1 : 1;
         const fz = hole.flipZ ? -1 : 1;
 
-        obj.scale.set(scaleX * fx, scaleY, scaleZ * fz);
-        obj.position.set(-center.x * scaleX * fx, -center.y * scaleY, -center.z * scaleZ * fz);
-        obj.updateMatrixWorld(true);
+        cloned.scale.set(scaleX * fx, scaleY, scaleZ * fz);
+        cloned.position.set(-center.x * scaleX * fx, -center.y * scaleY, -center.z * scaleZ * fz);
+        cloned.updateMatrixWorld(true);
+
 
         const group = new THREE.Group();
         group.position.set(pose.x, alt + h / 2, pose.z);
         group.rotation.y = pose.rotationY;
         group.name = `hole-${hole.id}`;
-        group.add(obj);
+        group.add(cloned);
 
+        // Ensure every mesh has its own independent material instance
+        // and proper shadow flags (cloned materials may still share references
+        // inside complex GLB hierarchies)
         group.traverse(child => {
             const m = child as THREE.Mesh;
             if (!m.isMesh) return;
             if (Array.isArray(m.material)) {
                 m.material = m.material.map(mat => mat.clone());
             } else if (m.material) {
-                m.material = m.material.clone();
+                m.material = (m.material as THREE.Material).clone();
             }
-        });
-
-        group.traverse(c => {
-            const m = c as THREE.Mesh;
-            if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
+            m.castShadow = true;
+            m.receiveShadow = true;
         });
 
         this.scene.add(group);
         const list = this.wallHoleModels.get(wallId) ?? [];
         list.push(group);
         this.wallHoleModels.set(wallId, list);
+
+        // Restore highlight state if this hole was already selected or hovered
+        if (this._selectHoleId === hole.id) {
+            this.applyHoleHighlight(hole.id, true, true);
+        } else if (this._hoverHoleId === hole.id) {
+            this.applyHoleHighlight(hole.id, true, false);
+        }
+
+        // Apply material overrides from the material editor
+        if (hole.materials && Object.keys(hole.materials).length > 0) {
+            applyWireMaterialOverrides(group, hole.materials);
+        }
     }
 
     private _computeHolePose(footprint: number[], hole: WireHole): { x: number; z: number; rotationY: number } {

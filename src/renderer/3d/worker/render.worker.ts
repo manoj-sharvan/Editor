@@ -25,6 +25,8 @@ import type {
     LightingUpdatePayload,
     RenderControlPayload,
     InputEventPayload,
+    PlacementModePayload,
+    PlacementMovePayload,
 } from './protocol';
 
 import { RenderSceneManager } from './RenderSceneManager';
@@ -32,6 +34,7 @@ import { WorkerLightingManager } from './lighting/WorkerLightingManager';
 import { workerAssetCache } from './managers/common/WorkerAssetCache';
 import { setKTX2Loader } from '../../../core/engine/TextureManager';
 import { CameraManager } from './CameraManager';
+import { PlacementManager } from './managers/placement/PlacementManager';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -70,6 +73,10 @@ let hoverStructureId: string | null = null;
 let selectStructureId: string | null = null;
 let lastHoverMs = 0;
 
+// ── Placement state ───────────────────────────────────────────────────────────
+
+let placementMgr: PlacementManager | null = null;
+
 // ── Gizmo drag state (item transform) ────────────────────────────────────────
 
 const WALL_SNAP_RADIUS = 0.5;
@@ -78,6 +85,7 @@ const WALL_SNAP_DIST = 0.25;
 const gizmoDrag = {
     active: false,
     itemId: null as string | null,
+    structureId: null as string | null,
     mode: 'translate' as 'translate' | 'rotate',
     startWorldX: 0,
     startWorldZ: 0,
@@ -166,6 +174,7 @@ function handleInit(payload: InitPayload): void {
 
     sceneManager = new RenderSceneManager();
     lightingManager = new WorkerLightingManager(sceneManager.scene);
+    placementMgr    = new PlacementManager(sceneManager.scene);
     sceneManager.setSunLight(lightingManager.getSunLight());
     sceneManager.updateOutlineResolution(size.width, size.height);
 
@@ -292,6 +301,27 @@ function handleCameraUpdate(payload: CameraUpdatePayload): void {
 
 function handleLightingUpdate(payload: LightingUpdatePayload): void {
     lightingManager?.update(payload);
+}
+
+// ── PLACEMENT MODE ────────────────────────────────────────────────────────────────
+
+function handlePlacementMode(payload: PlacementModePayload): void {
+    if (!placementMgr) return;
+    if (!payload.mode) {
+        placementMgr.cancel();
+        return;
+    }
+    placementMgr.setConfig({
+        mode: payload.mode,
+        glbUrl: payload.glbUrl ?? null,
+        width: payload.width ?? 500,
+        depth: payload.depth ?? 500,
+        height: payload.height ?? 500,
+        altitude: payload.altitude ?? 0,
+        holeType: payload.holeType,
+        structure_type: payload.structure_type,
+        layerAltitude: payload.layerAltitude ?? 0,
+    });
 }
 
 // ── RENDER CONTROL ────────────────────────────────────────────────────────────
@@ -470,10 +500,36 @@ function handleInput(payload: InputEventPayload): void {
                 if (mode === 'EDIT' && btn === 0 && selectItemId) {
                     const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
                     if (hit.itemId === selectItemId) {
+                        const itemLOD = sceneManager!.getItems().get(selectItemId);
+                        if (itemLOD && !itemLOD.userData.isLock) {
+                            gizmoDrag.active = true;
+                            gizmoDrag.itemId = selectItemId;
+                            gizmoDrag.structureId = null;
+                            gizmoDrag.mode = payload.gizmoMode || 'translate';
+                            const pos3 = sceneManager!.getItemWorldPos(selectItemId);
+                            if (pos3) {
+                                const wp = _worldFromScreen(x, y, pos3.y, cam, canvasRect);
+                                gizmoDrag.startWorldX = wp?.x ?? pos3.x;
+                                gizmoDrag.startWorldZ = wp?.z ?? pos3.z;
+                                gizmoDrag.startPosX = pos3.x;
+                                gizmoDrag.startPosY = pos3.y;
+                                gizmoDrag.startPosZ = pos3.z;
+                                gizmoDrag.startRotY = sceneManager!.getItems().get(selectItemId)?.rotation.y ?? 0;
+                                gizmoDrag.startScreenX = x;
+                                gizmoDrag.startScreenY = y;
+                            }
+                        }
+                        return;
+                    }
+                }
+                if (mode === 'EDIT' && btn === 0 && selectStructureId) {
+                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
+                    if (hit.structureId === selectStructureId) {
                         gizmoDrag.active = true;
-                        gizmoDrag.itemId = selectItemId;
+                        gizmoDrag.structureId = selectStructureId;
+                        gizmoDrag.itemId = null;
                         gizmoDrag.mode = payload.gizmoMode || 'translate';
-                        const pos3 = sceneManager!.getItemWorldPos(selectItemId);
+                        const pos3 = sceneManager!.getStructureWorldPos(selectStructureId);
                         if (pos3) {
                             const wp = _worldFromScreen(x, y, pos3.y, cam, canvasRect);
                             gizmoDrag.startWorldX = wp?.x ?? pos3.x;
@@ -481,7 +537,8 @@ function handleInput(payload: InputEventPayload): void {
                             gizmoDrag.startPosX = pos3.x;
                             gizmoDrag.startPosY = pos3.y;
                             gizmoDrag.startPosZ = pos3.z;
-                            gizmoDrag.startRotY = sceneManager!.getItems().get(selectItemId)?.rotation.y ?? 0;
+                            const group = sceneManager!.getStructures().get(selectStructureId);
+                            gizmoDrag.startRotY = group?.rotation.y ?? 0;
                             gizmoDrag.startScreenX = x;
                             gizmoDrag.startScreenY = y;
                         }
@@ -507,22 +564,40 @@ function handleInput(payload: InputEventPayload): void {
         }
 
         case 'POINTER_UP': {
-            if (gizmoDrag.active && gizmoDrag.itemId) {
-                const pos = sceneManager!.getItemWorldPos(gizmoDrag.itemId);
-                const rotY = sceneManager!.getItems().get(gizmoDrag.itemId)?.rotation.y ?? 0;
-                send({
-                    type: 'ITEM_TRANSFORM',
-                    payload: {
-                        itemId: gizmoDrag.itemId,
-                        position: pos ? [pos.x, pos.y, pos.z] : [gizmoDrag.startPosX, gizmoDrag.startPosY, gizmoDrag.startPosZ],
-                        rotationY: rotY,
-                        isDragging: false,
-                        wallSnapped: false,
-                        walls: [],
-                    },
-                });
+            if (gizmoDrag.active) {
+                if (gizmoDrag.itemId) {
+                    const pos = sceneManager!.getItemWorldPos(gizmoDrag.itemId);
+                    const rotY = sceneManager!.getItems().get(gizmoDrag.itemId)?.rotation.y ?? 0;
+                    send({
+                        type: 'ITEM_TRANSFORM',
+                        payload: {
+                            itemId: gizmoDrag.itemId,
+                            position: pos ? [pos.x, pos.y, pos.z] : [gizmoDrag.startPosX, gizmoDrag.startPosY, gizmoDrag.startPosZ],
+                            rotationY: rotY,
+                            isDragging: false,
+                            wallSnapped: false,
+                            walls: [],
+                        },
+                    });
+                } else if (gizmoDrag.structureId) {
+                    const pos = sceneManager!.getStructureWorldPos(gizmoDrag.structureId);
+                    const group = sceneManager!.getStructures().get(gizmoDrag.structureId);
+                    const rotY = group?.rotation.y ?? 0;
+                    send({
+                        type: 'STRUCTURE_TRANSFORM',
+                        payload: {
+                            structureId: gizmoDrag.structureId,
+                            x: (pos?.x ?? gizmoDrag.startPosX) * 1000,
+                            y: (pos?.z ?? gizmoDrag.startPosZ) * 1000,
+                            altitude: (pos?.y ?? gizmoDrag.startPosY) * 1000,
+                            rotation: -(rotY * 180) / Math.PI,
+                            isDragging: false,
+                        },
+                    });
+                }
                 gizmoDrag.active = false;
                 gizmoDrag.itemId = null;
+                gizmoDrag.structureId = null;
             }
             camMgr.orbit.isDragging = false;
             camMgr.orbit.dragButton = -1;
@@ -537,75 +612,125 @@ function handleInput(payload: InputEventPayload): void {
             const btns = payload.buttons ?? 0;
 
             // ── Gizmo drag ────────────────────────────────────────────────────
-            if (gizmoDrag.active && gizmoDrag.itemId && cam) {
-                const itemId = gizmoDrag.itemId;
+            if (gizmoDrag.active && cam) {
+                if (gizmoDrag.itemId) {
+                    const itemId = gizmoDrag.itemId;
 
-                if (gizmoDrag.mode === 'translate') {
-                    const wp = _worldFromScreen(x, y, gizmoDrag.startPosY, cam, canvasRect);
-                    if (!wp) break;
-                    const dx = wp.x - gizmoDrag.startWorldX;
-                    const dz = wp.z - gizmoDrag.startWorldZ;
-                    let nx = gizmoDrag.startPosX + dx;
-                    let nz = gizmoDrag.startPosZ + dz;
-                    let wallSnapped = false;
+                    if (gizmoDrag.mode === 'translate') {
+                        const wp = _worldFromScreen(x, y, gizmoDrag.startPosY, cam, canvasRect);
+                        if (!wp) break;
+                        const dx = wp.x - gizmoDrag.startWorldX;
+                        const dz = wp.z - gizmoDrag.startWorldZ;
+                        let nx = gizmoDrag.startPosX + dx;
+                        let nz = gizmoDrag.startPosZ + dz;
+                        let wallSnapped = false;
+                        let snappedRotY = gizmoDrag.startRotY;
 
-                    const nearby = sceneManager!.getNearbyWalls(nx, nz, WALL_SNAP_RADIUS);
-                    if (nearby.length > 0 && nearby[0].dist < WALL_SNAP_DIST) {
-                        const w = nearby[0];
-                        const lod = sceneManager!.getItems().get(itemId);
-                        const itemW = (lod?.userData.itemWidth ?? 1000) / 1000;
-                        const itemD = (lod?.userData.itemDepth ?? 1000) / 1000;
-                        const itemRot = lod?.rotation.y ?? 0;
+                        const nearby = sceneManager!.getNearbyWalls(nx, nz, WALL_SNAP_RADIUS);
+                        if (nearby.length > 0 && nearby[0].dist < WALL_SNAP_DIST) {
+                            const w = nearby[0];
+                            const lod = sceneManager!.getItems().get(itemId);
+                            const itemW = (lod?.userData.itemWidth ?? 1000) / 1000;
+                            const itemD = (lod?.userData.itemDepth ?? 1000) / 1000;
 
-                        let wx = nx - w.snapX;
-                        let wz = nz - w.snapZ;
-                        if (wx * wx + wz * wz < 1e-6) { wx = w.normalX; wz = w.normalZ; }
-                        const pushLen = Math.sqrt(wx * wx + wz * wz);
-                        const pushX = wx / pushLen;
-                        const pushZ = wz / pushLen;
+                            let wx = nx - w.snapX;
+                            let wz = nz - w.snapZ;
+                            if (wx * wx + wz * wz < 1e-6) { wx = w.normalX; wz = w.normalZ; }
+                            const pushLen = Math.sqrt(wx * wx + wz * wz);
+                            const pushX = wx / pushLen;
+                            const pushZ = wz / pushLen;
 
-                        const normVec = new THREE.Vector3(pushX, 0, pushZ);
-                        const qInv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -itemRot);
-                        normVec.applyQuaternion(qInv);
-                        const assetExtent = 0.5 * (itemW * Math.abs(normVec.x) + itemD * Math.abs(normVec.z));
-                        const totalOffset = (w.thickness / 2) + assetExtent;
-                        nx = w.snapX + pushX * totalOffset;
-                        nz = w.snapZ + pushZ * totalOffset;
-                        wallSnapped = true;
+                            // Align the item rotation perpendicular outward from the wall
+                            snappedRotY = Math.atan2(pushX, pushZ);
+
+                            const normVec = new THREE.Vector3(pushX, 0, pushZ);
+                            const qInv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -snappedRotY);
+                            normVec.applyQuaternion(qInv);
+                            const assetExtent = 0.5 * (itemW * Math.abs(normVec.x) + itemD * Math.abs(normVec.z));
+                            const totalOffset = (w.thickness / 2) + assetExtent;
+                            nx = w.snapX + pushX * totalOffset;
+                            nz = w.snapZ + pushZ * totalOffset;
+                            wallSnapped = true;
+                        }
+
+                        sceneManager!.setItemPosition(itemId, nx, gizmoDrag.startPosY, nz);
+                        if (wallSnapped) sceneManager!.setItemRotationY(itemId, snappedRotY);
+                        
+                        send({
+                            type: 'ITEM_TRANSFORM',
+                            payload: {
+                                itemId,
+                                position: [nx, gizmoDrag.startPosY, nz],
+                                rotationY: snappedRotY,
+                                isDragging: true,
+                                wallSnapped,
+                                walls: nearby.map(w => ({ wallId: w.wallId, dist: w.dist })),
+                            },
+                        });
+                    } else if (gizmoDrag.mode === 'rotate') {
+                        const cx = canvasRect.left + canvasRect.width / 2;
+                        const cy = canvasRect.top + canvasRect.height / 2;
+                        const screenCamX = (gizmoDrag.startPosX / (camMgr.orbit.spherical.radius || 1)) * (canvasRect.width / 2) + cx;
+                        const screenCamZ = (gizmoDrag.startPosZ / (camMgr.orbit.spherical.radius || 1)) * (canvasRect.height / 2) + cy;
+                        const angle0 = Math.atan2(gizmoDrag.startScreenY - screenCamZ, gizmoDrag.startScreenX - screenCamX);
+                        const angle1 = Math.atan2(y - screenCamZ, x - screenCamX);
+                        const newRotY = gizmoDrag.startRotY + (angle1 - angle0);
+                        sceneManager!.setItemRotationY(itemId, newRotY);
+                        send({
+                            type: 'ITEM_TRANSFORM',
+                            payload: {
+                                itemId,
+                                position: [gizmoDrag.startPosX, gizmoDrag.startPosY, gizmoDrag.startPosZ],
+                                rotationY: newRotY,
+                                isDragging: true,
+                                wallSnapped: false,
+                                walls: [],
+                            },
+                        });
                     }
+                } else if (gizmoDrag.structureId) {
+                    const structureId = gizmoDrag.structureId;
+                    if (gizmoDrag.mode === 'translate') {
+                        const wp = _worldFromScreen(x, y, gizmoDrag.startPosY, cam, canvasRect);
+                        if (!wp) break;
+                        const dx = wp.x - gizmoDrag.startWorldX;
+                        const dz = wp.z - gizmoDrag.startWorldZ;
+                        const nx = gizmoDrag.startPosX + dx;
+                        const nz = gizmoDrag.startPosZ + dz;
 
-                    sceneManager!.setItemPosition(itemId, nx, gizmoDrag.startPosY, nz);
-                    send({
-                        type: 'ITEM_TRANSFORM',
-                        payload: {
-                            itemId,
-                            position: [nx, gizmoDrag.startPosY, nz],
-                            rotationY: gizmoDrag.startRotY,
-                            isDragging: true,
-                            wallSnapped,
-                            walls: nearby.map(w => ({ wallId: w.wallId, dist: w.dist })),
-                        },
-                    });
-                } else if (gizmoDrag.mode === 'rotate') {
-                    const cx = canvasRect.left + canvasRect.width / 2;
-                    const cy = canvasRect.top + canvasRect.height / 2;
-                    const screenCamX = (gizmoDrag.startPosX / (camMgr.orbit.spherical.radius || 1)) * (canvasRect.width / 2) + cx;
-                    const screenCamZ = (gizmoDrag.startPosZ / (camMgr.orbit.spherical.radius || 1)) * (canvasRect.height / 2) + cy;
-                    const angle0 = Math.atan2(gizmoDrag.startScreenY - screenCamZ, gizmoDrag.startScreenX - screenCamX);
-                    const angle1 = Math.atan2(y - screenCamZ, x - screenCamX);
-                    const newRotY = gizmoDrag.startRotY + (angle1 - angle0);
-                    sceneManager!.setItemRotationY(itemId, newRotY);
-                    send({
-                        type: 'ITEM_TRANSFORM',
-                        payload: {
-                            itemId,
-                            position: [gizmoDrag.startPosX, gizmoDrag.startPosY, gizmoDrag.startPosZ],
-                            rotationY: newRotY,
-                            isDragging: true,
-                            wallSnapped: false,
-                            walls: [],
-                        },
-                    });
+                        sceneManager!.setStructurePosition(structureId, nx, gizmoDrag.startPosY, nz);
+                        send({
+                            type: 'STRUCTURE_TRANSFORM',
+                            payload: {
+                                structureId,
+                                x: nx * 1000,
+                                y: nz * 1000,
+                                altitude: gizmoDrag.startPosY * 1000,
+                                rotation: -(gizmoDrag.startRotY * 180) / Math.PI,
+                                isDragging: true,
+                            },
+                        });
+                    } else if (gizmoDrag.mode === 'rotate') {
+                        const cx = canvasRect.left + canvasRect.width / 2;
+                        const cy = canvasRect.top + canvasRect.height / 2;
+                        const screenCamX = (gizmoDrag.startPosX / (camMgr.orbit.spherical.radius || 1)) * (canvasRect.width / 2) + cx;
+                        const screenCamZ = (gizmoDrag.startPosZ / (camMgr.orbit.spherical.radius || 1)) * (canvasRect.height / 2) + cy;
+                        const angle0 = Math.atan2(gizmoDrag.startScreenY - screenCamZ, gizmoDrag.startScreenX - screenCamX);
+                        const angle1 = Math.atan2(y - screenCamZ, x - screenCamX);
+                        const newRotY = gizmoDrag.startRotY + (angle1 - angle0);
+                        sceneManager!.setStructureRotationY(structureId, newRotY);
+                        send({
+                            type: 'STRUCTURE_TRANSFORM',
+                            payload: {
+                                structureId,
+                                x: gizmoDrag.startPosX * 1000,
+                                y: gizmoDrag.startPosZ * 1000,
+                                altitude: gizmoDrag.startPosY * 1000,
+                                rotation: -(newRotY * 180) / Math.PI,
+                                isDragging: true,
+                            },
+                        });
+                    }
                 }
                 return;
             }
@@ -688,6 +813,18 @@ function handleInput(payload: InputEventPayload): void {
                     }
                 }
             }
+
+            // ── Placement ghost (always update when active) ───────────────────────────────
+            if (placementMgr?.isActive() && cam) {
+                placementMgr.setWallMeshes(sceneManager!.getWallMeshes());
+                placementMgr.updatePosition(
+                    x, y,
+                    canvasRect.left, canvasRect.top,
+                    canvasRect.width, canvasRect.height,
+                    cam,
+                    (wx, wz, r) => sceneManager!.getNearbyWalls(wx, wz, r),
+                );
+            }
             break;
         }
 
@@ -714,6 +851,15 @@ function handleInput(payload: InputEventPayload): void {
         case 'CLICK': {
             if (mode === 'EDIT') {
                 const x = payload.x ?? 0, y = payload.y ?? 0;
+
+                // ── Placement commit: ghost click → sceneStore via PLACEMENT_RESULT ────────
+                if (placementMgr?.isActive()) {
+                    const result = placementMgr.getResult();
+                    if (result) send({ type: 'PLACEMENT_RESULT', payload: result });
+                    // Ghost stays visible — user can keep placing until Escape / tool change
+                    break;
+                }
+
                 const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
                 const ctrlKey = payload.ctrlKey ?? false;
 
@@ -791,6 +937,11 @@ function handleInput(payload: InputEventPayload): void {
         }
 
         case 'CONTEXT_MENU': {
+            // Cancel placement on right-click
+            if (placementMgr?.isActive()) {
+                placementMgr.cancel();
+                break;
+            }
             if (mode === 'EDIT') {
                 if (hoverItemId) { sceneManager!.setItemHover(null); hoverItemId = null; }
                 if (hoverHL.wallId || hoverHL.areaId) { sceneManager!.setHover(null, null, null, null, null); hoverHL.wallId = null; }
@@ -801,7 +952,19 @@ function handleInput(payload: InputEventPayload): void {
         case 'KEY_DOWN': {
             const key = payload.key ?? '';
             camMgr.walk.keys.add(key.toLowerCase());
+
+            // Rotate placement ghost with R key (15° CW per press)
+            if ((key === 'r' || key === 'R') && placementMgr?.isActive()) {
+                placementMgr.rotate(Math.PI / 12);
+            }
+
             if (key === 'Escape' && mode === 'EDIT') {
+                // Cancel placement first if active
+                if (placementMgr?.isActive()) {
+                    placementMgr.cancel();
+                    // Main thread detects previewItem/tool reset and sends PLACEMENT_MODE null
+                    break;
+                }
                 selectItemId = null;
                 sceneManager!.setItemSelected(null);
                 sceneManager!.setSelected(null, null, null, false);
@@ -826,12 +989,35 @@ function handleInput(payload: InputEventPayload): void {
 self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
     const msg = e.data;
     switch (msg.type) {
-        case 'INIT':           handleInit(msg.payload as InitPayload); break;
-        case 'SCENE_UPDATE':   handleSceneUpdate(msg.payload as SceneUpdatePayload); break;
-        case 'CAMERA_UPDATE':  handleCameraUpdate(msg.payload as CameraUpdatePayload); break;
-        case 'LIGHTING_UPDATE': handleLightingUpdate(msg.payload as LightingUpdatePayload); break;
-        case 'RENDER_CONTROL': handleRenderControl(msg.payload as RenderControlPayload); break;
-        case 'INPUT_EVENT':    handleInput(msg.payload as InputEventPayload); break;
+        case 'INIT':              handleInit(msg.payload as InitPayload); break;
+        case 'SCENE_UPDATE':      handleSceneUpdate(msg.payload as SceneUpdatePayload); break;
+        case 'CAMERA_UPDATE':     handleCameraUpdate(msg.payload as CameraUpdatePayload); break;
+        case 'LIGHTING_UPDATE':   handleLightingUpdate(msg.payload as LightingUpdatePayload); break;
+        case 'RENDER_CONTROL':    handleRenderControl(msg.payload as RenderControlPayload); break;
+        case 'INPUT_EVENT':       handleInput(msg.payload as InputEventPayload); break;
+        // ── Placement ────────────────────────────────────────────────────────
+        case 'PLACEMENT_MODE':    handlePlacementMode(msg.payload as PlacementModePayload); break;
+        case 'PLACEMENT_MOVE': {
+            if (placementMgr?.isActive() && camMgr && sceneManager) {
+                const p = msg.payload as PlacementMovePayload;
+                const cam = camMgr.activeCamera;
+                placementMgr.setWallMeshes(sceneManager.getWallMeshes());
+                placementMgr.updatePosition(
+                    p.x, p.y, p.canvasLeft, p.canvasTop, p.canvasWidth, p.canvasHeight,
+                    cam, (wx, wz, r) => sceneManager!.getNearbyWalls(wx, wz, r),
+                );
+            }
+            break;
+        }
+        case 'PLACEMENT_ROTATE':  placementMgr?.rotate((msg.payload as { deltaRad: number }).deltaRad); break;
+        case 'PLACEMENT_COMMIT': {
+            if (placementMgr?.isActive()) {
+                const result = placementMgr.getResult();
+                if (result) send({ type: 'PLACEMENT_RESULT', payload: result });
+            }
+            break;
+        }
+        case 'PLACEMENT_CANCEL':  placementMgr?.cancel(); break;
         default: break;
     }
 };
