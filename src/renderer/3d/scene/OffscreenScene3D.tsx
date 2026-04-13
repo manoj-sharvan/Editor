@@ -49,6 +49,15 @@ export const OffscreenScene3D: React.FC = () => {
 
     // Persisted gizmo mode (translate / rotate) across re-renders
     const gizmoModeRef    = useRef<'translate' | 'rotate'>('translate');
+    // Persisted axis constraints for move and rotate modes
+    const gizmoMoveAxisRef = useRef<'X' | 'Z' | 'XZ' | 'Y' | 'FREE'>('XZ');
+    const gizmoRotAxisRef  = useRef<'X' | 'Y' | 'Z' | 'FREE'>('Y');
+
+    /** Builds the axis string the worker expects in gizmoAxis */
+    const getGizmoAxisForWorker = () =>
+        gizmoModeRef.current === 'translate'
+            ? gizmoMoveAxisRef.current
+            : `ROT_${gizmoRotAxisRef.current}` as any;
 
     // ── Mount: transfer canvas, start bridge ─────────────────────────────────
     useEffect(() => {
@@ -233,7 +242,8 @@ export const OffscreenScene3D: React.FC = () => {
                 send({ eventType: 'POINTER_DOWN', x, y,
                     button: e.button, buttons: e.buttons,
                     shiftKey: e.shiftKey, ctrlKey: e.ctrlKey,
-                    gizmoMode: gizmoModeRef.current });
+                    gizmoMode: gizmoModeRef.current,
+                    gizmoAxis: getGizmoAxisForWorker() });
 
             } else if (activePointers.size === 2) {
                 send({ eventType: 'POINTER_UP', x, y, button: 0, buttons: 0 });
@@ -258,7 +268,8 @@ export const OffscreenScene3D: React.FC = () => {
                 send({ eventType: 'POINTER_MOVE', x, y,
                     button: -1, buttons: e.buttons,
                     shiftKey: e.shiftKey, ctrlKey: e.ctrlKey,
-                    gizmoMode: gizmoModeRef.current });
+                    gizmoMode: gizmoModeRef.current,
+                    gizmoAxis: getGizmoAxisForWorker() });
 
             } else if (activePointers.size >= 2) {
                 const pts        = [...activePointers.values()];
@@ -344,12 +355,18 @@ export const OffscreenScene3D: React.FC = () => {
             setGizmoHUDState({
                 visible: true,
                 dragInfo: {
-                    delta: { x: 0, y: 0, z: 0 },
+                    delta: payload.delta
+                        ? { x: payload.delta[0], y: payload.delta[1], z: payload.delta[2] }
+                        : { x: 0, y: 0, z: 0 },
                     position: { x: payload.position[0], y: payload.position[1], z: payload.position[2] },
-                    rotationDeg: (payload.rotationY * 180) / Math.PI,
-                    snapped: payload.wallSnapped,
+                    rotationDeg:  (payload.rotationY * 180) / Math.PI,
+                    rotationXDeg: payload.rotation ? (payload.rotation[0] * 180) / Math.PI : undefined,
+                    rotationZDeg: payload.rotation ? (payload.rotation[2] * 180) / Math.PI : undefined,
+                    snapped:  payload.wallSnapped,
                     floorSnap: false,
-                    mode: gizmoModeRef.current,
+                    mode:     gizmoModeRef.current,
+                    moveAxis: gizmoMoveAxisRef.current,
+                    rotAxis:  gizmoRotAxisRef.current,
                 },
                 dragging: payload.isDragging,
             });
@@ -358,12 +375,14 @@ export const OffscreenScene3D: React.FC = () => {
             setGizmoHUDState({
                 visible: true,
                 dragInfo: {
-                    delta: { x: 0, y: 0, z: 0 },
-                    position: { x: payload.x / 1000, y: payload.altitude / 1000, z: payload.y / 1000 },
+                    delta:       { x: 0, y: 0, z: 0 },
+                    position:    { x: payload.x / 1000, y: payload.altitude / 1000, z: payload.y / 1000 },
                     rotationDeg: payload.rotation,
-                    snapped: false,
-                    floorSnap: false,
-                    mode: gizmoModeRef.current,
+                    snapped:     false,
+                    floorSnap:   false,
+                    mode:        gizmoModeRef.current,
+                    moveAxis:    gizmoMoveAxisRef.current,
+                    rotAxis:     gizmoRotAxisRef.current,
                 },
                 dragging: payload.isDragging,
             });
@@ -372,6 +391,17 @@ export const OffscreenScene3D: React.FC = () => {
         (window as any).__gizmoModeCallback = (m: 'translate' | 'rotate') => {
             gizmoModeRef.current = m;
             setGizmoHUDState({ mode: m });
+        };
+        // Expose axis-change callback for GizmoHUD axis buttons
+        (window as any).__gizmoAxisCallback = (moveAxis?: string, rotAxis?: string) => {
+            if (moveAxis) {
+                gizmoMoveAxisRef.current = moveAxis as typeof gizmoMoveAxisRef.current;
+                setGizmoHUDState({ moveAxis: moveAxis as any });
+            }
+            if (rotAxis) {
+                gizmoRotAxisRef.current = rotAxis as typeof gizmoRotAxisRef.current;
+                setGizmoHUDState({ rotAxis: rotAxis as any });
+            }
         };
         return () => { unsub(); unsubStructure(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps

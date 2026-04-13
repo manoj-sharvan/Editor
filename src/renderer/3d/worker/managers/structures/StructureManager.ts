@@ -647,7 +647,18 @@ export class StructureManager {
     setStructureRotationY(structureId: string, radY: number): void {
         const group = this.groups.get(structureId);
         if (!group) return;
-        group.rotation.y = radY;
+        // Preserve existing X and Z so a Y-only drag doesn't reset the other axes
+        group.rotation.set(group.rotation.x, radY, group.rotation.z);
+        if (this._selectStructureId === structureId) this._selectBoxHelper.update();
+        if (this._hoverStructureId === structureId) this._hoverBoxHelper.update();
+    }
+
+    /** Set full 3-axis rotation (rx=pitch, ry=yaw, rz=roll) in radians.
+     *  Used by gizmo X and Z axis rotation handles on structures. */
+    setStructureRotation(structureId: string, rx: number, ry: number, rz: number): void {
+        const group = this.groups.get(structureId);
+        if (!group) return;
+        group.rotation.set(rx, ry, rz);
         if (this._selectStructureId === structureId) this._selectBoxHelper.update();
         if (this._hoverStructureId === structureId) this._hoverBoxHelper.update();
     }
@@ -731,7 +742,12 @@ export class StructureManager {
     private _placeGroup(group: THREE.Group, data: WireStructure): void {
         const alt = sc(data.altitude) + sc(data.layerAltitude ?? 0);
         group.position.set(sc(data.x), alt, sc(data.y));
-        group.rotation.set(0, -(data.rotation * Math.PI) / 180, 0);
+        // Y-axis comes from data.rotation (degrees → radians, negated convention)
+        // X and Z axes come from rotationX / rotationZ (radians, stored as-is)
+        const radY = -(data.rotation * Math.PI) / 180;
+        const radX =  (data.rotationX ?? 0);
+        const radZ =  (data.rotationZ ?? 0);
+        group.rotation.set(radX, radY, radZ);
     }
 
     dispose(): void {

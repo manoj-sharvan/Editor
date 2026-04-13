@@ -1,38 +1,40 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   GizmoOverlay.css
+   GizmoOverlay.css  —  Professional 3D Editor Gizmo HUD
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/* ── Root container ─────────────────────────────────────────────────────────── */
+/* ── Root container ────────────────────────────────────────────────────────── */
 .gizmo-overlay {
     position: fixed;
     z-index: 9999;
-    transform: translate(-50%, calc(-100% - 20px));
+    transform: translate(-50%, calc(-100% - 18px));
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     pointer-events: none;
     user-select: none;
     animation: go-in 0.18s cubic-bezier(.22,1,.36,1);
 }
 
 @keyframes go-in {
-    from { opacity: 0; transform: translate(-50%, calc(-100% - 12px)); }
-    to   { opacity: 1; transform: translate(-50%, calc(-100% - 20px)); }
+    from { opacity: 0; transform: translate(-50%, calc(-100% - 10px)); }
+    to   { opacity: 1; transform: translate(-50%, calc(-100% - 18px)); }
 }
 
-/* ── Mode bar ─────────────────────────────────────────────────────────────── */
+/* ── Mode bar ──────────────────────────────────────────────────────────────── */
 .gizmo-mode-bar {
     pointer-events: all;
     display: flex;
     gap: 2px;
     padding: 3px;
-    background: rgba(8, 10, 18, 0.92);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(8, 10, 20, 0.96);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255,255,255,0.10);
     border-radius: 10px;
-    box-shadow: 0 4px 20px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
+    box-shadow:
+        0 4px 20px rgba(0,0,0,.6),
+        inset 0 1px 0 rgba(255,255,255,.06);
 }
 
 .gizmo-mode-btn {
@@ -48,31 +50,127 @@
     border-radius: 7px;
     border: none;
     background: transparent;
-    color: rgba(255,255,255,.4);
+    color: rgba(255,255,255,.38);
     cursor: pointer;
     transition: background .15s, color .15s;
+    white-space: nowrap;
 }
 
-.gizmo-mode-btn:hover { background: rgba(255,255,255,.08); color: rgba(255,255,255,.8); }
+.gizmo-mode-btn:hover  { background: rgba(255,255,255,.08); color: rgba(255,255,255,.75); }
 .gizmo-mode-btn.active {
     background: rgba(255,255,255,.13);
     color: #fff;
-    box-shadow: 0 1px 6px rgba(0,0,0,.3);
+    box-shadow: 0 1px 6px rgba(0,0,0,.35);
+}
+
+/* ── Axis sub-bar ──────────────────────────────────────────────────────────── */
+.gizmo-axis-bar {
+    pointer-events: all;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    background: rgba(6, 8, 18, 0.97);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 9px;
+    box-shadow:
+        0 3px 14px rgba(0,0,0,.55),
+        inset 0 1px 0 rgba(255,255,255,.04);
+    animation: go-card .15s ease;
+}
+
+/* Base axis button */
+.gizmo-axis-btn {
+    pointer-events: all;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .5px;
+    color: rgba(255,255,255,.35);
+    cursor: pointer;
+    transition: background .12s, color .12s, border-color .12s, box-shadow .12s;
+}
+
+.gizmo-axis-btn:hover {
+    background: rgba(255,255,255,.07);
+    color: rgba(255,255,255,.7);
+}
+
+/* ── X axis (red) ── */
+.gizmo-axis-x { color: rgba(255, 77, 109, .60); }
+.gizmo-axis-x:hover { color: #ff4d6d; background: rgba(255,77,109,.12); }
+.gizmo-axis-x.active {
+    color: #ff4d6d;
+    background: rgba(255,77,109,.18);
+    border-color: rgba(255,77,109,.45);
+    box-shadow: 0 0 10px rgba(255,77,109,.25);
+}
+
+/* ── Z axis (blue) ── */
+.gizmo-axis-z { color: rgba(68, 136, 255, .60); }
+.gizmo-axis-z:hover { color: #4488ff; background: rgba(68,136,255,.12); }
+.gizmo-axis-z.active {
+    color: #4488ff;
+    background: rgba(68,136,255,.18);
+    border-color: rgba(68,136,255,.45);
+    box-shadow: 0 0 10px rgba(68,136,255,.25);
+}
+
+/* ── XZ plane (purple) ── */
+.gizmo-axis-xz { color: rgba(180, 100, 255, .60); }
+.gizmo-axis-xz:hover { color: #b464ff; background: rgba(180,100,255,.12); }
+.gizmo-axis-xz.active {
+    color: #b464ff;
+    background: rgba(180,100,255,.18);
+    border-color: rgba(180,100,255,.45);
+    box-shadow: 0 0 10px rgba(180,100,255,.25);
+}
+
+/* ── Y axis / altitude (green) ── */
+.gizmo-axis-y { color: rgba(68, 255, 136, .60); }
+.gizmo-axis-y:hover { color: #44ff88; background: rgba(68,255,136,.12); }
+.gizmo-axis-y.active {
+    color: #44ff88;
+    background: rgba(68,255,136,.18);
+    border-color: rgba(68,255,136,.45);
+    box-shadow: 0 0 10px rgba(68,255,136,.25);
+}
+
+/* ── FREE (white/gold) ── */
+.gizmo-axis-free { color: rgba(255,255,255,.45); font-size: 13px; }
+.gizmo-axis-free:hover { color: rgba(255,255,255,.8); background: rgba(255,255,255,.07); }
+.gizmo-axis-free.active {
+    color: #f5d020;
+    background: rgba(245,208,32,.15);
+    border-color: rgba(245,208,32,.4);
+    box-shadow: 0 0 10px rgba(245,208,32,.2);
 }
 
 /* ── Measurement card ─────────────────────────────────────────────────────── */
 .gizmo-card {
-    background: rgba(8, 10, 18, 0.94);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    border: 1px solid rgba(255,255,255,.09);
-    border-radius: 12px;
-    padding: 10px 14px;
-    min-width: 155px;
+    background: rgba(7, 9, 19, 0.97);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255,255,255,.08);
+    border-radius: 10px;
+    padding: 9px 13px;
+    min-width: 148px;
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    box-shadow: 0 8px 32px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.06);
+    gap: 5px;
+    box-shadow:
+        0 8px 30px rgba(0,0,0,.70),
+        inset 0 1px 0 rgba(255,255,255,.05);
     animation: go-card 0.14s ease;
 }
 
@@ -81,14 +179,15 @@
     to   { opacity: 1; transform: translateY(0); }
 }
 
-/* ── Delta rows ──────────────────────────────────────────────────────────── */
-.gizmo-deltas { display: flex; flex-direction: column; gap: 3px; }
+/* ── Delta / position rows ───────────────────────────────────────────────── */
+.gizmo-deltas    { display: flex; flex-direction: column; gap: 3px; }
+.gizmo-pos-rows  { display: flex; flex-direction: column; gap: 3px; }
 
 .gizmo-delta-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 12px;
 }
 
 .g-axis {
@@ -96,19 +195,19 @@
     font-family: 'JetBrains Mono', 'Fira Code', monospace;
     font-weight: 700;
     letter-spacing: 1px;
-    min-width: 26px;
+    min-width: 24px;
     text-transform: uppercase;
 }
 
 .g-val {
     font-family: 'JetBrains Mono', 'Fira Code', monospace;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
     color: #fff;
-    letter-spacing: -.3px;
+    letter-spacing: -.25px;
     transition: color .12s;
 }
-.g-val.zero { color: rgba(255,255,255,.25); }
+.g-val.zero { color: rgba(255,255,255,.22); }
 
 /* ── Absolute position ────────────────────────────────────────────────────── */
 .gizmo-abs {
@@ -116,13 +215,14 @@
     align-items: center;
     font-family: 'JetBrains Mono', 'Fira Code', monospace;
     font-size: 10px;
-    border-top: 1px solid rgba(255,255,255,.07);
-    padding-top: 6px;
+    border-top: 1px solid rgba(255,255,255,.06);
+    padding-top: 5px;
 }
-.g-sep  { color: rgba(255,255,255,.22); }
-.g-unit { color: rgba(255,255,255,.28); font-size: 9px; margin-left: 2px; }
 
-/* ── Idle pill ────────────────────────────────────────────────────────────── */
+.g-sep  { color: rgba(255,255,255,.20); margin: 0 4px; }
+.g-unit { color: rgba(255,255,255,.25); font-size: 9px; margin-left: 2px; }
+
+/* ── Idle pill (old compat) ──────────────────────────────────────────────── */
 .gizmo-idle {
     display: flex;
     align-items: center;
@@ -131,29 +231,34 @@
     white-space: nowrap;
 }
 
-/* ── Rotation ring ────────────────────────────────────────────────────────── */
+/* ── Rotation readout ────────────────────────────────────────────────────── */
 .gizmo-rotation-row {
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
+.gizmo-rot-readout {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
 .gizmo-arc-svg {
-    filter: drop-shadow(0 0 8px rgba(245,166,35,.35));
-    flex-shrink: 0;
+    filter: drop-shadow(0 0 8px rgba(245,166,35,.40));
 }
 
 .gizmo-rot-label {
     font-family: 'JetBrains Mono', 'Fira Code', monospace;
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 700;
     color: #f5a623;
     letter-spacing: -1px;
-    text-shadow: 0 0 16px rgba(245,166,35,.45);
-    min-width: 75px;
+    text-shadow: 0 0 14px rgba(245,166,35,.50);
+    min-width: 72px;
 }
 
-/* ── Badges ──────────────────────────────────────────────────────────────── */
+/* ── Snap badges ─────────────────────────────────────────────────────────── */
 .gizmo-badges {
     display: flex;
     gap: 4px;
@@ -168,23 +273,26 @@
     letter-spacing: .4px;
     padding: 2px 8px;
     border-radius: 20px;
-    animation: go-in .15s ease;
 }
 
-.g-badge.snap  { background: rgba(85,170,255,.18); color: #55aaff; border: 1px solid rgba(85,170,255,.35); }
-.g-badge.floor { background: rgba(85,255,145,.13); color: #55ff91; border: 1px solid rgba(85,255,145,.3); }
-
+.g-badge.snap  { background: rgba(68,136,255,.18); color: #4488ff; border: 1px solid rgba(68,136,255,.35); }
+.g-badge.floor { background: rgba(68,255,136,.13); color: #44ff88; border: 1px solid rgba(68,255,136,.30); }
 .g-badge.flash { animation: badge-flash .55s ease; }
+
 @keyframes badge-flash {
     0%   { transform: scale(1.2); opacity: 1; }
     50%  { opacity: .5; }
-    100% { transform: scale(1); opacity: 1; }
+    100% { transform: scale(1);   opacity: 1; }
 }
 
-/* ── Stem ─────────────────────────────────────────────────────────────────── */
+/* ── Stem ────────────────────────────────────────────────────────────────── */
 .gizmo-stem {
     width: 2px;
-    height: 16px;
-    background: linear-gradient(to bottom, rgba(255,255,255,.35), transparent);
+    height: 14px;
+    background: linear-gradient(to bottom, rgba(255,255,255,.30), transparent);
     border-radius: 1px;
 }
+
+/* ── Axis colour pill on the mode-bar active state ── */
+.gizmo-mode-bar .gizmo-mode-btn.active[data-mode="translate"] { border-bottom: 2px solid #b464ff; }
+.gizmo-mode-bar .gizmo-mode-btn.active[data-mode="rotate"]    { border-bottom: 2px solid #f5a623; }

@@ -97,7 +97,12 @@ export interface Structure extends BaseElement {
     x: number;
     y: number;
     offset: number;
+    /** Y-axis rotation in degrees (negated convention: sceneStore = -threejsRotY deg) */
     rotation: number;
+    /** X-axis rotation (pitch) in radians — reserved for future gizmo ROT_X support */
+    rotationX?: number;
+    /** Z-axis rotation (roll) in radians — reserved for future gizmo ROT_Z support */
+    rotationZ?: number;
     structure_type: structureType;
     parentId?: string; // Reference to Line (Line) or Layer (Area)
     mounting_type?: string;

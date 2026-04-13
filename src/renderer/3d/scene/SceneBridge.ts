@@ -129,12 +129,17 @@ function itemToWire(id: string, item: Item): WireItem {
     const posZ = (item.y ?? 0) * MMTOM;
     const posY = (item.properties?.altitude?.length ?? 0) * MMTOM;
 
+    // Full 3-axis rotation: store uses negated Y; X and Z stored as-is in radians
+    const rotY = -(item.rotation ?? 0);
+    const rotX =  (item.rotationX ?? 0);
+    const rotZ =  (item.rotationZ ?? 0);
+
     return {
         id,
         type: 'item',
         glbUrl,
         position: [posX, posY, posZ],
-        rotation: [0, -(item.rotation ?? 0), 0],
+        rotation: [rotX, rotY, rotZ],
         // flip only — actual size scaling done in worker from itemWidth/Depth/Height
         scale: [item.flipX ? -1 : 1, 1, item.flipZ ? -1 : 1],
         visible: item.visible !== false,
@@ -210,7 +215,9 @@ function structureToWire(id: string, s: any, layerAltitude: number): WireStructu
         y: s.y,
         altitude: p.altitude?.length ?? 0,
         layerAltitude,
-        rotation: s.rotation ?? 0,
+        rotation:  s.rotation  ?? 0,
+        rotationX: s.rotationX ?? 0,
+        rotationZ: s.rotationZ ?? 0,
         width: p.width?.length ?? 1000,
         depth: p.depth?.length ?? 1000,
         height: p.height?.length ?? 1000,
@@ -804,13 +811,22 @@ export class SceneBridge {
             if (payload.isDragging) return; // skip preview frames
             const { itemId, position, rotationY } = payload;
             // Convert metres → mm for sceneStore (which stores mm)
-            const x = position[0] * 1000;
-            const y = position[2] * 1000; // z in 3D = y in 2D plan
+            const x   = position[0] * 1000;
+            const y   = position[2] * 1000; // z in 3D = y in 2D plan
             const alt = position[1] * 1000;
+
+            // Full 3-axis rotation from payload (present when X or Z gizmo was used)
+            // Store convention for Y: negated radians; X and Z stored as-is
+            const storeRotY  = -rotationY;
+            const storeRotX  = payload.rotation?.[0] ?? 0;
+            const storeRotZ  = payload.rotation?.[2] ?? 0;
+
             useSceneStore.getState().updateItem(itemId, {
                 x,
                 y,
-                rotation: -rotationY,           // sceneStore uses negated radians
+                rotation:  storeRotY,
+                rotationX: storeRotX !== 0 ? storeRotX : undefined,
+                rotationZ: storeRotZ !== 0 ? storeRotZ : undefined,
                 properties: {
                     // Merge altitude — keep existing props intact by spreading
                     ...(useSceneStore.getState().activeLayer?.items?.[itemId]?.properties ?? {}),
@@ -821,11 +837,17 @@ export class SceneBridge {
 
         const unsubStructureTransform = RenderWorkerManager.onMessage('STRUCTURE_TRANSFORM', (payload) => {
             if (payload.isDragging) return;
-            const { structureId, x, y, altitude, rotation } = payload;
+            const { structureId, x, y, altitude, rotation, rotation_full } = payload;
+            
+            const storeRotX = rotation_full?.[0] ?? 0;
+            const storeRotZ = rotation_full?.[2] ?? 0;
+            
             useSceneStore.getState().updateStructure(structureId, {
                 x,
                 y,
                 rotation,
+                rotationX: storeRotX !== 0 ? storeRotX : undefined,
+                rotationZ: storeRotZ !== 0 ? storeRotZ : undefined,
                 properties: {
                     ...(useSceneStore.getState().activeLayer?.structures?.[structureId]?.properties ?? {}),
                     altitude: { length: altitude },
