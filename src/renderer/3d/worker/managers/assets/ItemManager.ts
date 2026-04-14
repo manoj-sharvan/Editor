@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { workerAssetCache } from '../common/WorkerAssetCache';
+import { applyItemMaterialOverrides, applyWireMaterialOverrides } from '../common/MaterialUtils';
 import type { WireItem, WireEntityUpdate } from '../../protocol';
-import { applyWireMaterialOverrides } from '../common/MaterialUtils';
 
 const LOD_PROXY_DIST = 12;  // metres
 const LOD_HIDE_DIST = 45;   // metres
@@ -158,6 +158,12 @@ export class ItemManager {
                 const glbRoot = lod.levels[0]?.object;
                 if (glbRoot) applyWireMaterialOverrides(glbRoot, data.materials);
             }
+
+
+            // Apply persisted material overrides from sceneStore
+            if (data.materials) {
+                applyItemMaterialOverrides(model, data.materials);
+            }
         }).catch((err: any) => {
             console.error('[ItemManager] Item GLB failed:', data.glbUrl, err);
         });
@@ -243,6 +249,12 @@ export class ItemManager {
         if (ch.scale) lod.scale.set(ch.scale[0], ch.scale[1], ch.scale[2]);
         if (ch.visible !== undefined) lod.visible = ch.visible;
         Object.assign(lod.userData, ch);
+
+        // Apply material overrides when materials change
+        if (ch.materials && lod.levels.length > 0) {
+            const model = lod.levels[0].object;
+            applyItemMaterialOverrides(model, ch.materials);
+        }
 
         if (ch.itemWidth !== undefined || ch.itemHeight !== undefined || ch.itemDepth !== undefined) {
             const data = lod.userData as WireItem;
