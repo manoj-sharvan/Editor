@@ -6,6 +6,7 @@ import { useSceneStore } from '../../../store/sceneStore';
 import { RenderWorkerManager } from '../../../renderer/3d/core/RenderWorkerManager';
 import { RenderService } from '../../../services/renderService';
 import { useNotificationStore } from '../../../store/notificationStore';
+import { useAuthStore } from '../../../store/authStore';
 
 interface RenderOptionsContentProps {
     onClose: () => void;
@@ -13,20 +14,19 @@ interface RenderOptionsContentProps {
 
 export const RenderOptionsContent: React.FC<RenderOptionsContentProps> = ({ onClose }) => {
     const theme = useTheme();
-    const { 
-        setInteractionMode3D, 
-        setViewMode, 
-        viewMode, 
-        setRenderLoader,
-        renderAspectRatio,
-        renderResolution
+    const {
+        setInteractionMode3D,
+        setViewMode,
+        viewMode,
+        setRenderLoader
     } = useUIStore();
     const { project } = useSceneStore();
     const { showNotification } = useNotificationStore();
+    const { user, projectBasicDetails } = useAuthStore();
 
     const handleScreenshot = async () => {
         if (viewMode === '2d' || !project) return;
-        
+
         onClose(); // Close the popover immediately
         showNotification('Initiating 4K Studio Screenshot...', 'info');
         setRenderLoader({ loading: true, type: 'REALISTIC', step: 'SCREENSHOT' });
@@ -52,28 +52,24 @@ export const RenderOptionsContent: React.FC<RenderOptionsContentProps> = ({ onCl
             canvas.width = shot.width;
             canvas.height = shot.height;
             const ctx = canvas.getContext('2d');
-            if (ctx) {
+            if (ctx && user?.userId && projectBasicDetails?.projectId) {
                 const idata = new ImageData(shot.imageData as any, shot.width, shot.height);
                 ctx.putImageData(idata, 0, 0);
                 const dataURL = canvas.toDataURL('image/png');
 
-                // 3. Gather lighting telemetry for the export
-                const renderData = await RenderWorkerManager.requestRenderData();
-
-                // 4. Upload to dedicated screenshot/export API
-                await RenderService.uploadScreenshot(project.id, {
-                    imageData: dataURL,
-                    timestamp: new Date().toISOString(),
-                    lighting: renderData.lighting,
-                    aspect_ratio: renderAspectRatio,
-                    render_quality: renderResolution
-                });
+                // 3. Upload to dedicated screenshot/export API using FormData
+                await RenderService.uploadScreenshot(
+                    projectBasicDetails.projectId.toString(),
+                    user.userId,
+                    dataURL
+                );
 
                 showNotification('4K Screenshot saved to gallery!', 'success');
             }
-        } catch (error) {
+        } catch (error: any) {
             console.error('[RenderOptions] Screenshot failed:', error);
-            showNotification('Screenshot failed. Make sure you are in a valid 3D view.', 'error');
+            const errorMsg = error.response?.data?.message || error.response?.data?.Message || 'Screenshot failed. Make sure you are in a valid 3D view.';
+            showNotification(errorMsg, 'error');
         } finally {
             setRenderLoader({ loading: false });
         }
@@ -113,9 +109,9 @@ export const RenderOptionsContent: React.FC<RenderOptionsContentProps> = ({ onCl
 
     return (
         <Box sx={{ p: 2.5, width: 300 }}>
-            <Typography variant="subtitle2" sx={{ 
-                fontWeight: 800, 
-                mb: 2, 
+            <Typography variant="subtitle2" sx={{
+                fontWeight: 800,
+                mb: 2,
                 color: theme.palette.text.primary,
                 letterSpacing: '0.02em',
                 textTransform: 'uppercase',
@@ -123,7 +119,7 @@ export const RenderOptionsContent: React.FC<RenderOptionsContentProps> = ({ onCl
             }}>
                 Visual Output
             </Typography>
-            
+
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
                 {options.map((opt) => (
                     <Box
@@ -163,7 +159,7 @@ export const RenderOptionsContent: React.FC<RenderOptionsContentProps> = ({ onCl
                             transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                             flexShrink: 0
                         }}>
-                            {opt.disabled ? <Lock size={16} /> : opt.icon }
+                            {opt.disabled ? <Lock size={16} /> : opt.icon}
                         </Box>
                         <Box>
                             <Typography variant="body2" sx={{ fontWeight: 700, color: opt.disabled ? theme.palette.text.disabled : theme.palette.text.primary }}>

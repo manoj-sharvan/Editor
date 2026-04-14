@@ -2,6 +2,18 @@ import React, { useState } from 'react';
 import { Box, Typography } from '@mui/material';
 import { Settings2, Settings as GearIcon, CheckCircle2, Lock, Crown, Image as ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
+import { useUserFeatureStore } from '../../../store/userFeatureStore.ts';
+import { 
+    IMAGE_RENDERING_DRAFT, 
+    IMAGE_RENDERING_HD, 
+    IMAGE_RENDERING_FULLHD, 
+    IMAGE_RENDERING_QUADHD, 
+    IMAGE_RENDERING_2K, 
+    IMAGE_RENDERING_4K, 
+    IMAGE_RENDERING_6K, 
+    IMAGE_RENDERING_8K, 
+    IMAGE_RENDERING_12K 
+} from '../../../core/constants/featureConstants.ts';
 import { CollapsibleSection } from '../right-panel/CollapsibleSection';
 import { lt, dk } from '../right-panel/theme';
 
@@ -146,13 +158,28 @@ const RenderSettingsPanel: React.FC<{ t: any; isWalkthrough: boolean }> = ({ t, 
     const res = useUIStore(s => s.renderResolution);
     const setRes = useUIStore(s => s.setRenderResolution);
 
+    // Feature hooks
+    const featureStatus = useUserFeatureStore(s => s.featureStatus);
+    const isDraftEnabled = featureStatus[IMAGE_RENDERING_DRAFT]?.isEnabled ?? true;
+    const isHDEnabled = featureStatus[IMAGE_RENDERING_HD]?.isEnabled ?? true;
+    const isFULLHDEnabled = featureStatus[IMAGE_RENDERING_FULLHD]?.isEnabled ?? false;
+    const isQUADHDEnabled = featureStatus[IMAGE_RENDERING_QUADHD]?.isEnabled ?? false;
+    const is2KEnabled = featureStatus[IMAGE_RENDERING_2K]?.isEnabled ?? false;
+    const is4KEnabled = featureStatus[IMAGE_RENDERING_4K]?.isEnabled ?? false;
+    const is6KEnabled = featureStatus[IMAGE_RENDERING_6K]?.isEnabled ?? false;
+    const is8KEnabled = featureStatus[IMAGE_RENDERING_8K]?.isEnabled ?? false;
+    const is12KEnabled = featureStatus[IMAGE_RENDERING_12K]?.isEnabled ?? false;
+
     const ratios = ['16:9', '4:3', '3:4', '1:1'] as const;
-    const resolutions: Array<{ id: string, label: string, sub: string, type: 'infinity' | 'left' | 'lock', count?: number, extra?: string }> = [
-        { id: 'Draft', label: 'Draft', sub: 'Viewport Preview', type: 'infinity' },
-        { id: '1K', label: '1K SD', sub: '1024*768', type: 'infinity' },
-        { id: '2K', label: '2K HD', sub: '1600*1200', type: 'left', count: 18 },
-        { id: '4K', label: '4K UHD', sub: '4000*3000', type: 'left', count: 3 },
-        { id: '8K', label: '8K UHD', sub: '8000*6000', type: 'lock', extra: '24hrs' },
+    const resolutions: Array<{ id: string, label: string, sub: string, isUnlimited: boolean, isEnabled: boolean, count?: number, extra?: string }> = [
+        { id: 'Draft', label: 'Draft', sub: 'Viewport Preview', isEnabled: isDraftEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_DRAFT]?.restrictionType === 'Unlimited' },
+        { id: 'HD', label: 'HD 720p', sub: '1280*720', isEnabled: isHDEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_HD]?.restrictionType === 'Unlimited' },
+        { id: 'FullHD', label: 'FullHD 1080p', sub: '1920*1080', isEnabled: isFULLHDEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_FULLHD]?.restrictionType === 'Unlimited', count: featureStatus[IMAGE_RENDERING_FULLHD]?.count ?? 0 },
+        { id: '2K', label: '2K QHD', sub: '2560*1440', isEnabled: is2KEnabled || isQUADHDEnabled, isUnlimited: (featureStatus[IMAGE_RENDERING_2K]?.restrictionType === 'Unlimited' || featureStatus[IMAGE_RENDERING_QUADHD]?.restrictionType === 'Unlimited'), count: featureStatus[IMAGE_RENDERING_2K]?.count ?? 0 },
+        { id: '4K', label: '4K UHD', sub: '3840*2160', isEnabled: is4KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_4K]?.restrictionType === 'Unlimited', count: featureStatus[IMAGE_RENDERING_4K]?.count ?? 0 },
+        { id: '6K', label: '6K UHD', sub: '6000*4000', isEnabled: is6KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_6K]?.restrictionType === 'Unlimited', count: featureStatus[IMAGE_RENDERING_6K]?.count ?? 0 },
+        { id: '8K', label: '8K UHD', sub: '7680*4320', isEnabled: is8KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_8K]?.restrictionType === 'Unlimited', extra: '24hrs' },
+        { id: '12K', label: '12K UHD', sub: '11520*6480', isEnabled: is12KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_12K]?.restrictionType === 'Unlimited', extra: 'Pro' },
     ];
 
     return (
@@ -193,7 +220,7 @@ const RenderSettingsPanel: React.FC<{ t: any; isWalkthrough: boolean }> = ({ t, 
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                 {resolutions.map(item => {
                     const isSelected = res === item.id;
-                    const isLocked = item.type === 'lock';
+                    const isLocked = !item.isEnabled;
                     return (
                         <Box
                             key={item.id}
@@ -229,14 +256,20 @@ const RenderSettingsPanel: React.FC<{ t: any; isWalkthrough: boolean }> = ({ t, 
                             </Box>
 
                             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 40 }}>
-                                {item.type === 'infinity' && <Typography sx={{ fontSize: '16px', color: t.textMuted, fontWeight: 300 }}>∞</Typography>}
-                                {item.type === 'left' && (
+                                {!item.isEnabled ? (
+                                    <Lock size={14} color={t.textMuted} />
+                                ) : (
                                     <>
-                                        <Typography sx={{ fontSize: '9px', color: t.textMuted, textTransform: 'uppercase' }}>Left</Typography>
-                                        <Typography sx={{ fontSize: '12px', fontWeight: 700, color: isSelected ? t.accent : t.floorItemText }}>{item.count}</Typography>
+                                        {item.isUnlimited ? (
+                                            <Typography sx={{ fontSize: '16px', color: t.textMuted, fontWeight: 300 }}>∞</Typography>
+                                        ) : (
+                                            <>
+                                                <Typography sx={{ fontSize: '9px', color: t.textMuted, textTransform: 'uppercase' }}>Left</Typography>
+                                                <Typography sx={{ fontSize: '12px', fontWeight: 700, color: isSelected ? t.accent : t.floorItemText }}>{item.count}</Typography>
+                                            </>
+                                        )}
                                     </>
                                 )}
-                                {item.type === 'lock' && <Lock size={14} color={t.textMuted} />}
                             </Box>
                         </Box>
                     );

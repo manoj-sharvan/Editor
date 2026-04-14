@@ -10,13 +10,18 @@ export function getCookie(name: string): string | null {
 export function setCookie(name: string, value: string, days = 7) {
     const d = new Date();
     d.setTime(d.getTime() + (days * 24 * 60 * 60 * 1000));
-    // Domain should ideally be explicitly ".domain.com" to share across subdomains, 
-    // but without knowing the exact root, standard path=/ is used.
-    document.cookie = `${name}=${value};expires=${d.toUTCString()};path=/;SameSite=Lax`;
+    
+    // Explicitly set domain to share cookies across subdomains (e.g., editor.zlendorealty.com and app.zlendorealty.com)
+    const hostname = window.location.hostname;
+    const domain = hostname.includes('zlendorealty.com') ? ';domain=.zlendorealty.com' : '';
+    
+    document.cookie = `${name}=${value};expires=${d.toUTCString()};path=/;SameSite=Lax${domain}`;
 }
 
 export function deleteCookie(name: string) {
-    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`;
+    const hostname = window.location.hostname;
+    const domain = hostname.includes('zlendorealty.com') ? ';domain=.zlendorealty.com' : '';
+    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;${domain}`;
 }
 
 export interface AuthUser {
@@ -87,7 +92,7 @@ export interface AuthState {
 export const useAuthStore = create<AuthState>()((set) => ({
     user: null,
     projectBasicDetails: null,
-    accessToken: getCookie('accessToken'),
+    accessToken: getCookie('accessToken') || getCookie('token'),
     refreshToken: getCookie('refreshToken'),
     isAuthenticated:  false,
     isViewMode: false,
@@ -118,3 +123,18 @@ export const useAuthStore = create<AuthState>()((set) => ({
         set({ user: null, accessToken: null, refreshToken: null, isAuthenticated: false, isViewMode: false });
     },
 }));
+
+// --- Auto-Sync Logic for Zlendo Subdomains ---
+if (typeof window !== 'undefined') {
+    const hostname = window.location.hostname;
+    if (hostname.includes('zlendorealty.com')) {
+        const token = getCookie('token');
+        const accessToken = getCookie('accessToken');
+        
+        // If 'token' exists but 'accessToken' (which the editor uses) doesn't,
+        // sync 'token' to 'accessToken' on the shared .zlendorealty.com domain.
+        if (token && !accessToken) {
+            setCookie('accessToken', token);
+        }
+    }
+}

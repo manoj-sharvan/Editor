@@ -1,4 +1,5 @@
 import api from '../api/axiosConfig';
+import { API_ENDPOINTS } from '../api/endpoints';
 
 /**
  * RenderService.ts
@@ -7,28 +8,68 @@ import api from '../api/axiosConfig';
  */
 export const RenderService = {
     /**
-     * Trigger a high-fidelity realistic cloud render.
+     * Trigger a high-fidelity realistic cloud render using JSON scene data.
      */
-    startRealisticRender: async (projectId: string, sceneData: any) => {
-        const response: any = await api.post(`/render/realistic`, {
-            projectId,
-            scene: sceneData,
-            timestamp: new Date().toISOString()
-        });
-        return response?.data || response;
+    startRealisticRender: async (projectId: string, userId: number, sceneData: any, params: { renderType?: string, renderQuality?: number } = {}) => {
+        try {
+            const formData = new FormData();
+            formData.append('ProjectId', projectId.toString());
+            formData.append('UserId', userId.toString());
+            formData.append('Id', '0');
+            formData.append('ProjectJson', JSON.stringify(sceneData));
+
+            if (params.renderType) {
+                formData.append('RenderType', params.renderType);
+            }
+            if (params.renderQuality !== undefined) {
+                formData.append('RenderQuality', params.renderQuality.toString());
+            }
+
+            const response: any = await api.post(API_ENDPOINTS.PROJECT.REALISTIC_RENDER, formData, {
+                headers: {
+                    'Content-Type': 'multipart/form-data',
+                },
+            });
+            return response?.data || response;
+        } catch (error) {
+            console.error('[RenderService] Realistic Render failed:', error);
+            throw error;
+        }
     },
 
     /**
-     * Trigger an AI-enhanced stylized render.
+     * Trigger an AI-enhanced stylized render using FormData.
      */
-    startAIRender: async (projectId: string, sceneData: any, aiParams: any = {}) => {
-        const response: any = await api.post(`/render/ai`, {
-            projectId,
-            scene: sceneData,
-            params: aiParams,
-            timestamp: new Date().toISOString()
-        });
-        return response?.data || response;
+    startAIRender: async (projectId: string, userId: number, imageData: string, params: { renderType?: string, renderQuality?: number } = {}) => {
+        try {
+            const blob = await dataURLToBlob(imageData);
+            const fileName = `zrealty-ai-${Date.now()}.png`;
+
+            // Create FormData for AI Render
+            const formData = new FormData();
+            formData.append('ProjectId', projectId.toString());
+            formData.append('UserId', userId.toString());
+            formData.append('Id', '0');
+            formData.append('UploadImage', blob, fileName);
+            
+            if (params.renderType) {
+                formData.append('RenderType', params.renderType);
+            }
+            if (params.renderQuality !== undefined) {
+                formData.append('RenderQuality', params.renderQuality.toString());
+            }
+
+            const response: any = await api.post(API_ENDPOINTS.PROJECT.AI_RENDER, formData, {
+                headers: {
+                    'Content-Type': 'multipart/form-data',
+                },
+            });
+
+            return response?.data || response;
+        } catch (error) {
+            console.error('[RenderService] AI Render failed:', error);
+            throw error;
+        }
     },
 
     /**
@@ -42,8 +83,60 @@ export const RenderService = {
     /**
      * Upload a high-resolution screenshot to the project gallery.
      */
-    uploadScreenshot: async (projectId: string, screenshotData: { imageData: string, timestamp: string, [key: string]: any }) => {
-        const response: any = await api.post(`/project/${projectId}/screenshot`, screenshotData);
-        return response?.data || response;
+    uploadScreenshot: async (projectId: string, userId: number, imageData: string) => {
+        try {
+            const blob = await dataURLToBlob(imageData);
+            const fileName = `zrealty-render-${Date.now()}.png`;
+
+            // Create FormData as per backend requirement
+            const formData = new FormData();
+            formData.append('ProjectId', projectId.toString());
+            formData.append('UserId', userId.toString());
+            formData.append('Id', '0');
+            formData.append('UploadImage', blob, fileName);
+
+            // POST to the dedicated gallery upload endpoint
+            const response: any = await api.post(API_ENDPOINTS.PROJECT.UPLOAD_GALLERY, formData, {
+                headers: {
+                    'Content-Type': 'multipart/form-data',
+                },
+            });
+
+            return response?.data || response;
+        } catch (error) {
+            console.error('[RenderService] Global upload failed:', error);
+            throw error;
+        }
     }
 };
+
+
+/**
+ * Convert dataURL to Blob
+ * @param dataURL - The data URL string
+ * @returns Promise<Blob>
+ */
+function dataURLToBlob(dataURL: string): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    try {
+      // Extract the base64 data from the dataURL
+      const base64Data = dataURL.split(',')[1];
+      const mimeType = dataURL.split(',')[0].split(':')[1].split(';')[0];
+      
+      // Convert base64 to binary
+      const byteCharacters = atob(base64Data);
+      const byteNumbers = new Array(byteCharacters.length);
+      
+      for (let i = 0; i < byteCharacters.length; i++) {
+        byteNumbers[i] = byteCharacters.charCodeAt(i);
+      }
+      
+      const byteArray = new Uint8Array(byteNumbers);
+      const blob = new Blob([byteArray], { type: mimeType });
+      
+      resolve(blob);
+    } catch (error) {
+      reject(error);
+    }
+  });
+}

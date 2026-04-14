@@ -42,6 +42,8 @@ import { inspirationService, type InspirationStyle } from '../../../../services/
 import { InnerSectionLoader } from '../../../../ui/components/InnerSectionLoader';
 import { extractTargetRoomData, ensureFloatPrecision, customStringify } from '../../../../core/utils/sceneFilterUtils';
 import { UnitConverter } from '../../../../core/utils/unitConversion';
+import { useUserFeatureStore } from '../../../../store/userFeatureStore.ts';
+import { AI_INSPIRATION_INSPIRATION } from '../../../../core/constants/featureConstants.ts';
 
 export const InspirationPanel: React.FC = () => {
     const theme = useTheme();
@@ -74,6 +76,9 @@ export const InspirationPanel: React.FC = () => {
 
     const showNotification = useNotificationStore(state => state.showNotification);
     const undo = useSceneStore(state => state.undo);
+
+    const featureStatus = useUserFeatureStore(state => state.featureStatus);
+    const isAIEnabled = featureStatus[AI_INSPIRATION_INSPIRATION]?.isEnabled ?? false;
 
     const [searchValue, setSearchValue] = useState('');
     const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
@@ -422,19 +427,42 @@ export const InspirationPanel: React.FC = () => {
                     <Button onClick={() => setConfirmDialogOpen(false)} sx={{ color: 'text.secondary', fontWeight: 600 }}>
                         Cancel
                     </Button>
-                    <Button
-                        onClick={handleConfirmApply}
-                        variant="contained"
-                        color="primary"
-                        sx={{
-                            borderRadius: '8px',
-                            px: 3,
-                            fontWeight: 700,
-                            boxShadow: '0 4px 12px rgba(41, 176, 161, 0.2)'
-                        }}
-                    >
-                        Apply Now
-                    </Button>
+                    {isAIEnabled ? (
+                        <Button
+                            onClick={handleConfirmApply}
+                            variant="contained"
+                            color="primary"
+                            sx={{
+                                borderRadius: '8px',
+                                px: 3,
+                                fontWeight: 700,
+                                boxShadow: '0 4px 12px rgba(41, 176, 161, 0.2)'
+                            }}
+                        >
+                            Apply Now
+                        </Button>
+                    ) : (
+                        <Button
+                            variant="contained"
+                            color="secondary"
+                            onClick={() => {
+                                showNotification('Please upgrade your plan to use AI Inspiration', 'info');
+                                setConfirmDialogOpen(false);
+                            }}
+                            sx={{
+                                borderRadius: '8px',
+                                px: 3,
+                                fontWeight: 700,
+                                background: 'linear-gradient(135deg, #FFAB00 0%, #FF8F00 100%)',
+                                color: '#fff',
+                                '&:hover': {
+                                    filter: 'brightness(1.1)'
+                                }
+                            }}
+                        >
+                            Upgrade Plan
+                        </Button>
+                    )}
                 </DialogActions>
             </Dialog>
         </Box>

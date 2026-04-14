@@ -14,5 +14,13 @@ export const API_ENDPOINTS = {
         GET_GLOBAL: '/Inspiration/GetAllActiveInspirations',
         GET_MY: '/Inspiration/GetMyInspirations',
         APPLY_DYNAMIC: 'RoomInspirations/getDynamicRoomInspiration' // Based on user description
+    },
+    SUBSCRIPTION: {
+        GET_USER_FEATURES: (userId: number) => `/UserSubscription/user-subscriptions/${userId}/features`
+    },
+    PROJECT: {
+        UPLOAD_GALLERY: '/Project/UploadProjectGallery',
+        AI_RENDER: '/Project/ProjectImageAIRender',
+        REALISTIC_RENDER: '/Project/generate4KRendering'
     }
 };

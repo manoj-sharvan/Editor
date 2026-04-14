@@ -143,17 +143,7 @@ export const SaveProject: React.FC = () => {
                     '&:active': { transform: 'translateY(0)' }
                 }}
             >
-                {/* Status Dot */}
-                <Box
-                    sx={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: '50%',
-                        bgcolor: config.dotColor,
-                        transition: 'background-color 0.3s',
-                        animation: config.isPulsing ? 'pulse 2s infinite ease-in-out' : 'none'
-                    }}
-                />
+               
 
                 {/* Content */}
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px' }}>

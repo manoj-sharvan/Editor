@@ -15,6 +15,7 @@ import UserProfile from '../components/UserProfile';
 import { Notification } from '../components/Notification';
 import { SaveProject } from '../components/SaveProject';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { UserFeatureList } from '../components/UserFeatureList';
 import { modelService } from '../../../services/modelService';
 import { useAuthStore } from '../../../store/authStore';
 
@@ -140,6 +141,23 @@ export const EditorTopBar: React.FC = () => {
                 <Typography variant="h6" sx={{ fontSize: "1.05rem", fontWeight: 800, fontFamily: "Nunito", color: theme.palette.text.primary, letterSpacing: '-0.2px' }}>
                     { projectDetails?.projectName || "untitled" }
                 </Typography>
+
+
+                <Box sx={{ width: '1px', height: 24, bgcolor: 'divider', mx: 0.5 }} />
+
+                  {!isWalkMode && (<Tooltip title="Undo">
+                        <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleUndo}>
+                            <Undo2 size={18} />
+                        </CommonIconButton>
+                    </Tooltip>)}
+                    {!isWalkMode && (<Tooltip title="Redo">
+                        <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleRedo}>
+                            <Redo2 size={18} />
+                        </CommonIconButton>
+                    </Tooltip>)}
+
+                  
+                
             </Box>
 
             {/* Center-left icon group moved to right — see Right section below */}
@@ -218,20 +236,9 @@ export const EditorTopBar: React.FC = () => {
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, ml: "auto" }}>
 
                 <>
-                    {!isWalkMode && (<Tooltip title="Undo">
-                        <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleUndo}>
-                            <Undo2 size={18} />
-                        </CommonIconButton>
-                    </Tooltip>)}
-                    {!isWalkMode && (<Tooltip title="Redo">
-                        <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleRedo}>
-                            <Redo2 size={18} />
-                        </CommonIconButton>
-                    </Tooltip>)}
+                  
 
-                    <Box sx={{ width: '1px', height: 24, bgcolor: 'divider', mx: 0.5 }} />
-
-                    <ThemeToggle />
+                   
                     {viewMode === '2d' && <CanvasToolbar />}
                     {!isWalkMode && (<Tooltip title="Settings">
                         <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={() => setIsSettingsOpen(true)}>
@@ -239,13 +246,16 @@ export const EditorTopBar: React.FC = () => {
                         </CommonIconButton>
                     </Tooltip>)}
 
-                    {!isWalkMode && (<Tooltip title="Export JSON">
+          <Box sx={{ width: '1px', height: 24, bgcolor: 'divider', mx: 0.5 }} />
+                     <ThemeToggle />
+
+                    {!isWalkMode && ((import.meta as any).env?.DEV) &&  (<Tooltip title="Export JSON">
                         <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleExportJSON}>
                             <Download size={18} />
                         </CommonIconButton>
                     </Tooltip>)}
 
-                    {!isWalkMode && (<Tooltip title="Import JSON">
+                    {!isWalkMode && ((import.meta as any).env?.DEV) &&  (<Tooltip title="Import JSON">
                         <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={() => fileInputRef.current?.click()}>
                             <Upload size={18} />
                         </CommonIconButton>
@@ -254,7 +264,7 @@ export const EditorTopBar: React.FC = () => {
 
                 </>
 
-
+                <UserFeatureList />
                 <SaveProject />
 
                 <Notification />

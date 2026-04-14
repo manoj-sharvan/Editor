@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App.tsx";
-import { useAuthStore } from "./store/authStore";
+import { getCookie, useAuthStore } from "./store/authStore";
 
 import { AuthService } from "./services/authService.ts";
 import { ProjectService } from "./services/projectService.ts";
@@ -11,14 +11,18 @@ import { FullScreenLoader } from "./ui/components/FullScreenLoader";
 import { useSceneStore } from "./store/sceneStore.ts";
 import { decryptProjectId } from "./utils/common/projectIdEncrypt.ts";
 
+import { useUserFeatureStore } from "./store/userFeatureStore.ts";
+
 const AuthGuard = ({ children }: { children: React.ReactNode }) => {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const user = useAuthStore((s) => s.user);
   const projectBasicDetails = useAuthStore((s) => s.projectBasicDetails);
   const setAuth = useAuthStore((s) => s.setAuth);
   const setProjectBasicDetails = useAuthStore((s) => s.setProjectBasicDetails);
   const setViewModeToken = useAuthStore((s) => s.setViewModeToken);
   const isViewMode = useAuthStore((s) => s.isViewMode);
   const { importProject } = useSceneStore();
+  const fetchFeatures = useUserFeatureStore((s) => s.fetchUserSubscriptionFeatures);
   const [authLoading, setAuthLoading] = useState(true);
   const [projectLoading, setProjectLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -28,14 +32,21 @@ const AuthGuard = ({ children }: { children: React.ReactNode }) => {
   const [refToken, setRefToken] = useState("");
 
   useEffect(() => {
+    if (!authLoading && isAuthenticated && user?.userId) {
+      fetchFeatures(Number(user.userId));
+    }
+  }, [authLoading, isAuthenticated, user?.userId, fetchFeatures]);
+
+  useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const tokenQuery = urlParams.get("token");
 
     const initializeAuth = async () => {
       try {
         // Secondary check: token from URL query params. Primary: token in cookies.
-        const userToken = useAuthStore.getState().accessToken || tokenQuery;
-
+        const userToken = useAuthStore.getState().accessToken || getCookie('accessToken') || tokenQuery;
+        console.log(userToken ,  useAuthStore.getState() , getCookie('accessToken') );
+        
         if (!userToken) {
           setErrorMsg("Authentication required. No token provided.");
           setAuthLoading(false);
