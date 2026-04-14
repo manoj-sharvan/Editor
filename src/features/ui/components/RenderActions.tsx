@@ -84,7 +84,7 @@ export const RenderActions: React.FC = () => {
         return { width: Math.round(h * aspect), height: h };
     };
 
-    const constructBlenderPayload = (project: any, renderData: any, aspect: number, quality: string) => {
+    const constructBlenderPayload = (project: any, renderData: any, quality: string) => {
         const threeCameraData = {
             position: renderData.camera.position,
             rotation: renderData.camera.rotation,
@@ -168,7 +168,7 @@ export const RenderActions: React.FC = () => {
                     }
                 } else {
                     const renderData = await RenderWorkerManager.requestRenderData();
-                    const richPayload = constructBlenderPayload(project, renderData, aspect, renderResolution);
+                    const richPayload = constructBlenderPayload(project, renderData, renderResolution);
 
                     response = await RenderService.startRealisticRender(projectIdStr, user.userId, richPayload, {
                         renderType: 'realistic'

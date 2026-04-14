@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App.tsx";
-import { useAuthStore } from "./store/authStore";
+import { getCookie, useAuthStore } from "./store/authStore";
 
 import { AuthService } from "./services/authService.ts";
 import { ProjectService } from "./services/projectService.ts";
@@ -44,8 +44,9 @@ const AuthGuard = ({ children }: { children: React.ReactNode }) => {
     const initializeAuth = async () => {
       try {
         // Secondary check: token from URL query params. Primary: token in cookies.
-        const userToken = useAuthStore.getState().accessToken || tokenQuery;
-
+        const userToken = useAuthStore.getState().accessToken || getCookie('accessToken') || tokenQuery;
+        console.log(userToken ,  useAuthStore.getState() , getCookie('accessToken') );
+        
         if (!userToken) {
           setErrorMsg("Authentication required. No token provided.");
           setAuthLoading(false);

@@ -148,10 +148,6 @@ export const GizmoPanel: React.FC<PanelProps> = ({
     onModeChange, onMoveAxisChange, onRotAxisChange,
     snapFlash, fmtAbs,
 }) => {
-    const fmt = (v: number) => {
-        const mm = Math.round(v * 1000);
-        return `${mm >= 0 ? '+' : ''}${fmtAbs(Math.abs(v) / 1000 * 1000 > 0 ? v : 0)}`;
-    };
 
     const isRot = mode === 'rotate';
     const info  = dragInfo;

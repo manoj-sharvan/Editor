@@ -17,7 +17,6 @@ import * as THREE from 'three';
 import './GizmoOverlay.css';
 import {
     type GizmoMode,
-    type GizmoDragInfo,
     type GizmoMoveAxis,
     type GizmoRotAxis,
     GizmoPanel,
