@@ -1,4 +1,5 @@
 import { computeWallRender, computeJoins } from '../../core/geometry/wallGeometry';
+import { getFullImageUrl } from '../../core/utils/imageUtils';
 import { findPolygonVisualCenter } from '../../utils/geometry';
 import type { Vertex, Line, Hole } from '../../core/models/Scene';
 import {
@@ -15,10 +16,125 @@ import {
 } from './renderUtils';
 
 /**
+ * Cache for raw SVG content (fetched once per URL)
+ */
+const svgContentCache = new Map<string, Promise<string | null>>();
+
+/**
+ * Cache for processed SVG data URLs (svgUrl + style combo)
+ */
+const svgDataUrlCache = new Map<string, Promise<string | null>>();
+
+/**
+ * Create a cache key from SVG URL and style properties
+ */
+function getCacheKey(svgUrl: string, style: StyleConfig, itemColor?: string): string {
+    return `${svgUrl}:${style.id}:${style.furnitureFill}:${style.furnitureStroke}:${itemColor || ''}`;
+}
+
+/**
+ * Fetch raw SVG content with caching to avoid duplicate requests
+ */
+function fetchSvgContent(svgUrl: string): Promise<string | null> {
+    if (!svgUrl) return Promise.resolve(null);
+
+    const resolvedUrl = getFullImageUrl(svgUrl);
+
+    // Return cached promise to deduplicate in-flight requests
+    if (svgContentCache.has(resolvedUrl)) {
+        return svgContentCache.get(resolvedUrl)!;
+    }
+
+    const fetchPromise = (async () => {
+        try {
+            const response = await fetch(resolvedUrl);
+            return response.text();
+        } catch (e) {
+            console.error('Failed to fetch SVG:', resolvedUrl, e);
+            return null;
+        }
+    })();
+
+    svgContentCache.set(resolvedUrl, fetchPromise);
+    return fetchPromise;
+}
+
+/**
+ * Apply color transformations and viewBox fixing to SVG content
+ */
+function transformSvg(svgContent: string, style: StyleConfig, itemColor?: string): string {
+    if (!svgContent) return '';
+
+    // Color transformation
+    let modifiedSvg = svgContent
+        .replace(/fill="[^"]*"/g, `fill="${itemColor || style.furnitureFill || '#bbb'}"`)
+        .replace(/stroke="[^"]*"/g, `stroke="${style.furnitureStroke || '#777'}"`);
+
+    // ViewBox fix
+    if (!modifiedSvg.includes('viewBox')) {
+        const wMatch = modifiedSvg.match(/width="([^"]+)"/);
+        const hMatch = modifiedSvg.match(/height="([^"]+)"/);
+        if (wMatch && hMatch) {
+            modifiedSvg = modifiedSvg.replace('<svg', `<svg viewBox="0 0 ${wMatch[1]} ${hMatch[1]}"`);
+        }
+    }
+
+    return modifiedSvg;
+}
+
+/**
+ * Convert SVG string to data URL
+ */
+function svgToDataUrl(svgContent: string): Promise<string> {
+    return new Promise((resolve) => {
+        const blob = new Blob([svgContent], { type: 'image/svg+xml' });
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.readAsDataURL(blob);
+    });
+}
+
+/**
+ * Process SVG URL with full caching - raw fetch + transformed data URL
+ * Caches both raw SVG and final data URLs to avoid re-processing on style changes
+ */
+async function processSvgUrl(style: StyleConfig, svgUrl: string, itemColor?: string): Promise<string | null> {
+    if (!svgUrl) return null;
+
+    const resolvedUrl = getFullImageUrl(svgUrl);
+    const cacheKey = getCacheKey(resolvedUrl, style, itemColor);
+
+    // Return cached promise for this specific style combination
+    if (svgDataUrlCache.has(cacheKey)) {
+        return svgDataUrlCache.get(cacheKey)!;
+    }
+
+    const processPromise = (async () => {
+        try {
+            // Fetch raw content (cached if already loaded)
+            const rawSvg = await fetchSvgContent(resolvedUrl);
+            if (!rawSvg) return null;
+
+            // Transform colors
+            const transformedSvg = transformSvg(rawSvg, style, itemColor);
+
+            // Convert to data URL
+            return await svgToDataUrl(transformedSvg);
+        } catch (e) {
+            console.error('Failed to process SVG:', resolvedUrl, e);
+            return null;
+        }
+    })();
+
+    svgDataUrlCache.set(cacheKey, processPromise);
+    return processPromise;
+}
+
+/**
  * Main Floorplan SVG Generator
  * Assembles rooms, walls, openings, furniture, and dimensions into a single SVG string.
  */
-export function generateSVG(
+export async function generateSVG(
     layer: any,
     lengthUnit: LengthUnit,
     areaUnit: AreaUnitKey,
@@ -28,7 +144,7 @@ export function generateSVG(
     showDimensions: boolean,
     transparentBackground: boolean = false,
     options: { dimVisibilityMode?: AreaDimVisibilityMode } = {},
-): string {
+): Promise<string> {
     const { lines, vertices, areas, holes, items } = layer;
     const joins = computeJoins(lines as Record<string, Line>, vertices as Record<string, Vertex>);
 
@@ -98,18 +214,33 @@ export function generateSVG(
         const conns = Object.values(lines as Record<string, any>).filter((w) => w.visible && w.vertices.includes(vid));
         if (conns.length < 2) return;
         const th = conns.reduce((acc, w) => acc + (w.properties?.thickness?.length ?? 200), 0) / conns.length;
-        svg += `<circle cx="${vertices[vid].x}" cy="${vertices[vid].y}" r="${th / 1.9}"/>`;
+        svg += `<circle cx="${vertices[vid].x}" cy="${vertices[vid].y}" r="${th / 1.6}"/>`;
     });
     svg += `</g>`;
 
+    function getItemSvgUrl(item: any): string | null {
+        return item?.asset_urls?.SVG_URL || item?.asset_urls?.thumbnail_url || item?.asset_urls?.svg_Url || item?.svgUrl || null;
+    }
+
     // --- Furniture Render ---
     if (showFurniture && items) {
-        Object.values(items as Record<string, any>).forEach((item) => {
+        // Process SVGs asynchronously
+        const processedSvgs = await Promise.all(
+            Object.entries(items as Record<string, any>).map(async ([id, item]) => {
+                const svgUrl = getItemSvgUrl(item);
+                if (!svgUrl) return { id, dataUrl: null };
+                const dataUrl = await processSvgUrl(style, svgUrl, item.color);
+                return { id, dataUrl };
+            })
+        );
+        const svgMap = new Map(processedSvgs.map(p => [p.id, p.dataUrl]));
+
+        Object.entries(items as Record<string, any>).forEach(([id, item]) => {
             if (!item.x && !item.y) return;
             const w = item.properties?.width?.length ?? 500, d = item.properties?.depth?.length ?? 500, rot = (item.rotation ?? 0) * (180 / Math.PI);
-            const svgUrl = item.asset_urls?.SVG_URL || item.asset_urls?.svg_Url || '';
+            const dataUrl = svgMap.get(id);
             svg += `<g transform="rotate(${rot} ${item.x} ${item.y})">`;
-            if (svgUrl) svg += `<image x="${item.x - w / 2}" y="${item.y - d / 2}" width="${w}" height="${d}" href="${svgUrl}" preserveAspectRatio="xMidYMid meet" opacity="${style.furnitureOpacity || 0.85}" crossOrigin="anonymous"/>`;
+            if (dataUrl) svg += `<image x="${item.x - w / 2}" y="${item.y - d / 2}" width="${w}" height="${d}" href="${dataUrl}" preserveAspectRatio="xMidYMid meet" opacity="${style.furnitureOpacity || 0.85}"/>`;
             else svg += `<rect x="${item.x - w / 2}" y="${item.y - d / 2}" width="${w}" height="${d}" fill="${style.furnitureFill || '#bbb'}" stroke="${style.furnitureStroke || '#777'}" stroke-width="15" opacity="${style.furnitureOpacity || 0.55}" rx="20"/>`;
             svg += `</g>`;
         });
@@ -150,13 +281,13 @@ export function generateSVG(
         if (placedLabels.some(pl => pl.text === label && Math.hypot(pl.x - center.x, pl.y - center.y) < 800)) return;
         placedLabels.push({ x: center.x, y: center.y, text: label });
 
-        svg += `<text x="${center.x}" y="${center.y - 50 * scaleFactor}" font-family='"Times New Roman", serif' font-size="${nameFontSize}" font-weight="800" fill="${orangeColor}" text-anchor="middle">${label}</text>`;
-        svg += `<text x="${center.x}" y="${center.y + (nameFontSize / 1.5) + (120 * scaleFactor)}" font-family='"Times New Roman", serif' font-size="${areaFontSize}" font-weight="750" fill="${orangeColor}" text-anchor="middle">${subLabel}</text>`;
+        svg += `<text x="${center.x}" y="${center.y - 50 * scaleFactor}" font-family='"Times New Roman", serif' font-size="${nameFontSize}" font-weight="800" fill="${orangeColor}" text-anchor="middle" style="user-select: none;">${label}</text>`;
+        svg += `<text x="${center.x}" y="${center.y + (nameFontSize / 1.5) + (120 * scaleFactor)}" font-family='"Times New Roman", serif' font-size="${areaFontSize}" font-weight="750" fill="${orangeColor}" text-anchor="middle" style="user-select: none;">${subLabel}</text>`;
     });
 
     if (showDimensions) {
-        Object.values(areas).forEach(area => { svg += renderAreaDimensions(area, vertices, lines, holes, style.dimColor, ls, dimFS, lengthUnit); });
-        svg += renderExteriorDimensions(vertices, lines, holes, areas, style.dimColor, ls, dimFS, lengthUnit);
+        Object.values(areas).forEach(area => { svg += renderAreaDimensions(area, vertices, lines, holes, style.dimColor, ls, dimFS, lengthUnit, joins); });
+        svg += renderExteriorDimensions(vertices, lines, holes, areas, style.dimColor, ls, dimFS, lengthUnit, joins);
     }
 
     return svg + '</svg>';

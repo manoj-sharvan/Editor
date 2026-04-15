@@ -106,7 +106,7 @@ const drawArchitecturalFooter = (
         const lh = 25 * fontScale; const lw = lh * (logoImg.width / logoImg.height);
         ctx.drawImage(logoImg, c1x, footerTop + footerH - lh - pad, lw, lh);
     }
- 
+
     // --- COL 2: DRAWING ---
     const c2x = colX[1] + pad;
     ctx.fillStyle = lt.labelColor; ctx.font = `600 ${8.5 * fontScale}px Inter, sans-serif`;
@@ -117,7 +117,7 @@ const drawArchitecturalFooter = (
     ctx.fillStyle = lt.labelColor; ctx.fillText('FLOOR NAME :', c2x, footerTop + halfH + pad - 4 * fontScale);
     ctx.fillStyle = lt.headerColor; ctx.font = `700 ${12 * fontScale}px Inter, sans-serif`;
     ctx.fillText((floorName || 'FLOOR 1').toUpperCase(), c2x, footerTop + halfH + pad + 10 * fontScale);
- 
+
     // --- COL 3: AREA ---
     const c3x = colX[2] + pad;
     ctx.fillStyle = lt.labelColor; ctx.font = `600 ${8.5 * fontScale}px Inter, sans-serif`;
@@ -171,7 +171,7 @@ const drawArchitecturalFooter = (
         for (let i = -hhH; i < hhH; i += 2 * fontScale) { ctx.beginPath(); ctx.moveTo(-hhW, i); ctx.lineTo(hhW, i + hhW); ctx.strokeStyle = lt.textMuted; ctx.lineWidth = 0.3 * fontScale; ctx.stroke(); }
         ctx.restore(); ctx.stroke();
     };
-    dH([{ x: 0, y: -hhH }, { x: -hhW / 2, y: aR * 0.4 }, { x: 0, y: 0 }]); dH([{ x: 0, y: -hhH }, { x: hhW / 2, y: aR * 0.4 }, { x: 0, y: 0 }]); 
+    dH([{ x: 0, y: -hhH }, { x: -hhW / 2, y: aR * 0.4 }, { x: 0, y: 0 }]); dH([{ x: 0, y: -hhH }, { x: hhW / 2, y: aR * 0.4 }, { x: 0, y: 0 }]);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     [{ l: 'N', x: 0, y: -(aR + 8 * fontScale) }, { l: 'E', x: (aR + 8 * fontScale), y: 0 }, { l: 'S', x: 0, y: (aR + 8 * fontScale) }, { l: 'W', x: -(aR + 8 * fontScale), y: 0 }].forEach(d => {
         ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(-rRad);
@@ -206,7 +206,7 @@ export async function generateExportBlob(options: Omit<ExportOptions, 'fileName'
     try {
         const vbMatch = svgData.match(/viewBox="([^"]+)"/);
         const parts = vbMatch ? vbMatch[1].split(' ').map(Number) : [0, 0, 800, 600];
-        
+
         // Use A3 as a base for high-res save
         const { targetW, targetH } = getExportCanvasDimensions(parts[2] >= parts[3] ? 420 : 297, parts[2] >= parts[3] ? 297 : 420);
         const fontScale = targetW / 1500;
@@ -226,18 +226,18 @@ export async function generateExportBlob(options: Omit<ExportOptions, 'fileName'
 
         ctx.fillStyle = backgroundColor || lt.inputBg;
         ctx.fillRect(0, 0, targetW, targetH);
-        
-        ctx.fillStyle = lt.headerColor;
+
+        ctx.fillStyle = '#FF510E';
         ctx.font = `bold ${56 * fontScale}px Inter, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('Zlendo Realty', targetW / 2, 70 * fontScale);
-        
+
         const hbW = ctx.measureText('Zlendo Realty').width;
         ctx.beginPath();
         ctx.moveTo(targetW / 2 - hbW / 2, 70 * fontScale + 35 * fontScale);
         ctx.lineTo(targetW / 2 + hbW / 2, 70 * fontScale + 35 * fontScale);
-        ctx.strokeStyle = lt.headerColor;
+        ctx.strokeStyle = '#FF510E';
         ctx.lineWidth = 2 * fontScale;
         ctx.stroke();
 
@@ -245,7 +245,7 @@ export async function generateExportBlob(options: Omit<ExportOptions, 'fileName'
         const img = new Image();
         const logo = new Image();
         logo.crossOrigin = "anonymous";
-        
+
         await Promise.all([
             new Promise(res => { img.onload = res; img.src = `data:image/svg+xml;base64,${window.btoa(unescape(encodeURIComponent(inS)))}`; }),
             new Promise(res => { logo.onload = res; logo.onerror = res; logo.src = 'https://zlendorealty.com/wp-content/uploads/2023/10/Zlendo-Realty-Logo.png'; })
@@ -254,7 +254,7 @@ export async function generateExportBlob(options: Omit<ExportOptions, 'fileName'
         const fX = dX - 40 * fontScale;
         const fW = drawW + 80 * fontScale;
         ctx.drawImage(img, dX, dY, drawW, drawH);
-        
+
         drawArchitecturalFooter(ctx, targetH, footerH, fontScale, {
             projectName: projectName || 'ZLENDO',
             floorName: floorName || 'FLOOR PLAN',
@@ -292,11 +292,11 @@ export async function exportAsImage(options: ExportOptions): Promise<void> {
         const ctx = canvas.getContext('2d')!;
 
         ctx.fillStyle = lt.inputBg; ctx.fillRect(0, 0, targetW, targetH);
-        ctx.fillStyle = lt.headerColor; ctx.font = `bold ${56 * fontScale}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#FF510E'; ctx.font = `bold ${56 * fontScale}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText('Zlendo Realty', targetW / 2, 70 * fontScale);
         const hbW = ctx.measureText('Zlendo Realty').width;
         ctx.beginPath(); ctx.moveTo(targetW / 2 - hbW / 2, 70 * fontScale + 35 * fontScale); ctx.lineTo(targetW / 2 + hbW / 2, 70 * fontScale + 35 * fontScale);
-        ctx.strokeStyle = lt.headerColor; ctx.lineWidth = 2 * fontScale; ctx.stroke();
+        ctx.strokeStyle = '#FF510E'; ctx.lineWidth = 2 * fontScale; ctx.stroke();
 
         const inS = await inlineSvgImages(svgData); const img = new Image(); const logo = new Image(); logo.crossOrigin = "anonymous";
         await Promise.all([
@@ -332,9 +332,9 @@ export async function exportAsPDF(options: Omit<ExportOptions, 'format' | 'resol
 
         const canvas = document.createElement('canvas'); canvas.width = targetW; canvas.height = targetH;
         const ctx = canvas.getContext('2d')!; ctx.fillStyle = lt.inputBg; ctx.fillRect(0, 0, targetW, targetH);
-        ctx.fillStyle = lt.headerColor; ctx.font = `bold ${56 * fs}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Zlendo Realty', targetW / 2, 70 * fs);
+        ctx.fillStyle = '#FF510E'; ctx.font = `bold ${56 * fs}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Zlendo Realty', targetW / 2, 70 * fs);
         const txW = ctx.measureText('Zlendo Realty').width; ctx.beginPath(); ctx.moveTo(targetW / 2 - txW / 2, 70 * fs + 35 * fs); ctx.lineTo(targetW / 2 + txW / 2, 70 * fs + 35 * fs);
-        ctx.strokeStyle = lt.headerColor; ctx.lineWidth = 2 * fs; ctx.stroke();
+        ctx.strokeStyle = '#FF510E'; ctx.lineWidth = 2 * fs; ctx.stroke();
 
         const inS = await inlineSvgImages(svgData); const img = new Image(); const logo = new Image(); logo.crossOrigin = "anonymous";
         await Promise.all([

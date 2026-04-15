@@ -1,4 +1,5 @@
 import api from '../api/axiosConfig';
+import { API_ENDPOINTS } from '../api/endpoints';
 
 export interface CreateBluePrintPayload {
     ProjectId: string | number;
@@ -33,7 +34,7 @@ export const BlueprintService = {
         });
 
         const response: any = await api.post(
-            '/Project/CreateBlueprint', // TODO: Move to API_ENDPOINTS later
+            API_ENDPOINTS.BLUEPRINTS.CREATE,
             formData,
             {
                 headers: {
@@ -50,7 +51,7 @@ export const BlueprintService = {
      */
     getBlueprintsByProject: async (projectId: string | number) => {
         const response: any = await api.get(
-            `/Project/GetBlueprintsByProject/${projectId}` // TODO: Move to API_ENDPOINTS later
+            API_ENDPOINTS.BLUEPRINTS.GET_BY_PROJECT(projectId)
         );
         return response;
     },
@@ -59,7 +60,7 @@ export const BlueprintService = {
      * Fetch all blueprints
      */
     getAllBlueprints: async () => {
-        const response: any = await api.get('/Project/GetAllBlueprints'); // TODO: Move to API_ENDPOINTS later
+        const response: any = await api.get(API_ENDPOINTS.BLUEPRINTS.GET_ALL);
         return response;
     }
 };
