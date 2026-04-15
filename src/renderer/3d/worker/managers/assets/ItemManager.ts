@@ -292,12 +292,15 @@ export class ItemManager {
         }
 
         // Apply material overrides
-        if (ch.materials !== undefined && lod.levels.length > 0) {
-            const glbRoot = lod.levels[0]?.object;
-            if (glbRoot && ch.materials) {
-                applyWireMaterialOverrides(glbRoot, ch.materials);
-            }
-        }
+        // if (ch.materials !== undefined && lod.levels.length > 0) {
+        //     const glbRoot = lod.levels[0]?.object;
+        //     if (glbRoot && ch.materials) {
+        //         applyWireMaterialOverrides(glbRoot, ch.materials);
+        //     }
+        // }
+        // NOTE: material overrides are already applied above via applyItemMaterialOverrides
+        // at line ~255. The duplicate applyWireMaterialOverrides call here has been removed
+        // to avoid redundant full-tree traversal on every material update.
 
     }
 
