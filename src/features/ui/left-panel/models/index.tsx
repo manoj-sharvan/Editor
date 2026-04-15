@@ -219,7 +219,7 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                                 <Box sx={{ display: 'flex', flexDirection: 'column' }}>
                                     <Box sx={{
                                         display: 'grid',
-                                        gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))',
+                                        gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))',
                                         gap: 2
                                     }}>
                                         {models.map(model => (

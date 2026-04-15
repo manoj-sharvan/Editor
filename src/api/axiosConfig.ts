@@ -1,5 +1,5 @@
 import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios';
-import { useAuthStore } from '../store/authStore';
+import { getCookie, useAuthStore } from '../store/authStore';
 
 
 // Create an Axios instance with base configuration
@@ -68,7 +68,7 @@ api.interceptors.response.use(
             isRefreshing = true;
 
             try {
-                const { refreshToken } = useAuthStore.getState();
+                const { refreshToken } = useAuthStore.getState() || getCookie('refreshToken');
                 if (!refreshToken) throw new Error('No refresh token available');
 
                 const response = await axios.post(`${api.defaults.baseURL}/Login/RefreshToken`, { refreshToken });
@@ -96,7 +96,7 @@ api.interceptors.response.use(
             switch (error.response.status) {
                 case 401:
                     console.warn('Unauthorized access');
-                    useAuthStore.getState().logout();
+                    // useAuthStore.getState().logout();
                     break;
                 case 403:
                     console.warn('Forbidden access');

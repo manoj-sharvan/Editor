@@ -33,7 +33,7 @@ export const UnitConverter = {
      */
     convertMmToCm: (project: Project): Project => {
         if (project.unit !== 'mm') return project;
-
+       
         const scale = 0.1;
         Object.values(project.layers).forEach(layer => {
             UnitConverter.processLayer(layer, scale, false);
