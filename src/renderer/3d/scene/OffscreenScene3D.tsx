@@ -21,37 +21,39 @@
 import React, { useRef, useEffect } from 'react';
 
 import { RenderWorkerManager } from '../core/RenderWorkerManager';
-import { SceneBridge }          from './SceneBridge';
-import { GizmoHUD }             from '../components/gizmoControls/GizmoHUD';
-import { useSceneStore }        from '../../../store/sceneStore';
-import { ViewportGizmoHUD }     from '../components/gizmoControls/ViewportGizmoHUD';
-import { setGizmoHUDState }     from '../components/gizmoControls/gizmoState';
-import { WallFaceTooltip }      from './WallFaceTooltip';
-import { useUIStore }           from '../../../store/uiStore';
-import { InnerSectionLoader }   from '../../../ui/components/InnerSectionLoader';
+import { SceneBridge } from './SceneBridge';
+import { GizmoHUD } from '../components/gizmoControls/GizmoHUD';
+import { useSceneStore } from '../../../store/sceneStore';
+import { ViewportGizmoHUD } from '../components/gizmoControls/ViewportGizmoHUD';
+import { setGizmoHUDState } from '../components/gizmoControls/gizmoState';
+import { WallFaceTooltip } from './WallFaceTooltip';
+import { useUIStore } from '../../../store/uiStore';
+import { InnerSectionLoader } from '../../../ui/components/InnerSectionLoader';
 import { SelectionContextMenu } from '../../../features/ui/EntityToolbar';
 
 export const OffscreenScene3D: React.FC = () => {
-    const canvasRef       = useRef<HTMLCanvasElement>(null);
-    const bridgeRef       = useRef<SceneBridge | null>(null);
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const bridgeRef = useRef<SceneBridge | null>(null);
     const [workerReady, setWorkerReady] = React.useState(false);
-    const workerReadyRef  = useRef(false);
+    const workerReadyRef = useRef(false);
 
-    const viewMode        = useUIStore(s => s.viewMode);
+    const viewMode = useUIStore(s => s.viewMode);
     const interactionMode = useUIStore(s => s.interactionMode3D);
-    const selectedType    = useUIStore(s => s.selectedType);
-    const selectedId      = useUIStore(s => s.selectedId);
-    const is3DSyncing     = useUIStore(s => s.is3DSyncing);
+    const selectedType = useUIStore(s => s.selectedType);
+    const selectedId = useUIStore(s => s.selectedId);
+    const is3DSyncing = useUIStore(s => s.is3DSyncing);
+    const editorDialogType = useUIStore(s => s.editorDialog.type);
+    const isMaterialEditorOpen = editorDialogType === 'material_editor';
     // Track whether any placement preview is active so keyboard shortcuts can decide
     const placementActive = useUIStore(s =>
         s.previewItem != null || s.previewHole != null || s.previewStructure != null,
     );
 
     // Persisted gizmo mode (translate / rotate) across re-renders
-    const gizmoModeRef    = useRef<'translate' | 'rotate'>('translate');
+    const gizmoModeRef = useRef<'translate' | 'rotate'>('translate');
     // Persisted axis constraints for move and rotate modes
     const gizmoMoveAxisRef = useRef<'X' | 'Z' | 'XZ' | 'Y' | 'FREE'>('XZ');
-    const gizmoRotAxisRef  = useRef<'X' | 'Y' | 'Z' | 'FREE'>('Y');
+    const gizmoRotAxisRef = useRef<'X' | 'Y' | 'Z' | 'FREE'>('Y');
 
     /** Builds the axis string the worker expects in gizmoAxis */
     const getGizmoAxisForWorker = () =>
@@ -64,12 +66,12 @@ export const OffscreenScene3D: React.FC = () => {
         const canvas = canvasRef.current;
         if (!canvas) return;
 
-        const dpr  = Math.min(window.devicePixelRatio ?? 1, 2);
+        const dpr = Math.min(window.devicePixelRatio ?? 1, 2);
         // Use actual canvas size; fall back to the default preview panel dimensions
-        const cssW = canvas.offsetWidth  || canvas.clientWidth  || 290;
+        const cssW = canvas.offsetWidth || canvas.clientWidth || 290;
         const cssH = canvas.offsetHeight || canvas.clientHeight || 216; // 260 panel - 44 header
-        const w    = Math.round(cssW * dpr);
-        const h    = Math.round(cssH * dpr);
+        const w = Math.round(cssW * dpr);
+        const h = Math.round(cssH * dpr);
 
         const isLow = useUIStore.getState().performanceMode === 'LOW';
         RenderWorkerManager.init(canvas, dpr, !isLow, { width: w, height: h });
@@ -82,7 +84,7 @@ export const OffscreenScene3D: React.FC = () => {
             // Delay one frame so the DOM layout has settled and canvas has real dimensions
             requestAnimationFrame(() => {
                 const d = Math.min(window.devicePixelRatio ?? 1, 2);
-                const w2 = Math.round((canvas.offsetWidth  || 290) * d);
+                const w2 = Math.round((canvas.offsetWidth || 290) * d);
                 const h2 = Math.round((canvas.offsetHeight || 216) * d);
                 if (w2 > 0 && h2 > 0) RenderWorkerManager.resize(w2, h2, d);
 
@@ -104,7 +106,7 @@ export const OffscreenScene3D: React.FC = () => {
             // Delay one frame so DOM has settled before reading canvas dimensions
             requestAnimationFrame(() => {
                 const d = Math.min(window.devicePixelRatio ?? 1, 2);
-                const w2 = Math.round((canvas.offsetWidth  || 290) * d);
+                const w2 = Math.round((canvas.offsetWidth || 290) * d);
                 const h2 = Math.round((canvas.offsetHeight || 216) * d);
                 if (w2 > 0 && h2 > 0) RenderWorkerManager.resize(w2, h2, d);
 
@@ -141,7 +143,7 @@ export const OffscreenScene3D: React.FC = () => {
             resizeObserver.disconnect();
             unsubReady();
             bridge.dispose();
-            bridgeRef.current  = null;
+            bridgeRef.current = null;
             workerReadyRef.current = false;
             RenderWorkerManager.dispose();
         };
@@ -151,22 +153,27 @@ export const OffscreenScene3D: React.FC = () => {
     // ── Pause/resume on viewMode change ──────────────────────────────────────
     useEffect(() => {
         if (!workerReady) return;
-        
-        if (viewMode === '3d') {
+
+        if (viewMode === '3d' || isMaterialEditorOpen) {
             // Full-speed mode: resize canvas to actual display size, full 60fps loop
             const canvas = canvasRef.current;
             if (canvas) {
                 const d = Math.min(window.devicePixelRatio ?? 1, 2);
                 RenderWorkerManager.resize(
-                    Math.round((canvas.offsetWidth  || 800) * d),
+                    Math.round((canvas.offsetWidth || 800) * d),
                     Math.round((canvas.offsetHeight || 600) * d),
                     d,
                 );
             }
-            RenderWorkerManager.send('RENDER_CONTROL', { action: 'start' });
-            RenderWorkerManager.send('CAMERA_UPDATE', { mode: interactionMode } as any);
-            // Restore interaction-mode-appropriate lighting when going full 3D
-            RenderWorkerManager.send('LIGHTING_UPDATE', { mode: interactionMode });
+            // When entering material editor, the worker manages its own render loop:
+            // it pauses at the start of ENTER_MATERIAL_EDITOR and resumes only after
+            // the isolated scene is set up (clone visible, other objects hidden).
+            // Sending 'start' here would undo that pause and flash the full scene.
+            if (!isMaterialEditorOpen) {
+                RenderWorkerManager.send('RENDER_CONTROL', { action: 'start' });
+            }
+            RenderWorkerManager.send('CAMERA_UPDATE', { mode: 'EDIT' } as any);
+            RenderWorkerManager.send('LIGHTING_UPDATE', { mode: 'EDIT' });
         } else {
             // Preview mode: keep loop alive at ~10fps, force edit lighting (no shadows)
             RenderWorkerManager.send('RENDER_CONTROL', { action: 'preview' });
@@ -174,7 +181,7 @@ export const OffscreenScene3D: React.FC = () => {
             RenderWorkerManager.send('CAMERA_UPDATE', { mode: 'EDIT' } as any);
             RenderWorkerManager.send('LIGHTING_UPDATE', { mode: 'EDIT' });
         }
-    }, [viewMode, interactionMode, workerReady]);
+    }, [viewMode, interactionMode, isMaterialEditorOpen, workerReady]);
 
     // ── Mode switching → send to worker ──────────────────────────────────────
     useEffect(() => {
@@ -202,9 +209,9 @@ export const OffscreenScene3D: React.FC = () => {
         const activePointers = new Map<number, { x: number; y: number }>();
 
         // Last pinch distance and centroid for gesture deltas
-        let lastPinchDist    = 0;
-        let lastCentroidX    = 0;
-        let lastCentroidY    = 0;
+        let lastPinchDist = 0;
+        let lastCentroidX = 0;
+        let lastCentroidY = 0;
 
         // Click detection
         let downX = 0, downY = 0, downTime = 0;
@@ -217,10 +224,10 @@ export const OffscreenScene3D: React.FC = () => {
         const send = (payload: Record<string, unknown>) => {
             const rect = getRect();
             RenderWorkerManager.send('INPUT_EVENT', {
-                canvasWidth:  canvas.offsetWidth,
+                canvasWidth: canvas.offsetWidth,
                 canvasHeight: canvas.offsetHeight,
-                canvasLeft:   rect.left,
-                canvasTop:    rect.top,
+                canvasLeft: rect.left,
+                canvasTop: rect.top,
                 ...payload,
             } as any);
         };
@@ -230,27 +237,29 @@ export const OffscreenScene3D: React.FC = () => {
             try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
 
             const rect = getRect();
-            const x    = e.clientX - rect.left;
-            const y    = e.clientY - rect.top;
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
             activePointers.set(e.pointerId, { x, y });
 
-            downX    = x;
-            downY    = y;
+            downX = x;
+            downY = y;
             downTime = performance.now();
 
             if (activePointers.size === 1) {
-                send({ eventType: 'POINTER_DOWN', x, y,
+                send({
+                    eventType: 'POINTER_DOWN', x, y,
                     button: e.button, buttons: e.buttons,
                     shiftKey: e.shiftKey, ctrlKey: e.ctrlKey,
                     gizmoMode: gizmoModeRef.current,
-                    gizmoAxis: getGizmoAxisForWorker() });
+                    gizmoAxis: getGizmoAxisForWorker()
+                });
 
             } else if (activePointers.size === 2) {
                 send({ eventType: 'POINTER_UP', x, y, button: 0, buttons: 0 });
                 const pts = [...activePointers.values()];
-                lastPinchDist  = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-                lastCentroidX  = (pts[0].x + pts[1].x) / 2;
-                lastCentroidY  = (pts[0].y + pts[1].y) / 2;
+                lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+                lastCentroidX = (pts[0].x + pts[1].x) / 2;
+                lastCentroidY = (pts[0].y + pts[1].y) / 2;
             }
         };
 
@@ -265,38 +274,40 @@ export const OffscreenScene3D: React.FC = () => {
                 if (pendingMove) return;
                 pendingMove = true;
                 requestAnimationFrame(() => { pendingMove = false; });
-                send({ eventType: 'POINTER_MOVE', x, y,
+                send({
+                    eventType: 'POINTER_MOVE', x, y,
                     button: -1, buttons: e.buttons,
                     shiftKey: e.shiftKey, ctrlKey: e.ctrlKey,
                     gizmoMode: gizmoModeRef.current,
-                    gizmoAxis: getGizmoAxisForWorker() });
+                    gizmoAxis: getGizmoAxisForWorker()
+                });
 
             } else if (activePointers.size >= 2) {
-                const pts        = [...activePointers.values()];
-                const newDist    = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-                const cx         = (pts[0].x + pts[1].x) / 2;
-                const cy         = (pts[0].y + pts[1].y) / 2;
-                const distDelta  = newDist - lastPinchDist;
+                const pts = [...activePointers.values()];
+                const newDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+                const cx = (pts[0].x + pts[1].x) / 2;
+                const cy = (pts[0].y + pts[1].y) / 2;
+                const distDelta = newDist - lastPinchDist;
                 if (Math.abs(distDelta) > 0.5) {
                     send({ eventType: 'WHEEL', x: cx, y: cy, deltaY: -distDelta * 3, button: 0, buttons: 0 });
                 }
-                const panDx  = cx - lastCentroidX;
-                const panDy  = cy - lastCentroidY;
+                const panDx = cx - lastCentroidX;
+                const panDy = cy - lastCentroidY;
                 if (Math.abs(panDx) > 0.5 || Math.abs(panDy) > 0.5) {
                     send({ eventType: 'POINTER_DOWN', x: lastCentroidX, y: lastCentroidY, button: 2, buttons: 2, shiftKey: false, ctrlKey: false });
                     send({ eventType: 'POINTER_MOVE', x: cx, y: cy, button: -1, buttons: 2, shiftKey: false, ctrlKey: false });
                 }
-                lastPinchDist  = newDist;
-                lastCentroidX  = cx;
-                lastCentroidY  = cy;
+                lastPinchDist = newDist;
+                lastCentroidX = cx;
+                lastCentroidY = cy;
             }
         };
 
         const onPointerUp = (e: PointerEvent) => {
             e.preventDefault();
             const rect = getRect();
-            const x    = e.clientX - rect.left;
-            const y    = e.clientY - rect.top;
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
             activePointers.delete(e.pointerId);
 
             send({ eventType: 'POINTER_UP', x, y, button: e.button, buttons: 0 });
@@ -304,8 +315,10 @@ export const OffscreenScene3D: React.FC = () => {
             if (activePointers.size === 0) {
                 const dt = performance.now() - downTime;
                 if (dt < 300 && Math.hypot(x - downX, y - downY) < 8) {
-                    send({ eventType: 'CLICK', x, y, button: e.button, buttons: 0,
-                        shiftKey: e.shiftKey, ctrlKey: e.ctrlKey });
+                    send({
+                        eventType: 'CLICK', x, y, button: e.button, buttons: 0,
+                        shiftKey: e.shiftKey, ctrlKey: e.ctrlKey
+                    });
                 }
             }
             if (activePointers.size === 1) {
@@ -318,11 +331,13 @@ export const OffscreenScene3D: React.FC = () => {
         const onWheel = (e: WheelEvent) => {
             e.preventDefault();
             const rect = getRect();
-            send({ eventType: 'WHEEL',
+            send({
+                eventType: 'WHEEL',
                 x: e.clientX - rect.left,
                 y: e.clientY - rect.top,
                 deltaY: e.deltaY,
-                button: 0, buttons: 0 });
+                button: 0, buttons: 0
+            });
         };
 
         const onContextMenu = (e: MouseEvent) => {
@@ -332,20 +347,20 @@ export const OffscreenScene3D: React.FC = () => {
             send({ eventType: 'CONTEXT_MENU', x: e.clientX - getRect().left, y: e.clientY - getRect().top, button: 2, buttons: 0 });
         };
 
-        canvas.addEventListener('pointerdown',   onPointerDown  as EventListener, { passive: false });
-        canvas.addEventListener('pointermove',   onPointerMove  as EventListener, { passive: false });
-        canvas.addEventListener('pointerup',     onPointerUp    as EventListener, { passive: false });
-        canvas.addEventListener('pointercancel', onPointerUp    as EventListener, { passive: false });
-        canvas.addEventListener('wheel',         onWheel        as EventListener, { passive: false });
-        canvas.addEventListener('contextmenu',   onContextMenu,                   { passive: false });
+        canvas.addEventListener('pointerdown', onPointerDown as EventListener, { passive: false });
+        canvas.addEventListener('pointermove', onPointerMove as EventListener, { passive: false });
+        canvas.addEventListener('pointerup', onPointerUp as EventListener, { passive: false });
+        canvas.addEventListener('pointercancel', onPointerUp as EventListener, { passive: false });
+        canvas.addEventListener('wheel', onWheel as EventListener, { passive: false });
+        canvas.addEventListener('contextmenu', onContextMenu, { passive: false });
 
         return () => {
-            canvas.removeEventListener('pointerdown',   onPointerDown  as EventListener);
-            canvas.removeEventListener('pointermove',   onPointerMove  as EventListener);
-            canvas.removeEventListener('pointerup',     onPointerUp    as EventListener);
-            canvas.removeEventListener('pointercancel', onPointerUp    as EventListener);
-            canvas.removeEventListener('wheel',         onWheel        as EventListener);
-            canvas.removeEventListener('contextmenu',   onContextMenu);
+            canvas.removeEventListener('pointerdown', onPointerDown as EventListener);
+            canvas.removeEventListener('pointermove', onPointerMove as EventListener);
+            canvas.removeEventListener('pointerup', onPointerUp as EventListener);
+            canvas.removeEventListener('pointercancel', onPointerUp as EventListener);
+            canvas.removeEventListener('wheel', onWheel as EventListener);
+            canvas.removeEventListener('contextmenu', onContextMenu);
         };
     }, []);
 
@@ -359,14 +374,14 @@ export const OffscreenScene3D: React.FC = () => {
                         ? { x: payload.delta[0], y: payload.delta[1], z: payload.delta[2] }
                         : { x: 0, y: 0, z: 0 },
                     position: { x: payload.position[0], y: payload.position[1], z: payload.position[2] },
-                    rotationDeg:  (payload.rotationY * 180) / Math.PI,
+                    rotationDeg: (payload.rotationY * 180) / Math.PI,
                     rotationXDeg: payload.rotation ? (payload.rotation[0] * 180) / Math.PI : undefined,
                     rotationZDeg: payload.rotation ? (payload.rotation[2] * 180) / Math.PI : undefined,
-                    snapped:  payload.wallSnapped,
+                    snapped: payload.wallSnapped,
                     floorSnap: false,
-                    mode:     gizmoModeRef.current,
+                    mode: gizmoModeRef.current,
                     moveAxis: gizmoMoveAxisRef.current,
-                    rotAxis:  gizmoRotAxisRef.current,
+                    rotAxis: gizmoRotAxisRef.current,
                 },
                 dragging: payload.isDragging,
             });
@@ -375,14 +390,14 @@ export const OffscreenScene3D: React.FC = () => {
             setGizmoHUDState({
                 visible: true,
                 dragInfo: {
-                    delta:       { x: 0, y: 0, z: 0 },
-                    position:    { x: payload.x / 1000, y: payload.altitude / 1000, z: payload.y / 1000 },
+                    delta: { x: 0, y: 0, z: 0 },
+                    position: { x: payload.x / 1000, y: payload.altitude / 1000, z: payload.y / 1000 },
                     rotationDeg: payload.rotation,
-                    snapped:     false,
-                    floorSnap:   false,
-                    mode:        gizmoModeRef.current,
-                    moveAxis:    gizmoMoveAxisRef.current,
-                    rotAxis:     gizmoRotAxisRef.current,
+                    snapped: false,
+                    floorSnap: false,
+                    mode: gizmoModeRef.current,
+                    moveAxis: gizmoMoveAxisRef.current,
+                    rotAxis: gizmoRotAxisRef.current,
                 },
                 dragging: payload.isDragging,
             });
@@ -404,7 +419,7 @@ export const OffscreenScene3D: React.FC = () => {
             }
         };
         return () => { unsub(); unsubStructure(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     // ── Show/hide GizmoHUD when item is selected ──────────────────────────────
@@ -456,10 +471,10 @@ export const OffscreenScene3D: React.FC = () => {
             RenderWorkerManager.send('INPUT_EVENT', { eventType: 'KEY_UP', key: e.key } as any);
         };
         window.addEventListener('keydown', handleKeyDown);
-        window.addEventListener('keyup',   handleKeyUp);
+        window.addEventListener('keyup', handleKeyUp);
         return () => {
             window.removeEventListener('keydown', handleKeyDown);
-            window.removeEventListener('keyup',   handleKeyUp);
+            window.removeEventListener('keyup', handleKeyUp);
         };
     }, []);
 
@@ -467,30 +482,30 @@ export const OffscreenScene3D: React.FC = () => {
     return (
         <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
             {/* Dedicated 3D-Sync Overlay (Shaders/Compilation/Initial Boot) */}
-            {(is3DSyncing || !workerReady) && (
-                <div style={{ 
-                    position: 'absolute', 
-                    top: 0, 
-                    left: 0, 
-                    width: '100%', 
-                    height: '100%', 
-                    zIndex: 200, 
-                    display: 'flex', 
+            {!isMaterialEditorOpen && (is3DSyncing || !workerReady) && (
+                <div style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: '100%',
+                    zIndex: 200,
+                    display: 'flex',
                     flexDirection: 'column',
-                    alignItems: 'center', 
+                    alignItems: 'center',
                     justifyContent: 'center',
-                    background: 'rgba(15, 23, 42, 0.65)', 
+                    background: 'rgba(15, 23, 42, 0.65)',
                     backdropFilter: 'blur(8px)',
                 }}>
                     <InnerSectionLoader />
-                    <div style={{ 
-                        color: '#fff', 
-                        marginTop: '-20px', 
-                        fontFamily: 'Inter, sans-serif', 
-                        fontSize: '0.85rem', 
+                    <div style={{
+                        color: '#fff',
+                        marginTop: '-20px',
+                        fontFamily: 'Inter, sans-serif',
+                        fontSize: '0.85rem',
                         fontWeight: 600,
                         letterSpacing: '0.02em',
-                        opacity: 0.9 
+                        opacity: 0.9
                     }}>
                         {!workerReady ? 'Loading 3D Engine...' : 'Synchronizing Scene...'}
                     </div>
@@ -498,13 +513,12 @@ export const OffscreenScene3D: React.FC = () => {
             )}
 
             {/* DOM overlay — position/rotation gizmo */}
-            <GizmoHUD />
+            {!isMaterialEditorOpen && <GizmoHUD />}
 
             {/* DOM overlay — 3D Viewport Controls */}
-            {viewMode === '3d' && interactionMode === 'EDIT' && <ViewportGizmoHUD />}
-
+            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && <ViewportGizmoHUD />}
             {/* Placement mode overlay: crosshair + "Press R to rotate / Esc to cancel" hint */}
-            {placementActive && viewMode === '3d' && (
+            {placementActive && viewMode === '3d' && !isMaterialEditorOpen && (
                 <div style={{
                     position: 'absolute',
                     bottom: 12,
@@ -522,10 +536,10 @@ export const OffscreenScene3D: React.FC = () => {
                     pointerEvents: 'none',
                 }}>
                     <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                        <circle cx="7" cy="7" r="6" stroke="#4fc3f7" strokeWidth="1.5"/>
-                        <line x1="7" y1="0" x2="7" y2="14" stroke="#4fc3f7" strokeWidth="1"/>
-                        <line x1="0" y1="7" x2="14" y2="7" stroke="#4fc3f7" strokeWidth="1"/>
-                        <circle cx="7" cy="7" r="1.5" fill="#4fc3f7"/>
+                        <circle cx="7" cy="7" r="6" stroke="#4fc3f7" strokeWidth="1.5" />
+                        <line x1="7" y1="0" x2="7" y2="14" stroke="#4fc3f7" strokeWidth="1" />
+                        <line x1="0" y1="7" x2="14" y2="7" stroke="#4fc3f7" strokeWidth="1" />
+                        <circle cx="7" cy="7" r="1.5" fill="#4fc3f7" />
                     </svg>
                     <span style={{
                         fontFamily: 'Inter, system-ui, sans-serif',
@@ -548,20 +562,20 @@ export const OffscreenScene3D: React.FC = () => {
                 ref={canvasRef}
                 data-scene3d="true"
                 style={{
-                    display:     'block',
-                    width:       '100%',
-                    height:      '100%',
-                    outline:     'none',
+                    display: 'block',
+                    width: '100%',
+                    height: '100%',
+                    outline: 'none',
                     touchAction: 'none',
-                    userSelect:  'none',
-                    cursor:      placementActive ? 'crosshair' : 'default',
+                    userSelect: 'none',
+                    cursor: placementActive ? 'crosshair' : 'default',
                 }}
                 tabIndex={0}
             />
 
             {/* DOM overlays — wall face tooltip & selection context menu */}
-            {viewMode === '3d' && interactionMode === 'EDIT' && <WallFaceTooltip />}
-            {viewMode === '3d' && interactionMode === 'EDIT' && <SelectionContextMenu />}
+            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && <WallFaceTooltip />}
+            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && <SelectionContextMenu />}
         </div>
     );
 };

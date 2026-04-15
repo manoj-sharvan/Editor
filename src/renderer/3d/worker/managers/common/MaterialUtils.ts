@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { workerTextureCache } from './WorkerTextureCache';
-import type { WireMatConfig as MatCfg, WireStructureMaterial } from '../../protocol';
+import type { WireMatConfig as MatCfg, WireItemMaterialOverride, WireStructureMaterial } from '../../protocol';
 
 /**
  * MaterialUtils.ts
@@ -72,7 +72,6 @@ export async function applyTexture(
         console.warn(`[MaterialUtils] Failed to load texture ${url}:`, err);
     }
 }
-
 /**
  * Apply per-slot material overrides from the right-panel material editor to a loaded GLB.
  * - `materials` is a Record<slotName, WireStructureMaterial> (e.g. { "Wood": {...} })
@@ -129,7 +128,7 @@ export async function applyWireMaterialOverrides(
                 const rx = 1000 / (cfg.repeatX || 1000);
                 const ry = 1000 / (cfg.repeatY || 1000);
                 const rot = ((cfg.rotation ?? 0) * Math.PI) / 180;
-                
+
                 // Do not block rendering, fire-and-forget the texture load
                 workerTextureCache.load(cfg.mapUrl, {
                     repeatX: rx, repeatY: ry, rotation: rot, flipY: cfg.flipY ?? true,
@@ -137,7 +136,7 @@ export async function applyWireMaterialOverrides(
                     mat.map = tex;
                     if (!cfg!.color) mat.color.set(0xffffff);
                     mat.needsUpdate = true;
-                }).catch(() => {});
+                }).catch(() => { });
             } else if (cfg.color) {
                 mat.map = null; // clear old texture if color-only override
             }
@@ -145,4 +144,155 @@ export async function applyWireMaterialOverrides(
             mat.needsUpdate = true;
         });
     });
+}
+
+
+
+
+// ── Item Material Override Utilities ─────────────────────────────────────────
+
+type ItemTexSlot = 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'aoMap' | 'emissiveMap' | 'displacementMap';
+
+interface ItemSlotMapping {
+    slot: ItemTexSlot;
+    overrideKey: keyof WireItemMaterialOverride;
+    isColorMap: boolean;
+}
+
+const ITEM_SLOT_MAPPINGS: ItemSlotMapping[] = [
+    { slot: 'map', overrideKey: 'mapUrl', isColorMap: true },
+    { slot: 'normalMap', overrideKey: 'normalUrl', isColorMap: false },
+    { slot: 'roughnessMap', overrideKey: 'roughnessUrl', isColorMap: false },
+    { slot: 'metalnessMap', overrideKey: 'metalnessUrl', isColorMap: false },
+    { slot: 'aoMap', overrideKey: 'aoUrl', isColorMap: false },
+    { slot: 'emissiveMap', overrideKey: 'emissionUrl', isColorMap: false },
+    { slot: 'displacementMap', overrideKey: 'displacementUrl', isColorMap: false },
+];
+
+function parseColor(hex: string | null | undefined): THREE.Color | null {
+    if (!hex) return null;
+    try {
+        return new THREE.Color(`#${hex.replace('#', '')}`);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Apply material overrides to all MeshStandardMaterial instances in a scene graph.
+ * Used by ItemManager on load and by MaterialEditorManager on commit.
+ */
+export async function applyItemMaterialOverrides(
+    root: THREE.Object3D,
+    overrides: Record<string, WireItemMaterialOverride>,
+): Promise<void> {
+    const promises: Promise<void>[] = [];
+
+    root.traverse((child: THREE.Object3D) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+
+        for (const mat of materials) {
+            const std = mat as THREE.MeshStandardMaterial;
+            const name = std.name || mesh.name;
+            const override = overrides[name];
+            if (!override) continue;
+
+            _applyScalars(std, override);
+
+            if (override.isColorEdited) {
+                for (const mapping of ITEM_SLOT_MAPPINGS) {
+                    (std as any)[mapping.slot] = null;
+                }
+                std.needsUpdate = true;
+                continue;
+            }
+
+            _loadTextures(std, override, promises);
+            std.needsUpdate = true;
+        }
+    });
+
+    await Promise.all(promises);
+}
+
+/**
+ * Apply a single override to meshes matching a material name.
+ * Used for live preview during material editing.
+ */
+export async function applySingleMaterialOverride(
+    root: THREE.Object3D,
+    meshName: string,
+    override: WireItemMaterialOverride,
+): Promise<void> {
+    const promises: Promise<void>[] = [];
+
+    root.traverse((child: THREE.Object3D) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+
+        for (const mat of materials) {
+            const std = mat as THREE.MeshStandardMaterial;
+            const name = std.name || mesh.name;
+            if (name !== meshName) continue;
+
+            _applyScalars(std, override);
+
+            if (override.isColorEdited) {
+                for (const mapping of ITEM_SLOT_MAPPINGS) {
+                    (std as any)[mapping.slot] = null;
+                }
+                std.needsUpdate = true;
+                continue;
+            }
+
+            _loadTextures(std, override, promises);
+            std.needsUpdate = true;
+        }
+    });
+
+    await Promise.all(promises);
+}
+
+function _applyScalars(std: THREE.MeshStandardMaterial, override: WireItemMaterialOverride): void {
+    const color = parseColor(override.color);
+    if (color) std.color.copy(color);
+    if (override.metalness !== undefined) std.metalness = override.metalness;
+    if (override.roughness !== undefined) std.roughness = override.roughness;
+    if (override.opacity !== undefined) {
+        std.opacity = override.opacity;
+        std.transparent = override.opacity < 1;
+    }
+}
+
+function _loadTextures(
+    std: THREE.MeshStandardMaterial,
+    override: WireItemMaterialOverride,
+    promises: Promise<void>[],
+): void {
+    for (const mapping of ITEM_SLOT_MAPPINGS) {
+        const url = override[mapping.overrideKey] as string | null | undefined;
+        if (!url) continue;
+
+        const repeatX = override.repeat?.[0] ?? 1;
+        const repeatY = override.repeat?.[1] ?? 1;
+        const rotation = override.rotation ?? 0;
+        const flipY = override.flipY ?? true;
+
+        promises.push(
+            workerTextureCache.load(url, { repeatX, repeatY, rotation, flipY })
+                .then(tex => {
+                    tex.colorSpace = mapping.isColorMap ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+                    (std as any)[mapping.slot] = tex;
+                    std.needsUpdate = true;
+                })
+                .catch(err => {
+                    console.warn(`[MaterialUtils] Failed to load item texture ${url}:`, err);
+                })
+        );
+    }
 }

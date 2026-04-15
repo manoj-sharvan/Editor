@@ -19,8 +19,10 @@ export class RenderSceneManager {
     private highlightManager: HighlightManager;
     private structureManager: StructureManager;
 
+    private _cachedSunLight: THREE.DirectionalLight | null = null;
     private _raycaster = new THREE.Raycaster();
     private _ndcVec = new THREE.Vector2();
+
 
     constructor() {
         this.areaManager = new AreaManager(this.scene);
@@ -33,6 +35,7 @@ export class RenderSceneManager {
     }
 
     setSunLight(light: THREE.DirectionalLight): void {
+        this._cachedSunLight = light;
         this.wallManager.setSunLight(light);
     }
 
@@ -65,6 +68,7 @@ export class RenderSceneManager {
     setItemRotation(itemId: string, rx: number, ry: number, rz: number): void { this.itemManager.setItemRotation(itemId, rx, ry, rz); }
     getItems() { return this.itemManager.getItems(); }
     getWallMeshes(): THREE.Mesh[] { return this.wallManager.getWallMeshes(); }
+    findHoleGroup(holeId: string): THREE.Group | null { return this.holeManager.findHoleGroup(holeId); }
 
     // ── Areas & External Areas ─────────────────────────────────────────────────────────────
 
@@ -215,10 +219,30 @@ export class RenderSceneManager {
         this.holeManager.dispose();
         this.itemManager.dispose();
         this.areaManager.dispose();
+        this.externalAreaManager.dispose();
         this.structureManager.dispose();
     }
 
     clearAllEntities(): void {
-        this.dispose();
+        // Dispose all existing objects and reset internal Maps
+        this.highlightManager.dispose();
+        this.wallManager.dispose();
+        this.holeManager.dispose();
+        this.itemManager.dispose();
+        this.areaManager.dispose();
+        this.externalAreaManager.dispose();
+        this.structureManager.dispose();
+
+        // Re-create managers with clean state so subsequent SCENE_UPDATE adds work correctly
+        this.holeManager = new HoleManager(this.scene);
+        this.wallManager = new WallManager(this.scene, this.holeManager);
+        this.itemManager = new ItemManager(this.scene);
+        this.areaManager = new AreaManager(this.scene);
+        this.externalAreaManager = new ExternalAreaManager(this.scene);
+        this.highlightManager = new HighlightManager(this.scene, this.wallManager, this.holeManager, this.areaManager, this.externalAreaManager);
+        this.structureManager = new StructureManager(this.scene);
+
+        // Restore sun light reference on the new WallManager
+        if (this._cachedSunLight) this.wallManager.setSunLight(this._cachedSunLight);
     }
 }
