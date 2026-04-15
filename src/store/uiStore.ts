@@ -254,6 +254,10 @@ interface UIStore {
     hideFloatingToolbar: () => void;
     openEditorDialog: (type: UIStore['editorDialog']['type'], entityId: string, side?: 'inner' | 'outer') => void;
     closeEditorDialog: () => void;
+
+    // Material editor closing transition state
+    materialEditorClosing: boolean;
+    setMaterialEditorClosing: (v: boolean) => void;
 }
 
 /**
@@ -505,11 +509,18 @@ export const useUIStore = create<UIStore>((set) => ({
         floatingToolbar: { type: null, position: null, entityId: null }
     }),
     openEditorDialog: (type, entityId, side) => set({
-        editorDialog: { type, entityId, side: side ?? null }
+        editorDialog: { type, entityId, side: side ?? null },
+        // Clear selection UI so toolbars/panels don't linger behind the editor overlay
+        selectedId: null,
+        selectedType: null,
+        selectedFace: null,
+        floatingToolbar: { type: null, position: null, entityId: null },
     }),
     closeEditorDialog: () => set({
         editorDialog: { type: null, entityId: null, side: null }
     }),
+    materialEditorClosing: false,
+    setMaterialEditorClosing: (v) => set({ materialEditorClosing: v }),
     setSaveStatus: (v) => set({ saveStatus: v }),
 
     is3DSyncing: false,

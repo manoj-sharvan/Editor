@@ -6,7 +6,7 @@ const MaterialEditor = lazy(() =>
 );
 
 const ItemMaterialEditor = lazy(() =>
-    import('../editors/material-editor-3d/ItemMaterialEditor').then(m => ({ default: m.ItemMaterialEditor }))
+    import('../editors/material-editor-3d/ItemMaterialEditorOverlay').then(m => ({ default: m.ItemMaterialEditorOverlay }))
 );
 
 const dialogTitles: Record<string, string> = {
@@ -112,26 +112,43 @@ export const EditorDialogPlaceholder: React.FC = React.memo(() => {
 
 EditorDialogPlaceholder.displayName = 'EditorDialogPlaceholder';
 
-const EditorLoadingFallback: React.FC = () => (
-    <div style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 20000,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'rgba(0, 0, 0, 0.5)',
-        backdropFilter: 'blur(2px)',
-    }}>
+export const EditorLoadingFallback: React.FC = () => {
+    const isDark = useUIStore(s => s.theme) === 'dark';
+    return (
         <div style={{
-            background: '#fff',
-            borderRadius: 12,
-            padding: '24px 40px',
-            fontSize: 14,
-            color: '#374151',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
+            position: 'fixed',
+            inset: 0,
+            zIndex: 20000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: isDark ? 'rgba(10,16,25,0.55)' : 'rgba(255,255,255,0.55)',
+            backdropFilter: 'blur(6px)',
         }}>
-            Loading editor...
+            <div style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 16,
+            }}>
+                <div style={{
+                    width: 32,
+                    height: 32,
+                    border: `3px solid ${isDark ? 'rgba(0,229,255,0.15)' : 'rgba(0,0,0,0.08)'}`,
+                    borderTopColor: isDark ? '#00e5ff' : '#1E8C7F',
+                    borderRadius: '50%',
+                    animation: 'editor-spin 0.8s linear infinite',
+                }} />
+                <span style={{
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.4)',
+                    fontFamily: "'Nunito', sans-serif",
+                }}>
+                    Loading editor…
+                </span>
+                <style>{`@keyframes editor-spin { to { transform: rotate(360deg) } }`}</style>
+            </div>
         </div>
-    </div>
-);
+    );
+};
