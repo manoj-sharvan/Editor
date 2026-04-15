@@ -1,0 +1,4121 @@
+{
+  "estimate_id": "EST_20260413_135405_A8BBBF",
+  "timestamp": "2026-04-13T08:25:45.132447",
+  "status": "success",
+  "database_save_status": "success",
+  "database_info": {
+    "total_cost_id": 338,
+    "estimate_id": "EST_20260413_135405_A8BBBF",
+    "electrical_project_id": 684,
+    "electrical_output_id": 347
+  },
+  "electrical_database_info": {
+    "project_id": 684,
+    "output_id": 347,
+    "room_config_id": 21,
+    "cost_config_id": 11,
+    "project_name": "Electrical_TotalCost_20260413_135413"
+  },
+  "structural_estimation": {
+    "grand_total_inr": 1417275,
+    "borewell": {
+      "cost": 78397.26,
+      "depth_m": 47,
+      "water_depth_m": 15,
+      "yield_lpm": 800,
+      "water_quality": "brackish",
+      "primary_sand_type": "manufactured_sand",
+      "secondary_sand_type": "manufactured_sand",
+      "sand_quality": "good",
+      "location": "Mumbai",
+      "groundwater_source": "CGWB_monitoring_stations",
+      "groundwater_calculation_method": "api_spatial_interpolation",
+      "sand_info": {
+        "primary": "manufactured_sand",
+        "secondary": "manufactured_sand",
+        "quality": "good",
+        "determination_method": "soil_based_geological_analysis",
+        "soil_type_used": "black_cotton",
+        "location": "Mumbai"
+      },
+      "interpolation_details": {
+        "method": "inverse_distance_weighting",
+        "stations_used": 1,
+        "avg_distance_km": 15.72,
+        "power_parameter": 2
+      }
+    },
+    "bricks_mortar": {
+      "bricks_cost": 0,
+      "mortar_cement_cost": 420,
+      "sand_cost": 0,
+      "n_bricks": 0,
+      "cement_bags_mortar": 1,
+      "sand_m3": 0,
+      "plastering_total_cost": 0,
+      "plastering_cement_bags": 0,
+      "plastering_sand_m3": 0,
+      "red_bricks_total_cost": 420,
+      "bricks_per_sqm_used": 115,
+      "wall_thickness": 0.23,
+      "location": "Mumbai",
+      "cement_per_bag": 420,
+      "bricks_per_1000": 6500,
+      "sand_per_m3": 4500,
+      "aac_blocks_count": 0,
+      "aac_cement_bags": 1,
+      "aac_sand_m3": 0,
+      "aac_blocks_cost": 0,
+      "aac_mortar_cement_cost": 420,
+      "aac_sand_cost": 0,
+      "aac_total_cost": 420,
+      "aac_wall_thickness": 0.23,
+      "aac_block_size": "600x200x150mm",
+      "aac_blocks_per_sqm": 8.33,
+      "aac_cost_per_block": 0,
+      "aac_application": "external_walls",
+      "aac_blocks_per_thousand": 1000,
+      "flyash_bricks_count": 0,
+      "flyash_cement_bags": 1,
+      "flyash_sand_m3": 0,
+      "flyash_bricks_cost": 0,
+      "flyash_mortar_cement_cost": 420,
+      "flyash_sand_cost": 0,
+      "flyash_total_cost": 420,
+      "flyash_cost_comparison": 0,
+      "flyash_wall_thickness": 0.23,
+      "flyash_bricks_per_sqm": 115,
+      "flyash_cost_per_brick": 0,
+      "flyash_application": "external_walls",
+      "material_comparison": {
+        "cheapest": "red_bricks",
+        "cost_ranking": {
+          "flyash_bricks": 420,
+          "aac_blocks": 420,
+          "red_bricks": 420
+        },
+        "savings_vs_red_bricks": {
+          "flyash_bricks": 0,
+          "aac_blocks": 0
+        }
+      },
+      "total_masonry_cost": 420
+    },
+    "rcc": {
+      "total_rcc_cost": 760233,
+      "house_category": "large",
+      "total_sqft": 1200,
+      "total_area_m2": 111.5,
+      "floors": 1,
+      "total_rooms": 0,
+      "concrete_grade_used": "M20",
+      "wall_material_used": "red_bricks",
+      "target_rate": 1200,
+      "actual_rate": 767,
+      "cost_status": "💰 Good Value",
+      "total_concrete_m3": 37.94,
+      "total_steel_kg": 2655.5,
+      "total_cement_bags": 273,
+      "steel_cost": 185883,
+      "concrete_cost": 208683,
+      "cement_cost": 114660,
+      "grand_total_inr": 760233,
+      "sub_structure": {
+        "pcc_detail": {
+          "item": "PCC Base (Foundation Mudmat)",
+          "volume_m3": 4.37,
+          "cost": 20976,
+          "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+          "rates": {
+            "pcc_m3_rate": 4800,
+            "cement_bag_rate": 420,
+            "sand_m3_rate": 4500,
+            "aggregate_m3_rate": 1200
+          },
+          "materials": [
+            {
+              "material": "Cement",
+              "qty": 16,
+              "unit": "bags",
+              "cost": 6720,
+              "calc": "4.37 m3 * 180kg / 50kg"
+            },
+            {
+              "material": "Sand",
+              "qty": 1.97,
+              "unit": "m3",
+              "cost": 8849,
+              "calc": "4.37 m3 * 0.45"
+            },
+            {
+              "material": "Blue Metal (Aggregate)",
+              "qty": 3.93,
+              "unit": "m3",
+              "cost": 4720,
+              "calc": "4.37 m3 * 0.9"
+            }
+          ]
+        },
+        "formwork_detail": {
+          "item": "RCC Formwork / Shuttering",
+          "area_sqm": 188.7,
+          "rate_sqm": 550,
+          "cost": 103794,
+          "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+          "details": {
+            "slab_sqm": 111.5,
+            "slab_cost": 61314,
+            "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+            "beams_sqm": 27.7,
+            "beams_cost": 15224,
+            "beams_calc": "Beams (8) * Length (4.0m) * (2*Depth + Width)",
+            "columns_sqm": 32.4,
+            "columns_cost": 17820,
+            "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+          }
+        },
+        "excavation_cost": {
+          "item": "Earthwork Excavation",
+          "volume_m3": 87.4,
+          "details": {
+            "volume_m3": 87.4,
+            "rate_per_m3": 437.5,
+            "cost": 38237.64,
+            "soil_type": "black_cotton",
+            "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+            "parameters": {
+              "foundation_depth": 2,
+              "foundation_coverage": 0.28,
+              "working_space_factor": 1.4,
+              "soil_factor": 1.25
+            }
+          },
+          "cost": 38237.64
+        }
+      },
+      "additional_construction_cost": {
+        "total_additional_cost": 88000,
+        "staircase": {},
+        "overhead_tank_pump": {
+          "item": "Overhead Tank (1000 Liters) + Pump System",
+          "cost": 25000,
+          "calculation_method": "Capacity (1000L) * Rate (₹12.5/L) + Pump Fixed Cost (₹12500)",
+          "breakdown": {
+            "tank_only": 12500,
+            "pump_plus_fitting": 12500,
+            "capacity_liters": 1000,
+            "material_rate_per_liter": 12.5
+          }
+        },
+        "septic_tank_drainage": {
+          "item": "Septic Tank & External Drainage Line",
+          "cost": 63000,
+          "calculation_method": "Fixed charges for standard residential capacity (5'x5'x6') and sewer connection lines",
+          "breakdown": {
+            "septic_tank": 45000,
+            "drainage_lines": 18000
+          }
+        },
+        "compound_wall": {}
+      },
+      "total_concrete_cost": 208683,
+      "material_breakdown": {
+        "steel": {
+          "quantity_kg": 2655.5,
+          "cost_per_kg": 70,
+          "total_cost": 185883
+        },
+        "concrete": {
+          "quantity_m3": 37.94,
+          "cost_per_m3": 5500,
+          "total_cost": 208683
+        },
+        "excavation": {
+          "quantity_m3": 87.4,
+          "cost": 38237.64,
+          "details": {
+            "volume_m3": 87.4,
+            "rate_per_m3": 437.5,
+            "cost": 38237.64,
+            "soil_type": "black_cotton",
+            "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+            "parameters": {
+              "foundation_depth": 2,
+              "foundation_coverage": 0.28,
+              "working_space_factor": 1.4,
+              "soil_factor": 1.25
+            }
+          }
+        },
+        "cement": {
+          "quantity_bags": 273,
+          "cost_per_bag": 420,
+          "total_cost": 114660
+        }
+      },
+      "excavation_details": {
+        "volume_m3": 87.4,
+        "rate_per_m3": 437.5,
+        "cost": 38237.64,
+        "soil_type": "black_cotton",
+        "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+        "parameters": {
+          "foundation_depth": 2,
+          "foundation_coverage": 0.28,
+          "working_space_factor": 1.4,
+          "soil_factor": 1.25
+        }
+      },
+      "excavation_cost": 38237.64,
+      "excavation_volume": 87.4,
+      "volume_breakdown": {
+        "slab_volume_m3": 16.16,
+        "beam_volume_m3": 2.12,
+        "column_volume_m3": 4.05,
+        "foundation_volume_m3": 15.61,
+        "pcc_volume_m3": 4.37
+      },
+      "steel_breakdown": {
+        "slab_steel_kg": 969.9,
+        "beam_steel_kg": 222.7,
+        "column_steel_kg": 526.5,
+        "foundation_steel_kg": 936.4
+      },
+      "design_parameters": {
+        "num_beams": 8,
+        "num_columns": 9,
+        "beam_length_m": 4,
+        "slab_thickness_mm": 145,
+        "foundation_depth_m": 2,
+        "structural_factor": 1,
+        "column_size_mm": 300,
+        "beam_width_mm": 199,
+        "beam_depth_mm": 333
+      },
+      "concrete_grade": "M20",
+      "steel_grade": "Fe500",
+      "location": "Mumbai",
+      "rates_used": {
+        "cement_rate": 420,
+        "steel_rate": 70,
+        "brick_rate": 6500
+      }
+    },
+    "excavation": {
+      "cost": 38237.64,
+      "volume_m3": 87.4,
+      "rate_per_m3": 437.5,
+      "soil_type": "black_cotton",
+      "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+      "parameters": {
+        "foundation_depth": 2,
+        "foundation_coverage": 0.28,
+        "working_space_factor": 1.4,
+        "soil_factor": 1.25
+      }
+    },
+    "labor": {
+      "labor_cost": 539986.82,
+      "days_breakdown": {
+        "excavation": 43.7,
+        "masonry": 0,
+        "concrete": 25.3,
+        "site": 22.3
+      },
+      "labor_breakdown": {
+        "skilled": {
+          "days": 45.6,
+          "cost": 41080.2,
+          "per_day_cost": 900
+        },
+        "unskilled": {
+          "days": 68.5,
+          "cost": 44503.55,
+          "per_day_cost": 650
+        }
+      },
+      "total_days": 91.3,
+      "labor_charge_per_sqft": 449.99,
+      "labor_type_breakdown": {
+        "skilled": {
+          "days": 45.6,
+          "cost": 41080.2,
+          "per_day_cost": 900
+        },
+        "unskilled": {
+          "days": 68.5,
+          "cost": 44503.55,
+          "per_day_cost": 650
+        }
+      },
+      "location": "Mumbai",
+      "note": "Reflects real-time calculated structural labor share."
+    },
+    "location_analysis": {
+      "coordinates": "1.0, 2.0",
+      "detected_location": "Mumbai",
+      "pricing_location_used": "Mumbai",
+      "state": "Maharashtra",
+      "seismic_zone": "III",
+      "soil_type": "black_cotton",
+      "water_depth_m": 15
+    },
+    "calculation_standards": {},
+    "structural_design": {},
+    "total_cement_bags": 274,
+    "data_sources": {
+      "location": "OpenStreetMap Nominatim API",
+      "soil": "scientific_estimation_geology",
+      "seismic": "BIS_IS1893_2016_API_based",
+      "groundwater": "CGWB_monitoring_stations"
+    },
+    "detailed_floor_plan": {
+      "location": {
+        "lat": 1,
+        "lon": 2
+      },
+      "floors": 1,
+      "floor_plans": [
+        {
+          "floor_number": 1,
+          "total_area": 111.48,
+          "total_area_sqm": 0,
+          "total_area_sqft": 1200,
+          "rooms": []
+        }
+      ],
+      "built_up_area_sqft": 0,
+      "compound_wall": {
+        "total_length_m": 0,
+        "wall_height_m": 0,
+        "foundation": {},
+        "columns": {},
+        "brick_masonry": {},
+        "note": "No compound walls identified"
+      },
+      "asset_results": {
+        "total_assets": 0,
+        "total_cost": 0,
+        "door_material_cost": 0,
+        "window_material_cost": 0,
+        "carpentry_cost": {
+          "summary": {
+            "total_doors": 0,
+            "total_windows": 0,
+            "total_gates": 0
+          },
+          "cost_breakdown": {
+            "total_carpentry_cost": 0,
+            "total_fitting_cost": 0,
+            "total_labour_cost": 0
+          },
+          "item_details": {
+            "doors": [],
+            "windows": [],
+            "gates": []
+          }
+        },
+        "currency": "INR",
+        "extraction_timestamp": "2026-04-13T13:54:05.983550",
+        "output_folder": "project_results\\empty_assets_output",
+        "folder_type": "empty_assets",
+        "asset_count_summary": {
+          "by_asset_name": {},
+          "by_asset_type": {},
+          "total_with_assetId_3D": 0,
+          "total_without_assetId_3D": 0,
+          "total_cost_summary": {
+            "grand_total": 0,
+            "by_asset_name": {},
+            "by_asset_type": {}
+          },
+          "asset3D_details": {}
+        }
+      },
+      "plot_area_sqft": 1200,
+      "total_sqft": 0,
+      "estimate_id": "EST_20260413_135405_A8BBBF"
+    },
+    "sub_structure": {
+      "pcc_detail": {
+        "item": "PCC Base (Foundation Mudmat)",
+        "volume_m3": 4.37,
+        "cost": 20976,
+        "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+        "rates": {
+          "pcc_m3_rate": 4800,
+          "cement_bag_rate": 420,
+          "sand_m3_rate": 4500,
+          "aggregate_m3_rate": 1200
+        },
+        "materials": [
+          {
+            "material": "Cement",
+            "qty": 16,
+            "unit": "bags",
+            "cost": 6720,
+            "calc": "4.37 m3 * 180kg / 50kg"
+          },
+          {
+            "material": "Sand",
+            "qty": 1.97,
+            "unit": "m3",
+            "cost": 8849,
+            "calc": "4.37 m3 * 0.45"
+          },
+          {
+            "material": "Blue Metal (Aggregate)",
+            "qty": 3.93,
+            "unit": "m3",
+            "cost": 4720,
+            "calc": "4.37 m3 * 0.9"
+          }
+        ]
+      },
+      "formwork_detail": {
+        "item": "RCC Formwork / Shuttering",
+        "area_sqm": 188.7,
+        "rate_sqm": 550,
+        "cost": 103794,
+        "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+        "details": {
+          "slab_sqm": 111.5,
+          "slab_cost": 61314,
+          "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+          "beams_sqm": 27.7,
+          "beams_cost": 15224,
+          "beams_calc": "Beams (8) * Length (4.0m) * (2*Depth + Width)",
+          "columns_sqm": 32.4,
+          "columns_cost": 17820,
+          "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+        }
+      },
+      "excavation_cost": {
+        "item": "Earthwork Excavation",
+        "volume_m3": 87.4,
+        "details": {
+          "volume_m3": 87.4,
+          "rate_per_m3": 437.5,
+          "cost": 38237.64,
+          "soil_type": "black_cotton",
+          "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+          "parameters": {
+            "foundation_depth": 2,
+            "foundation_coverage": 0.28,
+            "working_space_factor": 1.4,
+            "soil_factor": 1.25
+          }
+        },
+        "cost": 38237.64
+      }
+    },
+    "additional_construction_cost": {
+      "total_additional_cost": 0,
+      "amount": 0,
+      "staircase": {},
+      "compound_wall": {}
+    },
+    "input_analysis": {
+      "converted_rooms_count": 0,
+      "total_area_m2": 111.48
+    },
+    "api_metadata": {},
+    "structural_cost": {
+      "total_inr": "1417275",
+      "cost_per_sqft": 0,
+      "detailed_breakdown": {
+        "borewell": "78397.26",
+        "bricks_mortar": "420.0",
+        "rcc": "760233.0",
+        "labor": "539986.82"
+      },
+      "material_based_costs": {
+        "red_bricks": {
+          "total_inr": "1417275",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "760233.0",
+            "labor": "539986.82"
+          }
+        },
+        "aac_blocks": {
+          "total_inr": "1410870",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "760233.0",
+            "labor": "539986.82"
+          },
+          "savings_vs_red_bricks": "6405"
+        },
+        "flyash_bricks": {
+          "total_inr": "1417275",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "760233.0",
+            "labor": "539986.82"
+          },
+          "savings_vs_red_bricks": "0"
+        }
+      }
+    },
+    "material_based_totals": {
+      "m20": {
+        "red_bricks": {
+          "grand_total_inr": 1417275,
+          "total_cement_bags": 274,
+          "cost_breakdown": {
+            "borewell": 78397.26,
+            "bricks_mortar": 420,
+            "rcc": 760233,
+            "excavation": 38237.64,
+            "labor": 539986.82
+          },
+          "rcc_details": {
+            "house_category": "large",
+            "total_sqft": 1200,
+            "total_area_m2": 111.5,
+            "floors": 1,
+            "total_rooms": 0,
+            "concrete_grade_used": "M20",
+            "wall_material_used": "red_bricks",
+            "target_rate": 1200,
+            "actual_rate": 767,
+            "cost_status": "💰 Good Value",
+            "total_concrete_m3": 37.94,
+            "total_steel_kg": 2655.5,
+            "total_cement_bags": 273,
+            "steel_cost": 185883,
+            "concrete_cost": 208683,
+            "cement_cost": 114660,
+            "total_rcc_cost": 760233,
+            "grand_total_inr": 760233,
+            "sub_structure": {
+              "pcc_detail": {
+                "item": "PCC Base (Foundation Mudmat)",
+                "volume_m3": 4.37,
+                "cost": 20976,
+                "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+                "rates": {
+                  "pcc_m3_rate": 4800,
+                  "cement_bag_rate": 420,
+                  "sand_m3_rate": 4500,
+                  "aggregate_m3_rate": 1200
+                },
+                "materials": [
+                  {
+                    "material": "Cement",
+                    "qty": 16,
+                    "unit": "bags",
+                    "cost": 6720,
+                    "calc": "4.37 m3 * 180kg / 50kg"
+                  },
+                  {
+                    "material": "Sand",
+                    "qty": 1.97,
+                    "unit": "m3",
+                    "cost": 8849,
+                    "calc": "4.37 m3 * 0.45"
+                  },
+                  {
+                    "material": "Blue Metal (Aggregate)",
+                    "qty": 3.93,
+                    "unit": "m3",
+                    "cost": 4720,
+                    "calc": "4.37 m3 * 0.9"
+                  }
+                ]
+              },
+              "formwork_detail": {
+                "item": "RCC Formwork / Shuttering",
+                "area_sqm": 188.7,
+                "rate_sqm": 550,
+                "cost": 103794,
+                "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+                "details": {
+                  "slab_sqm": 111.5,
+                  "slab_cost": 61314,
+                  "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+                  "beams_sqm": 27.7,
+                  "beams_cost": 15224,
+                  "beams_calc": "Beams (8) * Length (4.0m) * (2*Depth + Width)",
+                  "columns_sqm": 32.4,
+                  "columns_cost": 17820,
+                  "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+                }
+              },
+              "excavation_cost": {
+                "item": "Earthwork Excavation",
+                "volume_m3": 87.4,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                },
+                "cost": 38237.64
+              }
+            },
+            "additional_construction_cost": {
+              "total_additional_cost": 88000,
+              "staircase": {},
+              "overhead_tank_pump": {
+                "item": "Overhead Tank (1000 Liters) + Pump System",
+                "cost": 25000,
+                "calculation_method": "Capacity (1000L) * Rate (₹12.5/L) + Pump Fixed Cost (₹12500)",
+                "breakdown": {
+                  "tank_only": 12500,
+                  "pump_plus_fitting": 12500,
+                  "capacity_liters": 1000,
+                  "material_rate_per_liter": 12.5
+                }
+              },
+              "septic_tank_drainage": {
+                "item": "Septic Tank & External Drainage Line",
+                "cost": 63000,
+                "calculation_method": "Fixed charges for standard residential capacity (5'x5'x6') and sewer connection lines",
+                "breakdown": {
+                  "septic_tank": 45000,
+                  "drainage_lines": 18000
+                }
+              },
+              "compound_wall": {}
+            },
+            "total_steel_cost": 185883,
+            "total_concrete_cost": 208683,
+            "total_cement_cost": 114660,
+            "material_breakdown": {
+              "steel": {
+                "quantity_kg": 2655.5,
+                "cost_per_kg": 70,
+                "total_cost": 185883
+              },
+              "concrete": {
+                "quantity_m3": 37.94,
+                "cost_per_m3": 5500,
+                "total_cost": 208683
+              },
+              "excavation": {
+                "quantity_m3": 87.4,
+                "cost": 38237.64,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                }
+              },
+              "cement": {
+                "quantity_bags": 273,
+                "cost_per_bag": 420,
+                "total_cost": 114660
+              }
+            },
+            "excavation_details": {
+              "volume_m3": 87.4,
+              "rate_per_m3": 437.5,
+              "cost": 38237.64,
+              "soil_type": "black_cotton",
+              "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+              "parameters": {
+                "foundation_depth": 2,
+                "foundation_coverage": 0.28,
+                "working_space_factor": 1.4,
+                "soil_factor": 1.25
+              }
+            },
+            "excavation_cost": 38237.64,
+            "excavation_volume": 87.4,
+            "volume_breakdown": {
+              "slab_volume_m3": 16.16,
+              "beam_volume_m3": 2.12,
+              "column_volume_m3": 4.05,
+              "foundation_volume_m3": 15.61,
+              "pcc_volume_m3": 4.37
+            },
+            "steel_breakdown": {
+              "slab_steel_kg": 969.9,
+              "beam_steel_kg": 222.7,
+              "column_steel_kg": 526.5,
+              "foundation_steel_kg": 936.4
+            },
+            "design_parameters": {
+              "num_beams": 8,
+              "num_columns": 9,
+              "beam_length_m": 4,
+              "slab_thickness_mm": 145,
+              "foundation_depth_m": 2,
+              "structural_factor": 1,
+              "column_size_mm": 300,
+              "beam_width_mm": 199,
+              "beam_depth_mm": 333
+            },
+            "concrete_grade": "M20",
+            "steel_grade": "Fe500",
+            "location": "Mumbai",
+            "rates_used": {
+              "cement_rate": 420,
+              "steel_rate": 70,
+              "brick_rate": 6500
+            }
+          },
+          "per_sqft_cost": 1181
+        },
+        "aac_blocks": {
+          "grand_total_inr": 1410870,
+          "total_cement_bags": 272,
+          "cost_breakdown": {
+            "borewell": 78397.26,
+            "bricks_mortar": 420,
+            "rcc": 753828,
+            "excavation": 38237.64,
+            "labor": 539986.82
+          },
+          "rcc_details": {
+            "house_category": "large",
+            "total_sqft": 1200,
+            "total_area_m2": 111.5,
+            "floors": 1,
+            "total_rooms": 0,
+            "concrete_grade_used": "M20",
+            "wall_material_used": "aac_blocks",
+            "target_rate": 1200,
+            "actual_rate": 760,
+            "cost_status": "💰 Good Value",
+            "total_concrete_m3": 37.64,
+            "total_steel_kg": 2623.4,
+            "total_cement_bags": 271,
+            "steel_cost": 183641,
+            "concrete_cost": 207006,
+            "cement_cost": 113820,
+            "total_rcc_cost": 753828,
+            "grand_total_inr": 753828,
+            "sub_structure": {
+              "pcc_detail": {
+                "item": "PCC Base (Foundation Mudmat)",
+                "volume_m3": 4.37,
+                "cost": 20976,
+                "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+                "rates": {
+                  "pcc_m3_rate": 4800,
+                  "cement_bag_rate": 420,
+                  "sand_m3_rate": 4500,
+                  "aggregate_m3_rate": 1200
+                },
+                "materials": [
+                  {
+                    "material": "Cement",
+                    "qty": 16,
+                    "unit": "bags",
+                    "cost": 6720,
+                    "calc": "4.37 m3 * 180kg / 50kg"
+                  },
+                  {
+                    "material": "Sand",
+                    "qty": 1.97,
+                    "unit": "m3",
+                    "cost": 8849,
+                    "calc": "4.37 m3 * 0.45"
+                  },
+                  {
+                    "material": "Blue Metal (Aggregate)",
+                    "qty": 3.93,
+                    "unit": "m3",
+                    "cost": 4720,
+                    "calc": "4.37 m3 * 0.9"
+                  }
+                ]
+              },
+              "formwork_detail": {
+                "item": "RCC Formwork / Shuttering",
+                "area_sqm": 185.7,
+                "rate_sqm": 550,
+                "cost": 102147,
+                "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+                "details": {
+                  "slab_sqm": 111.5,
+                  "slab_cost": 61314,
+                  "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+                  "beams_sqm": 25,
+                  "beams_cost": 13727,
+                  "beams_calc": "Beams (8) * Length (3.8m) * (2*Depth + Width)",
+                  "columns_sqm": 32.4,
+                  "columns_cost": 17820,
+                  "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+                }
+              },
+              "excavation_cost": {
+                "item": "Earthwork Excavation",
+                "volume_m3": 87.4,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                },
+                "cost": 38237.64
+              }
+            },
+            "additional_construction_cost": {
+              "total_additional_cost": 88000,
+              "staircase": {},
+              "overhead_tank_pump": {
+                "item": "Overhead Tank (1000 Liters) + Pump System",
+                "cost": 25000,
+                "calculation_method": "Capacity (1000L) * Rate (₹12.5/L) + Pump Fixed Cost (₹12500)",
+                "breakdown": {
+                  "tank_only": 12500,
+                  "pump_plus_fitting": 12500,
+                  "capacity_liters": 1000,
+                  "material_rate_per_liter": 12.5
+                }
+              },
+              "septic_tank_drainage": {
+                "item": "Septic Tank & External Drainage Line",
+                "cost": 63000,
+                "calculation_method": "Fixed charges for standard residential capacity (5'x5'x6') and sewer connection lines",
+                "breakdown": {
+                  "septic_tank": 45000,
+                  "drainage_lines": 18000
+                }
+              },
+              "compound_wall": {}
+            },
+            "total_steel_cost": 183641,
+            "total_concrete_cost": 207006,
+            "total_cement_cost": 113820,
+            "material_breakdown": {
+              "steel": {
+                "quantity_kg": 2623.4,
+                "cost_per_kg": 70,
+                "total_cost": 183641
+              },
+              "concrete": {
+                "quantity_m3": 37.64,
+                "cost_per_m3": 5500,
+                "total_cost": 207006
+              },
+              "excavation": {
+                "quantity_m3": 87.4,
+                "cost": 38237.64,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                }
+              },
+              "cement": {
+                "quantity_bags": 271,
+                "cost_per_bag": 420,
+                "total_cost": 113820
+              }
+            },
+            "excavation_details": {
+              "volume_m3": 87.4,
+              "rate_per_m3": 437.5,
+              "cost": 38237.64,
+              "soil_type": "black_cotton",
+              "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+              "parameters": {
+                "foundation_depth": 2,
+                "foundation_coverage": 0.28,
+                "working_space_factor": 1.4,
+                "soil_factor": 1.25
+              }
+            },
+            "excavation_cost": 38237.64,
+            "excavation_volume": 87.4,
+            "volume_breakdown": {
+              "slab_volume_m3": 16.16,
+              "beam_volume_m3": 1.82,
+              "column_volume_m3": 4.05,
+              "foundation_volume_m3": 15.61,
+              "pcc_volume_m3": 4.37
+            },
+            "steel_breakdown": {
+              "slab_steel_kg": 969.9,
+              "beam_steel_kg": 190.6,
+              "column_steel_kg": 526.5,
+              "foundation_steel_kg": 936.4
+            },
+            "design_parameters": {
+              "num_beams": 8,
+              "num_columns": 9,
+              "beam_length_m": 3.8,
+              "slab_thickness_mm": 145,
+              "foundation_depth_m": 2,
+              "structural_factor": 0.95,
+              "column_size_mm": 300,
+              "beam_width_mm": 189,
+              "beam_depth_mm": 316
+            },
+            "concrete_grade": "M20",
+            "steel_grade": "Fe500",
+            "location": "Mumbai",
+            "rates_used": {
+              "cement_rate": 420,
+              "steel_rate": 70,
+              "brick_rate": 6500
+            }
+          },
+          "per_sqft_cost": 1176,
+          "savings_vs_red_bricks": 6405
+        },
+        "flyash_bricks": {
+          "grand_total_inr": 1417275,
+          "total_cement_bags": 274,
+          "cost_breakdown": {
+            "borewell": 78397.26,
+            "bricks_mortar": 420,
+            "rcc": 760233,
+            "excavation": 38237.64,
+            "labor": 539986.82
+          },
+          "rcc_details": {
+            "house_category": "large",
+            "total_sqft": 1200,
+            "total_area_m2": 111.5,
+            "floors": 1,
+            "total_rooms": 0,
+            "concrete_grade_used": "M20",
+            "wall_material_used": "flyash_bricks",
+            "target_rate": 1200,
+            "actual_rate": 767,
+            "cost_status": "💰 Good Value",
+            "total_concrete_m3": 37.94,
+            "total_steel_kg": 2655.5,
+            "total_cement_bags": 273,
+            "steel_cost": 185883,
+            "concrete_cost": 208683,
+            "cement_cost": 114660,
+            "total_rcc_cost": 760233,
+            "grand_total_inr": 760233,
+            "sub_structure": {
+              "pcc_detail": {
+                "item": "PCC Base (Foundation Mudmat)",
+                "volume_m3": 4.37,
+                "cost": 20976,
+                "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+                "rates": {
+                  "pcc_m3_rate": 4800,
+                  "cement_bag_rate": 420,
+                  "sand_m3_rate": 4500,
+                  "aggregate_m3_rate": 1200
+                },
+                "materials": [
+                  {
+                    "material": "Cement",
+                    "qty": 16,
+                    "unit": "bags",
+                    "cost": 6720,
+                    "calc": "4.37 m3 * 180kg / 50kg"
+                  },
+                  {
+                    "material": "Sand",
+                    "qty": 1.97,
+                    "unit": "m3",
+                    "cost": 8849,
+                    "calc": "4.37 m3 * 0.45"
+                  },
+                  {
+                    "material": "Blue Metal (Aggregate)",
+                    "qty": 3.93,
+                    "unit": "m3",
+                    "cost": 4720,
+                    "calc": "4.37 m3 * 0.9"
+                  }
+                ]
+              },
+              "formwork_detail": {
+                "item": "RCC Formwork / Shuttering",
+                "area_sqm": 188.7,
+                "rate_sqm": 550,
+                "cost": 103794,
+                "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+                "details": {
+                  "slab_sqm": 111.5,
+                  "slab_cost": 61314,
+                  "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+                  "beams_sqm": 27.7,
+                  "beams_cost": 15224,
+                  "beams_calc": "Beams (8) * Length (4.0m) * (2*Depth + Width)",
+                  "columns_sqm": 32.4,
+                  "columns_cost": 17820,
+                  "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+                }
+              },
+              "excavation_cost": {
+                "item": "Earthwork Excavation",
+                "volume_m3": 87.4,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                },
+                "cost": 38237.64
+              }
+            },
+            "additional_construction_cost": {
+              "total_additional_cost": 88000,
+              "staircase": {},
+              "overhead_tank_pump": {
+                "item": "Overhead Tank (1000 Liters) + Pump System",
+                "cost": 25000,
+                "calculation_method": "Capacity (1000L) * Rate (₹12.5/L) + Pump Fixed Cost (₹12500)",
+                "breakdown": {
+                  "tank_only": 12500,
+                  "pump_plus_fitting": 12500,
+                  "capacity_liters": 1000,
+                  "material_rate_per_liter": 12.5
+                }
+              },
+              "septic_tank_drainage": {
+                "item": "Septic Tank & External Drainage Line",
+                "cost": 63000,
+                "calculation_method": "Fixed charges for standard residential capacity (5'x5'x6') and sewer connection lines",
+                "breakdown": {
+                  "septic_tank": 45000,
+                  "drainage_lines": 18000
+                }
+              },
+              "compound_wall": {}
+            },
+            "total_steel_cost": 185883,
+            "total_concrete_cost": 208683,
+            "total_cement_cost": 114660,
+            "material_breakdown": {
+              "steel": {
+                "quantity_kg": 2655.5,
+                "cost_per_kg": 70,
+                "total_cost": 185883
+              },
+              "concrete": {
+                "quantity_m3": 37.94,
+                "cost_per_m3": 5500,
+                "total_cost": 208683
+              },
+              "excavation": {
+                "quantity_m3": 87.4,
+                "cost": 38237.64,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                }
+              },
+              "cement": {
+                "quantity_bags": 273,
+                "cost_per_bag": 420,
+                "total_cost": 114660
+              }
+            },
+            "excavation_details": {
+              "volume_m3": 87.4,
+              "rate_per_m3": 437.5,
+              "cost": 38237.64,
+              "soil_type": "black_cotton",
+              "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+              "parameters": {
+                "foundation_depth": 2,
+                "foundation_coverage": 0.28,
+                "working_space_factor": 1.4,
+                "soil_factor": 1.25
+              }
+            },
+            "excavation_cost": 38237.64,
+            "excavation_volume": 87.4,
+            "volume_breakdown": {
+              "slab_volume_m3": 16.16,
+              "beam_volume_m3": 2.12,
+              "column_volume_m3": 4.05,
+              "foundation_volume_m3": 15.61,
+              "pcc_volume_m3": 4.37
+            },
+            "steel_breakdown": {
+              "slab_steel_kg": 969.9,
+              "beam_steel_kg": 222.7,
+              "column_steel_kg": 526.5,
+              "foundation_steel_kg": 936.4
+            },
+            "design_parameters": {
+              "num_beams": 8,
+              "num_columns": 9,
+              "beam_length_m": 4,
+              "slab_thickness_mm": 145,
+              "foundation_depth_m": 2,
+              "structural_factor": 1,
+              "column_size_mm": 300,
+              "beam_width_mm": 199,
+              "beam_depth_mm": 333
+            },
+            "concrete_grade": "M20",
+            "steel_grade": "Fe500",
+            "location": "Mumbai",
+            "rates_used": {
+              "cement_rate": 420,
+              "steel_rate": 70,
+              "brick_rate": 6500
+            }
+          },
+          "per_sqft_cost": 1181,
+          "savings_vs_red_bricks": 0
+        }
+      },
+      "m25": {
+        "red_bricks": {
+          "grand_total_inr": 1424415,
+          "total_cement_bags": 291,
+          "cost_breakdown": {
+            "borewell": 78397.26,
+            "bricks_mortar": 420,
+            "rcc": 767373,
+            "excavation": 38237.64,
+            "labor": 539986.82
+          },
+          "rcc_details": {
+            "house_category": "large",
+            "total_sqft": 1200,
+            "total_area_m2": 111.5,
+            "floors": 1,
+            "total_rooms": 0,
+            "concrete_grade_used": "M25",
+            "wall_material_used": "red_bricks",
+            "target_rate": 1200,
+            "actual_rate": 872,
+            "cost_status": "💰 Good Value",
+            "total_concrete_m3": 37.94,
+            "total_steel_kg": 2655.5,
+            "total_cement_bags": 290,
+            "steel_cost": 185883,
+            "concrete_cost": 208683,
+            "cement_cost": 121800,
+            "total_rcc_cost": 767373,
+            "grand_total_inr": 767373,
+            "sub_structure": {
+              "pcc_detail": {
+                "item": "PCC Base (Foundation Mudmat)",
+                "volume_m3": 4.37,
+                "cost": 20976,
+                "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+                "rates": {
+                  "pcc_m3_rate": 4800,
+                  "cement_bag_rate": 420,
+                  "sand_m3_rate": 4500,
+                  "aggregate_m3_rate": 1200
+                },
+                "materials": [
+                  {
+                    "material": "Cement",
+                    "qty": 16,
+                    "unit": "bags",
+                    "cost": 6720,
+                    "calc": "4.37 m3 * 180kg / 50kg"
+                  },
+                  {
+                    "material": "Sand",
+                    "qty": 1.97,
+                    "unit": "m3",
+                    "cost": 8849,
+                    "calc": "4.37 m3 * 0.45"
+                  },
+                  {
+                    "material": "Blue Metal (Aggregate)",
+                    "qty": 3.93,
+                    "unit": "m3",
+                    "cost": 4720,
+                    "calc": "4.37 m3 * 0.9"
+                  }
+                ]
+              },
+              "formwork_detail": {
+                "item": "RCC Formwork / Shuttering",
+                "area_sqm": 188.7,
+                "rate_sqm": 550,
+                "cost": 103794,
+                "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+                "details": {
+                  "slab_sqm": 111.5,
+                  "slab_cost": 61314,
+                  "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+                  "beams_sqm": 27.7,
+                  "beams_cost": 15224,
+                  "beams_calc": "Beams (8) * Length (4.0m) * (2*Depth + Width)",
+                  "columns_sqm": 32.4,
+                  "columns_cost": 17820,
+                  "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+                }
+              },
+              "excavation_cost": {
+                "item": "Earthwork Excavation",
+                "volume_m3": 87.4,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                },
+                "cost": 38237.64
+              }
+            },
+            "additional_construction_cost": {
+              "total_additional_cost": 88000,
+              "staircase": {},
+              "overhead_tank_pump": {
+                "item": "Overhead Tank (1000 Liters) + Pump System",
+                "cost": 25000,
+                "calculation_method": "Capacity (1000L) * Rate (₹12.5/L) + Pump Fixed Cost (₹12500)",
+                "breakdown": {
+                  "tank_only": 12500,
+                  "pump_plus_fitting": 12500,
+                  "capacity_liters": 1000,
+                  "material_rate_per_liter": 12.5
+                }
+              },
+              "septic_tank_drainage": {
+                "item": "Septic Tank & External Drainage Line",
+                "cost": 63000,
+                "calculation_method": "Fixed charges for standard residential capacity (5'x5'x6') and sewer connection lines",
+                "breakdown": {
+                  "septic_tank": 45000,
+                  "drainage_lines": 18000
+                }
+              },
+              "compound_wall": {}
+            },
+            "total_steel_cost": 185883,
+            "total_concrete_cost": 208683,
+            "total_cement_cost": 121800,
+            "material_breakdown": {
+              "steel": {
+                "quantity_kg": 2655.5,
+                "cost_per_kg": 70,
+                "total_cost": 185883
+              },
+              "concrete": {
+                "quantity_m3": 37.94,
+                "cost_per_m3": 5500,
+                "total_cost": 208683
+              },
+              "excavation": {
+                "quantity_m3": 87.4,
+                "cost": 38237.64,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                }
+              },
+              "cement": {
+                "quantity_bags": 290,
+                "cost_per_bag": 420,
+                "total_cost": 121800
+              }
+            },
+            "excavation_details": {
+              "volume_m3": 87.4,
+              "rate_per_m3": 437.5,
+              "cost": 38237.64,
+              "soil_type": "black_cotton",
+              "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+              "parameters": {
+                "foundation_depth": 2,
+                "foundation_coverage": 0.28,
+                "working_space_factor": 1.4,
+                "soil_factor": 1.25
+              }
+            },
+            "excavation_cost": 38237.64,
+            "excavation_volume": 87.4,
+            "volume_breakdown": {
+              "slab_volume_m3": 16.16,
+              "beam_volume_m3": 2.12,
+              "column_volume_m3": 4.05,
+              "foundation_volume_m3": 15.61,
+              "pcc_volume_m3": 4.37
+            },
+            "steel_breakdown": {
+              "slab_steel_kg": 969.9,
+              "beam_steel_kg": 222.7,
+              "column_steel_kg": 526.5,
+              "foundation_steel_kg": 936.4
+            },
+            "design_parameters": {
+              "num_beams": 8,
+              "num_columns": 9,
+              "beam_length_m": 4,
+              "slab_thickness_mm": 145,
+              "foundation_depth_m": 2,
+              "structural_factor": 1,
+              "column_size_mm": 300,
+              "beam_width_mm": 199,
+              "beam_depth_mm": 333
+            },
+            "concrete_grade": "M25",
+            "steel_grade": "Fe500",
+            "location": "Mumbai",
+            "rates_used": {
+              "cement_rate": 420,
+              "steel_rate": 70,
+              "brick_rate": 6500
+            }
+          },
+          "per_sqft_cost": 1187
+        },
+        "aac_blocks": {
+          "grand_total_inr": 1417590,
+          "total_cement_bags": 288,
+          "cost_breakdown": {
+            "borewell": 78397.26,
+            "bricks_mortar": 420,
+            "rcc": 760548,
+            "excavation": 38237.64,
+            "labor": 539986.82
+          },
+          "rcc_details": {
+            "house_category": "large",
+            "total_sqft": 1200,
+            "total_area_m2": 111.5,
+            "floors": 1,
+            "total_rooms": 0,
+            "concrete_grade_used": "M25",
+            "wall_material_used": "aac_blocks",
+            "target_rate": 1200,
+            "actual_rate": 865,
+            "cost_status": "💰 Good Value",
+            "total_concrete_m3": 37.64,
+            "total_steel_kg": 2623.4,
+            "total_cement_bags": 287,
+            "steel_cost": 183641,
+            "concrete_cost": 207006,
+            "cement_cost": 120540,
+            "total_rcc_cost": 760548,
+            "grand_total_inr": 760548,
+            "sub_structure": {
+              "pcc_detail": {
+                "item": "PCC Base (Foundation Mudmat)",
+                "volume_m3": 4.37,
+                "cost": 20976,
+                "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+                "rates": {
+                  "pcc_m3_rate": 4800,
+                  "cement_bag_rate": 420,
+                  "sand_m3_rate": 4500,
+                  "aggregate_m3_rate": 1200
+                },
+                "materials": [
+                  {
+                    "material": "Cement",
+                    "qty": 16,
+                    "unit": "bags",
+                    "cost": 6720,
+                    "calc": "4.37 m3 * 180kg / 50kg"
+                  },
+                  {
+                    "material": "Sand",
+                    "qty": 1.97,
+                    "unit": "m3",
+                    "cost": 8849,
+                    "calc": "4.37 m3 * 0.45"
+                  },
+                  {
+                    "material": "Blue Metal (Aggregate)",
+                    "qty": 3.93,
+                    "unit": "m3",
+                    "cost": 4720,
+                    "calc": "4.37 m3 * 0.9"
+                  }
+                ]
+              },
+              "formwork_detail": {
+                "item": "RCC Formwork / Shuttering",
+                "area_sqm": 185.7,
+                "rate_sqm": 550,
+                "cost": 102147,
+                "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+                "details": {
+                  "slab_sqm": 111.5,
+                  "slab_cost": 61314,
+                  "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+                  "beams_sqm": 25,
+                  "beams_cost": 13727,
+                  "beams_calc": "Beams (8) * Length (3.8m) * (2*Depth + Width)",
+                  "columns_sqm": 32.4,
+                  "columns_cost": 17820,
+                  "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+                }
+              },
+              "excavation_cost": {
+                "item": "Earthwork Excavation",
+                "volume_m3": 87.4,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                },
+                "cost": 38237.64
+              }
+            },
+            "additional_construction_cost": {
+              "total_additional_cost": 88000,
+              "staircase": {},
+              "overhead_tank_pump": {
+                "item": "Overhead Tank (1000 Liters) + Pump System",
+                "cost": 25000,
+                "calculation_method": "Capacity (1000L) * Rate (₹12.5/L) + Pump Fixed Cost (₹12500)",
+                "breakdown": {
+                  "tank_only": 12500,
+                  "pump_plus_fitting": 12500,
+                  "capacity_liters": 1000,
+                  "material_rate_per_liter": 12.5
+                }
+              },
+              "septic_tank_drainage": {
+                "item": "Septic Tank & External Drainage Line",
+                "cost": 63000,
+                "calculation_method": "Fixed charges for standard residential capacity (5'x5'x6') and sewer connection lines",
+                "breakdown": {
+                  "septic_tank": 45000,
+                  "drainage_lines": 18000
+                }
+              },
+              "compound_wall": {}
+            },
+            "total_steel_cost": 183641,
+            "total_concrete_cost": 207006,
+            "total_cement_cost": 120540,
+            "material_breakdown": {
+              "steel": {
+                "quantity_kg": 2623.4,
+                "cost_per_kg": 70,
+                "total_cost": 183641
+              },
+              "concrete": {
+                "quantity_m3": 37.64,
+                "cost_per_m3": 5500,
+                "total_cost": 207006
+              },
+              "excavation": {
+                "quantity_m3": 87.4,
+                "cost": 38237.64,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                }
+              },
+              "cement": {
+                "quantity_bags": 287,
+                "cost_per_bag": 420,
+                "total_cost": 120540
+              }
+            },
+            "excavation_details": {
+              "volume_m3": 87.4,
+              "rate_per_m3": 437.5,
+              "cost": 38237.64,
+              "soil_type": "black_cotton",
+              "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+              "parameters": {
+                "foundation_depth": 2,
+                "foundation_coverage": 0.28,
+                "working_space_factor": 1.4,
+                "soil_factor": 1.25
+              }
+            },
+            "excavation_cost": 38237.64,
+            "excavation_volume": 87.4,
+            "volume_breakdown": {
+              "slab_volume_m3": 16.16,
+              "beam_volume_m3": 1.82,
+              "column_volume_m3": 4.05,
+              "foundation_volume_m3": 15.61,
+              "pcc_volume_m3": 4.37
+            },
+            "steel_breakdown": {
+              "slab_steel_kg": 969.9,
+              "beam_steel_kg": 190.6,
+              "column_steel_kg": 526.5,
+              "foundation_steel_kg": 936.4
+            },
+            "design_parameters": {
+              "num_beams": 8,
+              "num_columns": 9,
+              "beam_length_m": 3.8,
+              "slab_thickness_mm": 145,
+              "foundation_depth_m": 2,
+              "structural_factor": 0.95,
+              "column_size_mm": 300,
+              "beam_width_mm": 189,
+              "beam_depth_mm": 316
+            },
+            "concrete_grade": "M25",
+            "steel_grade": "Fe500",
+            "location": "Mumbai",
+            "rates_used": {
+              "cement_rate": 420,
+              "steel_rate": 70,
+              "brick_rate": 6500
+            }
+          },
+          "per_sqft_cost": 1181,
+          "savings_vs_red_bricks": 6825
+        },
+        "flyash_bricks": {
+          "grand_total_inr": 1424415,
+          "total_cement_bags": 291,
+          "cost_breakdown": {
+            "borewell": 78397.26,
+            "bricks_mortar": 420,
+            "rcc": 767373,
+            "excavation": 38237.64,
+            "labor": 539986.82
+          },
+          "rcc_details": {
+            "house_category": "large",
+            "total_sqft": 1200,
+            "total_area_m2": 111.5,
+            "floors": 1,
+            "total_rooms": 0,
+            "concrete_grade_used": "M25",
+            "wall_material_used": "flyash_bricks",
+            "target_rate": 1200,
+            "actual_rate": 872,
+            "cost_status": "💰 Good Value",
+            "total_concrete_m3": 37.94,
+            "total_steel_kg": 2655.5,
+            "total_cement_bags": 290,
+            "steel_cost": 185883,
+            "concrete_cost": 208683,
+            "cement_cost": 121800,
+            "total_rcc_cost": 767373,
+            "grand_total_inr": 767373,
+            "sub_structure": {
+              "pcc_detail": {
+                "item": "PCC Base (Foundation Mudmat)",
+                "volume_m3": 4.37,
+                "cost": 20976,
+                "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+                "rates": {
+                  "pcc_m3_rate": 4800,
+                  "cement_bag_rate": 420,
+                  "sand_m3_rate": 4500,
+                  "aggregate_m3_rate": 1200
+                },
+                "materials": [
+                  {
+                    "material": "Cement",
+                    "qty": 16,
+                    "unit": "bags",
+                    "cost": 6720,
+                    "calc": "4.37 m3 * 180kg / 50kg"
+                  },
+                  {
+                    "material": "Sand",
+                    "qty": 1.97,
+                    "unit": "m3",
+                    "cost": 8849,
+                    "calc": "4.37 m3 * 0.45"
+                  },
+                  {
+                    "material": "Blue Metal (Aggregate)",
+                    "qty": 3.93,
+                    "unit": "m3",
+                    "cost": 4720,
+                    "calc": "4.37 m3 * 0.9"
+                  }
+                ]
+              },
+              "formwork_detail": {
+                "item": "RCC Formwork / Shuttering",
+                "area_sqm": 188.7,
+                "rate_sqm": 550,
+                "cost": 103794,
+                "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+                "details": {
+                  "slab_sqm": 111.5,
+                  "slab_cost": 61314,
+                  "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+                  "beams_sqm": 27.7,
+                  "beams_cost": 15224,
+                  "beams_calc": "Beams (8) * Length (4.0m) * (2*Depth + Width)",
+                  "columns_sqm": 32.4,
+                  "columns_cost": 17820,
+                  "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+                }
+              },
+              "excavation_cost": {
+                "item": "Earthwork Excavation",
+                "volume_m3": 87.4,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                },
+                "cost": 38237.64
+              }
+            },
+            "additional_construction_cost": {
+              "total_additional_cost": 88000,
+              "staircase": {},
+              "overhead_tank_pump": {
+                "item": "Overhead Tank (1000 Liters) + Pump System",
+                "cost": 25000,
+                "calculation_method": "Capacity (1000L) * Rate (₹12.5/L) + Pump Fixed Cost (₹12500)",
+                "breakdown": {
+                  "tank_only": 12500,
+                  "pump_plus_fitting": 12500,
+                  "capacity_liters": 1000,
+                  "material_rate_per_liter": 12.5
+                }
+              },
+              "septic_tank_drainage": {
+                "item": "Septic Tank & External Drainage Line",
+                "cost": 63000,
+                "calculation_method": "Fixed charges for standard residential capacity (5'x5'x6') and sewer connection lines",
+                "breakdown": {
+                  "septic_tank": 45000,
+                  "drainage_lines": 18000
+                }
+              },
+              "compound_wall": {}
+            },
+            "total_steel_cost": 185883,
+            "total_concrete_cost": 208683,
+            "total_cement_cost": 121800,
+            "material_breakdown": {
+              "steel": {
+                "quantity_kg": 2655.5,
+                "cost_per_kg": 70,
+                "total_cost": 185883
+              },
+              "concrete": {
+                "quantity_m3": 37.94,
+                "cost_per_m3": 5500,
+                "total_cost": 208683
+              },
+              "excavation": {
+                "quantity_m3": 87.4,
+                "cost": 38237.64,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                }
+              },
+              "cement": {
+                "quantity_bags": 290,
+                "cost_per_bag": 420,
+                "total_cost": 121800
+              }
+            },
+            "excavation_details": {
+              "volume_m3": 87.4,
+              "rate_per_m3": 437.5,
+              "cost": 38237.64,
+              "soil_type": "black_cotton",
+              "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+              "parameters": {
+                "foundation_depth": 2,
+                "foundation_coverage": 0.28,
+                "working_space_factor": 1.4,
+                "soil_factor": 1.25
+              }
+            },
+            "excavation_cost": 38237.64,
+            "excavation_volume": 87.4,
+            "volume_breakdown": {
+              "slab_volume_m3": 16.16,
+              "beam_volume_m3": 2.12,
+              "column_volume_m3": 4.05,
+              "foundation_volume_m3": 15.61,
+              "pcc_volume_m3": 4.37
+            },
+            "steel_breakdown": {
+              "slab_steel_kg": 969.9,
+              "beam_steel_kg": 222.7,
+              "column_steel_kg": 526.5,
+              "foundation_steel_kg": 936.4
+            },
+            "design_parameters": {
+              "num_beams": 8,
+              "num_columns": 9,
+              "beam_length_m": 4,
+              "slab_thickness_mm": 145,
+              "foundation_depth_m": 2,
+              "structural_factor": 1,
+              "column_size_mm": 300,
+              "beam_width_mm": 199,
+              "beam_depth_mm": 333
+            },
+            "concrete_grade": "M25",
+            "steel_grade": "Fe500",
+            "location": "Mumbai",
+            "rates_used": {
+              "cement_rate": 420,
+              "steel_rate": 70,
+              "brick_rate": 6500
+            }
+          },
+          "per_sqft_cost": 1187,
+          "savings_vs_red_bricks": 0
+        }
+      },
+      "m30": {
+        "red_bricks": {
+          "grand_total_inr": 1431135,
+          "total_cement_bags": 307,
+          "cost_breakdown": {
+            "borewell": 78397.26,
+            "bricks_mortar": 420,
+            "rcc": 774093,
+            "excavation": 38237.64,
+            "labor": 539986.82
+          },
+          "rcc_details": {
+            "house_category": "large",
+            "total_sqft": 1200,
+            "total_area_m2": 111.5,
+            "floors": 1,
+            "total_rooms": 0,
+            "concrete_grade_used": "M30",
+            "wall_material_used": "red_bricks",
+            "target_rate": 1200,
+            "actual_rate": 951,
+            "cost_status": "💰 Good Value",
+            "total_concrete_m3": 37.94,
+            "total_steel_kg": 2655.5,
+            "total_cement_bags": 306,
+            "steel_cost": 185883,
+            "concrete_cost": 208683,
+            "cement_cost": 128520,
+            "total_rcc_cost": 774093,
+            "grand_total_inr": 774093,
+            "sub_structure": {
+              "pcc_detail": {
+                "item": "PCC Base (Foundation Mudmat)",
+                "volume_m3": 4.37,
+                "cost": 20976,
+                "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+                "rates": {
+                  "pcc_m3_rate": 4800,
+                  "cement_bag_rate": 420,
+                  "sand_m3_rate": 4500,
+                  "aggregate_m3_rate": 1200
+                },
+                "materials": [
+                  {
+                    "material": "Cement",
+                    "qty": 16,
+                    "unit": "bags",
+                    "cost": 6720,
+                    "calc": "4.37 m3 * 180kg / 50kg"
+                  },
+                  {
+                    "material": "Sand",
+                    "qty": 1.97,
+                    "unit": "m3",
+                    "cost": 8849,
+                    "calc": "4.37 m3 * 0.45"
+                  },
+                  {
+                    "material": "Blue Metal (Aggregate)",
+                    "qty": 3.93,
+                    "unit": "m3",
+                    "cost": 4720,
+                    "calc": "4.37 m3 * 0.9"
+                  }
+                ]
+              },
+              "formwork_detail": {
+                "item": "RCC Formwork / Shuttering",
+                "area_sqm": 188.7,
+                "rate_sqm": 550,
+                "cost": 103794,
+                "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+                "details": {
+                  "slab_sqm": 111.5,
+                  "slab_cost": 61314,
+                  "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+                  "beams_sqm": 27.7,
+                  "beams_cost": 15224,
+                  "beams_calc": "Beams (8) * Length (4.0m) * (2*Depth + Width)",
+                  "columns_sqm": 32.4,
+                  "columns_cost": 17820,
+                  "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+                }
+              },
+              "excavation_cost": {
+                "item": "Earthwork Excavation",
+                "volume_m3": 87.4,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                },
+                "cost": 38237.64
+              }
+            },
+            "additional_construction_cost": {
+              "total_additional_cost": 88000,
+              "staircase": {},
+              "overhead_tank_pump": {
+                "item": "Overhead Tank (1000 Liters) + Pump System",
+                "cost": 25000,
+                "calculation_method": "Capacity (1000L) * Rate (₹12.5/L) + Pump Fixed Cost (₹12500)",
+                "breakdown": {
+                  "tank_only": 12500,
+                  "pump_plus_fitting": 12500,
+                  "capacity_liters": 1000,
+                  "material_rate_per_liter": 12.5
+                }
+              },
+              "septic_tank_drainage": {
+                "item": "Septic Tank & External Drainage Line",
+                "cost": 63000,
+                "calculation_method": "Fixed charges for standard residential capacity (5'x5'x6') and sewer connection lines",
+                "breakdown": {
+                  "septic_tank": 45000,
+                  "drainage_lines": 18000
+                }
+              },
+              "compound_wall": {}
+            },
+            "total_steel_cost": 185883,
+            "total_concrete_cost": 208683,
+            "total_cement_cost": 128520,
+            "material_breakdown": {
+              "steel": {
+                "quantity_kg": 2655.5,
+                "cost_per_kg": 70,
+                "total_cost": 185883
+              },
+              "concrete": {
+                "quantity_m3": 37.94,
+                "cost_per_m3": 5500,
+                "total_cost": 208683
+              },
+              "excavation": {
+                "quantity_m3": 87.4,
+                "cost": 38237.64,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                }
+              },
+              "cement": {
+                "quantity_bags": 306,
+                "cost_per_bag": 420,
+                "total_cost": 128520
+              }
+            },
+            "excavation_details": {
+              "volume_m3": 87.4,
+              "rate_per_m3": 437.5,
+              "cost": 38237.64,
+              "soil_type": "black_cotton",
+              "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+              "parameters": {
+                "foundation_depth": 2,
+                "foundation_coverage": 0.28,
+                "working_space_factor": 1.4,
+                "soil_factor": 1.25
+              }
+            },
+            "excavation_cost": 38237.64,
+            "excavation_volume": 87.4,
+            "volume_breakdown": {
+              "slab_volume_m3": 16.16,
+              "beam_volume_m3": 2.12,
+              "column_volume_m3": 4.05,
+              "foundation_volume_m3": 15.61,
+              "pcc_volume_m3": 4.37
+            },
+            "steel_breakdown": {
+              "slab_steel_kg": 969.9,
+              "beam_steel_kg": 222.7,
+              "column_steel_kg": 526.5,
+              "foundation_steel_kg": 936.4
+            },
+            "design_parameters": {
+              "num_beams": 8,
+              "num_columns": 9,
+              "beam_length_m": 4,
+              "slab_thickness_mm": 145,
+              "foundation_depth_m": 2,
+              "structural_factor": 1,
+              "column_size_mm": 300,
+              "beam_width_mm": 199,
+              "beam_depth_mm": 333
+            },
+            "concrete_grade": "M30",
+            "steel_grade": "Fe500",
+            "location": "Mumbai",
+            "rates_used": {
+              "cement_rate": 420,
+              "steel_rate": 70,
+              "brick_rate": 6500
+            }
+          },
+          "per_sqft_cost": 1193
+        },
+        "aac_blocks": {
+          "grand_total_inr": 1424310,
+          "total_cement_bags": 304,
+          "cost_breakdown": {
+            "borewell": 78397.26,
+            "bricks_mortar": 420,
+            "rcc": 767268,
+            "excavation": 38237.64,
+            "labor": 539986.82
+          },
+          "rcc_details": {
+            "house_category": "large",
+            "total_sqft": 1200,
+            "total_area_m2": 111.5,
+            "floors": 1,
+            "total_rooms": 0,
+            "concrete_grade_used": "M30",
+            "wall_material_used": "aac_blocks",
+            "target_rate": 1200,
+            "actual_rate": 942,
+            "cost_status": "💰 Good Value",
+            "total_concrete_m3": 37.64,
+            "total_steel_kg": 2623.4,
+            "total_cement_bags": 303,
+            "steel_cost": 183641,
+            "concrete_cost": 207006,
+            "cement_cost": 127260,
+            "total_rcc_cost": 767268,
+            "grand_total_inr": 767268,
+            "sub_structure": {
+              "pcc_detail": {
+                "item": "PCC Base (Foundation Mudmat)",
+                "volume_m3": 4.37,
+                "cost": 20976,
+                "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+                "rates": {
+                  "pcc_m3_rate": 4800,
+                  "cement_bag_rate": 420,
+                  "sand_m3_rate": 4500,
+                  "aggregate_m3_rate": 1200
+                },
+                "materials": [
+                  {
+                    "material": "Cement",
+                    "qty": 16,
+                    "unit": "bags",
+                    "cost": 6720,
+                    "calc": "4.37 m3 * 180kg / 50kg"
+                  },
+                  {
+                    "material": "Sand",
+                    "qty": 1.97,
+                    "unit": "m3",
+                    "cost": 8849,
+                    "calc": "4.37 m3 * 0.45"
+                  },
+                  {
+                    "material": "Blue Metal (Aggregate)",
+                    "qty": 3.93,
+                    "unit": "m3",
+                    "cost": 4720,
+                    "calc": "4.37 m3 * 0.9"
+                  }
+                ]
+              },
+              "formwork_detail": {
+                "item": "RCC Formwork / Shuttering",
+                "area_sqm": 185.7,
+                "rate_sqm": 550,
+                "cost": 102147,
+                "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+                "details": {
+                  "slab_sqm": 111.5,
+                  "slab_cost": 61314,
+                  "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+                  "beams_sqm": 25,
+                  "beams_cost": 13727,
+                  "beams_calc": "Beams (8) * Length (3.8m) * (2*Depth + Width)",
+                  "columns_sqm": 32.4,
+                  "columns_cost": 17820,
+                  "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+                }
+              },
+              "excavation_cost": {
+                "item": "Earthwork Excavation",
+                "volume_m3": 87.4,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                },
+                "cost": 38237.64
+              }
+            },
+            "additional_construction_cost": {
+              "total_additional_cost": 88000,
+              "staircase": {},
+              "overhead_tank_pump": {
+                "item": "Overhead Tank (1000 Liters) + Pump System",
+                "cost": 25000,
+                "calculation_method": "Capacity (1000L) * Rate (₹12.5/L) + Pump Fixed Cost (₹12500)",
+                "breakdown": {
+                  "tank_only": 12500,
+                  "pump_plus_fitting": 12500,
+                  "capacity_liters": 1000,
+                  "material_rate_per_liter": 12.5
+                }
+              },
+              "septic_tank_drainage": {
+                "item": "Septic Tank & External Drainage Line",
+                "cost": 63000,
+                "calculation_method": "Fixed charges for standard residential capacity (5'x5'x6') and sewer connection lines",
+                "breakdown": {
+                  "septic_tank": 45000,
+                  "drainage_lines": 18000
+                }
+              },
+              "compound_wall": {}
+            },
+            "total_steel_cost": 183641,
+            "total_concrete_cost": 207006,
+            "total_cement_cost": 127260,
+            "material_breakdown": {
+              "steel": {
+                "quantity_kg": 2623.4,
+                "cost_per_kg": 70,
+                "total_cost": 183641
+              },
+              "concrete": {
+                "quantity_m3": 37.64,
+                "cost_per_m3": 5500,
+                "total_cost": 207006
+              },
+              "excavation": {
+                "quantity_m3": 87.4,
+                "cost": 38237.64,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                }
+              },
+              "cement": {
+                "quantity_bags": 303,
+                "cost_per_bag": 420,
+                "total_cost": 127260
+              }
+            },
+            "excavation_details": {
+              "volume_m3": 87.4,
+              "rate_per_m3": 437.5,
+              "cost": 38237.64,
+              "soil_type": "black_cotton",
+              "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+              "parameters": {
+                "foundation_depth": 2,
+                "foundation_coverage": 0.28,
+                "working_space_factor": 1.4,
+                "soil_factor": 1.25
+              }
+            },
+            "excavation_cost": 38237.64,
+            "excavation_volume": 87.4,
+            "volume_breakdown": {
+              "slab_volume_m3": 16.16,
+              "beam_volume_m3": 1.82,
+              "column_volume_m3": 4.05,
+              "foundation_volume_m3": 15.61,
+              "pcc_volume_m3": 4.37
+            },
+            "steel_breakdown": {
+              "slab_steel_kg": 969.9,
+              "beam_steel_kg": 190.6,
+              "column_steel_kg": 526.5,
+              "foundation_steel_kg": 936.4
+            },
+            "design_parameters": {
+              "num_beams": 8,
+              "num_columns": 9,
+              "beam_length_m": 3.8,
+              "slab_thickness_mm": 145,
+              "foundation_depth_m": 2,
+              "structural_factor": 0.95,
+              "column_size_mm": 300,
+              "beam_width_mm": 189,
+              "beam_depth_mm": 316
+            },
+            "concrete_grade": "M30",
+            "steel_grade": "Fe500",
+            "location": "Mumbai",
+            "rates_used": {
+              "cement_rate": 420,
+              "steel_rate": 70,
+              "brick_rate": 6500
+            }
+          },
+          "per_sqft_cost": 1187,
+          "savings_vs_red_bricks": 6825
+        },
+        "flyash_bricks": {
+          "grand_total_inr": 1431135,
+          "total_cement_bags": 307,
+          "cost_breakdown": {
+            "borewell": 78397.26,
+            "bricks_mortar": 420,
+            "rcc": 774093,
+            "excavation": 38237.64,
+            "labor": 539986.82
+          },
+          "rcc_details": {
+            "house_category": "large",
+            "total_sqft": 1200,
+            "total_area_m2": 111.5,
+            "floors": 1,
+            "total_rooms": 0,
+            "concrete_grade_used": "M30",
+            "wall_material_used": "flyash_bricks",
+            "target_rate": 1200,
+            "actual_rate": 951,
+            "cost_status": "💰 Good Value",
+            "total_concrete_m3": 37.94,
+            "total_steel_kg": 2655.5,
+            "total_cement_bags": 306,
+            "steel_cost": 185883,
+            "concrete_cost": 208683,
+            "cement_cost": 128520,
+            "total_rcc_cost": 774093,
+            "grand_total_inr": 774093,
+            "sub_structure": {
+              "pcc_detail": {
+                "item": "PCC Base (Foundation Mudmat)",
+                "volume_m3": 4.37,
+                "cost": 20976,
+                "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+                "rates": {
+                  "pcc_m3_rate": 4800,
+                  "cement_bag_rate": 420,
+                  "sand_m3_rate": 4500,
+                  "aggregate_m3_rate": 1200
+                },
+                "materials": [
+                  {
+                    "material": "Cement",
+                    "qty": 16,
+                    "unit": "bags",
+                    "cost": 6720,
+                    "calc": "4.37 m3 * 180kg / 50kg"
+                  },
+                  {
+                    "material": "Sand",
+                    "qty": 1.97,
+                    "unit": "m3",
+                    "cost": 8849,
+                    "calc": "4.37 m3 * 0.45"
+                  },
+                  {
+                    "material": "Blue Metal (Aggregate)",
+                    "qty": 3.93,
+                    "unit": "m3",
+                    "cost": 4720,
+                    "calc": "4.37 m3 * 0.9"
+                  }
+                ]
+              },
+              "formwork_detail": {
+                "item": "RCC Formwork / Shuttering",
+                "area_sqm": 188.7,
+                "rate_sqm": 550,
+                "cost": 103794,
+                "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+                "details": {
+                  "slab_sqm": 111.5,
+                  "slab_cost": 61314,
+                  "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+                  "beams_sqm": 27.7,
+                  "beams_cost": 15224,
+                  "beams_calc": "Beams (8) * Length (4.0m) * (2*Depth + Width)",
+                  "columns_sqm": 32.4,
+                  "columns_cost": 17820,
+                  "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+                }
+              },
+              "excavation_cost": {
+                "item": "Earthwork Excavation",
+                "volume_m3": 87.4,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                },
+                "cost": 38237.64
+              }
+            },
+            "additional_construction_cost": {
+              "total_additional_cost": 88000,
+              "staircase": {},
+              "overhead_tank_pump": {
+                "item": "Overhead Tank (1000 Liters) + Pump System",
+                "cost": 25000,
+                "calculation_method": "Capacity (1000L) * Rate (₹12.5/L) + Pump Fixed Cost (₹12500)",
+                "breakdown": {
+                  "tank_only": 12500,
+                  "pump_plus_fitting": 12500,
+                  "capacity_liters": 1000,
+                  "material_rate_per_liter": 12.5
+                }
+              },
+              "septic_tank_drainage": {
+                "item": "Septic Tank & External Drainage Line",
+                "cost": 63000,
+                "calculation_method": "Fixed charges for standard residential capacity (5'x5'x6') and sewer connection lines",
+                "breakdown": {
+                  "septic_tank": 45000,
+                  "drainage_lines": 18000
+                }
+              },
+              "compound_wall": {}
+            },
+            "total_steel_cost": 185883,
+            "total_concrete_cost": 208683,
+            "total_cement_cost": 128520,
+            "material_breakdown": {
+              "steel": {
+                "quantity_kg": 2655.5,
+                "cost_per_kg": 70,
+                "total_cost": 185883
+              },
+              "concrete": {
+                "quantity_m3": 37.94,
+                "cost_per_m3": 5500,
+                "total_cost": 208683
+              },
+              "excavation": {
+                "quantity_m3": 87.4,
+                "cost": 38237.64,
+                "details": {
+                  "volume_m3": 87.4,
+                  "rate_per_m3": 437.5,
+                  "cost": 38237.64,
+                  "soil_type": "black_cotton",
+                  "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+                  "parameters": {
+                    "foundation_depth": 2,
+                    "foundation_coverage": 0.28,
+                    "working_space_factor": 1.4,
+                    "soil_factor": 1.25
+                  }
+                }
+              },
+              "cement": {
+                "quantity_bags": 306,
+                "cost_per_bag": 420,
+                "total_cost": 128520
+              }
+            },
+            "excavation_details": {
+              "volume_m3": 87.4,
+              "rate_per_m3": 437.5,
+              "cost": 38237.64,
+              "soil_type": "black_cotton",
+              "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+              "parameters": {
+                "foundation_depth": 2,
+                "foundation_coverage": 0.28,
+                "working_space_factor": 1.4,
+                "soil_factor": 1.25
+              }
+            },
+            "excavation_cost": 38237.64,
+            "excavation_volume": 87.4,
+            "volume_breakdown": {
+              "slab_volume_m3": 16.16,
+              "beam_volume_m3": 2.12,
+              "column_volume_m3": 4.05,
+              "foundation_volume_m3": 15.61,
+              "pcc_volume_m3": 4.37
+            },
+            "steel_breakdown": {
+              "slab_steel_kg": 969.9,
+              "beam_steel_kg": 222.7,
+              "column_steel_kg": 526.5,
+              "foundation_steel_kg": 936.4
+            },
+            "design_parameters": {
+              "num_beams": 8,
+              "num_columns": 9,
+              "beam_length_m": 4,
+              "slab_thickness_mm": 145,
+              "foundation_depth_m": 2,
+              "structural_factor": 1,
+              "column_size_mm": 300,
+              "beam_width_mm": 199,
+              "beam_depth_mm": 333
+            },
+            "concrete_grade": "M30",
+            "steel_grade": "Fe500",
+            "location": "Mumbai",
+            "rates_used": {
+              "cement_rate": 420,
+              "steel_rate": 70,
+              "brick_rate": 6500
+            }
+          },
+          "per_sqft_cost": 1193,
+          "savings_vs_red_bricks": 0
+        }
+      }
+    },
+    "material_based_costs_with_grades": {
+      "m20": {
+        "red_bricks": {
+          "total_inr": "1417275",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "760233.0",
+            "excavation": "38237.64",
+            "labor": "539986.82"
+          },
+          "savings_vs_red_bricks": "0",
+          "concrete_grade": "M20"
+        },
+        "aac_blocks": {
+          "total_inr": "1410870",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "753828.0",
+            "excavation": "38237.64",
+            "labor": "539986.82"
+          },
+          "savings_vs_red_bricks": "6405",
+          "concrete_grade": "M20"
+        },
+        "flyash_bricks": {
+          "total_inr": "1417275",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "760233.0",
+            "excavation": "38237.64",
+            "labor": "539986.82"
+          },
+          "savings_vs_red_bricks": "0",
+          "concrete_grade": "M20"
+        }
+      },
+      "m25": {
+        "red_bricks": {
+          "total_inr": "1424415",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "767373.0",
+            "excavation": "38237.64",
+            "labor": "539986.82"
+          },
+          "savings_vs_red_bricks": "0",
+          "concrete_grade": "M25"
+        },
+        "aac_blocks": {
+          "total_inr": "1417590",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "760548.0",
+            "excavation": "38237.64",
+            "labor": "539986.82"
+          },
+          "savings_vs_red_bricks": "6825",
+          "concrete_grade": "M25"
+        },
+        "flyash_bricks": {
+          "total_inr": "1424415",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "767373.0",
+            "excavation": "38237.64",
+            "labor": "539986.82"
+          },
+          "savings_vs_red_bricks": "0",
+          "concrete_grade": "M25"
+        }
+      },
+      "m30": {
+        "red_bricks": {
+          "total_inr": "1431135",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "774093.0",
+            "excavation": "38237.64",
+            "labor": "539986.82"
+          },
+          "savings_vs_red_bricks": "0",
+          "concrete_grade": "M30"
+        },
+        "aac_blocks": {
+          "total_inr": "1424310",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "767268.0",
+            "excavation": "38237.64",
+            "labor": "539986.82"
+          },
+          "savings_vs_red_bricks": "6825",
+          "concrete_grade": "M30"
+        },
+        "flyash_bricks": {
+          "total_inr": "1431135",
+          "cost_per_sqft": 0,
+          "detailed_breakdown": {
+            "borewell": "78397.26",
+            "bricks_mortar": "420.0",
+            "rcc": "774093.0",
+            "excavation": "38237.64",
+            "labor": "539986.82"
+          },
+          "savings_vs_red_bricks": "0",
+          "concrete_grade": "M30"
+        }
+      }
+    },
+    "available_options": {
+      "concrete_grades": [
+        "m20"
+      ],
+      "wall_materials": [
+        "red_bricks",
+        "aac_blocks",
+        "flyash_bricks"
+      ],
+      "default_combination": "m20_red_bricks"
+    }
+  },
+  "structural_recommendation": {},
+  "electrical_estimation": {
+    "estimate_id": "EST_20260413_135405_A8BBBF",
+    "timestamp": "2026-04-13T13:54:13.549950",
+    "status": "success",
+    "database_save_status": "success",
+    "database_info": {
+      "project_id": 684,
+      "project_name": "Electrical_TotalCost_20260413_135413",
+      "room_config_id": 21,
+      "cost_config_id": 11,
+      "output_id": 347
+    },
+    "electrical_estimation": {
+      "building_overview": {
+        "location": {
+          "lat": 1,
+          "lon": 2
+        },
+        "total_floors": 1,
+        "total_sqft": 0,
+        "total_rooms": 0,
+        "total_area_calculated": 0,
+        "data_source": "Database Tables: room_configurations & cost_configurations",
+        "point_types_used": "NEW - Combined switchboards, ceiling_lights, etc."
+      },
+      "electrical_points": {
+        "total_points": {
+          "ceiling_lights": 0,
+          "fans": 0,
+          "tube_wall_lights": 0,
+          "switchboards": 0,
+          "socket_5A": 0,
+          "socket_15A": 0,
+          "ac_point": 0,
+          "exhaust_fan": 0,
+          "door_bell": 0
+        },
+        "points_by_category": {
+          "lighting": 0,
+          "power": 0,
+          "control": 0,
+          "comfort": 0
+        },
+        "total_points_count": 0
+      },
+      "cost_analysis": {
+        "total_estimated_cost": 132000,
+        "currency": "INR",
+        "cost_per_sqft": 0,
+        "cost_breakdown": {
+          "ceiling_lights": 0,
+          "fans": 0,
+          "tube_wall_lights": 0,
+          "switchboards": 0,
+          "socket_5A": 0,
+          "socket_15A": 0,
+          "ac_point": 0,
+          "exhaust_fan": 0,
+          "door_bell": 0
+        },
+        "market_adjustment_factor": 1.72,
+        "cost_rates_used": {
+          "ac_point": 1200,
+          "ceiling_lights": 700,
+          "door_bell": 450,
+          "exhaust_fan": 1050,
+          "fans": 1800,
+          "mcb": 2500,
+          "socket_15A": 350,
+          "socket_5A": 230,
+          "switchboards": 400,
+          "tube_wall_lights": 550,
+          "wiring": 80
+        },
+        "data_source": "Database Table: cost_configurations (Adjusted for Market Reality)"
+      },
+      "room_breakdown": [],
+      "floor_summary": [
+        {
+          "floor_number": 1,
+          "total_area": 111.48,
+          "room_count": 0,
+          "floor_cost": 0
+        }
+      ]
+    },
+    "api_metadata": {
+      "estimate_id": "ELEC_20260413_135413",
+      "timestamp_utc": "2026-04-13T13:54:13.549950",
+      "input_log": "electrical_input_20260413_135413.json",
+      "project_folder": "electrical_analysis/project_20260413_135413",
+      "execution_time_seconds": 0.1,
+      "calculation_method": "electrical_python_module",
+      "database_saved": true
+    }
+  },
+  "painting_estimation": {
+    "estimate_id": "PAINT_20260413_135413",
+    "timestamp": "2026-04-13T13:54:13.559569",
+    "status": "success",
+    "painting_estimation": {
+      "quality_options": {
+        "budget": {
+          "areas": {
+            "interior_sqm": 0,
+            "exterior_sqm": 0,
+            "interior_sqft": 0,
+            "exterior_sqft": 0
+          },
+          "quantities": {
+            "putty_kg": 0,
+            "primer_l": 0,
+            "interior_paint_l": 0,
+            "exterior_paint_l": 0
+          },
+          "labour": {
+            "putty_primer_labour": 0,
+            "interior_paint_labour": 0,
+            "exterior_paint_labour": 0,
+            "total_labour_cost": 0
+          },
+          "costs": {
+            "material_cost": 0,
+            "putty_cost": 0,
+            "putty_rate": 35,
+            "putty_qty": 0,
+            "primer_cost": 0,
+            "primer_rate": 180,
+            "primer_qty": 0,
+            "interior_paint_cost": 0,
+            "interior_paint_rate": 260,
+            "interior_paint_qty": 0,
+            "exterior_paint_cost": 0,
+            "exterior_paint_rate": 300,
+            "exterior_paint_qty": 0,
+            "labour_cost": 0,
+            "total_cost": 0,
+            "cost_per_sqft": 0
+          },
+          "calculation_method": "aggregated_from_rooms",
+          "labour_rates_used": {
+            "putty_primer": 1.8,
+            "interior_paint": 2.2,
+            "exterior_paint": 2.7
+          }
+        },
+        "normal": {
+          "areas": {
+            "interior_sqm": 0,
+            "exterior_sqm": 0,
+            "interior_sqft": 0,
+            "exterior_sqft": 0
+          },
+          "quantities": {
+            "putty_kg": 0,
+            "primer_l": 0,
+            "interior_paint_l": 0,
+            "exterior_paint_l": 0
+          },
+          "labour": {
+            "putty_primer_labour": 0,
+            "interior_paint_labour": 0,
+            "exterior_paint_labour": 0,
+            "total_labour_cost": 0
+          },
+          "costs": {
+            "material_cost": 0,
+            "putty_cost": 0,
+            "putty_rate": 45,
+            "putty_qty": 0,
+            "primer_cost": 0,
+            "primer_rate": 220,
+            "primer_qty": 0,
+            "interior_paint_cost": 0,
+            "interior_paint_rate": 330,
+            "interior_paint_qty": 0,
+            "exterior_paint_cost": 0,
+            "exterior_paint_rate": 380,
+            "exterior_paint_qty": 0,
+            "labour_cost": 0,
+            "total_cost": 48000,
+            "cost_per_sqft": 0
+          },
+          "calculation_method": "aggregated_from_rooms",
+          "labour_rates_used": {
+            "putty_primer": 2.2,
+            "interior_paint": 2.6,
+            "exterior_paint": 3.2
+          }
+        },
+        "premium": {
+          "areas": {
+            "interior_sqm": 0,
+            "exterior_sqm": 0,
+            "interior_sqft": 0,
+            "exterior_sqft": 0
+          },
+          "quantities": {
+            "putty_kg": 0,
+            "primer_l": 0,
+            "interior_paint_l": 0,
+            "exterior_paint_l": 0
+          },
+          "labour": {
+            "putty_primer_labour": 0,
+            "interior_paint_labour": 0,
+            "exterior_paint_labour": 0,
+            "total_labour_cost": 0
+          },
+          "costs": {
+            "material_cost": 0,
+            "putty_cost": 0,
+            "putty_rate": 50,
+            "putty_qty": 0,
+            "primer_cost": 0,
+            "primer_rate": 240,
+            "primer_qty": 0,
+            "interior_paint_cost": 0,
+            "interior_paint_rate": 420,
+            "interior_paint_qty": 0,
+            "exterior_paint_cost": 0,
+            "exterior_paint_rate": 480,
+            "exterior_paint_qty": 0,
+            "labour_cost": 0,
+            "total_cost": 0,
+            "cost_per_sqft": 0
+          },
+          "calculation_method": "aggregated_from_rooms",
+          "labour_rates_used": {
+            "putty_primer": 2.8,
+            "interior_paint": 3.3,
+            "exterior_paint": 3.9
+          }
+        }
+      },
+      "selected_quality": "normal",
+      "areas": {
+        "interior_sqm": 0,
+        "exterior_sqm": 0,
+        "interior_sqft": 0,
+        "exterior_sqft": 0
+      },
+      "quantities": {
+        "putty_kg": 0,
+        "primer_l": 0,
+        "interior_paint_l": 0,
+        "exterior_paint_l": 0
+      },
+      "costs": {
+        "material_cost": 0,
+        "putty_cost": 0,
+        "putty_rate": 45,
+        "putty_qty": 0,
+        "primer_cost": 0,
+        "primer_rate": 220,
+        "primer_qty": 0,
+        "interior_paint_cost": 0,
+        "interior_paint_rate": 330,
+        "interior_paint_qty": 0,
+        "exterior_paint_cost": 0,
+        "exterior_paint_rate": 380,
+        "exterior_paint_qty": 0,
+        "labour_cost": 0,
+        "total_cost": 48000,
+        "cost_per_sqft": 0
+      },
+      "calculation_method": "aggregated_from_rooms"
+    },
+    "api_metadata": {
+      "estimate_id": "PAINT_20260413_135413",
+      "timestamp_utc": "2026-04-13T13:54:13.559569",
+      "calculation_method": "painting_estimator",
+      "quality_options_available": [
+        "budget",
+        "normal",
+        "premium"
+      ]
+    }
+  },
+  "tiles_estimation": {
+    "estimate_id": "EST_20260413_135405_A8BBBF",
+    "timestamp": "2026-04-13T13:54:13.561613",
+    "status": "success",
+    "tiles_estimation": {
+      "quality_options": {
+        "budget": {
+          "areas": {
+            "total_floor_sqm": 0,
+            "total_wall_sqm": 0,
+            "total_floor_sqft": 0,
+            "total_wall_sqft": 0,
+            "net_floor_sqm": 0,
+            "net_wall_sqm": 0
+          },
+          "room_breakdown": [],
+          "tile_quantities": {
+            "floor_boxes_needed": 0,
+            "wall_boxes_needed": 0,
+            "total_tile_boxes": 0,
+            "floor_tile_size_sqft": 2,
+            "wall_tile_size_sqft": 1.041,
+            "floor_tile_count": 0,
+            "wall_tile_count": 0,
+            "total_tiles": 0,
+            "floor_tile_coverage_per_box_sqm": 1.488,
+            "wall_tile_coverage_per_box_sqm": 0.968
+          },
+          "costs": {
+            "material_cost": 0,
+            "labour_cost": 0,
+            "total_cost": 0,
+            "cost_per_sqft": 0,
+            "floor_material_cost": 0,
+            "wall_material_cost": 0,
+            "floor_labour_cost": 0,
+            "wall_labour_cost": 0
+          },
+          "rates_used": {
+            "floor_tile_rate": 60,
+            "wall_tile_rate": 55,
+            "floor_labour_rate": 10,
+            "wall_labour_rate": 8
+          },
+          "wastage_applied": {
+            "floor": "10.0%",
+            "wall": "10.0%"
+          }
+        },
+        "normal": {
+          "areas": {
+            "total_floor_sqm": 0,
+            "total_wall_sqm": 0,
+            "total_floor_sqft": 0,
+            "total_wall_sqft": 0,
+            "net_floor_sqm": 0,
+            "net_wall_sqm": 0
+          },
+          "room_breakdown": [],
+          "tile_quantities": {
+            "floor_boxes_needed": 0,
+            "wall_boxes_needed": 0,
+            "total_tile_boxes": 0,
+            "floor_tile_size_sqft": 2,
+            "wall_tile_size_sqft": 1.041,
+            "floor_tile_count": 0,
+            "wall_tile_count": 0,
+            "total_tiles": 0,
+            "floor_tile_coverage_per_box_sqm": 1.488,
+            "wall_tile_coverage_per_box_sqm": 0.968
+          },
+          "costs": {
+            "material_cost": 0,
+            "labour_cost": 0,
+            "total_cost": 0,
+            "cost_per_sqft": 0,
+            "floor_material_cost": 0,
+            "wall_material_cost": 0,
+            "floor_labour_cost": 0,
+            "wall_labour_cost": 0
+          },
+          "rates_used": {
+            "floor_tile_rate": 90,
+            "wall_tile_rate": 70,
+            "floor_labour_rate": 14,
+            "wall_labour_rate": 12
+          },
+          "wastage_applied": {
+            "floor": "10.0%",
+            "wall": "10.0%"
+          }
+        },
+        "premium": {
+          "areas": {
+            "total_floor_sqm": 0,
+            "total_wall_sqm": 0,
+            "total_floor_sqft": 0,
+            "total_wall_sqft": 0,
+            "net_floor_sqm": 0,
+            "net_wall_sqm": 0
+          },
+          "room_breakdown": [],
+          "tile_quantities": {
+            "floor_boxes_needed": 0,
+            "wall_boxes_needed": 0,
+            "total_tile_boxes": 0,
+            "floor_tile_size_sqft": 2,
+            "wall_tile_size_sqft": 1.041,
+            "floor_tile_count": 0,
+            "wall_tile_count": 0,
+            "total_tiles": 0,
+            "floor_tile_coverage_per_box_sqm": 1.488,
+            "wall_tile_coverage_per_box_sqm": 0.968
+          },
+          "costs": {
+            "material_cost": 0,
+            "labour_cost": 0,
+            "total_cost": 0,
+            "cost_per_sqft": 0,
+            "floor_material_cost": 0,
+            "wall_material_cost": 0,
+            "floor_labour_cost": 0,
+            "wall_labour_cost": 0
+          },
+          "rates_used": {
+            "floor_tile_rate": 135,
+            "wall_tile_rate": 95,
+            "floor_labour_rate": 20,
+            "wall_labour_rate": 16
+          },
+          "wastage_applied": {
+            "floor": "10.0%",
+            "wall": "10.0%"
+          }
+        }
+      },
+      "selected_quality": "normal",
+      "material_cost": 0,
+      "labour_cost": 0,
+      "total_cost": 0
+    },
+    "api_metadata": {
+      "estimate_id": "TILES_20260413_135413",
+      "timestamp_utc": "2026-04-13T13:54:13.561613",
+      "calculation_method": "tiles_estimator",
+      "quality_options_available": [
+        "budget",
+        "normal",
+        "premium"
+      ]
+    }
+  },
+  "input_summary": {
+    "total_floors": 1,
+    "total_area_sqft": 1200,
+    "total_rooms": 0,
+    "building_type": "residential",
+    "location": {
+      "lat": 1,
+      "lon": 2
+    },
+    "plot_area_sqft": 1200
+  },
+  "cost_breakdown": {
+    "structural_cost": {
+      "material_cost": 760653,
+      "labour_cost": 539986.82,
+      "total_inr": 1300639.8199999998,
+      "labour_rate_per_sqft": 449.99,
+      "description": "Structural material + labour share",
+      "unit": "INR"
+    },
+    "electrical_cost": {
+      "material_cost": 0,
+      "labour_cost": 0,
+      "total_inr": 0,
+      "labour_rate_per_sqft": 0,
+      "description": "Electrical material + labour share",
+      "unit": "INR"
+    },
+    "painting_cost": {
+      "material_cost": 0,
+      "labour_cost": 0,
+      "total_inr": 0,
+      "labour_rate_per_sqft": 0,
+      "description": "Painting material + labour share",
+      "unit": "INR"
+    },
+    "tiles_cost": {
+      "material_cost": 0,
+      "labour_cost": 0,
+      "total_inr": 0,
+      "labour_rate_per_sqft": 0,
+      "description": "Tiles material + labour share",
+      "unit": "INR"
+    },
+    "asset_cost": {
+      "total_inr": "240000.0",
+      "total_assets_count": 0,
+      "asset_names": [],
+      "door_material_cost": "0.0",
+      "window_material_cost": "0.0",
+      "carpentry_breakdown": {
+        "door_material_cost": "0.0",
+        "window_material_cost": "0.0",
+        "total_fitting_cost": "0",
+        "total_labour_cost": "0"
+      }
+    },
+    "plumbing_cost": {
+      "material_cost": 0,
+      "labour_cost": 0,
+      "total_inr": 0,
+      "labour_rate_per_sqft": 0,
+      "description": "Plumbing material + labour share",
+      "unit": "INR"
+    },
+    "plumbing_cost_by_tier": {
+      "budget": {
+        "total_inr": "0.0",
+        "cost_per_sqft": 0,
+        "material_cost": "0.0",
+        "labour_cost": "0",
+        "detected_fixtures": {
+          "bathroom": 0,
+          "kitchen": 0,
+          "toilet": 0
+        },
+        "pipe_summary": {
+          "internal_pipes": {
+            "cold_m": 0,
+            "hot_m": 0,
+            "dwv_m": 0
+          },
+          "pipe_material_cost": 0,
+          "pipe_labour_cost": 0,
+          "material_total": 0,
+          "labour_total": 0
+        },
+        "detailed_breakdown": {
+          "rates_used": {
+            "pipe_rates_per_m": {
+              "cold": 450,
+              "hot": 550,
+              "dwv": 280,
+              "vertical_stack": 350,
+              "external": 0
+            },
+            "labour_rates": {
+              "pipe_per_m": 120,
+              "fixture_install": 1200,
+              "tank_install": 3500,
+              "external_connection": 0
+            },
+            "fixture_installation_rates": {
+              "fixture_point": "500 (Labor Only)",
+              "tank_kit": "2000 (Mat) + 1500 (Lab)"
+            },
+            "multipliers": {
+              "tier_multiplier": 1,
+              "waste_factor": 1.25
+            }
+          },
+          "quantities": {
+            "internal_pipes_m": {
+              "cold_m": 0,
+              "hot_m": 0,
+              "dwv_m": 0
+            },
+            "vertical_pipe_m": 0,
+            "bathrooms": 0,
+            "kitchens": 0,
+            "toilets": 0,
+            "overhead_tanks": 0
+          },
+          "component_costs": {
+            "internal_piping": {
+              "pipelines": {
+                "cold_water_cost": 0,
+                "hot_water_cost": 0,
+                "drainage_cost": 0
+              },
+              "total_material_cost": 0,
+              "labour_cost": 0
+            },
+            "vertical_stack": {
+              "length_m": 0,
+              "info": "Included in Pipe Material/Labour above"
+            },
+            "fixture_installation_charges": {
+              "description": "Labour for connection only (3pts/bath, 2pts/toilet, 1pt/kitchen)",
+              "material_cost": 0,
+              "labour_cost": 0
+            },
+            "tank_system": {
+              "material_cost": 0,
+              "labour_cost": 0
+            },
+            "external_connection": {
+              "material_cost": 0,
+              "labour_cost": 0,
+              "note": "Excluded (Borewell/External)"
+            },
+            "subtotal_before_contingency": 0,
+            "contingency_amount": 0,
+            "total_material_cost": 0,
+            "total_labour_cost": 0,
+            "note": "Total Material Cost includes a 10% contingency factor."
+          }
+        },
+        "note": "Plumbing cost (budget tier)"
+      },
+      "premium": {
+        "total_inr": "0.0",
+        "cost_per_sqft": 0,
+        "material_cost": "0.0",
+        "labour_cost": "0",
+        "detected_fixtures": {
+          "bathroom": 0,
+          "kitchen": 0,
+          "toilet": 0
+        },
+        "pipe_summary": {
+          "internal_pipes": {
+            "cold_m": 0,
+            "hot_m": 0,
+            "dwv_m": 0
+          },
+          "pipe_material_cost": 0,
+          "pipe_labour_cost": 0,
+          "material_total": 0,
+          "labour_total": 0
+        },
+        "detailed_breakdown": {
+          "rates_used": {
+            "pipe_rates_per_m": {
+              "cold": 450,
+              "hot": 550,
+              "dwv": 280,
+              "vertical_stack": 350,
+              "external": 0
+            },
+            "labour_rates": {
+              "pipe_per_m": 120,
+              "fixture_install": 1200,
+              "tank_install": 3500,
+              "external_connection": 0
+            },
+            "fixture_installation_rates": {
+              "fixture_point": "500 (Labor Only)",
+              "tank_kit": "2000 (Mat) + 1500 (Lab)"
+            },
+            "multipliers": {
+              "tier_multiplier": 1.4,
+              "waste_factor": 1.25
+            }
+          },
+          "quantities": {
+            "internal_pipes_m": {
+              "cold_m": 0,
+              "hot_m": 0,
+              "dwv_m": 0
+            },
+            "vertical_pipe_m": 0,
+            "bathrooms": 0,
+            "kitchens": 0,
+            "toilets": 0,
+            "overhead_tanks": 0
+          },
+          "component_costs": {
+            "internal_piping": {
+              "pipelines": {
+                "cold_water_cost": 0,
+                "hot_water_cost": 0,
+                "drainage_cost": 0
+              },
+              "total_material_cost": 0,
+              "labour_cost": 0
+            },
+            "vertical_stack": {
+              "length_m": 0,
+              "info": "Included in Pipe Material/Labour above"
+            },
+            "fixture_installation_charges": {
+              "description": "Labour for connection only (3pts/bath, 2pts/toilet, 1pt/kitchen)",
+              "material_cost": 0,
+              "labour_cost": 0
+            },
+            "tank_system": {
+              "material_cost": 0,
+              "labour_cost": 0
+            },
+            "external_connection": {
+              "material_cost": 0,
+              "labour_cost": 0,
+              "note": "Excluded (Borewell/External)"
+            },
+            "subtotal_before_contingency": 0,
+            "contingency_amount": 0,
+            "total_material_cost": 0,
+            "total_labour_cost": 0,
+            "note": "Total Material Cost includes a 10% contingency factor."
+          }
+        },
+        "note": "Plumbing cost (premium tier)"
+      },
+      "luxury": {
+        "total_inr": "0.0",
+        "cost_per_sqft": 0,
+        "material_cost": "0.0",
+        "labour_cost": "0",
+        "detected_fixtures": {
+          "bathroom": 0,
+          "kitchen": 0,
+          "toilet": 0
+        },
+        "pipe_summary": {
+          "internal_pipes": {
+            "cold_m": 0,
+            "hot_m": 0,
+            "dwv_m": 0
+          },
+          "pipe_material_cost": 0,
+          "pipe_labour_cost": 0,
+          "material_total": 0,
+          "labour_total": 0
+        },
+        "detailed_breakdown": {
+          "rates_used": {
+            "pipe_rates_per_m": {
+              "cold": 450,
+              "hot": 550,
+              "dwv": 280,
+              "vertical_stack": 350,
+              "external": 0
+            },
+            "labour_rates": {
+              "pipe_per_m": 120,
+              "fixture_install": 1200,
+              "tank_install": 3500,
+              "external_connection": 0
+            },
+            "fixture_installation_rates": {
+              "fixture_point": "500 (Labor Only)",
+              "tank_kit": "2000 (Mat) + 1500 (Lab)"
+            },
+            "multipliers": {
+              "tier_multiplier": 1.8,
+              "waste_factor": 1.25
+            }
+          },
+          "quantities": {
+            "internal_pipes_m": {
+              "cold_m": 0,
+              "hot_m": 0,
+              "dwv_m": 0
+            },
+            "vertical_pipe_m": 0,
+            "bathrooms": 0,
+            "kitchens": 0,
+            "toilets": 0,
+            "overhead_tanks": 0
+          },
+          "component_costs": {
+            "internal_piping": {
+              "pipelines": {
+                "cold_water_cost": 0,
+                "hot_water_cost": 0,
+                "drainage_cost": 0
+              },
+              "total_material_cost": 0,
+              "labour_cost": 0
+            },
+            "vertical_stack": {
+              "length_m": 0,
+              "info": "Included in Pipe Material/Labour above"
+            },
+            "fixture_installation_charges": {
+              "description": "Labour for connection only (3pts/bath, 2pts/toilet, 1pt/kitchen)",
+              "material_cost": 0,
+              "labour_cost": 0
+            },
+            "tank_system": {
+              "material_cost": 0,
+              "labour_cost": 0
+            },
+            "external_connection": {
+              "material_cost": 0,
+              "labour_cost": 0,
+              "note": "Excluded (Borewell/External)"
+            },
+            "subtotal_before_contingency": 0,
+            "contingency_amount": 0,
+            "total_material_cost": 0,
+            "total_labour_cost": 0,
+            "note": "Total Material Cost includes a 10% contingency factor."
+          }
+        },
+        "note": "Plumbing cost (luxury tier)"
+      }
+    },
+    "carpentry_cost": {
+      "material_cost": 0,
+      "labour_cost": 0,
+      "total_inr": 0,
+      "labour_rate_per_sqft": 0,
+      "description": "Carpentry material + labour share",
+      "unit": "INR"
+    }
+  },
+  "pcc_estimation": {
+    "item": "PCC Base (Foundation Mudmat)",
+    "volume_m3": 4.37,
+    "cost": 20976,
+    "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+    "rates": {
+      "pcc_m3_rate": 4800,
+      "cement_bag_rate": 420,
+      "sand_m3_rate": 4500,
+      "aggregate_m3_rate": 1200
+    },
+    "materials": [
+      {
+        "material": "Cement",
+        "qty": 16,
+        "unit": "bags",
+        "cost": 6720,
+        "calc": "4.37 m3 * 180kg / 50kg"
+      },
+      {
+        "material": "Sand",
+        "qty": 1.97,
+        "unit": "m3",
+        "cost": 8849,
+        "calc": "4.37 m3 * 0.45"
+      },
+      {
+        "material": "Blue Metal (Aggregate)",
+        "qty": 3.93,
+        "unit": "m3",
+        "cost": 4720,
+        "calc": "4.37 m3 * 0.9"
+      }
+    ]
+  },
+  "excavation_estimation": {
+    "item": "Earthwork Excavation",
+    "volume_m3": 87.4,
+    "details": {
+      "volume_m3": 87.4,
+      "rate_per_m3": 437.5,
+      "cost": 38237.64,
+      "soil_type": "black_cotton",
+      "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+      "parameters": {
+        "foundation_depth": 2,
+        "foundation_coverage": 0.28,
+        "working_space_factor": 1.4,
+        "soil_factor": 1.25
+      }
+    },
+    "cost": 38237.64
+  },
+  "formwork_estimation": {
+    "item": "RCC Formwork / Shuttering",
+    "area_sqm": 188.7,
+    "rate_sqm": 550,
+    "cost": 103794,
+    "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+    "details": {
+      "slab_sqm": 111.5,
+      "slab_cost": 61314,
+      "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+      "beams_sqm": 27.7,
+      "beams_cost": 15224,
+      "beams_calc": "Beams (8) * Length (4.0m) * (2*Depth + Width)",
+      "columns_sqm": 32.4,
+      "columns_cost": 17820,
+      "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+    }
+  },
+  "additional_construction_details": {
+    "total_additional_cost": 88000,
+    "staircase": {},
+    "overhead_tank_pump": {
+      "item": "Overhead Tank (1000 Liters) + Pump System",
+      "cost": 25000,
+      "calculation_method": "Capacity (1000L) * Rate (₹12.5/L) + Pump Fixed Cost (₹12500)",
+      "breakdown": {
+        "tank_only": 12500,
+        "pump_plus_fitting": 12500,
+        "capacity_liters": 1000,
+        "material_rate_per_liter": 12.5
+      }
+    },
+    "septic_tank_drainage": {
+      "item": "Septic Tank & External Drainage Line",
+      "cost": 63000,
+      "calculation_method": "Fixed charges for standard residential capacity (5'x5'x6') and sewer connection lines",
+      "breakdown": {
+        "septic_tank": 45000,
+        "drainage_lines": 18000
+      }
+    },
+    "compound_wall": {}
+  },
+  "sub_structure_details": {
+    "pcc_estimation": {
+      "item": "PCC Base (Foundation Mudmat)",
+      "volume_m3": 4.37,
+      "cost": 20976,
+      "calculation_method": "Volume = Area (111.5 m2) * Foundation % (0.28) * Thickness (0.1m) * Margin (1.4)",
+      "rates": {
+        "pcc_m3_rate": 4800,
+        "cement_bag_rate": 420,
+        "sand_m3_rate": 4500,
+        "aggregate_m3_rate": 1200
+      },
+      "materials": [
+        {
+          "material": "Cement",
+          "qty": 16,
+          "unit": "bags",
+          "cost": 6720,
+          "calc": "4.37 m3 * 180kg / 50kg"
+        },
+        {
+          "material": "Sand",
+          "qty": 1.97,
+          "unit": "m3",
+          "cost": 8849,
+          "calc": "4.37 m3 * 0.45"
+        },
+        {
+          "material": "Blue Metal (Aggregate)",
+          "qty": 3.93,
+          "unit": "m3",
+          "cost": 4720,
+          "calc": "4.37 m3 * 0.9"
+        }
+      ]
+    },
+    "excavation_estimation": {
+      "item": "Earthwork Excavation",
+      "volume_m3": 87.4,
+      "details": {
+        "volume_m3": 87.4,
+        "rate_per_m3": 437.5,
+        "cost": 38237.64,
+        "soil_type": "black_cotton",
+        "calculation_method": "Volume = Total Area (111.5 m2) * Coverage (0.28) * Depth (2.00 m) * Working Space (1.4)",
+        "parameters": {
+          "foundation_depth": 2,
+          "foundation_coverage": 0.28,
+          "working_space_factor": 1.4,
+          "soil_factor": 1.25
+        }
+      },
+      "cost": 38237.64
+    },
+    "formwork_estimation": {
+      "item": "RCC Formwork / Shuttering",
+      "area_sqm": 188.7,
+      "rate_sqm": 550,
+      "cost": 103794,
+      "calculation_method": "Sum of (Slab Area + Beam Sides + Column Perimeters) * 1.1 Wastage",
+      "details": {
+        "slab_sqm": 111.5,
+        "slab_cost": 61314,
+        "slab_calc": "Built-up area (111.5 m2) * Floors (1)",
+        "beams_sqm": 27.7,
+        "beams_cost": 15224,
+        "beams_calc": "Beams (8) * Length (4.0m) * (2*Depth + Width)",
+        "columns_sqm": 32.4,
+        "columns_cost": 17820,
+        "columns_calc": "Columns (9) * Height (3.0m) * Perimeter (1.20m)"
+      }
+    }
+  },
+  "location_info": {
+    "coordinates": "1.0, 2.0",
+    "detected_location": "Mumbai",
+    "pricing_location_used": "Mumbai",
+    "state": "Maharashtra",
+    "seismic_zone": "III",
+    "soil_type": "black_cotton",
+    "water_depth_m": 15
+  },
+  "calculation_standards": {
+    "structural": {},
+    "electrical": "NEC 2017 / Local Standards"
+  },
+  "v_validation_audit": {
+    "summary": "AI-Driven Deterministic Cost Audit",
+    "timestamp": "2026-04-13T13:54:13.567490",
+    "corrections": [
+      {
+        "section": "structural_total",
+        "value": 1417275,
+        "reason": "Passed validation",
+        "status": "VERIFIED"
+      },
+      {
+        "section": "rcc_concrete_portion",
+        "value": 760233,
+        "reason": "Passed validation",
+        "status": "VERIFIED"
+      },
+      {
+        "section": "structural_labor",
+        "value": 539986.82,
+        "reason": "Passed validation",
+        "status": "VERIFIED"
+      },
+      {
+        "section": "borewell",
+        "value": 78397.26,
+        "reason": "Passed validation",
+        "status": "VERIFIED"
+      },
+      {
+        "section": "electrical",
+        "original_value": 0,
+        "corrected_value": 132000,
+        "reason": "Electrical point count or unit rate below safety standards",
+        "status": "CORRECTED"
+      },
+      {
+        "section": "painting",
+        "original_value": 0,
+        "corrected_value": 48000,
+        "reason": "Painting area coverage or material rate correction",
+        "status": "CORRECTED"
+      },
+      {
+        "section": "carpentry",
+        "original_value": 0,
+        "corrected_value": 240000,
+        "reason": "Carpentry valuation below engineering minimum for build area",
+        "status": "CORRECTED"
+      },
+      {
+        "section": "additional_construction",
+        "value": 88000,
+        "reason": "Passed validation",
+        "status": "VERIFIED"
+      }
+    ],
+    "audit_version": "2026.04.07.AUDIT_V2_DETAILED"
+  },
+  "api_metadata": {
+    "converter_used": true,
+    "structural_source": "integrated_calculation",
+    "electrical_source": "electrical_analysis.py",
+    "painting_source": "painting_estimator.py",
+    "tiles_source": "tiles_estimator.py",
+    "execution_time": "2026-04-13T08:25:45.132447",
+    "version": "1.1",
+    "estimate_id": "EST_20260413_135405_A8BBBF",
+    "timestamp_utc": "2026-04-13T08:25:45.132447",
+    "input_log": "total_input_EST_20260413_135405_A8BBBF.json",
+    "execution_time_seconds": 99.469,
+    "calculation_method": "total_cost_python_module",
+    "database_saved": true,
+    "coordinates_used": {
+      "latitude": 1,
+      "longitude": 2
+    },
+    "main_py_available": true,
+    "calculation_accuracy": "accurate",
+    "painting_included": true,
+    "tiles_included": true,
+    "painting_added_to_total": true
+  },
+  "total_overall_combinations_detailed": {
+    "m20_red_bricks": {
+      "total_overall": "1668282.64",
+      "description": "M20 with Red Bricks",
+      "cost_breakdown": {
+        "structural_cost": "1417275",
+        "sub_structure_cost": "163007.64",
+        "additional_cost": "88000.0",
+        "electrical_cost": "0.0",
+        "painting_cost": "0.0",
+        "tiles_cost": "0.0",
+        "asset_cost": "0.0",
+        "plumbing_cost_by_tier": {
+          "budget": "0.0",
+          "premium": "0.0",
+          "luxury": "0.0"
+        }
+      }
+    },
+    "m20_aac_blocks": {
+      "total_overall": "1661877.64",
+      "description": "M20 with Aac Blocks",
+      "cost_breakdown": {
+        "structural_cost": "1410870",
+        "sub_structure_cost": "163007.64",
+        "additional_cost": "88000.0",
+        "electrical_cost": "0.0",
+        "painting_cost": "0.0",
+        "tiles_cost": "0.0",
+        "asset_cost": "0.0",
+        "plumbing_cost_by_tier": {
+          "budget": "0.0",
+          "premium": "0.0",
+          "luxury": "0.0"
+        }
+      }
+    },
+    "m20_flyash_bricks": {
+      "total_overall": "1668282.64",
+      "description": "M20 with Flyash Bricks",
+      "cost_breakdown": {
+        "structural_cost": "1417275",
+        "sub_structure_cost": "163007.64",
+        "additional_cost": "88000.0",
+        "electrical_cost": "0.0",
+        "painting_cost": "0.0",
+        "tiles_cost": "0.0",
+        "asset_cost": "0.0",
+        "plumbing_cost_by_tier": {
+          "budget": "0.0",
+          "premium": "0.0",
+          "luxury": "0.0"
+        }
+      }
+    },
+    "m25_red_bricks": {
+      "total_overall": "1675422.64",
+      "description": "M25 with Red Bricks",
+      "cost_breakdown": {
+        "structural_cost": "1424415",
+        "sub_structure_cost": "163007.64",
+        "additional_cost": "88000.0",
+        "electrical_cost": "0.0",
+        "painting_cost": "0.0",
+        "tiles_cost": "0.0",
+        "asset_cost": "0.0",
+        "plumbing_cost_by_tier": {
+          "budget": "0.0",
+          "premium": "0.0",
+          "luxury": "0.0"
+        }
+      }
+    },
+    "m25_aac_blocks": {
+      "total_overall": "1668597.64",
+      "description": "M25 with Aac Blocks",
+      "cost_breakdown": {
+        "structural_cost": "1417590",
+        "sub_structure_cost": "163007.64",
+        "additional_cost": "88000.0",
+        "electrical_cost": "0.0",
+        "painting_cost": "0.0",
+        "tiles_cost": "0.0",
+        "asset_cost": "0.0",
+        "plumbing_cost_by_tier": {
+          "budget": "0.0",
+          "premium": "0.0",
+          "luxury": "0.0"
+        }
+      }
+    },
+    "m25_flyash_bricks": {
+      "total_overall": "1675422.64",
+      "description": "M25 with Flyash Bricks",
+      "cost_breakdown": {
+        "structural_cost": "1424415",
+        "sub_structure_cost": "163007.64",
+        "additional_cost": "88000.0",
+        "electrical_cost": "0.0",
+        "painting_cost": "0.0",
+        "tiles_cost": "0.0",
+        "asset_cost": "0.0",
+        "plumbing_cost_by_tier": {
+          "budget": "0.0",
+          "premium": "0.0",
+          "luxury": "0.0"
+        }
+      }
+    },
+    "m30_red_bricks": {
+      "total_overall": "1682142.64",
+      "description": "M30 with Red Bricks",
+      "cost_breakdown": {
+        "structural_cost": "1431135",
+        "sub_structure_cost": "163007.64",
+        "additional_cost": "88000.0",
+        "electrical_cost": "0.0",
+        "painting_cost": "0.0",
+        "tiles_cost": "0.0",
+        "asset_cost": "0.0",
+        "plumbing_cost_by_tier": {
+          "budget": "0.0",
+          "premium": "0.0",
+          "luxury": "0.0"
+        }
+      }
+    },
+    "m30_aac_blocks": {
+      "total_overall": "1675317.64",
+      "description": "M30 with Aac Blocks",
+      "cost_breakdown": {
+        "structural_cost": "1424310",
+        "sub_structure_cost": "163007.64",
+        "additional_cost": "88000.0",
+        "electrical_cost": "0.0",
+        "painting_cost": "0.0",
+        "tiles_cost": "0.0",
+        "asset_cost": "0.0",
+        "plumbing_cost_by_tier": {
+          "budget": "0.0",
+          "premium": "0.0",
+          "luxury": "0.0"
+        }
+      }
+    },
+    "m30_flyash_bricks": {
+      "total_overall": "1682142.64",
+      "description": "M30 with Flyash Bricks",
+      "cost_breakdown": {
+        "structural_cost": "1431135",
+        "sub_structure_cost": "163007.64",
+        "additional_cost": "88000.0",
+        "electrical_cost": "0.0",
+        "painting_cost": "0.0",
+        "tiles_cost": "0.0",
+        "asset_cost": "0.0",
+        "plumbing_cost_by_tier": {
+          "budget": "0.0",
+          "premium": "0.0",
+          "luxury": "0.0"
+        }
+      }
+    }
+  },
+  "total_cost_summary": {
+    "base_costs": {
+      "structural": 1417275,
+      "tiles": 0,
+      "painting": 0,
+      "electrical": 0,
+      "plumbing": 0,
+      "carpentry": 0,
+      "base_total": 1388639.82,
+      "global_labor_ref": 539986.82
+    },
+    "assets": {
+      "total_doors": 0,
+      "total_windows": 0,
+      "total_assets": 0,
+      "carpentry_cost": 0
+    },
+    "tier_multipliers": {
+      "budget": {
+        "material": 0.85,
+        "labour": 1
+      },
+      "normal": {
+        "material": 1,
+        "labour": 1
+      },
+      "premium": {
+        "material": 1.25,
+        "labour": 1.1
+      }
+    },
+    "budget": {
+      "structural_cost": 1047985.38,
+      "sub_structure_cost": 138556.49,
+      "additional_cost": 74800,
+      "tiles_cost": 0,
+      "painting_cost": 0,
+      "electrical_cost": 0,
+      "plumbing_cost": 0,
+      "carpentry_cost": 0,
+      "grand_total": 1339739.13,
+      "labor_component": 539986.82
+    },
+    "normal": {
+      "structural_cost": 1137632.18,
+      "sub_structure_cost": 163007.64,
+      "additional_cost": 88000,
+      "tiles_cost": 0,
+      "painting_cost": 0,
+      "electrical_cost": 0,
+      "plumbing_cost": 0,
+      "carpentry_cost": 0,
+      "grand_total": 1467037.08,
+      "labor_component": 539986.82
+    },
+    "premium": {
+      "structural_cost": 1341042.2,
+      "sub_structure_cost": 203759.55,
+      "additional_cost": 110000,
+      "tiles_cost": 0,
+      "painting_cost": 0,
+      "electrical_cost": 0,
+      "plumbing_cost": 0,
+      "carpentry_cost": 0,
+      "grand_total": 1733199.01,
+      "labor_component": 593985.5
+    },
+    "comparison": {
+      "budget_vs_normal": -127297.95,
+      "budget_vs_normal_pct": -8.68,
+      "premium_vs_normal": 266161.93,
+      "premium_vs_normal_pct": 18.14
+    }
+  },
+  "comprehensive_material_list": {
+    "cement": {
+      "quantity": 273,
+      "unit": "bags",
+      "source": [
+        "Structural (RCC+Mortar)"
+      ]
+    },
+    "steel": {
+      "quantity": 2655.5,
+      "unit": "kg",
+      "source": [
+        "Structural Elements"
+      ]
+    },
+    "concrete": {
+      "quantity": 37.94,
+      "unit": "m3",
+      "source": []
+    },
+    "sand": {
+      "quantity": 0,
+      "unit": "m3",
+      "source": []
+    },
+    "bricks": {
+      "quantity": 0,
+      "unit": "nos",
+      "source": []
+    },
+    "paint": {
+      "interior": {
+        "quantity": 0,
+        "unit": "liters"
+      },
+      "exterior": {
+        "quantity": 0,
+        "unit": "liters"
+      },
+      "primer": {
+        "quantity": 0,
+        "unit": "liters"
+      },
+      "putty": {
+        "quantity": 0,
+        "unit": "kg"
+      }
+    },
+    "tiles": {
+      "quantity": 0,
+      "unit": "boxes",
+      "total_tiles": 0
+    },
+    "electrical": {
+      "total_points": 0
+    },
+    "plumbing": {
+      "pipes_total_m": 0
+    }
+  },
+  "labour_overall_summary": {
+    "total_labour_cost": 539986.82,
+    "total_area_sqft": 1200,
+    "labour_rate_per_sqft": 449.99,
+    "category_breakdown": {
+      "structural": 539986.82,
+      "painting": 0,
+      "tiles": 0,
+      "carpentry": 0,
+      "electrical": 0,
+      "plumbing": 0
+    },
+    "description": "Aggregated labour costs dynamically calculated covering active sections.",
+    "status": "ai_calculated_rate",
+    "has_carpentry_work": false,
+    "has_plumbing_work": false,
+    "labor_reduction_applied": false
+  },
+  "total_overall_cost": "1467037.08",
+  "total_cost_values": {
+    "material_cost": {
+      "description": "Masonry materials (Bricks + Cement + Sand + Plastering)",
+      "bricks_cost": 0,
+      "mortar_cement_cost": 420,
+      "sand_cost": 0,
+      "plastering_cost": 0,
+      "amount": 420,
+      "unit": "INR"
+    },
+    "rcc_cost": {
+      "description": "Superstructure RCC cost (Excl. Foundations)",
+      "amount": 597225.36,
+      "unit": "INR"
+    },
+    "sub_structure_cost": {
+      "description": "Sub-structure breakdown (Excavation + PCC + Formwork)",
+      "pcc": 20976,
+      "excavation": 38237.64,
+      "formwork": 103794,
+      "amount": 163007.64,
+      "unit": "INR"
+    },
+    "additional_construction_cost": {
+      "description": "Additional items (Staircase, Tank, Pump, Septic, Compound)",
+      "staircase_cost": 0,
+      "compound_wall_cost": 0,
+      "overhead_tank_and_pump_cost": 25000,
+      "septic_tank_and_drainage_cost": 63000,
+      "amount": 88000,
+      "unit": "INR"
+    },
+    "structural_labour_cost": {
+      "description": "Structural labour cost (calculated separately)",
+      "amount": 539986.82,
+      "rate_per_sqft": 449.99,
+      "total_area_sqft": 1200,
+      "unit": "INR"
+    },
+    "electrical_cost": {
+      "description": "Electrical material + labour share",
+      "material_cost": 0,
+      "labour_cost": 0,
+      "labour_rate_per_sqft": 0,
+      "total_cost": 0,
+      "unit": "INR"
+    },
+    "painting_cost": {
+      "description": "Painting material + labour share",
+      "material_cost": 0,
+      "labour_cost": 0,
+      "labour_rate_per_sqft": 0,
+      "total_cost": 0,
+      "unit": "INR"
+    },
+    "tiles_cost": {
+      "description": "Tiles material + labour share",
+      "material_cost": 0,
+      "labour_cost": 0,
+      "labour_rate_per_sqft": 0,
+      "total_cost": 0,
+      "unit": "INR"
+    },
+    "plumbing_cost": {
+      "description": "Plumbing material + labour share",
+      "material_cost": 0,
+      "labour_cost": 0,
+      "labour_rate_per_sqft": 0,
+      "total_cost": 0,
+      "unit": "INR"
+    },
+    "carpentry_cost": {
+      "description": "Carpentry material + labour share",
+      "total_material_cost": 0,
+      "asset_material_cost": 0,
+      "door_asset_cost": 0,
+      "window_asset_cost": 0,
+      "fitting_hardware_material_cost": 0,
+      "labour_cost": 0,
+      "labour_rate_per_sqft": 0,
+      "total_carpentry_cost": 0,
+      "total_doors": 0,
+      "total_windows": 0,
+      "total_items": 0,
+      "unit": "INR",
+      "note": "Assets (Doors/Windows) vs Fitting (Hardware/Hinges)"
+    },
+    "borewell_cost": {
+      "description": "Borewell drilling, casing and installation cost",
+      "amount": 78397.26,
+      "depth_meters": 47,
+      "water_quality": "brackish",
+      "unit": "INR",
+      "note": "Included only if borewell is required"
+    },
+    "summary": {
+      "total_material_cost": 848653,
+      "total_labour_cost": 539986.82,
+      "borewell_cost": 78397.26,
+      "grand_total": 1467037.08,
+      "total_area_sqft": 1200,
+      "cost_per_sqft": 1222.53,
+      "overall_labour_rate_per_sqft": 449.99
+    }
+  },
+  "structural_diagram_local": "project_results\\diagrams\\EST_20260413_135405_A8BBBF_structural_A.png"
+}

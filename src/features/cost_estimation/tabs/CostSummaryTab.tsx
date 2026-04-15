@@ -1,0 +1,373 @@
+import React from 'react';
+import {
+    Box, Divider, Paper,
+    RadioGroup, FormControlLabel, Radio
+} from '@mui/material';
+import CommonAccordion from '../../../components/CommonAccordion';
+import CommonTable from '../../../components/CommonTable';
+import CommonButton from '../../../components/CommonButton';
+import CommonSelect from '../../../components/CommonSelect';
+import CommonTextField from '../../../components/CommonTextField';
+import CommonNumberField from '../../../components/CommonNumberField';
+
+// ── Showcase: Summary & Estimation Components ──────────────────────────────
+import SubTitle from '../../../components/CommonSubTitle';       // subtitle1 · primary · fw600
+import Label from '../../../components/CommonLabel';             // body2   · primary · fw600
+import SubLabel from '../../../components/CommonSubLabel';       // caption · secondary · fw600
+import Description from '../../../components/CommonDescription'; // body1   · secondary · fw400
+
+interface CostSummaryTabProps {
+    materials: any;
+    setMaterials: any;
+    rccMaterials: any;
+    structureDetails: any;
+    labour: any;
+    setLabour: any;
+    finishes: any;
+    plumbing: any;
+    electrical: any;
+    openings: any;
+    carpentry: any;
+    onInputChange: any;
+    handleRecalculate: any;
+    totals: any;
+    formatCurrency: any;
+    dynamicCostBusinessLoading: boolean;
+    modifiedSections: Set<string>;
+    EstimatedData: any;
+    setHasEdited: (val: boolean) => void;
+    handleResetSection: (section: string) => void;
+}
+
+const CostSummaryTab: React.FC<CostSummaryTabProps> = ({ 
+    materials, rccMaterials, structureDetails, labour, finishes, plumbing, electrical, 
+    onInputChange, handleRecalculate, totals, formatCurrency, dynamicCostBusinessLoading, modifiedSections,
+    handleResetSection
+}) => {
+    
+    const handleReset = (section: string, e: React.MouseEvent) => {
+        e.stopPropagation();
+        if (handleResetSection) handleResetSection(section);
+    };
+
+    return (
+        <Box sx={{ display: 'flex', gap: 3, p: 3 }}>
+            {/* A. Cost Inputs (Accordion Style) - Left Column */}
+            <Box sx={{ width: { xs: '100%', md: '42%' }, maxHeight: '75vh', overflowY: 'auto' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3, pt: 1 }}>
+                    <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: '#29B0A1' }} />
+                    <SubTitle subtitle="Cost Inputs" sx={{ mb: 0, color: '#29B0A1', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '1px' }} />
+                </Box>
+
+
+                {/* 1. Material Costs */}
+                <CommonAccordion 
+                    title="MATERIAL COSTS" 
+                    secondaryText={modifiedSections.has('materials') ? "MODIFIED" : ""} 
+                    showDot 
+                    dotColor={modifiedSections.has('materials') ? '#29B0A1' : '#ccc'}
+                    sx={{ mb: 2 }}
+                >
+                    <Box sx={{ p: 2 }}>
+                        {/* Brick Section */}
+                        <Box sx={{ mb: 2.5 }}>
+                            <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
+                                <SubLabel sublabel="Brick Construction" sx={{ fontSize: '10px', textTransform: 'uppercase', color: '#666', fontWeight: 800 }} />
+                            </Box>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, mb: 1 }}>
+                                <Box sx={{ gridColumn: 'span 2' }}>
+                                    <CommonSelect 
+                                        fullWidth 
+                                        size="small"
+                                        label="Brick Type"
+                                        value={materials.brick.type} 
+                                        onChange={(e: any) => onInputChange('materials', 'brick', 'type', e.target.value)}
+                                        options={[
+                                            { key: 'red_bricks', value: 'red_bricks', label: 'Red Bricks' },
+                                            { key: 'flyash_bricks', value: 'flyash_bricks', label: 'Fly Ash Bricks' },
+                                            { key: 'aac_blocks', value: 'aac_blocks', label: 'AAC Blocks' }
+                                        ]}
+                                        sx={{ '& .MuiOutlinedInput-root': { height: '36px' } }}
+                                    />
+                                </Box>
+                                <CommonNumberField fullWidth label="Qty (No)" value={materials.brick.qty} onChange={(e: any) => onInputChange('materials', 'brick', 'qty', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField fullWidth label="Rate (₹/No)" withIcon="₹" value={materials.brick.rate} onChange={(e: any) => onInputChange('materials', 'brick', 'rate', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                            </Box>
+                        </Box>
+
+                        {/* Sand Section */}
+                        <Box sx={{ mb: 2.5 }}>
+                            <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
+                                <SubLabel sublabel="Sand (m³)" sx={{ fontSize: '10px', textTransform: 'uppercase', color: '#666', fontWeight: 800 }} />
+                            </Box>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                                <CommonNumberField fullWidth label="Volume" value={materials.sand.vol} onChange={(e) => onInputChange('materials', 'sand', 'vol', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField fullWidth label="Rate" withIcon="₹" value={materials.sand.rate} onChange={(e) => onInputChange('materials', 'sand', 'rate', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                            </Box>
+                        </Box>
+
+                        {/* Cement Section */}
+                        <Box sx={{ mb: 1 }}>
+                            <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
+                                <SubLabel sublabel="Cement (Bags)" sx={{ fontSize: '10px', textTransform: 'uppercase', color: '#666', fontWeight: 800 }} />
+                            </Box>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                                <CommonNumberField fullWidth label="Bags" value={materials.cement.bags} onChange={(e) => onInputChange('materials', 'cement', 'bags', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField fullWidth label="Rate" withIcon="₹" value={materials.cement.rate} onChange={(e) => onInputChange('materials', 'cement', 'rate', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                            </Box>
+                        </Box>
+                        <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end' }}>
+                            <CommonButton name="Reset Section" size="small" variant="outlined" onClick={(e: React.MouseEvent) => handleReset('materials', e)} disabled={!modifiedSections.has('materials')} />
+                        </Box>
+                    </Box>
+                </CommonAccordion>
+
+                {/* 2. RCC Materials */}
+                <CommonAccordion 
+                    title="RCC MATERIALS" 
+                    secondaryText={modifiedSections.has('rcc') ? "MODIFIED" : ""} 
+                    showDot 
+                    dotColor={modifiedSections.has('rcc') ? '#29B0A1' : '#ccc'}
+                    sx={{ mb: 2 }}
+                >
+                    <Box sx={{ p: 2 }}>
+                        <Box sx={{ mb: 2 }}>
+                            <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
+                                <SubLabel sublabel="Steel (Kg)" sx={{ fontSize: '10px', textTransform: 'uppercase', color: '#666' }} />
+                            </Box>
+                            <Box display="flex" gap={1}>
+                                <CommonNumberField fullWidth label="Qty" value={rccMaterials.steel.qty} onChange={(e) => onInputChange('rcc', 'steel', 'qty', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField fullWidth label="Rate" withIcon="₹" value={rccMaterials.steel.rate} onChange={(e) => onInputChange('rcc', 'steel', 'rate', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                            </Box>
+                        </Box>
+                        <Box sx={{ mb: 2 }}>
+                             <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
+                                <SubLabel sublabel="Cement (Bags)" sx={{ fontSize: '10px', textTransform: 'uppercase', color: '#666' }} />
+                            </Box>
+                            <Box display="flex" gap={1}>
+                                <CommonNumberField fullWidth label="Qty" value={rccMaterials.cement.bags} onChange={(e) => onInputChange('rcc', 'cement', 'bags', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField fullWidth label="Rate" withIcon="₹" value={rccMaterials.cement.rate} onChange={(e) => onInputChange('rcc', 'cement', 'rate', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                            </Box>
+                        </Box>
+                        <Box sx={{ mt: 2, p: 2, bgcolor: '#fafafa', borderRadius: 2, border: '1px solid #e0e0e0' }}>
+                            <SubTitle subtitle="Structural Details" sx={{ mb: 1.5, fontSize: '10px', textTransform: 'uppercase', fontWeight: 700 }} />
+                            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1.5 }}>
+                                <Box sx={{ gridColumn: 'span 2' }}>
+                                    <CommonSelect 
+                                        size="small" 
+                                        fullWidth 
+                                        value={structureDetails.foundation.type} 
+                                        onChange={(e) => onInputChange('structure', 'foundation', 'type', (e.target as HTMLInputElement).value)}
+                                        options={[
+                                            { key: 'Isolated', value: 'Isolated', label: 'Isolated' },
+                                            { key: 'Combined Footing', value: 'Combined Footing', label: 'Combined Footing' },
+                                            { key: 'Raft Foundation', value: 'Raft Foundation', label: 'Raft Foundation' }
+                                        ]}
+                                        sx={{ bgcolor: 'white' }}
+                                    />
+                                </Box>
+                                <CommonNumberField label="Fdn Depth" value={structureDetails.foundation.depth} onChange={(e) => onInputChange('structure', 'foundation', 'depth', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField label="Col Count" value={structureDetails.columns.count} onChange={(e) => onInputChange('structure', 'columns', 'count', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonTextField label="Col Size (mm)" value={structureDetails.columns.size} onChange={(e: React.ChangeEvent<HTMLInputElement>) => onInputChange('structure', 'columns', 'size', e.target.value)} size="small" sx={{ mt: 0 }} />
+                                <CommonNumberField label="Slab Thick" value={structureDetails.slab.thickness} onChange={(e) => onInputChange('structure', 'slab', 'thickness', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField label="Beam Count" value={structureDetails.beams.count} onChange={(e) => onInputChange('structure', 'beams', 'count', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonTextField label="Beam Size (mm)" value={structureDetails.beams.size} onChange={(e: React.ChangeEvent<HTMLInputElement>) => onInputChange('structure', 'beams', 'size', e.target.value)} size="small" sx={{ mt: 0 }} />
+                            </Box>
+                        </Box>
+                        <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end' }}>
+                            <CommonButton name="Reset Section" size="small" variant="outlined" onClick={(e: React.MouseEvent) => handleReset('rcc', e)} disabled={!modifiedSections.has('rcc')} />
+                        </Box>
+                    </Box>
+                </CommonAccordion>
+
+                {/* 3. Labour Costs */}
+                <CommonAccordion 
+                    title="LABOUR COSTS" 
+                    secondaryText={modifiedSections.has('labour') ? "MODIFIED" : ""} 
+                    showDot 
+                    dotColor={modifiedSections.has('labour') ? '#29B0A1' : '#ccc'}
+                    sx={{ mb: 2 }}
+                >
+                    <Box sx={{ p: 2 }}>
+                        <RadioGroup row value={labour.calculationType || 'standard'} onChange={(e: React.ChangeEvent<HTMLInputElement>) => onInputChange('labour', 'calculationType', null, e.target.value)} sx={{ mb: 1 }}>
+                            {/* SubLabel for radio option labels */}
+                            <FormControlLabel value="standard" control={<Radio size="small" color="primary" />} label={<SubLabel sublabel="Standard Rates" sx={{ fontWeight: 700, fontSize: '10px' }} />} />
+                            <FormControlLabel value="sqft" control={<Radio size="small" color="primary" />} label={<SubLabel sublabel="Charge Per Sqft" sx={{ fontWeight: 700, fontSize: '10px' }} />} />
+                        </RadioGroup>
+                        {(labour.calculationType || 'standard') === 'standard' ? (
+                            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1 }}>
+                                <CommonNumberField label="Skilled Rate" withIcon="₹" value={labour.skilled || 0} onChange={(e) => onInputChange('labour', 'skilled', null, parseFloat(e.target.value))} />
+                                <CommonNumberField label="Unskilled Rate" withIcon="₹" value={labour.unskilled || 0} onChange={(e) => onInputChange('labour', 'unskilled', null, parseFloat(e.target.value))} />
+                            </Box>
+                        ) : (
+                            <CommonNumberField label="Labour Rate per Sqft (₹)" withIcon="₹" fullWidth value={labour.ratePerSqft || 0} onChange={(e) => onInputChange('labour', 'ratePerSqft', null, parseFloat(e.target.value))} />
+                        )}
+                        <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end' }}>
+                            <CommonButton name="Reset Section" size="small" variant="outlined" onClick={(e: React.MouseEvent) => handleReset('labour', e)} disabled={!modifiedSections.has('labour')} />
+                        </Box>
+                    </Box>
+                </CommonAccordion>
+
+                {/* 4. Tiles & Painting */}
+                <CommonAccordion 
+                    title="TILES & PAINTING" 
+                    secondaryText={modifiedSections.has('finishes') ? "MODIFIED" : ""} 
+                    showDot 
+                    dotColor={modifiedSections.has('finishes') ? '#29B0A1' : '#ccc'}
+                    sx={{ mb: 2 }}
+                >
+                    <Box sx={{ p: 2 }}>
+                        <Box sx={{ mb: 2 }}>
+                            {/* Label for field group */}
+                            <Label label="Tiles" sx={{ display: 'block', mb: 1, fontSize: '11px', textTransform: 'uppercase', fontWeight: 800, color: '#444' }} />
+                            <Box display="flex" gap={1}>
+                                <CommonTextField fullWidth label="Size (mm)" value={finishes.tiles.size} onChange={(e: React.ChangeEvent<HTMLInputElement>) => onInputChange('finishes', 'tiles', 'size', e.target.value)} />
+                                <CommonNumberField fullWidth label="Rate" withIcon="₹" value={finishes.tiles.rate} onChange={(e) => onInputChange('finishes', 'tiles', 'rate', parseFloat(e.target.value))} />
+                            </Box>
+                        </Box>
+                        <Box sx={{ mb: 2 }}>
+                            <Label label="Painting" sx={{ display: 'block', mb: 1, fontSize: '11px', textTransform: 'uppercase', fontWeight: 800, color: '#444' }} />
+                            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, mb: 1 }}>
+                                <CommonNumberField label="Coats" value={finishes.painting.coats} onChange={(e) => onInputChange('finishes', 'painting', 'coats', parseFloat(e.target.value))} />
+                                <CommonNumberField label="Putty Rate" withIcon="₹" value={finishes.painting.puttyRate} onChange={(e) => onInputChange('finishes', 'painting', 'puttyRate', parseFloat(e.target.value))} />
+                                <CommonNumberField label="Primer Rate" withIcon="₹" value={finishes.painting.primerRate} onChange={(e) => onInputChange('finishes', 'painting', 'primerRate', parseFloat(e.target.value))} />
+                            </Box>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
+                                <CommonNumberField label="Int. Paint Rate" withIcon="₹" value={finishes.painting.interiorPaintRate} onChange={(e) => onInputChange('finishes', 'painting', 'interiorPaintRate', parseFloat(e.target.value))} />
+                                <CommonNumberField label="Ext. Paint Rate" withIcon="₹" value={finishes.painting.exteriorPaintRate} onChange={(e) => onInputChange('finishes', 'painting', 'exteriorPaintRate', parseFloat(e.target.value))} />
+                            </Box>
+                        </Box>
+                        {/* Description for summary info line */}
+                        <Box sx={{ bgcolor: '#f5f5f5', p: 1.5, borderRadius: 2, textAlign: 'center', border: '1px dashed #ccc' }}>
+                            <Description
+                                description={`Primer — ${finishes.painting.primerQty} L  ·  Paint — ${finishes.painting.paintQty} L`}
+                                sx={{ fontSize: '0.75rem', fontWeight: 700, color: '#29B0A1', m: 0 }}
+                            />
+                        </Box>
+                        <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end' }}>
+                            <CommonButton name="Reset Section" size="small" variant="outlined" onClick={(e: React.MouseEvent) => handleReset('finishes', e)} disabled={!modifiedSections.has('finishes')} />
+                        </Box>
+                    </Box>
+                </CommonAccordion>
+
+                {/* 5. Mechanical (MEP) */}
+                <CommonAccordion 
+                    title="MECHANICAL (MEP)" 
+                    secondaryText={modifiedSections.has('plumbing') || modifiedSections.has('electrical') ? "MODIFIED" : ""} 
+                    showDot 
+                    dotColor={modifiedSections.has('plumbing') || modifiedSections.has('electrical') ? '#29B0A1' : '#ccc'}
+                    sx={{ mb: 2 }}
+                >
+                    <Box sx={{ p: 2 }}>
+                        <Box sx={{ mb: 2 }}>
+                            <Label label="Plumbing" sx={{ display: 'block', mb: 1, fontSize: '11px', textTransform: 'uppercase', fontWeight: 800, color: '#444' }} />
+                            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1, mb: 1 }}>
+                                <CommonNumberField label="Cold Pipes (m)" value={plumbing.coldPipes} onChange={(e) => onInputChange('plumbing', null, 'coldPipes', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField label="Hot Pipes (m)" value={plumbing.hotPipes} onChange={(e) => onInputChange('plumbing', null, 'hotPipes', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField label="Drainage Pipes (m)" value={plumbing.drainagePipes} onChange={(e) => onInputChange('plumbing', null, 'drainagePipes', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                            </Box>
+                            <SubLabel sublabel="Pipe Rates (₹/m)" sx={{ display: 'block', mb: 1, textTransform: 'uppercase' }} />
+                            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1 }}>
+                                <CommonNumberField label="Cold Rate" margin="none" sx={{ margin: 0 }} withIcon="₹" value={plumbing.coldRate} onChange={(e) => onInputChange('plumbing', null, 'coldRate', parseFloat(e.target.value))} />
+                                <CommonNumberField label="Hot Rate" margin="none" sx={{ margin: 0 }} withIcon="₹" value={plumbing.hotRate} onChange={(e) => onInputChange('plumbing', null, 'hotRate', parseFloat(e.target.value))} />
+                                <CommonNumberField label="DWV Rate" margin="none" sx={{ margin: 0 }} withIcon="₹" value={plumbing.dwvRate} onChange={(e) => onInputChange('plumbing', null, 'dwvRate', parseFloat(e.target.value))} />
+                                <CommonNumberField label="Tank System Total" margin="none" sx={{ margin: 0 }} withIcon="₹" value={plumbing.tankTotal} onChange={(e) => onInputChange('plumbing', null, 'tankTotal', parseFloat(e.target.value))} />
+                            </Box>
+                        </Box>
+                        <Divider sx={{ my: 2 }} />
+                        <Box>
+                            <Label label="Electrical" sx={{ display: 'block', mb: 1, fontSize: '11px', textTransform: 'uppercase', fontWeight: 800, color: '#444' }} />
+                            {[
+                                { label: 'Ceiling Lights', key: 'ceilingLights' },
+                                { label: 'Fans', key: 'fans' },
+                                { label: 'Tube Wall Lights', key: 'tubeWallLights' },
+                                { label: 'Switchboards', key: 'switchboards' },
+                                { label: 'Socket 5A', key: 'socket5A' },
+                            ].map((item) => (
+                                <Box key={item.key} sx={{ mb: 2 }}>
+                                    <Box display="flex" justifyContent="space-between" alignItems="center" mb={0.5}>
+                                        <SubLabel sublabel={item.label} sx={{ fontSize: '10px', textTransform: 'uppercase', color: '#666', fontWeight: 700 }} />
+                                    </Box>
+                                    <Box sx={{ display: 'flex', gap: 1 }}>
+                                        <CommonNumberField fullWidth size="small" margin="none" sx={{ margin: 0 }} label="Count" value={(electrical as any)[item.key].count} onChange={(e) => onInputChange('electrical', item.key, 'count', parseFloat(e.target.value))} />
+                                        <CommonNumberField fullWidth size="small" margin="none" sx={{ margin: 0 }} label="Rate" withIcon="₹" value={(electrical as any)[item.key].rate} onChange={(e) => onInputChange('electrical', item.key, 'rate', parseFloat(e.target.value))} />
+                                    </Box>
+                                </Box>
+                            ))}
+                        </Box>
+                        <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+                            <CommonButton name="Reset Plumb" size="small" variant="outlined" onClick={(e: React.MouseEvent) => handleReset('plumbing', e)} disabled={!modifiedSections.has('plumbing')} />
+                            <CommonButton name="Reset Elec" size="small" variant="outlined" onClick={(e: React.MouseEvent) => handleReset('electrical', e)} disabled={!modifiedSections.has('electrical')} />
+                        </Box>
+                    </Box>
+                </CommonAccordion>
+                
+            </Box>
+
+            {/* B. Cost Breakdown Table - Right Column */}
+            <Box sx={{ width: { xs: '100%', md: '58%' } }}>
+                <Paper elevation={0} sx={{ p: 0, borderRadius: 0, border: '1px solid', borderColor: 'divider', height: '100%', overflow: 'hidden' }}>
+                    <Box sx={{ p: 3, pb: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                            <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: '#29B0A1' }} />
+                            {/* SubTitle for right-column heading */}
+                            <SubTitle subtitle="Cost Breakdown" sx={{ mb: 0, color: '#29B0A1', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', fontSize: '13px' }} />
+                        </Box>
+                        <CommonButton 
+                            name="Recalculate"
+                            variant="contained" 
+                            onClick={handleRecalculate} 
+                            disabled={dynamicCostBusinessLoading}
+                            loading={dynamicCostBusinessLoading}
+                            sx={{ bgcolor: '#29B0A1', textTransform: 'uppercase', fontWeight: 800, fontSize: '11px', px: 3, height: '36px', '&:hover': { bgcolor: '#219387' } }}
+                        />
+                    </Box>
+                    <Divider />
+                    
+                    <Box sx={{ 
+                        height: 'calc(100% - 130px)', 
+                        px: 2, 
+                        py: 2,
+                        overflowY: 'auto',
+                        '&::-webkit-scrollbar': { display: 'none' },
+                        msOverflowStyle: 'none',
+                        scrollbarWidth: 'none'
+                    }}>
+                        <CommonTable
+                            table_name="Cost Breakdown"
+                            columns={[
+                                { Field: 'name', DisplayName: 'Category', width: '70%', type: 'string',
+                                  render: (row: any) => <Label label={row.name} sx={{ fontWeight: 700, color: 'text.primary' } as any} /> },
+                                { Field: 'formattedCost', DisplayName: 'Cost', align: 'right', width: '30%', type: 'string', 
+                                  render: (row: any) => <Label label={row.formattedCost} sx={{ fontWeight: 800, color: 'text.primary', component: 'span' } as any} /> }
+                            ]}
+                            rowData={[
+                                { name: 'Bricks & Mortar', formattedCost: formatCurrency(totals.matTotal), value: totals.matTotal },
+                                { name: 'RCC Material', formattedCost: formatCurrency(totals.rccTotal), value: totals.rccTotal },
+                                { name: 'Sub-Structure Construction', formattedCost: formatCurrency(totals.subStructureTotal), value: totals.subStructureTotal },
+                                { name: 'Bore Well', formattedCost: formatCurrency(totals.borewellTotal), value: totals.borewellTotal },
+                                { name: 'Additional Site Works', formattedCost: formatCurrency(totals.additionalTotal), value: totals.additionalTotal },
+                                { name: 'Structural Labour', formattedCost: formatCurrency(totals.labourTotal), value: totals.labourTotal },
+                                { name: 'Tiles', formattedCost: formatCurrency(totals.tilesTotal), value: totals.tilesTotal },
+                                { name: 'Painting', formattedCost: formatCurrency(totals.paintTotal), value: totals.paintTotal },
+                                { name: 'Plumbing', formattedCost: formatCurrency(totals.plumbingTotal), value: totals.plumbingTotal },
+                                { name: 'Electrical', formattedCost: formatCurrency(totals.electricalTotal), value: totals.electricalTotal },
+                                { name: 'Furniture & Interiors', formattedCost: formatCurrency(totals.furnitureTotal), value: totals.furnitureTotal }
+                            ].filter(row => row.value > 0)}
+                            headerSx={{ bgcolor: '#29B0A1', '& th': { color: 'white', fontWeight: 800 } }}
+                            height="100%"
+                        />
+                    </Box>
+
+                    <Box sx={{ p: 2, bgcolor: '#29B0A1', color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        {/* SubTitle + Description for grand total row */}
+                        <SubTitle subtitle="GRAND TOTAL" sx={{ mb: 0, color: 'white', fontWeight: 900 }} />
+                        <SubTitle subtitle={formatCurrency(totals.grandTotal)} sx={{ mb: 0, color: '#e0f2f1', fontWeight: 900, fontSize: '1.5rem' }} />
+                    </Box>
+                </Paper>
+            </Box>
+        </Box>
+    );
+};
+
+export default CostSummaryTab;

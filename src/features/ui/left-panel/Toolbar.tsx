@@ -16,11 +16,14 @@ import {
 } from '../../../assets/icons/ZlendoIcons';
 
 import { useUIStore } from '../../../store/uiStore';
+import { useVastuStore } from '../../../store/vastuStore';
 import { BuildToolsContent } from './buildTools/BuildToolsContent';
 import { ToolbarPopover } from './ToolbarPopover';
 import { ModelsPanel } from './models';
 import { FloorPlanManager } from '../floor-panel';
 import { RenderOptionsContent } from './RenderOptionsContent';
+import LiveCostEstimator from '../../cost_estimation/LiveCostEstimator';
+import { VastuCheckDialog as VastuCheck, VastuPreview } from '../../vastu/VastuViews';
 
 // ============================================
 
@@ -37,6 +40,8 @@ export const Toolbar: React.FC = () => {
     const [isToolbarOpen, setIsToolbarOpen] = useState(true);
     const activePopoverId = useUIStore((s) => s.activePopoverId);
     const setActivePopoverId = useUIStore((s) => s.setActivePopoverId);
+    const vastuReportOpen = useVastuStore((s) => s.vastuReportOpen);
+    const setVastuReportOpen = useVastuStore((s) => s.setVastuReportOpen);
 
     const handleToolClick = (toolId: string) => {
         if (activePopoverId === toolId) {
@@ -371,10 +376,15 @@ export const Toolbar: React.FC = () => {
                 {activePopoverId === 'layer-plan' && <FloorPlanManager variant="full" />}
                 {activePopoverId === 'ai-inspiration' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">AI Inspiration coming soon!</Typography></Box>}
                 {activePopoverId === 'render' && <RenderOptionsContent onClose={() => setActivePopoverId(null)} />}
-                {activePopoverId === 'vastu' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Vastu analysis module.</Typography></Box>}
-                {activePopoverId === 'cost' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Real-time cost estimation.</Typography></Box>}
+                {activePopoverId === 'vastu' && <VastuPreview />}
+                {activePopoverId === 'cost' && <LiveCostEstimator open={true} onClose={() => setActivePopoverId(null)} inline={true} />}
                 {activePopoverId === 'export-plan' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Export plan formats.</Typography></Box>}
             </ToolbarPopover>
+
+            <VastuCheck
+                open={vastuReportOpen}
+                onClose={() => setVastuReportOpen(false)}
+            />
         </>
     );
 };
