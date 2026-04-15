@@ -106,7 +106,7 @@ export const ItemPropertiesSection: React.FC<ItemPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{Math.round((selection.rotation * 180) / Math.PI)}°</span>
+                <span style={valStyle}>{Math.round(((selection.rotation * 180 / Math.PI) % 360 + 360) % 360)}°</span>
             </div>
         </>
     );

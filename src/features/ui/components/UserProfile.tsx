@@ -12,20 +12,24 @@ import {
 import { useUIStore } from '../../../store/uiStore';
 import { lt, dk } from '../right-panel/theme';
 import { useAuthStore } from '../../../store/authStore';
-import { useSceneStore } from '../../../store/sceneStore';
-import { ProjectService } from '../../../services/projectService';
 import { CommonConfirmation } from './CommonConfirmation';
+import { useExit } from '../../../hooks/useExit';
 
 import React, { useState } from 'react';
 
 const UserProfile: React.FC = () => {
     const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-    const [showExitConfirm, setShowExitConfirm] = useState(false);
-    const [isSaving, setIsSaving] = useState(false);
+    
+    const { 
+        showExitConfirm, 
+        setShowExitConfirm, 
+        isSaving, 
+        handleExitClick, 
+        handleSaveAndExit, 
+        performExit 
+    } = useExit();
 
     const auth = useAuthStore();
-    const { saveStatus, setSaveStatus } = useUIStore();
-    const project = useSceneStore(s => s.project);
     const appTheme = useUIStore((s: any) => s.theme);
     const t = appTheme === 'dark' ? dk : lt;
 
@@ -35,42 +39,6 @@ const UserProfile: React.FC = () => {
 
     const handleClose = () => {
         setAnchorEl(null);
-    };
-
-    const performExit = () => {
-        let url = (import.meta as any).env.VITE_APPLICATION_URL;
-        if (url) {
-            // Ensure proper slash joining
-            const baseUrl = url.endsWith('/') ? url.slice(0, -1) : url;
-            window.location.href = `${baseUrl}/dashboard`;
-        }
-    };
-
-    const handleExitClick = () => {
-        handleClose();
-        if (saveStatus === 'DIRTY') {
-            setShowExitConfirm(true);
-        } else {
-            performExit();
-        }
-    };
-
-    const handleSaveAndExit = async () => {
-        setIsSaving(true);
-        try {
-            const payload = {
-                activity: "ManualSave",
-                buildingLayoutJson: JSON.stringify(project),
-                moduleName: "FloorPlanModule",
-                projectId: auth.projectBasicDetails?.projectId
-            };
-            await ProjectService.saveProject(payload);
-            setSaveStatus('SAVED');
-            performExit();
-        } catch (error) {
-            console.error('Save failed on exit:', error);
-            setIsSaving(false);
-        }
     };
 
     const open = Boolean(anchorEl);
@@ -183,7 +151,10 @@ const UserProfile: React.FC = () => {
                     <Button 
                         fullWidth 
                         size="small"
-                        onClick={handleExitClick}
+                        onClick={() => {
+                            handleClose();
+                            handleExitClick();
+                        }}
                         sx={{ 
                             mt: 1, 
                             bgcolor: 'rgba(239, 68, 68, 0.1)', 

@@ -53,7 +53,10 @@ function readFieldMM(s: any, key: string): number {
         case 'Width': return props?.width?.length ?? 0;
         case 'Depth': return props?.depth?.length ?? 0;
         case 'Height': return props?.height?.length ?? 0;
-        case 'Angle': return (s.rotation ?? 0) * 180 / Math.PI;
+        case 'Angle': {
+            const deg = (s.rotation ?? 0) * 180 / Math.PI;
+            return ((deg % 360) + 360) % 360;
+        }
         case 'Levitation': return props?.altitude?.length ?? 0;
         case 'StepCount': return f0?.step_count ?? 0;
         case 'Flight1Steps': return f0?.step_count ?? 0;

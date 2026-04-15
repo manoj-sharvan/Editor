@@ -93,6 +93,7 @@ export class PlacementManager {
 
     // Validity
     private _valid = true;
+    private _lastAppliedValid: boolean | null = null; // cache to avoid redundant traverse
 
     // Raycasting
     private readonly _rc = new THREE.Raycaster();
@@ -538,28 +539,32 @@ export class PlacementManager {
         this._ghost.position.set(this._posX, this._posY, this._posZ);
         this._ghost.rotation.y = this._rotY;
 
-        // Tint: blue=valid, red=invalid (hole not near wall)
-        const color = this._valid ? 0x4fc3f7 : 0xff5252;
-        this._ghost.traverse(child => {
-            const m = child as THREE.Mesh;
-            if (!m.isMesh) return;
-            const mats = Array.isArray(m.material) ? m.material : [m.material];
-            mats.forEach(mat => {
-                if (mat && 'color' in mat) {
-                    (mat as THREE.MeshStandardMaterial).color.setHex(color);
-                }
+        // Tint: blue=valid, red=invalid — only update materials when state changes
+        if (this._valid !== this._lastAppliedValid) {
+            this._lastAppliedValid = this._valid;
+            const color = this._valid ? 0x4fc3f7 : 0xff5252;
+            this._ghost.traverse(child => {
+                const m = child as THREE.Mesh;
+                if (!m.isMesh) return;
+                const mats = Array.isArray(m.material) ? m.material : [m.material];
+                mats.forEach(mat => {
+                    if (mat && 'color' in mat) {
+                        (mat as THREE.MeshStandardMaterial).color.setHex(color);
+                    }
+                });
             });
-        });
 
-        // Ring color
-        const ring = this._ghost.getObjectByName('ghost-ring') as THREE.Mesh;
-        if (ring) {
-            (ring.material as THREE.MeshBasicMaterial).color.setHex(color);
+            // Ring color
+            const ring = this._ghost.getObjectByName('ghost-ring') as THREE.Mesh;
+            if (ring) {
+                (ring.material as THREE.MeshBasicMaterial).color.setHex(color);
+            }
         }
     }
 
     private _clearGhost(): void {
         this._ghostConfigId++;
+        this._lastAppliedValid = null; // reset so next ghost gets fresh color applied
         if (!this._ghost) return;
         this.scene.remove(this._ghost);
         this._ghost.traverse(child => {

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Box, IconButton, Tooltip, Typography } from '@mui/material';
 import {
     DeleteOutline as DeleteIcon,
@@ -19,11 +19,9 @@ import {
 } from '@mui/icons-material';
 
 import { useUIStore } from '../../store/uiStore';
-import { useSceneStore } from '../../store/sceneStore';
 import { useInspirationStore } from '../../store/inspirationStore';
 import { useWallSelectState } from '../../renderer/3d/scene/wallSelectState';
 import { useEntityActions, type EntityType, type EntityAction } from '../../hooks/useEntityActions';
-import { preloadGlb } from '../editors/material-editor-3d/preloadGlb';
 
 // ── Shared subcomponents ─────────────────────────────────────────────────────
 
@@ -68,11 +66,9 @@ const EditorPillButton: React.FC<{
     label: string;
     onClick: () => void;
     disabled?: boolean;
-    onMouseEnter?: () => void;
-}> = ({ label, onClick, disabled, onMouseEnter }) => (
+}> = ({ label, onClick, disabled }) => (
     <Box
         onClick={disabled ? undefined : onClick}
-        onMouseEnter={onMouseEnter}
         sx={{
             display: 'flex',
             alignItems: 'center',
@@ -95,7 +91,6 @@ interface MenuConfig {
     title: string;
     editorLabel: string;
     editorAction?: EntityAction;
-    onHoverPreload?: () => void;
     buttons: React.ReactNode[];
 }
 
@@ -139,13 +134,12 @@ function buildFloorMenu(actions: ReturnType<typeof useEntityActions>, placementM
     };
 }
 
-function buildItemMenu(actions: ReturnType<typeof useEntityActions>, onHoverPreload?: () => void): MenuConfig {
+function buildItemMenu(actions: ReturnType<typeof useEntityActions>): MenuConfig {
     const locked = actions.lock?.label === 'Unlock';
     return {
         title: 'Item',
         editorLabel: 'Material Editor',
         editorAction: actions.materialEditor,
-        onHoverPreload,
         buttons: [
             <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => {})} />,
             <MenuButton key="mirror" icon={<MirrorIcon />} label="Mirror" onClick={actions.mirror?.handler ?? (() => {})} disabled={actions.mirror?.disabled} />,
@@ -162,26 +156,18 @@ function buildItemMenu(actions: ReturnType<typeof useEntityActions>, onHoverPrel
     };
 }
 
-function buildHoleMenu(actions: ReturnType<typeof useEntityActions>, onHoverPreload?: () => void): MenuConfig {
-    const locked = actions.lock?.label === 'Unlock';
+function buildHoleMenu(actions: ReturnType<typeof useEntityActions>): MenuConfig {
     return {
         title: 'Door / Window',
         editorLabel: 'Material Editor',
         editorAction: actions.materialEditor,
-        onHoverPreload,
         buttons: [
-            <MenuButton key="replace" icon={<ReplaceIcon />} label="Replace" onClick={actions.replaceModel?.handler ?? (() => {})} disabled={locked} />,
-            <MenuButton key="center" icon={<CenterIcon />} label="Center" onClick={actions.center?.handler ?? (() => {})} disabled={locked} />,
+            <MenuButton key="replace" icon={<ReplaceIcon />} label="Replace" onClick={actions.replaceModel?.handler ?? (() => {})} />,
+            <MenuButton key="center" icon={<CenterIcon />} label="Center" onClick={actions.center?.handler ?? (() => {})} />,
             <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => {})} />,
-            <MenuButton key="flipH" icon={<FlipHIcon />} label="Flip Horizontal" onClick={actions.flipH?.handler ?? (() => {})} disabled={actions.flipH?.disabled} />,
-            <MenuButton key="flipV" icon={<FlipVIcon />} label="Flip Vertical" onClick={actions.flipV?.handler ?? (() => {})} disabled={actions.flipV?.disabled} />,
-            <MenuButton
-                key="lock"
-                icon={locked ? <LockLockedIcon /> : <LockOpenIcon />}
-                label={actions.lock?.label ?? 'Lock'}
-                onClick={actions.lock?.handler ?? (() => {})}
-            />,
-            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => {})} disabled={locked} />,
+            <MenuButton key="flipH" icon={<FlipHIcon />} label="Flip Horizontal" onClick={actions.flipH?.handler ?? (() => {})} />,
+            <MenuButton key="flipV" icon={<FlipVIcon />} label="Flip Vertical" onClick={actions.flipV?.handler ?? (() => {})} />,
+            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => {})} />,
         ],
     };
 }
@@ -264,14 +250,6 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
     const actions = useEntityActions(type, entityId);
     const placementMode = useUIStore(s => s.placementMode);
 
-    // Get the entity's GLB URL for preloading (items and holes only)
-    const entityGlbUrl = useSceneStore(useCallback((s) => {
-        if (type === 'item') return s.activeLayer.items[entityId]?.asset_urls?.GLB_File_URL ?? null;
-        if (type === 'hole') return s.activeLayer.holes[entityId]?.asset_urls?.GLB_File_URL ?? null;
-        return null;
-    }, [type, entityId]));
-    const handlePreloadGlb = useCallback(() => { preloadGlb(entityGlbUrl); }, [entityGlbUrl]);
-
     // ── Dragging ─────────────────────────────────────────────────────────────
     const [pos, setPos] = useState({ x: 0, y: 0 });
     const isDragging = useRef(false);
@@ -315,14 +293,14 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
         case 'wall':           config = buildWallMenu(actions, wallSelectMode); break;
         case 'floor':
         case 'area':           config = buildFloorMenu(actions, placementMode, entityId); break;
-        case 'item':           config = buildItemMenu(actions, handlePreloadGlb); break;
-        case 'hole':           config = buildHoleMenu(actions, handlePreloadGlb); break;
+        case 'item':           config = buildItemMenu(actions); break;
+        case 'hole':           config = buildHoleMenu(actions); break;
         case 'external_area':  config = buildExternalAreaMenu(actions); break;
         case 'structure':      config = buildStructureMenu(actions); break;
         default:               return null;
     }
 
-    const { title, editorLabel, editorAction, onHoverPreload, buttons } = config;
+    const { title, editorLabel, editorAction, buttons } = config;
 
     if (buttons.length === 0 && !editorAction) return null;
 
@@ -372,7 +350,6 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
                         label={editorLabel || `${title} Editor`}
                         onClick={editorAction.handler}
                         disabled={editorAction.disabled}
-                        onMouseEnter={onHoverPreload}
                     />
                 ) : (
                     <Typography sx={{ color: 'white', fontSize: '0.85rem', fontWeight: 500, letterSpacing: '0.3px', minWidth: 90, textAlign: 'center' }}>

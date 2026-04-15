@@ -744,7 +744,7 @@ export class StructureManager {
         group.position.set(sc(data.x), alt, sc(data.y));
         // Y-axis comes from data.rotation (degrees → radians, negated convention)
         // X and Z axes come from rotationX / rotationZ (radians, stored as-is)
-        const radY = -(data.rotation * Math.PI) / 180;
+        const radY = -(data.rotation ?? 0);
         const radX =  (data.rotationX ?? 0);
         const radZ =  (data.rotationZ ?? 0);
         group.rotation.set(radX, radY, radZ);

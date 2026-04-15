@@ -18,6 +18,8 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { UserFeatureList } from '../components/UserFeatureList';
 import { modelService } from '../../../services/modelService';
 import { useAuthStore } from '../../../store/authStore';
+import { useExit } from '../../../hooks/useExit';
+import { CommonConfirmation } from '../components/CommonConfirmation';
 
 // --- Custom Components extracted from ZRealty3DEditor ---
 
@@ -45,6 +47,15 @@ export const EditorTopBar: React.FC = () => {
     const theme = useTheme();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
+    
+    const { 
+        showExitConfirm, 
+        setShowExitConfirm, 
+        isSaving, 
+        handleExitClick, 
+        handleSaveAndExit, 
+        performExit 
+    } = useExit();
 
 
     // Reset to draw mode whenever user switches to 3D and is NOT in RENDER mode
@@ -133,11 +144,23 @@ export const EditorTopBar: React.FC = () => {
             }}
         >
             <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-                <img
-                    src="/Zrealty_logo.svg"
-                    alt="Logo"
-                    style={{ height: 32, width: 'auto' }}
-                />
+                <Box 
+                    onClick={handleExitClick}
+                    sx={{ 
+                        cursor: 'pointer', 
+                        display: 'flex', 
+                        alignItems: 'center',
+                        transition: 'transform 0.2s',
+                        '&:hover': { transform: 'scale(1.02)' },
+                        '&:active': { transform: 'scale(0.98)' }
+                    }}
+                >
+                    <img
+                        src="/Zrealty_logo.svg"
+                        alt="Logo"
+                        style={{ height: 32, width: 'auto' }}
+                    />
+                </Box>
                 <Typography variant="h6" sx={{ fontSize: "1.05rem", fontWeight: 800, fontFamily: "Nunito", color: theme.palette.text.primary, letterSpacing: '-0.2px' }}>
                     { projectDetails?.projectName || "untitled" }
                 </Typography>
@@ -273,6 +296,20 @@ export const EditorTopBar: React.FC = () => {
             </Box>
 
             <SettingsModal open={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+
+            <CommonConfirmation 
+                open={showExitConfirm}
+                title="Unsaved Changes"
+                message="You have unsaved changes in your project. Would you like to save them before exiting?"
+                confirmLabel="Save & Exit"
+                secondaryConfirmLabel="Exit anyway"
+                cancelLabel="Cancel"
+                isLoading={isSaving}
+                severity="warning"
+                onConfirm={handleSaveAndExit}
+                onSecondaryConfirm={performExit}
+                onCancel={() => setShowExitConfirm(false)}
+            />
         </Box>
     );
 };

@@ -188,7 +188,7 @@ export const InspirationPanel: React.FC = () => {
 
             const additionalProp = customStringify(finalData);
             const selectedRoomType = roomTypes.find(rt => rt.roomTypeId === selectedRoomTypeId);
-            const roomTypeName = selectedRoomType?.roomTypeName || selectedArea.properties?.label || 'General';
+             const roomTypeName = inspiration?.rules[0]?.room_type  ||  selectedRoomType?.roomTypeName ;
 
 
             // final payload 

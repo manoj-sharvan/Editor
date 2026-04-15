@@ -131,8 +131,8 @@ function itemToWire(id: string, item: Item): WireItem {
 
     // Full 3-axis rotation: store uses negated Y; X and Z stored as-is in radians
     const rotY = -(item.rotation ?? 0);
-    const rotX =  (item.rotationX ?? 0);
-    const rotZ =  (item.rotationZ ?? 0);
+    const rotX = (item.rotationX ?? 0);
+    const rotZ = (item.rotationZ ?? 0);
 
     return {
         id,
@@ -144,11 +144,11 @@ function itemToWire(id: string, item: Item): WireItem {
         scale: [item.flipX ? -1 : 1, 1, item.flipZ ? -1 : 1],
         visible: item.visible !== false,
         isLock: item.isLock ?? false,
-        materials: item.materials as any ?? undefined,
         // Physical dimensions in mm — worker scales GLB bounding-box to exactly these
         itemWidth: item.properties?.width?.length ?? 1000,
         itemDepth: item.properties?.depth?.length ?? 600,
         itemHeight: item.properties?.height?.length ?? 800,
+        materials: item.materials as any ?? undefined,
     };
 }
 
@@ -215,8 +215,8 @@ function structureToWire(id: string, s: any, layerAltitude: number): WireStructu
         y: s.y,
         altitude: p.altitude?.length ?? 0,
         layerAltitude,
-        rotation:  s.rotation  ?? 0,
-        rotationX: s.rotationX ?? 0,
+        rotation: s.rotation ?? 0,
+          rotationX: s.rotationX ?? 0,
         rotationZ: s.rotationZ ?? 0,
         width: p.width?.length ?? 1000,
         depth: p.depth?.length ?? 1000,
@@ -303,7 +303,7 @@ export class SceneBridge {
             this._diffAndSend(layer);
         });
         this.unsubscribers.push(sceneSub);
-        
+
         // Ensure starting layer ID is captured if already present
         const initialLayer = useSceneStore.getState().activeLayer;
         if (initialLayer) this.prevLayerId = initialLayer.id;
@@ -401,8 +401,7 @@ export class SceneBridge {
             });
         });
         this.unsubscribers.push(camSub);
-
-        // ── Placement preview → worker PLACEMENT_MODE ──────────────────────────────────────
+            // ── Placement preview → worker PLACEMENT_MODE ──────────────────────────────────────
         // Watches all three preview slices. When any becomes non-null (user
         // selected a model / door / structure from the left panel), we push
         // PLACEMENT_MODE to the worker which creates the ghost mesh.
@@ -863,6 +862,15 @@ export class SceneBridge {
         });
 
         this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubStructureTransform, unsubCompilingStart, unsubCompilingEnd, unsubPlacement);
+
+        // ── Material editor close → dismiss the editor dialog ──
+        const unsubMatClose = RenderWorkerManager.onMessage('MATERIAL_EDITOR_CLOSED', () => {
+            const { editorDialog } = useUIStore.getState();
+            if (editorDialog.type === 'material_editor') {
+                useUIStore.getState().closeEditorDialog();
+            }
+        });
+        this.unsubscribers.push(unsubMatClose);
     }
 
     // ── Placement commit (worker PLACEMENT_RESULT → sceneStore) ──────────────────────────────
@@ -1038,6 +1046,6 @@ export class SceneBridge {
             ui.clearSelection();
             ui.setTool('select');
         }
-    }
 
+    }
 }

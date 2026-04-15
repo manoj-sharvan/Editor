@@ -29,7 +29,7 @@ import './styles/editor.css';
 
 import { Maximize2, Minimize2, ChevronLeft, ChevronRight } from 'lucide-react';
 
-const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => void; children: React.ReactNode }> = ({ active, label, onExpand, children }) => {
+const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => void; hidden?: boolean; children: React.ReactNode }> = ({ active, label, onExpand, hidden, children }) => {
     const previewExpanded = useUIStore(s => s.previewExpanded);
     const togglePreviewExpanded = useUIStore(s => s.togglePreviewExpanded);
     const previewHeight = useUIStore(s => s.previewHeight);
@@ -70,6 +70,15 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
         flexDirection: 'column',
         transition: isResizing.current ? 'none' : 'right 0.3s cubic-bezier(0.4, 0, 0.2, 1), height 0.3s cubic-bezier(0.4, 0, 0.2, 1), width 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
     };
+
+    // When hidden, keep at full size (so canvas doesn't need to resize on restore) but invisible
+    if (hidden) {
+        return (
+            <div className="canvas-layer" style={{ ...activeStyle, visibility: 'hidden', pointerEvents: 'none' }}>
+                {children}
+            </div>
+        );
+    }
 
     return (
         <div
@@ -298,6 +307,7 @@ const App: React.FC = () => {
     const muiTheme = isDark ? plannerDarkTheme : plannerTheme;
     const interactionMode3D = useUIStore((s) => s.interactionMode3D);
     const renderLoader = useUIStore((s) => s.renderLoader);
+    const isMaterialEditorOpen = useUIStore(s => s.editorDialog.type) === 'material_editor';
 
     // Network Status State
     const [isOffline, setIsOffline] = React.useState(!navigator.onLine);
@@ -386,25 +396,26 @@ const App: React.FC = () => {
         <ThemeProvider theme={muiTheme}>
             <CssBaseline />
             <div className="app-shell" data-theme={appTheme}>
-                <TopPanel />
+                {!isMaterialEditorOpen && <TopPanel />}
 
                 <main className="main-layout">
-                    {(viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) && <Toolbar />}
-                    {viewMode === '3d' && (interactionMode3D === 'WALK' || interactionMode3D === 'RENDER') && <RenderWalkSidebar />}
+                    {!isMaterialEditorOpen && (viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) && <Toolbar />}
+                    {!isMaterialEditorOpen && viewMode === '3d' && (interactionMode3D === 'WALK' || interactionMode3D === 'RENDER') && <RenderWalkSidebar />}
 
                     <div className="viewport">
                         {/* 2D Canvas Layer - ALWAYS MOUNTED */}
                         <DockedPreview
-                            active={viewMode === '2d'}
+                            active={viewMode === '2d' && !isMaterialEditorOpen}
                             label="2D Preview"
                             onExpand={() => setViewMode('2d')}
+                            hidden={isMaterialEditorOpen}
                         >
                             <Editor2D />
                         </DockedPreview>
 
                         {/* 3D Canvas Layer - ALWAYS MOUNTED */}
                         <DockedPreview
-                            active={viewMode === '3d'}
+                            active={viewMode === '3d' || isMaterialEditorOpen}
                             label="3D Preview"
                             onExpand={() => setViewMode('3d')}
                         >
@@ -424,21 +435,21 @@ const App: React.FC = () => {
                         </DockedPreview>
 
                         {/* Aspect Ratio Render Overlay */}
-                        <RenderAspectOverlay />
+                        {!isMaterialEditorOpen && <RenderAspectOverlay />}
                     </div>
                   {/* Bottom canvas cobtrol */}
-                    <CanvasControls />
+                    {!isMaterialEditorOpen && <CanvasControls />}
                     {/* item , hole , area, wall select popover tools section */}
 
-                    <FloatingToolbar />
+                    {!isMaterialEditorOpen && <FloatingToolbar />}
 
                     <EditorDialogPlaceholder />
 
-                    {(viewMode === '2d' || viewMode === '3d') && <RightPanel />}
+                    {!isMaterialEditorOpen && (viewMode === '2d' || viewMode === '3d') && <RightPanel />}
                 </main>
 
-                <RenderActions />
-                <StatusBar />
+                {!isMaterialEditorOpen && <RenderActions />}
+                {!isMaterialEditorOpen && <StatusBar />}
 
                 {/* Global Toasters / Loaders */}
                 <CommonToaster />
