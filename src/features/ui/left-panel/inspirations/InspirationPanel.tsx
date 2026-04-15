@@ -42,6 +42,7 @@ import { inspirationService, type InspirationStyle } from '../../../../services/
 import { InnerSectionLoader } from '../../../../ui/components/InnerSectionLoader';
 import { extractTargetRoomData, ensureFloatPrecision, customStringify } from '../../../../core/utils/sceneFilterUtils';
 import { UnitConverter } from '../../../../core/utils/unitConversion';
+import { applyAIInspirationToRoom } from '../../../../core/utils/aiInspirationUtils';
 import { useUserFeatureStore } from '../../../../store/userFeatureStore.ts';
 import { AI_INSPIRATION_INSPIRATION } from '../../../../core/constants/featureConstants.ts';
 
@@ -145,13 +146,13 @@ export const InspirationPanel: React.FC = () => {
         setRenderLoader({ loading: true, type: 'AI', step: 'AI_RENDER' });
         try {
             const layerClone = JSON.parse(JSON.stringify(activeLayer));
-            UnitConverter.processLayer(layerClone, 0.1, false);
+            UnitConverter.processLayer(layerClone, 0.1, true);
 
             setRenderLoader({ loading: true, type: 'AI', step: 'RENDER' });
 
             const { filteredVertices, filteredLines, filteredHoles, filteredItems } = extractTargetRoomData(layerClone, targetAreaId);
             const selectedAreaClone = layerClone.areas[targetAreaId];
-
+            // final json payload 
             const finalData = {
                 unit: 'cm',
                 name: project.name || 'RoomExport',
@@ -189,6 +190,8 @@ export const InspirationPanel: React.FC = () => {
             const selectedRoomType = roomTypes.find(rt => rt.roomTypeId === selectedRoomTypeId);
             const roomTypeName = selectedRoomType?.roomTypeName || selectedArea.properties?.label || 'General';
 
+
+            // final payload 
             const dynamicRequestData = {
                 RoomStyleId: inspiration.dynamicStyleId || inspiration.style_Id,
                 AdditionalProp: additionalProp,
@@ -198,8 +201,9 @@ export const InspirationPanel: React.FC = () => {
             };
 
             setRenderLoader({ loading: true, type: 'AI', step: 'AI_RENDER' });
+            const response: any = await inspirationService.applyDynamicRoomInspiration(dynamicRequestData);
 
-            await inspirationService.applyDynamicRoomInspiration(dynamicRequestData);
+            await applyAIInspirationToRoom(response, filteredItems);
 
             showNotification(
                 `Successfully applied ${inspiration.name}!`,
@@ -225,7 +229,7 @@ export const InspirationPanel: React.FC = () => {
                     value={selectedSection}
                     onChange={(_, val) => setSelectedSection(val)}
                     variant="fullWidth"
-                    sx={{ 
+                    sx={{
                         minHeight: 48,
                         '& .MuiTab-root': {
                             color: theme.palette.text.secondary,
@@ -320,15 +324,15 @@ export const InspirationPanel: React.FC = () => {
                                 }
                             }}
                         >
-                            <ListItemText 
-                                primary="All Rooms" 
-                                primaryTypographyProps={{ 
-                                    sx: { 
-                                        fontSize: '0.8rem', 
+                            <ListItemText
+                                primary="All Rooms"
+                                primaryTypographyProps={{
+                                    sx: {
+                                        fontSize: '0.8rem',
                                         color: selectedRoomTypeId === null ? theme.palette.primary.main : theme.palette.text.primary,
                                         fontWeight: selectedRoomTypeId === null ? 700 : 500
-                                    } 
-                                }} 
+                                    }
+                                }}
                             />
                         </ListItemButton>
 
@@ -353,10 +357,10 @@ export const InspirationPanel: React.FC = () => {
                                     <ListItemText
                                         primary={room.roomTypeName}
                                         primaryTypographyProps={{
-                                            sx: { 
-                                                fontSize: '0.8rem', 
+                                            sx: {
+                                                fontSize: '0.8rem',
                                                 color: selectedRoomTypeId === room.roomTypeId ? theme.palette.primary.main : theme.palette.text.primary,
-                                                fontWeight: selectedRoomTypeId === room.roomTypeId ? 700 : 500 
+                                                fontWeight: selectedRoomTypeId === room.roomTypeId ? 700 : 500
                                             }
                                         }}
                                     />
@@ -382,7 +386,7 @@ export const InspirationPanel: React.FC = () => {
                                             <InspirationCard
                                                 key={insp.style_Id}
                                                 inspiration={insp}
-                                                onClick={onApplyInspiration}
+                                                onClick={() => onApplyInspiration(insp)}
                                             />
                                         ))}
                                     </Box>

@@ -8,6 +8,23 @@ interface ExtractedRoomData {
 }
 
 /**
+ * Helper function to check if a point is inside a polygon defined by a set of vertices.
+ * Uses the ray-casting algorithm.
+ */
+function isPointInPolygon(point: { x: number; y: number }, polygon: { x: number; y: number }[]): boolean {
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const xi = polygon[i].x, yi = polygon[i].y;
+        const xj = polygon[j].x, yj = polygon[j].y;
+
+        const intersect = ((yi > point.y) !== (yj > point.y))
+            && (point.x < (xj - xi) * (point.y - yi) / (yj - yi) + xi);
+        if (intersect) inside = !inside;
+    }
+    return inside;
+}
+
+/**
  * Extracts all elements associated with a specific area (room).
  * This includes enclosing walls, holes in those walls, and items inside the room.
  */
@@ -43,15 +60,17 @@ export function extractTargetRoomData(layer: Layer, targetAreaId: string): Extra
         }
     });
 
-    // 4. Items (Simpler approach: bounding box or exact containment)
-    // For now, let's assume we want items that aren't walls/holes but belong to this area.
-    // In some systems, items have an areaId. If not, we'd need a polygon-in-point test.
-    // Based on the user's snippet, they expect 'filteredItems'.
-    // If the project doesn't have a direct link, we'll look for property-based links or skip for now.
+    // 4. Items (Spatial containment check)
+    const polygon = area.vertices.map(vId => ({
+        x: layer.vertices[vId]?.x || 0,
+        y: layer.vertices[vId]?.y || 0
+    }));
+
     Object.entries(layer.items).forEach(([iId, item]) => {
-        // If we have a way to detect containment, we'd use it here.
-        // For now, let's just include items that might be linked.
-        if ((item as any).areaId === targetAreaId) {
+        // Use point-in-polygon to determine if item is inside the room
+        const isInside = isPointInPolygon({ x: item.x, y: item.y }, polygon);
+
+        if (isInside || (item as any).areaId === targetAreaId) {
             filteredItems[iId] = item;
         }
     });
