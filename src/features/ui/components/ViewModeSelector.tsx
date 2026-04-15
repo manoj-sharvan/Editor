@@ -83,7 +83,9 @@ export const ViewModeSelector: React.FC = () => {
     if (interactionMode3D === 'RENDER') ActiveIcon3D = Camera;
 
     return (
-        <Box sx={{
+        <Box
+        id="view-mode-selector" 
+        sx={{
             display: 'flex',
             alignItems: 'center',
             background: isDark ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',

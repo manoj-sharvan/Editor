@@ -6,7 +6,6 @@ import {
     Build as BuildIcon,
     AutoAwesome as AutoAwesomeIcon,
     CameraAlt as CameraAltIcon,
-    HelpOutline as HelpOutlineIcon,
     FileDownload as FileDownloadIcon,
 } from '@mui/icons-material';
 import {
@@ -22,6 +21,7 @@ import { FloorPlanManager } from '../floor-panel';
 import { FloorPlanGeneratorDialog } from '../../export/ExportPlanDialog';
 import { AIChatbot } from '../../chatbot/AIChatbot';
 import { RenderOptionsContent } from './RenderOptionsContent';
+import { GuideSystem } from '../../guide-tour/GuideSystem';
 
 // ============================================
 
@@ -118,6 +118,7 @@ export const Toolbar: React.FC = () => {
         return (
             <Box
                 key={tool.id}
+                id={`toolbar-tool-${tool.id}`}
                 sx={{
                     display: 'flex',
                     flexDirection: 'column',
@@ -306,31 +307,10 @@ export const Toolbar: React.FC = () => {
                             py: { xs: 0.5, sm: 0.75, md: 1 },
                         }}
                     >
-                        <Tooltip title="Help & Shortcuts" placement="right" arrow disableInteractive>
-                            <IconButton
-                                sx={{
-                                    width: 40,
-                                    height: 40,
-                                    color: theme.palette.primary.main,
-                                    backgroundColor: "transparent",
-                                    "&:hover": { backgroundColor: "transparent" },
-                                }}
-                            >
-                                <HelpOutlineIcon />
-                            </IconButton>
-                        </Tooltip>
-                        <Typography
-                            variant="caption"
-                            sx={{
-                                fontSize: { xs: '0.5rem', sm: '0.55rem', md: '0.6rem' },
-                                fontWeight: 500,
-                                textAlign: 'center',
-                                color: theme.palette.primary.main,
-                                lineHeight: 1.1,
-                            }}
-                        >
-                            Guide
-                        </Typography>
+                        <GuideSystem
+                            onShortcutsClick={() => console.log('Shortcuts Modal Triggered')}
+                            onTourClick={() => console.log('Product Tour Triggered')}
+                        />
 
                         {/* AI Assistant Chatbot Floating Button Equivalent */}
                         <Box sx={{ mt: 1.5 }}>

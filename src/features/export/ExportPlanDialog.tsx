@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Dialog, Box } from '@mui/material';
 import { useAuthStore } from '../../store/authStore';
 import { useSceneStore } from '../../store/sceneStore';
@@ -17,14 +17,25 @@ interface FloorPlanGeneratorDialogProps {
 
 export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> = ({ open, onClose }) => {
     const { activeLayer, project, updateHole } = useSceneStore();
-    const { user } = useAuthStore();
-    const { createBlueprint } = useBlueprintStore();
+    const { user, projectBasicDetails } = useAuthStore();
+    const { createBlueprint, projectBlueprints, fetchProjectBlueprints, saveplanloading } = useBlueprintStore();
 
     const [selectedStyle, setSelectedStyle] = useState<FloorplanStyle>('classic');
     const [selectedLayerId, setSelectedLayerId] = useState<string | null>(activeLayer?.id || null);
     const [selectedHoleId, setSelectedHoleId] = useState<string | null>(null);
-    const [lengthUnit, setLengthUnit] = useState<LengthUnit>((project.unit as LengthUnit) || 'm');
-    const [areaUnit, setAreaUnit] = useState<AreaUnitKey>('m2');
+    const getInitialUnit = (u: any): LengthUnit => {
+        if (!u) return 'm';
+        const str = String(u).toLowerCase();
+        if (str === 'in' || str === 'inch') return 'inch';
+        if (str === 'ft' || str === 'feet') return 'ft';
+        if (str === 'cm') return 'cm';
+        if (str === 'mm') return 'mm';
+        return 'm';
+    };
+
+    const initialUnit = getInitialUnit(project.unit);
+    const [lengthUnit, setLengthUnit] = useState<LengthUnit>(initialUnit);
+    const [areaUnit, setAreaUnit] = useState<AreaUnitKey>(['ft', 'inch'].includes(initialUnit) ? 'ft2' : 'm2');
     const [showDoors, setShowDoors] = useState(true);
     const [showFurniture, setShowFurniture] = useState(true);
     const [showDimensions, setShowDimensions] = useState(true);
@@ -48,9 +59,18 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
     const styleConfig = STYLES.find(s => s.id === selectedStyle) ?? STYLES[1];
     const displayLayer = project.layers[selectedLayerId || ''] || activeLayer;
     const totalArea = useMemo(() => computeTotalArea(displayLayer, areaUnit), [displayLayer, areaUnit]);
-    const previewSvg = useMemo(() => {
-        if (!displayLayer) return null;
-        return generateSVG(displayLayer, lengthUnit, areaUnit, styleConfig, showDoors, showFurniture, showDimensions, true, { dimVisibilityMode });
+    const [previewSvg, setPreviewSvg] = useState<string | null>(null);
+    const [isLoadingSvg, setIsLoadingSvg] = useState(false);
+
+    useEffect(() => {
+        if (!displayLayer) {
+            setPreviewSvg(null);
+            return;
+        }
+        setIsLoadingSvg(true);
+        generateSVG(displayLayer, lengthUnit, areaUnit, styleConfig, showDoors, showFurniture, showDimensions, true, { dimVisibilityMode })
+            .then(setPreviewSvg)
+            .finally(() => setIsLoadingSvg(false));
     }, [displayLayer, lengthUnit, areaUnit, styleConfig, showDoors, showFurniture, showDimensions, dimVisibilityMode]);
 
     const handleDownload = async (format: ExportImageFormat = 'png') => {
@@ -70,14 +90,14 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
     };
 
     const handleSavePlan = async (planName: string) => {
-        if (!user || !project || !activeLayer) {
-            console.error('Missing user, project, or active layer for save');
+        if (!user || !project || !activeLayer || !projectBasicDetails?.projectId) {
+            console.error('Missing user, project details, or active layer for save');
             return;
         }
 
         try {
             const sqft = parseFloat(computeTotalArea(activeLayer, 'ft2').split(' ')[0]);
-            
+
             const blob = await generateExportBlob({
                 svgData: previewSvg || '',
                 projectName: project.name,
@@ -93,7 +113,7 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
             const imageFile = new File([blob], fileName, { type: 'image/png' });
 
             await createBlueprint({
-                ProjectId: project.id,
+                ProjectId: projectBasicDetails.projectId,
                 UserId: user.userId,
                 BluePrintName: planName,
                 ImageUrl: imageFile,
@@ -101,6 +121,9 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
                 ModuleName: 'Editor',
                 Activity: 'Save Plan'
             });
+
+            // Refresh project blueprints after saving
+            fetchProjectBlueprints(projectBasicDetails.projectId);
 
             setIsSaveDialogOpen(false);
         } catch (error) {
@@ -122,7 +145,12 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
                 handleDownload={handleDownload}
                 handlePdfDownload={handlePdfDownload}
                 onSaveClick={() => setIsSaveDialogOpen(true)}
-                onGalleryClick={() => setIsGalleryOpen(true)}
+                onGalleryClick={() => {
+                    if (projectBasicDetails?.projectId) {
+                        fetchProjectBlueprints(projectBasicDetails.projectId);
+                    }
+                    setIsGalleryOpen(true);
+                }}
                 onClose={onClose}
             />
 
@@ -158,6 +186,7 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
                     pan={pan}
                     zoom={zoom}
                     previewSvg={previewSvg}
+                    isLoadingSvg={isLoadingSvg}
                     handleZoomOut={() => setZoom(z => Math.max(z - 0.1, 0.1))}
                     handleZoomIn={() => setZoom(z => Math.min(z + 0.1, 10))}
                     handleReset={() => { setZoom(4); setPan({ x: 0, y: 0 }); }}
@@ -203,7 +232,8 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
             <GalleryDialog
                 open={isGalleryOpen}
                 onClose={() => setIsGalleryOpen(false)}
-                count={0}
+                blueprints={projectBlueprints}
+                loading={saveplanloading}
             />
 
             <GeneratorSettingsDialog
