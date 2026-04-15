@@ -8,6 +8,36 @@ export type LengthUnit = Unit;
 export type AreaUnitKey = 'mm2' | 'cm2' | 'm2' | 'ft2' | 'in2';
 export type AreaDimVisibilityMode = 'area' | 'l_x_w';
 
+export function isPointInPolygon(point: { x: number, y: number }, vs: { x: number, y: number }[]): boolean {
+    let x = point.x, y = point.y;
+    let inside = false;
+    for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+        let xi = vs[i].x, yi = vs[i].y;
+        let xj = vs[j].x, yj = vs[j].y;
+        let intersect = ((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+        if (intersect) inside = !inside;
+    }
+    return inside;
+}
+
+export function lOff(w: Line) {
+    const thickness = w.properties.thickness?.length ?? 200;
+    const base = w.properties.alignment === 'left' ? thickness
+        : w.properties.alignment === 'right' ? 0
+            : thickness / 2;
+    return base + (w.properties.lineOffset ?? 0);
+}
+
+export function rOff(w: Line) {
+    const thickness = w.properties.thickness?.length ?? 200;
+    const base = w.properties.alignment === 'left' ? 0
+        : w.properties.alignment === 'right' ? thickness
+            : thickness / 2;
+    return base - (w.properties.lineOffset ?? 0);
+}
+
+
+
 export interface StyleConfig {
     id: FloorplanStyle;
     name: string;
@@ -37,44 +67,44 @@ export const STYLES: StyleConfig[] = [
     {
         id: 'classic', name: 'Classic', description: 'Traditional black on white architectural',
         wallFill: '#2c2c2c', wallStroke: '#1a1a1a', windowColor: '#333', doorColor: '#333',
-        background: '#e1e4e6', labelColor: '#000000', dimColor: '#333', borderColor: '#000000',
+        background: '#ffffff', labelColor: '#000000', dimColor: '#333', borderColor: '#000000',
         areaFill: '#ffffff', areaStroke: 'none', furnitureStroke: 'rgb(0, 0, 0)', furnitureOpacity: 0.5
     },
     {
         id: 'technical', name: 'Technical', description: 'Detailed technical drawing with hatching',
         wallFill: '#404040', wallStroke: '#303030', windowColor: '#505050', doorColor: '#505050',
-        background: '#e1e4e6', labelColor: '#000000', dimColor: '#111', borderColor: '#000000',
+        background: '#ffffff', labelColor: '#000000', dimColor: '#111', borderColor: '#000000',
         areaFill: 'transparent', areaStroke: '#a0a090', furnitureFill: 'url(#hatchPattern)', furnitureStroke: '#707070', furnitureOpacity: 0.5
     },
     {
         id: 'modern', name: 'Modern', description: 'Clean minimalist with accent colors',
         wallFill: '#1a1a2e', wallStroke: '#0f0f1f', windowColor: '#00d9ff', doorColor: '#e94560',
-        background: '#e1e4e6', labelColor: '#000000', dimColor: '#111', borderColor: '#000000',
+        background: '#fafafa', labelColor: '#000000', dimColor: '#111', borderColor: '#000000',
         areaFill: '#fafafa', areaStroke: 'none', furnitureFill: '#f8f8f8', furnitureStroke: '#e94560', furnitureOpacity: 0.5
     },
     {
         id: 'colored', name: 'Colored', description: 'Color-coded rooms for presentations',
         wallFill: '#343a40', wallStroke: '#212529', windowColor: '#0dcaf0', doorColor: '#6c757d',
-        background: '#e1e4e6', labelColor: '#000000', dimColor: '#333', borderColor: '#343a40',
+        background: '#ffffff', labelColor: '#000000', dimColor: '#333', borderColor: '#343a40',
         areaFill: 'colored', areaStroke: '#adb5bd', furnitureFill: '#fff3cd', furnitureStroke: '#856404', furnitureOpacity: 0.5,
         roomColors: ['#cce5ff', '#d4edda', '#fff3cd', '#f8d7da', '#e2d5f1', '#d1ecf1', '#ffeeba', '#c3e6cb']
     },
     {
         id: 'presentation', name: 'Presentation', description: 'High contrast for slides and prints',
         wallFill: '#000000', wallStroke: '#000000', windowColor: '#000', doorColor: '#000',
-        background: '#e1e4e6', labelColor: '#000', dimColor: '#000', borderColor: '#000',
+        background: '#f0f0f0', labelColor: '#000', dimColor: '#000', borderColor: '#000',
         areaFill: '#f0f0f0', areaStroke: 'none', furnitureFill: '#e0e0e0', furnitureStroke: '#000', furnitureOpacity: 0.5
     },
     {
         id: 'cad', name: 'CAD View', description: 'Professional high-contrast CAD style (B&W)',
         wallFill: 'transparent', wallStroke: '#000000', windowColor: '#000000', doorColor: '#000000',
-        background: '#e1e4e6', labelColor: '#000', dimColor: '#000', borderColor: '#000',
+        background: 'transparent', labelColor: '#000', dimColor: '#000', borderColor: '#000',
         areaFill: 'transparent', areaStroke: 'none', furnitureFill: 'none', furnitureStroke: '#333', furnitureOpacity: 0.5
     },
     {
         id: 'schematic', name: 'Schematic', description: 'Architectural drafting style with hatched walls',
         wallFill: 'url(#wallHatch)', wallStroke: '#111111', windowColor: '#111111', doorColor: '#111111',
-        background: '#e1e4e6', labelColor: '#111111', dimColor: '#111', borderColor: '#111',
+        background: 'colored', labelColor: '#111111', dimColor: '#111', borderColor: '#111',
         areaFill: 'colored', areaStroke: '#333333', furnitureFill: 'none', furnitureStroke: '#555555', furnitureOpacity: 0.35,
         roomColors: ['#f5f0c8', '#dde0eb', '#f9d5b5', '#c8e6c9', '#e3f2fd', '#fff3e0', '#f3e5f5', '#e8f5e9']
     }
@@ -130,168 +160,232 @@ export function getSegmentNormal(p1: { x: number; y: number }, p2: { x: number; 
 export function renderDimLineHelper(
     x1: number, y1: number, x2: number, y2: number,
     lenMm: number, color: string, labelScale: number, fontSize: number, unit: LengthUnit,
-    showExtensions: boolean = true, extOrigin?: { x: number; y: number; x2: number; y2: number },
-    isInner: boolean = false
+    showExtensions: boolean = true, extOrigin?: { x: number; y: number; x2: number; y2: number }
 ): string {
     const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
-    if (len < 10) return '';
-    const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
-    const tickLen = 100 * labelScale, textPadding = 120 * labelScale;
+    if (len < 5) return '';
+
+    const ux = dx / len, uy = dy / len;
+
+    // Architectural Tick Marks (slanted 45 degrees) - Reduced size for precision
+    const tickLen = 100 * labelScale;
+
     let svg = '';
+
+    // Extension (Witness) Lines: Solid and thin from structural boundary to dimension line
     if (showExtensions && extOrigin) {
-        svg += `<line x1="${extOrigin.x}" y1="${extOrigin.y}" x2="${x1}" y2="${y1}" stroke="${color}" stroke-width="${4 * labelScale}" opacity="0.5"/>`;
-        svg += `<line x1="${extOrigin.x2}" y1="${extOrigin.y2}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${4 * labelScale}" opacity="0.5"/>`;
+        const gap = 80; // Larger air gap for better separation from wall black fill
+        const drawWitness = (ox: number, oy: number, tx: number, ty: number) => {
+            const vx = tx - ox, vy = ty - oy, elen = Math.hypot(vx, vy);
+            if (elen <= gap) return '';
+            const sx = ox + (vx / elen) * gap, sy = oy + (vy / elen) * gap;
+            return `<line x1="${sx}" y1="${sy}" x2="${tx}" y2="${ty}" stroke="${color}" stroke-width="${3 * labelScale}" opacity="0.6"/>`;
+        };
+        svg += drawWitness(extOrigin.x, extOrigin.y, x1, y1);
+        svg += drawWitness(extOrigin.x2, extOrigin.y2, x2, y2);
     }
-    svg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${10 * labelScale}"/>`;
-    const tx = ux * 15 * labelScale, ty = uy * 15 * labelScale;
-    svg += `<line x1="${x1 - tickLen * nx - tx}" y1="${y1 - tickLen * ny - ty}" x2="${x1 + tickLen * nx + tx}" y2="${y1 + tickLen * ny + ty}" stroke="${color}" stroke-width="${15 * labelScale}" transform="rotate(45 ${x1} ${y1})"/>`;
-    svg += `<line x1="${x2 - tickLen * nx - tx}" y1="${y2 - tickLen * ny - ty}" x2="${x2 + tickLen * nx + tx}" y2="${y2 + tickLen * ny + ty}" stroke="${color}" stroke-width="${15 * labelScale}" transform="rotate(45 ${x2} ${y2})"/>`;
+
+    // Label & Line Gap Logic
+    const labelText = formatDimension(lenMm, unit);
+    const approxTextWidth = labelText.length * fontSize * 0.65;
+    const gapWidth = approxTextWidth + (120 * labelScale); // More padding for clarity
+
     const midX = (x1 + x2) / 2, midY = (y1 + y2) / 2;
     const rot = Math.atan2(dy, dx) * (180 / Math.PI);
     const textRot = (rot > 90 || rot < -90) ? rot + 180 : rot;
 
-    // Define the push direction: outer dimensions are pushed away (1), 
-    // inner dimensions are placed in the gap between wall and line (-1)
-    const pushDir = isInner ? -1 : 1;
-
-    let txtX = midX, txtY = midY;
-    const pushDist = textPadding + fontSize * 0.35;
-
-    if (showExtensions && extOrigin) {
-        const evx = x1 - extOrigin.x, evy = y1 - extOrigin.y;
-        const elen = Math.hypot(evx, evy);
-
-        // If inner, we want to center the text in the gap closer to the dimension line
-        // Pushing back by about 30% of elen ensures a safe distance from the wall face
-        const effectivePushDist = isInner ? (elen * 0.30) : pushDist;
-
-        if (elen > 0.1) {
-            txtX = midX + (evx / elen) * effectivePushDist * pushDir;
-            txtY = midY + (evy / elen) * effectivePushDist * pushDir;
-        }
+    // Draw main dimension line
+    if (len > gapWidth * 1.3) {
+        const hgx = (gapWidth / 2) * ux, hgy = (gapWidth / 2) * uy;
+        svg += `<line x1="${x1}" y1="${y1}" x2="${midX - hgx}" y2="${midY - hgy}" stroke="${color}" stroke-width="${8 * labelScale}"/>`;
+        svg += `<line x1="${midX + hgx}" y1="${midY + hgy}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${8 * labelScale}"/>`;
     } else {
-        const rad = textRot * Math.PI / 180;
-        txtX = midX + Math.sin(rad) * pushDist * pushDir;
-        txtY = midY - Math.cos(rad) * pushDist * pushDir;
+        svg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${8 * labelScale}"/>`;
     }
 
-    const labelText = formatDimension(lenMm, unit);
-    svg += `<text x="${txtX}" y="${txtY}" font-family='"Times New Roman", serif' font-size="${fontSize}" font-weight="600" fill="${color}" text-anchor="middle" dominant-baseline="central" transform="rotate(${textRot} ${txtX} ${txtY})">${labelText}</text>`;
+    // Slanted Ticks (Architectural style) - Reduced size and weight for precision
+    const tick_dx = (tickLen / 2) / 1.414;
+    svg += `<line x1="${x1 - tick_dx}" y1="${y1 + tick_dx}" x2="${x1 + tick_dx}" y2="${y1 - tick_dx}" stroke="${color}" stroke-width="${10 * labelScale}" stroke-linecap="round"/>`;
+    svg += `<line x1="${x2 - tick_dx}" y1="${y2 + tick_dx}" x2="${x2 + tick_dx}" y2="${y2 - tick_dx}" stroke="${color}" stroke-width="${10 * labelScale}" stroke-linecap="round"/>`;
+
+    // Position the label - using Bold weight and Inter font for high visibility
+    let txtX = midX, txtY = midY;
+    if (len <= gapWidth * 1.3) {
+        const pushDist = fontSize * 1.0;
+        const rad = rot * Math.PI / 180;
+        txtX = midX + Math.sin(rad) * pushDist;
+        txtY = midY - Math.cos(rad) * pushDist;
+    }
+
+    svg += `<text x="${txtX}" y="${txtY}" font-family='Inter, "Segoe UI", sans-serif' font-size="${fontSize}" font-weight="700" fill="${color}" text-anchor="middle" dominant-baseline="central" transform="rotate(${textRot} ${txtX} ${txtY})" style="user-select: none;">${labelText}</text>`;
+
     return svg;
 }
-export function renderAreaDimensions(area: any, vertices: Record<string, Vertex>, lines: Record<string, Line>, holes: Record<string, Hole>, color: string, labelScale: number, fontSize: number, unit: LengthUnit): string {
+
+export function renderAreaDimensions(
+    area: any,
+    vertices: Record<string, Vertex>,
+    lines: Record<string, Line>,
+    holes: Record<string, Hole>,
+    color: string,
+    labelScale: number,
+    fontSize: number,
+    unit: LengthUnit,
+    providedJoins?: Map<string, any>
+): string {
     const pts = (area.vertices || []).map((vid: string) => vertices[vid]).filter(Boolean);
     if (pts.length < 3) return '';
-    const centroid = getPolygonCentroid(pts);
     let svg = '';
 
     for (let i = 0; i < pts.length; i++) {
         const p1 = pts[i], p2 = pts[(i + 1) % pts.length], dx = p2.x - p1.x, dy = p2.y - p1.y, len = Math.hypot(dx, dy);
 
-        // Find the line for this segment to get its thickness
         const matchingLine = Object.values(lines).find(l =>
             (l.vertices[0] === p1.id && l.vertices[1] === p2.id) ||
             (l.vertices[1] === p1.id && l.vertices[0] === p2.id)
         );
 
-        // INTERIOR CALCULATION: Subtract half thickness of adjacent walls at corners
-        // For simplicity and matching 2D editor behavior, we use half thickness of the CURRENT wall 
-        // at each vertex if it's a standard joint.
-        const currentThickness = matchingLine?.properties?.thickness?.length ?? 200;
+        if (!matchingLine) continue;
 
-        // In the 2D editor, for rectangular rooms, interior = center_len - wall_thickness
-        // We achieve this by subtracting half thickness from each end.
+        const currentThickness = matchingLine.properties?.thickness?.length ?? 200;
         const intLen = len - currentThickness;
+        if (intLen < 100) continue; // Skip very small segments
+        
+        const { nx, ny } = getSegmentNormal(p1, p2);
+        const midX = (p1.x + p2.x) / 2, midY = (p1.y + p2.y) / 2;
+        const testP = { x: midX + nx * 5, y: midY + ny * 5 };
+        const side = isPointInPolygon(testP, pts) ? 1 : -1;
 
-        const lineHoles = matchingLine ? Object.values(holes).filter(h => h.line === matchingLine.id) : [];
+        // Determine which face (left or right) is the "inner" face
+        const vStart = vertices[matchingLine.vertices[0]], vEnd = vertices[matchingLine.vertices[1]];
+        const vdx = vEnd.x - vStart.x, vdy = vEnd.y - vStart.y, vlen = Math.hypot(vdx, vdy);
+        const lnx = -vdy/vlen, lny = vdx/vlen;
+        const dot = (nx * side) * lnx + (ny * side) * lny;
+        const innerFaceSide = dot > 0 ? 'left' : 'right';
+
+        let innerP1, innerP2, faceDistance;
+        const wallJoin = providedJoins?.get(matchingLine.id);
+
+        if (wallJoin) {
+            innerP1 = wallJoin.start[innerFaceSide];
+            innerP2 = wallJoin.end[innerFaceSide];
+            faceDistance = Math.hypot(innerP2.x - innerP1.x, innerP2.y - innerP1.y);
+        } else {
+            // Fallback to basic miter calculation if joins aren't provided
+            const ux = vdx / vlen, uy = vdy / vlen, lnx = -uy, lny = ux;
+            const myOffset = innerFaceSide === 'left' ? lOff(matchingLine) : -rOff(matchingLine);
+            innerP1 = { x: vStart.x + lnx * myOffset, y: vStart.y + lny * myOffset };
+            innerP2 = { x: vEnd.x + lnx * myOffset, y: vEnd.y + lny * myOffset };
+            faceDistance = Math.hypot(innerP2.x - innerP1.x, innerP2.y - innerP1.y);
+        }
+
+        const ux = (innerP2.x - innerP1.x) / faceDistance;
+        const uy = (innerP2.y - innerP1.y) / faceDistance;
+
+        const lineHoles = Object.values(holes).filter(h => h.line === matchingLine.id);
         const holeData = lineHoles.map(h => {
-            const wa = vertices[matchingLine!.vertices[0]];
-            const wb = vertices[matchingLine!.vertices[1]];
-            const dx_w = wb.x - wa.x, dy_w = wb.y - wa.y;
-            const len_w = Math.hypot(dx_w, dy_w);
+            const wux = (vEnd.x - vStart.x) / vlen, wuy = (vEnd.y - vStart.y) / vlen;
             return {
-                x: wa.x + (dx_w / len_w) * h.offset,
-                y: wa.y + (dy_w / len_w) * h.offset,
+                x: vStart.x + wux * h.offset,
+                y: vStart.y + wuy * h.offset,
                 width: h.properties?.width?.length ?? 1000
             };
         });
 
-        // Split by holes but use the interior length for the label
-        // We calculate the inner segment boundaries
-        const ux = dx / len, uy = dy / len;
-        const innerP1 = { x: p1.x + ux * (currentThickness / 2), y: p1.y + uy * (currentThickness / 2) };
-        const innerP2 = { x: p2.x - ux * (currentThickness / 2), y: p2.y - uy * (currentThickness / 2) };
-
         const segments = splitSegmentByHoles(innerP1, innerP2, holeData, 0);
-        const { nx, ny } = getSegmentNormal(p1, p2);
-        const midX = (p1.x + p2.x) / 2, midY = (p1.y + p2.y) / 2;
-        const side = ((centroid.x - midX) * nx + (centroid.y - midY) * ny) > 0 ? 1 : -1;
-        // SIGNIFICANTLY INCREASED OFFSET: Architectural mm-labels (e.g., '12345 mm') are quite wide.
-        // We need a large gap (1100mm+ at 1:1) to ensure the text fits between the wall and line.
-        const offset = (currentThickness / 2) + Math.max(500 * labelScale, 300 * (labelScale > 1 ? 1 : labelScale));
+
+        // Use a consistent offset gap for both interior and exterior dimensions
+        const offset = (currentThickness / 2) + (350 * labelScale);
         const ox = nx * side * offset, oy = ny * side * offset;
 
         segments.forEach(seg => {
-            const segUx = (innerP2.x - innerP1.x) / intLen;
-            const segUy = (innerP2.y - innerP1.y) / intLen;
-            const sp1x = innerP1.x + segUx * seg.start, sp1y = innerP1.y + segUy * seg.start;
-            const sp2x = innerP1.x + segUx * seg.end, sp2y = innerP1.y + segUy * seg.end;
+            const sp1x = innerP1.x + ux * seg.start, sp1y = innerP1.y + uy * seg.start;
+            const sp2x = innerP1.x + ux * seg.end, sp2y = innerP1.y + uy * seg.end;
 
             svg += renderDimLineHelper(
                 sp1x + ox, sp1y + oy,
                 sp2x + ox, sp2y + oy,
                 seg.end - seg.start,
-                color, labelScale, fontSize * 0.85, unit, // Slightly smaller for interior
-                false, { x: sp1x, y: sp1y, x2: sp2x, y2: sp2y },
-                true
+                color, labelScale * 0.8, fontSize * 0.7, unit,
+                true, { x: sp1x, y: sp1y, x2: sp2x, y2: sp2y }
             );
         });
     }
     return svg;
 }
-export function renderExteriorDimensions(vertices: Record<string, Vertex>, lines: Record<string, Line>, _holes: Record<string, Hole>, areas: Record<string, Area>, color: string, labelScale: number, fontSize: number, unit: LengthUnit): string {
+export function renderExteriorDimensions(vertices: Record<string, Vertex>, lines: Record<string, Line>, _holes: Record<string, Hole>, areas: Record<string, Area>, color: string, labelScale: number, fontSize: number, unit: LengthUnit, providedJoins?: Map<string, any>): string {
     const lineUsage: Record<string, number> = {};
+    const lineToAreaCentroid: Record<string, { x: number, y: number }> = {};
+
     Object.values(areas).forEach(area => {
+        const pts = (area.vertices || []).map((vid: string) => vertices[vid]).filter(Boolean);
+        if (pts.length < 3) return;
+        const centroid = getPolygonCentroid(pts);
+
         const vids = area.vertices || [];
         for (let i = 0; i < vids.length; i++) {
             const matchingLine = Object.values(lines).find(l => (l.vertices[0] === vids[i] && l.vertices[1] === vids[(i + 1) % vids.length]) || (l.vertices[1] === vids[i] && l.vertices[0] === vids[(i + 1) % vids.length]));
-            if (matchingLine) lineUsage[matchingLine.id] = (lineUsage[matchingLine.id] || 0) + 1;
+            if (matchingLine) {
+                lineUsage[matchingLine.id] = (lineUsage[matchingLine.id] || 0) + 1;
+                lineToAreaCentroid[matchingLine.id] = centroid;
+            }
         }
     });
+
     const boundaryLines = Object.values(lines).filter(l => (lineUsage[l.id] || 0) < 2);
     if (!boundaryLines.length) return '';
-    const vList = Object.values(vertices);
-    const minX = Math.min(...vList.map(v => v.x)), maxX = Math.max(...vList.map(v => v.x));
-    const minY = Math.min(...vList.map(v => v.y)), maxY = Math.max(...vList.map(v => v.y));
-    const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2;
+
     let svg = '';
+
     boundaryLines.forEach(line => {
         const v1 = vertices[line.vertices[0]], v2 = vertices[line.vertices[1]];
         if (!v1 || !v2) return;
-        const dx = v2.x - v1.x, dy = v2.y - v1.y, len = Math.hypot(dx, dy);
         const { nx, ny } = getSegmentNormal(v1, v2);
-        const centerX_line = centerX, centerY_line = centerY;
-        const side = ((centerX_line - (v1.x + v2.x) / 2) * nx + (centerY_line - (v1.y + v2.y) / 2) * ny) <= 0 ? 1 : -1;
+
+        // Use the centroid of the room this wall belongs to to find "inside"
+        const refCenter = lineToAreaCentroid[line.id];
+        if (!refCenter) return;
+
+        // Force normal to point AWAY from the room centroid
+        const side = ((refCenter.x - (v1.x + v2.x) / 2) * nx + (refCenter.y - (v1.y + v2.y) / 2) * ny) <= 0 ? 1 : -1;
+
+        const pNx = nx * side;
+        const pNy = ny * side;
 
         const currentThickness = line.properties?.thickness?.length ?? 200;
-        const offset = (currentThickness / 2) + (600 * labelScale);
+        const offsetDist = (currentThickness / 2) + (350 * labelScale);
 
-        // EXTERIOR CALCULATION: Add half thickness of adjacent walls
-        const extLen = len + currentThickness;
-        const ux = dx / len, uy = dy / len;
+        // Determine which face (left or right) is the "outer" face
+        const vdx = v2.x - v1.x, vdy = v2.y - v1.y, vlen = Math.hypot(vdx, vdy);
+        const lnx = -vdy/vlen, lny = vdx/vlen;
+        const dot = pNx * lnx + pNy * lny;
+        const outerFaceSide = dot > 0 ? 'left' : 'right';
 
-        // Extend endpoints by half thickness to show full building boundary
-        const extP1 = { x: v1.x - ux * (currentThickness / 2), y: v1.y - uy * (currentThickness / 2) };
-        const extP2 = { x: v2.x + ux * (currentThickness / 2), y: v2.y + uy * (currentThickness / 2) };
+        let extP1, extP2, extLen;
+        const wallJoin = providedJoins?.get(line.id);
+
+        if (wallJoin) {
+            extP1 = wallJoin.start[outerFaceSide];
+            extP2 = wallJoin.end[outerFaceSide];
+            extLen = Math.hypot(extP2.x - extP1.x, extP2.y - extP1.y);
+        } else {
+            // Fallback
+            const ux = vdx / vlen, uy = vdy / vlen, lnx = -uy, lny = ux;
+            const myOffset = outerFaceSide === 'left' ? lOff(line) : -rOff(line);
+            extP1 = { x: v1.x + lnx * myOffset, y: v1.y + lny * myOffset };
+            extP2 = { x: v2.x + lnx * myOffset, y: v2.y + lny * myOffset };
+            extLen = Math.hypot(extP2.x - extP1.x, extP2.y - extP1.y);
+        }
 
         svg += renderDimLineHelper(
-            extP1.x + nx * side * offset, extP1.y + ny * side * offset,
-            extP2.x + nx * side * offset, extP2.y + ny * side * offset,
+            extP1.x + pNx * offsetDist, extP1.y + pNy * offsetDist,
+            extP2.x + pNx * offsetDist, extP2.y + pNy * offsetDist,
             extLen,
-            color, labelScale, fontSize, unit,
-            false, { x: v1.x, y: v1.y, x2: v2.x, y2: v2.y }
+            color, labelScale, fontSize * 0.7, unit, // Slightly larger font for exterior
+            true, { x: extP1.x, y: extP1.y, x2: extP2.x, y2: extP2.y }
         );
     });
+
     return svg;
 }
 export function formatAreaByKey(mm2: number, key: AreaUnitKey): string {
@@ -371,7 +465,7 @@ export function renderDoorSVG(h: any, styleConfig: StyleConfig): string {
             break;
         }
         case 'pocket':
-            svg += `<rect x="${-halfWidth}" y="${-halfThick}" width="${halfWidth}" height="${thickness}" fill="none" stroke="${lineStroke}" stroke-width="6" stroke-dasharray="30,20" />`;
+            svg += `<rect x="${-halfWidth}" y="${-halfThick - 1}" width="${h.width}" height="${thickness + 2}" fill="${styleConfig.areaFill === 'colored' ? '#ffffff' : (styleConfig.areaFill || '#ffffff')}" stroke="none" />`;
             svg += `<line x1="0" y1="0" x2="${halfWidth}" y2="0" stroke="${lineStroke}" stroke-width="15" />`;
             svg += `<path d="M 0 20 L 20 20 L 14 14 M 20 20 L 14 26" fill="none" stroke="${lineStroke}" stroke-width="5" />`;
             break;

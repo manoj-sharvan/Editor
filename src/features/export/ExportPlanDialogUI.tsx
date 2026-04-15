@@ -15,6 +15,7 @@ import {
     renderGeneratorToolbar,
     renderGeneratorCanvas
 } from './ExportPlanRenderers';
+import { getFullImageUrl } from '../../core/utils/imageUtils';
 
 export interface ToolbarProps {
     onSettingsOpen: () => void;
@@ -42,6 +43,7 @@ export interface CanvasProps {
     pan: { x: number; y: number };
     zoom: number;
     previewSvg: string | null;
+    isLoadingSvg: boolean;
     handleZoomOut: () => void;
     handleZoomIn: () => void;
     handleReset: () => void;
@@ -319,42 +321,142 @@ export const SavePlanDialog: React.FC<{
 export const GalleryDialog: React.FC<{
     open: boolean;
     onClose: () => void;
-    count?: number;
-}> = ({ open, onClose, count = 0 }) => {
+    blueprints: any[];
+    loading?: boolean;
+}> = ({ open, onClose, blueprints = [], loading = false }) => {
     const theme = useTheme();
+    const [selectedImage, setSelectedImage] = React.useState<string | null>(null);
     const TEAL = theme.palette.primary.main;
     const TEAL_DARK = theme.palette.primary.dark;
-    return (
-        <Paper elevation={0} sx={{ position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 440, minHeight: 400, borderRadius: '24px', overflow: 'hidden', zIndex: 11000, boxShadow: '0 12px 40px rgba(0,0,0,0.15)', display: open ? 'flex' : 'none', flexDirection: 'column', bgcolor: theme.palette.background.paper }}>
-            <Box sx={{ p: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: `1px solid ${theme.palette.divider}` }}>
-                <Typography variant="h6" sx={{ fontWeight: 800, fontSize: '1.2rem', letterSpacing: '-0.4px', color: theme.palette.text.primary }}>Floor Plan ({count})</Typography>
-                <IconButton onClick={onClose} size="small"><CloseIcon sx={{ fontSize: 20, color: theme.palette.text.secondary }} /></IconButton>
-            </Box>
 
-            <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', p: 4, textAlign: 'center' }}>
-                <Typography sx={{ color: theme.palette.text.disabled, fontWeight: 600, fontSize: '0.95rem' }}>
-                    No Floor Plan found for this project
-                </Typography>
-            </Box>
-            <Box sx={{ p: 3, pt: 0 }}>
-                <Button
-                    variant="contained"
-                    fullWidth
-                    onClick={onClose}
-                    sx={{
-                        textTransform: 'none',
-                        background: TEAL,
-                        color: '#fff',
-                        fontWeight: 700,
-                        py: 1.5,
-                        borderRadius: '15px',
+    return (
+        <>
+            <Paper 
+                elevation={0} 
+                sx={{ 
+                    position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', 
+                    width: 520, maxHeight: '80vh', borderRadius: '24px', overflow: 'hidden', 
+                    zIndex: 11000, boxShadow: '0 12px 40px rgba(0,0,0,0.15)', 
+                    display: open ? 'flex' : 'none', flexDirection: 'column', 
+                    bgcolor: theme.palette.background.paper 
+                }}
+            >
+                <Box sx={{ p: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: `1px solid ${theme.palette.divider}` }}>
+                    <Typography variant="h6" sx={{ fontWeight: 800, fontSize: '1.2rem', letterSpacing: '-0.4px', color: theme.palette.text.primary }}>
+                        Floor Plan ({blueprints.length})
+                    </Typography>
+                    <IconButton onClick={onClose} size="small"><CloseIcon sx={{ fontSize: 20, color: theme.palette.text.secondary }} /></IconButton>
+                </Box>
+
+                <Box sx={{ flex: 1, overflowY: 'auto', p: 2 }}>
+                    {loading ? (
+                        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 200 }}>
+                            <Typography sx={{ color: theme.palette.text.secondary, fontWeight: 600 }}>Loading your plans...</Typography>
+                        </Box>
+                    ) : blueprints.length > 0 ? (
+                        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 2 }}>
+                            {blueprints.map((plan, idx) => (
+                                <Box 
+                                    key={plan.id || idx} 
+                                    onClick={() => setSelectedImage(getFullImageUrl(plan.imageUrl))}
+                                    sx={{ 
+                                        borderRadius: '16px', border: `1.5px solid ${theme.palette.divider}`, 
+                                        overflow: 'hidden', transition: 'all 0.2s', cursor: 'pointer',
+                                        '&:hover': { borderColor: TEAL, transform: 'translateY(-2px)', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' },
+                                        '&:hover .preview-overlay': { opacity: 1 }
+                                    }}
+                                >
+                                    <Box sx={{ height: 160, bgcolor: theme.palette.grey[100], position: 'relative', overflow: 'hidden' }}>
+                                        <img 
+                                            src={getFullImageUrl(plan.imageUrl)} 
+                                            alt={plan.bluePrintName} 
+                                            style={{ width: '100%', height: '100%', objectFit: 'contain' }} 
+                                            crossOrigin="anonymous"
+                                        />
+                                        <Box className="preview-overlay" sx={{ 
+                                            position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, 
+                                            bgcolor: 'rgba(0,0,0,0.4)', opacity: 0, transition: '0.2s',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                            color: '#fff', fontWeight: 600
+                                        }}>
+                                            Click to View
+                                        </Box>
+                                    </Box>
+                                    <Box sx={{ p: 1.5, bgcolor: '#fff' }}>
+                                        <Typography sx={{ fontWeight: 700, fontSize: '0.85rem', color: theme.palette.text.primary, mb: 0.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                            {plan.bluePrintName}
+                                        </Typography>
+                                        <Typography variant="caption" sx={{ color: theme.palette.text.secondary, fontSize: '0.7rem' }}>
+                                            {plan.createdDate ? new Date(plan.createdDate).toLocaleDateString() : 'Saved Recently'}
+                                        </Typography>
+                                    </Box>
+                                </Box>
+                            ))}
+                        </Box>
+                    ) : (
+                        <Box sx={{ height: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', p: 4, textAlign: 'center' }}>
+                            <Typography sx={{ color: theme.palette.text.disabled, fontWeight: 600, fontSize: '0.95rem' }}>
+                                No Floor Plan found for this project
+                            </Typography>
+                        </Box>
+                    )}
+                </Box>
+
+                <Box sx={{ p: 3, pt: 1 }}>
+                    <Button
+                        variant="contained"
+                        fullWidth
+                        onClick={onClose}
+                        sx={{
+                            textTransform: 'none', background: TEAL, color: '#fff', 
+                            fontWeight: 700, py: 1.5, borderRadius: '15px', boxShadow: 'none',
+                            '&:hover': { background: TEAL_DARK, boxShadow: 'none' }
+                        }}
+                    >
+                        Close
+                    </Button>
+                </Box>
+            </Paper>
+
+            {/* Image Preview Overlay Modal */}
+            <Dialog 
+                open={!!selectedImage} 
+                onClose={() => setSelectedImage(null)}
+                maxWidth="xl"
+                fullWidth
+                sx={{ zIndex: 12000 }}
+                PaperProps={{
+                    sx: {
+                        bgcolor: 'transparent',
                         boxShadow: 'none',
-                        '&:hover': { background: TEAL_DARK, boxShadow: 'none' }
-                    }}
-                >
-                    Close
-                </Button>
-            </Box>
-        </Paper>
+                        m: 2
+                    }
+                }}
+            >
+                <Box sx={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', height: '90vh' }}>
+                    <IconButton 
+                        onClick={() => setSelectedImage(null)}
+                        sx={{ 
+                            position: 'absolute', top: 0, right: 0, 
+                            bgcolor: 'rgba(255,255,255,0.9)', 
+                            '&:hover': { bgcolor: '#fff' },
+                            zIndex: 10
+                        }}
+                    >
+                        <CloseIcon />
+                    </IconButton>
+                    <img 
+                        src={selectedImage || ''} 
+                        alt="Zoomed Floorplan"
+                        style={{ 
+                            maxWidth: '100%', maxHeight: '100%', 
+                            objectFit: 'contain', 
+                            borderRadius: '12px',
+                            boxShadow: '0 8px 32px rgba(0,0,0,0.3)'
+                        }} 
+                    />
+                </Box>
+            </Dialog>
+        </>
     );
 };
