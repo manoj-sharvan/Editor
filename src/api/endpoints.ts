@@ -21,11 +21,9 @@ export const API_ENDPOINTS = {
     PROJECT: {
         UPLOAD_GALLERY: '/Project/UploadProjectGallery',
         AI_RENDER: '/Project/ProjectImageAIRender',
-        REALISTIC_RENDER: '/Project/generate4KRendering'
-    },
-    BLUEPRINTS: {
-        CREATE: '/Project/CreateFloorPlanBluePrint',
-        GET_BY_PROJECT: (projectId: string | number) => `/Project/GetAllFloorPlanBluePrintsByProject?ProjectId=${projectId}`,
-        GET_ALL: '/Project/GetAllFloorPlanBluePrints',
+        REALISTIC_RENDER: '/Project/generate4KRendering',
+        GENERATE_4K_VIDEO: '/Project/generate4KVideoRendering',
+        GET_VIDEO_URLS_BY_ID: '/Project/getProjectVideoUrlsById',
+        GET_VIDEO_URLS_BY_USER: '/Project/getProjectVideoUrlsByUser',
     }
 };
