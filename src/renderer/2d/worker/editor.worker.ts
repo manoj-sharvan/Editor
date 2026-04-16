@@ -3,7 +3,7 @@ import { Application, Container, Graphics, Text, TextStyle, Sprite, Texture, Til
 
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import RBush from 'rbush';
-import type { InitPayload, PatchFloorPayload, PatchUIPayload, DomEventPayload, WorkerMessage } from './types.ts';
+import type { InitPayload, PatchFloorPayload, PatchUIPayload, DomEventPayload, WorkerMessage, CameraPathUpdatePayload } from './types.ts';
 import type { Line } from '../../../core/models/Scene';
 import type { CustomShape } from '../../../core/models/Area';
 import { drawGrid } from '../layers/GridLayer';
@@ -223,6 +223,19 @@ class EditorWorker {
     private vertsC!: Container;
     private ceilingOverlayC!: Container;
     private ceilingOverlayPool = new Map<string, Graphics>();
+
+    // ── Camera Studio overlay state ───────────────────────────────────────────
+    private _cameraStudioActive = false;
+    private _isPanning = false;
+    private _panStart: { x: number; y: number } | null = null;
+    private _panOrigX = 0;
+    private _panOrigY = 0;
+    private _cameraStudioGfx!: Graphics;
+    private _cameraPathData: CameraPathUpdatePayload | null = null;
+    private _camHeightLabel!: Text;
+    private _camAngleLabel!: Container;
+    private _camStartHText!: Text;
+    private _camEndHText!: Text;
 
     // ── Local layer copy (worker-owned, updated via PATCH_FLOOR) ──────────
     private activeLayer: any = { lines: {}, vertices: {}, areas: {}, externalAreas: {}, holes: {}, items: {}, structures: {} };
@@ -858,6 +871,42 @@ class EditorWorker {
         this.gridLinesOverlayGfx.zIndex = 5.5; // between dimLabels and overlay
         this.rootC.addChild(this.gridLinesOverlayGfx);
 
+        this._cameraStudioGfx = new Graphics();
+        this._cameraStudioGfx.zIndex = 6.5;
+        this._cameraStudioGfx.visible = false;
+        this.rootC.addChild(this._cameraStudioGfx);
+
+        // Height label (orange badge with white text, e.g. "0.80m")
+        this._camHeightLabel = new Text({
+            text: '',
+            style: new TextStyle({ fontSize: 11, fontWeight: 'bold', fill: 0xFFFFFF, fontFamily: 'Nunito, sans-serif' }),
+        });
+        this._camHeightLabel.anchor.set(0.5, 0);
+        this._camHeightLabel.visible = false;
+        this._cameraStudioGfx.addChild(this._camHeightLabel);
+
+        // Angle label container (dark background + white text, e.g. "0°")
+        this._camAngleLabel = new Container();
+        this._camAngleLabel.visible = false;
+        this._cameraStudioGfx.addChild(this._camAngleLabel);
+
+        // Selection box height text labels
+        this._camStartHText = new Text({
+            text: '',
+            style: new TextStyle({ fontSize: 9, fontWeight: 'bold', fill: 0xFFFFFF, fontFamily: 'Nunito, sans-serif' }),
+        });
+        this._camStartHText.anchor.set(0.5, 0.5);
+        this._camStartHText.visible = false;
+        this._cameraStudioGfx.addChild(this._camStartHText);
+
+        this._camEndHText = new Text({
+            text: '',
+            style: new TextStyle({ fontSize: 9, fontWeight: 'bold', fill: 0xFFFFFF, fontFamily: 'Nunito, sans-serif' }),
+        });
+        this._camEndHText.anchor.set(0.5, 0.5);
+        this._camEndHText.visible = false;
+        this._cameraStudioGfx.addChild(this._camEndHText);
+
         this.vertsC = new Container();
         this.vertsC.zIndex = 7;
         this.rootC.addChild(this.vertsC);
@@ -1136,7 +1185,7 @@ class EditorWorker {
         // Only apply incoming pan/zoom if worker isn't actively interacting
         // (prevents rubber-banding during scroll/drag)
         const isInteracting =
-            this.isPanning || !!this.dragState ||
+            this.isPanning || this._isPanning || !!this.dragState ||
             Date.now() - this.lastWheelTime < 200;
 
         if (panZoomChanged && !isInteracting) {
@@ -1201,7 +1250,7 @@ class EditorWorker {
 
         // During active pan/zoom/drag the worker already rendered the correct frame directly.
         // The PATCH_UI from syncUIToMain is just a store sync — no need to schedule another render.
-        const isInteractingNow = this.isPanning || !!this.dragState || Date.now() - this.lastWheelTime < 200;
+        const isInteractingNow = this.isPanning || this._isPanning || !!this.dragState || Date.now() - this.lastWheelTime < 200;
         if (isInteractingNow) return;
 
         this.scheduleRender(
@@ -1483,6 +1532,41 @@ class EditorWorker {
 
         if (e.type === 'pointermove' || e.type === 'pointerdown' || e.type === 'pointerup') {
             this.lastPointerEvent = { ...e };
+        }
+
+        // ── Camera Studio guard: allow zoom (wheel) and pan (any button drag) ──
+        // Block all normal selection, wall editing, item placement etc.
+        if (this._cameraStudioActive) {
+            if (e.type === 'wheel') {
+                this.handleWheel(e);
+                return;
+            }
+            // Allow any mouse button for panning in camera studio mode
+            if (e.type === 'pointerdown') {
+                this._isPanning = true;
+                this._panStart = { x: e.clientX, y: e.clientY };
+                this._panOrigX = this.ui.panX;
+                this._panOrigY = this.ui.panY;
+                return;
+            }
+            if (e.type === 'pointermove' && this._isPanning && this._panStart) {
+                const dx = e.clientX - this._panStart.x;
+                const dy = e.clientY - this._panStart.y;
+                this.ui.panX = this._panOrigX + dx;
+                this.ui.panY = this._panOrigY + dy;
+                this.updateTransform();
+                this.dirtyGrid = true;
+                this.renderFrame();
+                this.syncUIToMain();
+                return;
+            }
+            if ((e.type === 'pointerup' || e.type === 'pointercancel') && this._isPanning) {
+                this._isPanning = false;
+                this._panStart = null;
+                return;
+            }
+            // Block all other events (hover selection, etc.)
+            return;
         }
 
         this.screenMouse.x = e.clientX;
@@ -4614,6 +4698,527 @@ class EditorWorker {
         this.renderOverlay();
         this.app.render();
         this.scheduleProcessQueue();
+    }
+
+    // ── Camera Studio Overlay Methods ─────────────────────────────────────────
+
+    enterCameraStudio(): void {
+        this._cameraStudioActive = true;
+        if (this._cameraStudioGfx) this._cameraStudioGfx.visible = true;
+        this.renderOverlay();
+        this.app.render();
+    }
+
+    exitCameraStudio(): void {
+        this._cameraStudioActive = false;
+        this._cameraPathData = null;
+        if (this._cameraStudioGfx) {
+            this._cameraStudioGfx.clear();
+            this._cameraStudioGfx.visible = false;
+        }
+        this.renderOverlay();
+        this.app.render();
+    }
+
+    updateCameraPath(payload: CameraPathUpdatePayload): void {
+        this._cameraPathData = payload;
+        this.renderCameraStudioOverlay();
+        this.app.render();
+    }
+
+    private renderCameraStudioOverlay(): void {
+        if (!this._cameraStudioGfx || !this._cameraStudioActive) return;
+        this._cameraStudioGfx.clear();
+
+        // Reset all text labels each frame
+        this._camStartHText.visible = false;
+        this._camEndHText.visible = false;
+
+        const data = this._cameraPathData;
+        if (!data) return;
+
+        const z = this.ui.zoom;
+        const lineW = 2.5 / z;
+        const handleRadius = 6 / z;
+        const TEAL = 0x1E8F82;
+
+        // ── Draw committed lens paths ─────────────────────────────────────
+        for (const lens of data.lenses) {
+            const color = parseInt(lens.color.replace('#', ''), 16) || TEAL;
+            const pts = lens.points;
+            if (pts.length < 1) continue;
+
+            if (lens.type === 'STRAIGHT' && pts.length >= 2) {
+                this._cameraStudioGfx.moveTo(pts[0].x, pts[0].y);
+                this._cameraStudioGfx.lineTo(pts[1].x, pts[1].y);
+                this._cameraStudioGfx.stroke({ color, width: lineW, alpha: 0.9 });
+            } else if (lens.type === 'CURVED' && pts.length >= 3) {
+                // pts: [start, control, end]
+                this._cameraStudioGfx.moveTo(pts[0].x, pts[0].y);
+                this._cameraStudioGfx.quadraticCurveTo(pts[1].x, pts[1].y, pts[2].x, pts[2].y);
+                this._cameraStudioGfx.stroke({ color, width: lineW, alpha: 0.9 });
+                // Draw control point handle line
+                this._cameraStudioGfx.moveTo(pts[0].x, pts[0].y);
+                this._cameraStudioGfx.lineTo(pts[1].x, pts[1].y);
+                this._cameraStudioGfx.lineTo(pts[2].x, pts[2].y);
+                this._cameraStudioGfx.stroke({ color, width: 0.8 / z, alpha: 0.35 });
+            } else if (lens.type === 'VERTICAL' && pts.length >= 1) {
+                // Vertical: single point with circle indicator
+                const cx = pts[0].x, cy = pts[0].y;
+                this._cameraStudioGfx.circle(cx, cy, handleRadius * 2);
+                this._cameraStudioGfx.stroke({ color, width: lineW, alpha: 0.8 });
+                this._cameraStudioGfx.circle(cx, cy, 3 / z);
+                this._cameraStudioGfx.fill({ color, alpha: 1 });
+            }
+
+            // Draw handle circles at each point
+            for (const pt of pts) {
+                const fillColor = lens.selected ? 0xFFFFFF : color;
+                const strokeColor = lens.selected ? color : 0xFFFFFF;
+                this._cameraStudioGfx.circle(pt.x, pt.y, handleRadius);
+                this._cameraStudioGfx.fill({ color: fillColor, alpha: 1 });
+                this._cameraStudioGfx.circle(pt.x, pt.y, handleRadius);
+                this._cameraStudioGfx.stroke({ color: strokeColor, width: 1.5 / z, alpha: 1 });
+            }
+
+            // Draw dashed selection bounding box for selected lens
+            if (lens.selected && pts.length >= 1) {
+                const pad = 12 / z;
+                let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                for (const pt of pts) {
+                    if (pt.x < minX) minX = pt.x;
+                    if (pt.y < minY) minY = pt.y;
+                    if (pt.x > maxX) maxX = pt.x;
+                    if (pt.y > maxY) maxY = pt.y;
+                }
+                minX -= pad; minY -= pad; maxX += pad; maxY += pad;
+
+                // Draw dashed rectangle
+                const dashLen = 6 / z;
+                const gapLen = 4 / z;
+                const strokeW = 1.5 / z;
+                const sides = [
+                    [minX, minY, maxX, minY], // top
+                    [maxX, minY, maxX, maxY], // right
+                    [maxX, maxY, minX, maxY], // bottom
+                    [minX, maxY, minX, minY], // left
+                ];
+                for (const [x1, y1, x2, y2] of sides) {
+                    const dx = x2 - x1;
+                    const dy = y2 - y1;
+                    const len = Math.sqrt(dx * dx + dy * dy);
+                    const ux = dx / len;
+                    const uy = dy / len;
+                    let d = 0;
+                    let drawing = true;
+                    while (d < len) {
+                        const seg = drawing ? dashLen : gapLen;
+                        const end = Math.min(d + seg, len);
+                        if (drawing) {
+                            this._cameraStudioGfx.moveTo(x1 + ux * d, y1 + uy * d);
+                            this._cameraStudioGfx.lineTo(x1 + ux * end, y1 + uy * end);
+                            this._cameraStudioGfx.stroke({ color, width: strokeW, alpha: 0.5 });
+                        }
+                        d = end;
+                        drawing = !drawing;
+                    }
+                }
+
+                // Height labels for selected straight/curved lenses
+                if ((lens.type === 'STRAIGHT' || lens.type === 'CURVED') && pts.length >= 2) {
+                    const startH = lens.startHeight ?? 0.80;
+                    const endH = lens.endHeight ?? 0.80;
+                    const labelW = 52 / z;
+                    const labelH = 16 / z;
+                    const labelR = 4 / z;
+                    // Start height badge
+                    this._cameraStudioGfx.roundRect(
+                        pts[0].x - labelW / 2, pts[0].y - pad - labelH - 2 / z,
+                        labelW, labelH, labelR
+                    );
+                    this._cameraStudioGfx.fill({ color, alpha: 0.9 });
+                    // End height badge
+                    this._cameraStudioGfx.roundRect(
+                        pts[pts.length - 1].x - labelW / 2, pts[pts.length - 1].y + pad + 2 / z,
+                        labelW, labelH, labelR
+                    );
+                    this._cameraStudioGfx.fill({ color, alpha: 0.9 });
+
+                    // Height text labels
+                    this._camStartHText.visible = true;
+                    this._camStartHText.text = `H: ${startH.toFixed(2)}m`;
+                    this._camStartHText.style.fontSize = 9 / z;
+                    this._camStartHText.position.set(
+                        pts[0].x,
+                        pts[0].y - pad - 2 / z - labelH / 2,
+                    );
+
+                    this._camEndHText.visible = true;
+                    this._camEndHText.text = `H: ${endH.toFixed(2)}m`;
+                    this._camEndHText.style.fontSize = 9 / z;
+                    this._camEndHText.position.set(
+                        pts[pts.length - 1].x,
+                        pts[pts.length - 1].y + pad + 2 / z + labelH / 2,
+                    );
+                }
+            }
+        }
+
+        // ── Draw draft path (being authored) ─────────────────────────────
+        this._camHeightLabel.visible = false;
+        this._camAngleLabel.visible = false;
+        // Note: do NOT reset _camStartHText / _camEndHText here —
+        // they were already positioned above for the selected lens's
+        // height badges. They get reset at the top of this method.
+
+        if (data.draftPoints && data.draftPoints.length > 0 && data.draftMode) {
+            const draftColor = data.draftMode === 'STRAIGHT' ? 0x3b82f6
+                : data.draftMode === 'CURVED' ? 0x14b8a6
+                : 0xE91E63;
+            const dPts = data.draftPoints;
+            const g = this._cameraStudioGfx;
+            const EYE_HEIGHT = 0.80;
+            const DEFAULT_FOV = 50;
+
+            // Camera position is always the first draft point
+            const camPos = dPts[0];
+            // Look-at target is the last point (or same as camera if only 1 point)
+            const lookAt = dPts.length >= 2 ? dPts[dPts.length - 1] : null;
+            const rot = lookAt ? Math.atan2(lookAt.y - camPos.y, lookAt.x - camPos.x) : 0;
+            const angleDeg = Math.round(((rot * 180 / Math.PI) + 360) % 360);
+
+            // ── 1. FOV cone (filled orange transparent triangle) ──────
+            const halfFov = (DEFAULT_FOV * Math.PI / 180) / 2;
+            const coneLen = 50 / z;
+            const fovL = { x: camPos.x + Math.cos(rot - halfFov) * coneLen, y: camPos.y + Math.sin(rot - halfFov) * coneLen };
+            const fovR = { x: camPos.x + Math.cos(rot + halfFov) * coneLen, y: camPos.y + Math.sin(rot + halfFov) * coneLen };
+
+            g.moveTo(camPos.x, camPos.y);
+            g.lineTo(fovL.x, fovL.y);
+            g.lineTo(fovR.x, fovR.y);
+            g.closePath();
+            g.fill({ color: 0xff9800, alpha: 0.35 });
+            g.moveTo(camPos.x, camPos.y);
+            g.lineTo(fovL.x, fovL.y);
+            g.lineTo(fovR.x, fovR.y);
+            g.closePath();
+            g.stroke({ color: 0xff9800, width: 2 / z, alpha: 0.8 });
+
+            // ── 2. Draft path guide lines ──────────────────────────────
+            if (dPts.length >= 2) {
+                // White shadow
+                g.moveTo(dPts[0].x, dPts[0].y);
+                if (data.draftMode === 'CURVED' && dPts.length >= 3) {
+                    g.quadraticCurveTo(dPts[2].x, dPts[2].y, dPts[1].x, dPts[1].y);
+                } else {
+                    g.lineTo(dPts[1].x, dPts[1].y);
+                }
+                g.stroke({ color: 0xFFFFFF, width: 6 / z, alpha: 0.6 });
+
+                // Dashed colored guide line
+                if (data.draftMode === 'CURVED' && dPts.length >= 3) {
+                    const steps = 30;
+                    for (let i = 0; i < steps; i++) {
+                        if (i % 2 !== 0) continue;
+                        const t1 = i / steps;
+                        const t2 = (i + 1) / steps;
+                        const x1 = (1-t1)*(1-t1)*dPts[0].x + 2*(1-t1)*t1*dPts[2].x + t1*t1*dPts[1].x;
+                        const y1 = (1-t1)*(1-t1)*dPts[0].y + 2*(1-t1)*t1*dPts[2].y + t1*t1*dPts[1].y;
+                        const x2 = (1-t2)*(1-t2)*dPts[0].x + 2*(1-t2)*t2*dPts[2].x + t2*t2*dPts[1].x;
+                        const y2 = (1-t2)*(1-t2)*dPts[0].y + 2*(1-t2)*t2*dPts[2].y + t2*t2*dPts[1].y;
+                        g.moveTo(x1, y1);
+                        g.lineTo(x2, y2);
+                        g.stroke({ color: draftColor, width: 2 / z, alpha: 0.9 });
+                    }
+                    // Control point guide lines
+                    g.moveTo(dPts[0].x, dPts[0].y);
+                    g.lineTo(dPts[2].x, dPts[2].y);
+                    g.stroke({ color: draftColor, width: 1 / z, alpha: 0.3 });
+                    g.moveTo(dPts[2].x, dPts[2].y);
+                    g.lineTo(dPts[1].x, dPts[1].y);
+                    g.stroke({ color: draftColor, width: 1 / z, alpha: 0.3 });
+                } else {
+                    // Straight dashed line
+                    const dx = dPts[1].x - dPts[0].x;
+                    const dy = dPts[1].y - dPts[0].y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    const dashLen = 4 / z;
+                    const segLen = dashLen * 2;
+                    const numSegs = Math.max(1, Math.floor(dist / segLen));
+                    const nx = dx / (dist || 1);
+                    const ny = dy / (dist || 1);
+                    for (let i = 0; i < numSegs; i++) {
+                        const sx = dPts[0].x + nx * i * segLen;
+                        const sy = dPts[0].y + ny * i * segLen;
+                        const ex = dPts[0].x + nx * (i * segLen + dashLen);
+                        const ey = dPts[0].y + ny * (i * segLen + dashLen);
+                        g.moveTo(sx, sy);
+                        g.lineTo(ex, ey);
+                        g.stroke({ color: draftColor, width: 2 / z, alpha: 0.9 });
+                    }
+                }
+            }
+
+            // ── 3. Blue dashed line from camera → look-at crosshair ───
+            if (lookAt) {
+                const ddx = lookAt.x - camPos.x;
+                const ddy = lookAt.y - camPos.y;
+                const dd = Math.sqrt(ddx * ddx + ddy * ddy);
+                const dashL = 10 / z;
+                const gapL = 8 / z;
+                const segL = dashL + gapL;
+                const numS = Math.max(1, Math.floor(dd / segL));
+                const nnx = ddx / (dd || 1);
+                const nny = ddy / (dd || 1);
+                for (let i = 0; i < numS; i++) {
+                    const sx = camPos.x + nnx * i * segL;
+                    const sy = camPos.y + nny * i * segL;
+                    const ex = camPos.x + nnx * (i * segL + dashL);
+                    const ey = camPos.y + nny * (i * segL + dashL);
+                    g.moveTo(sx, sy);
+                    g.lineTo(ex, ey);
+                    g.stroke({ color: 0x2196F3, width: 3 / z, alpha: 0.9 });
+                }
+
+                // ── 4. Blue crosshair at look-at target ───────────────
+                const crSize = 10 / z;
+                // Outer ring
+                g.circle(lookAt.x, lookAt.y, crSize + 4 / z);
+                g.fill({ color: 0x2196F3, alpha: 0.15 });
+                g.circle(lookAt.x, lookAt.y, crSize + 4 / z);
+                g.stroke({ color: 0x2196F3, width: 1.5 / z, alpha: 0.6 });
+                // Center dot
+                g.circle(lookAt.x, lookAt.y, 3 / z);
+                g.fill({ color: 0x2196F3, alpha: 1 });
+                // Crosshair lines
+                g.moveTo(lookAt.x - crSize, lookAt.y);
+                g.lineTo(lookAt.x - crSize * 0.35, lookAt.y);
+                g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
+                g.moveTo(lookAt.x + crSize * 0.35, lookAt.y);
+                g.lineTo(lookAt.x + crSize, lookAt.y);
+                g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
+                g.moveTo(lookAt.x, lookAt.y - crSize);
+                g.lineTo(lookAt.x, lookAt.y - crSize * 0.35);
+                g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
+                g.moveTo(lookAt.x, lookAt.y + crSize * 0.35);
+                g.lineTo(lookAt.x, lookAt.y + crSize);
+                g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
+
+                // ── 5. Angle label (dark tooltip near crosshair) ──────
+                const angleLblW = 36 / z;
+                const angleLblH = 18 / z;
+                g.roundRect(lookAt.x - angleLblW / 2, lookAt.y - crSize - angleLblH - 10 / z, angleLblW, angleLblH, 4 / z);
+                g.fill({ color: 0x1c1c1c, alpha: 0.9 });
+                // Arrow pointer under the tooltip
+                const arwY = lookAt.y - crSize - 10 / z;
+                const arwS = 4 / z;
+                g.moveTo(lookAt.x - arwS, arwY);
+                g.lineTo(lookAt.x, arwY + arwS);
+                g.lineTo(lookAt.x + arwS, arwY);
+                g.closePath();
+                g.fill({ color: 0x1c1c1c, alpha: 0.9 });
+
+                // Place angle text via the label container
+                this._camAngleLabel.visible = true;
+                this._camAngleLabel.removeChildren();
+                const angleText = new Text({
+                    text: `${angleDeg}°`,
+                    style: new TextStyle({ fontSize: 10 / z, fontWeight: 'bold', fill: 0xFFFFFF, fontFamily: 'Nunito, sans-serif' }),
+                });
+                angleText.anchor.set(0.5, 0.5);
+                angleText.position.set(lookAt.x, lookAt.y - crSize - 10 / z - angleLblH / 2);
+                this._camAngleLabel.addChild(angleText);
+            }
+
+            // ── 6. Direction arrow from camera ────────────────────────
+            const arrowLen = 25 / z;
+            const arrowEndX = camPos.x + Math.cos(rot) * arrowLen;
+            const arrowEndY = camPos.y + Math.sin(rot) * arrowLen;
+            // White shadow arrow
+            g.moveTo(camPos.x, camPos.y);
+            g.lineTo(arrowEndX, arrowEndY);
+            g.stroke({ color: 0xFFFFFF, width: 5 / z, alpha: 0.7 });
+            // Orange arrow
+            g.moveTo(camPos.x, camPos.y);
+            g.lineTo(arrowEndX, arrowEndY);
+            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
+            // Arrow head
+            const headLen = 8 / z;
+            const headAngle = 0.5;
+            g.moveTo(arrowEndX, arrowEndY);
+            g.lineTo(arrowEndX - Math.cos(rot - headAngle) * headLen, arrowEndY - Math.sin(rot - headAngle) * headLen);
+            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
+            g.moveTo(arrowEndX, arrowEndY);
+            g.lineTo(arrowEndX - Math.cos(rot + headAngle) * headLen, arrowEndY - Math.sin(rot + headAngle) * headLen);
+            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
+
+            // ── 7. Orange camera dot with white border ────────────────
+            g.circle(camPos.x, camPos.y, 10 / z);
+            g.fill({ color: 0xff9800, alpha: 1 });
+            g.circle(camPos.x, camPos.y, 10 / z);
+            g.stroke({ color: 0xFFFFFF, width: 2.5 / z, alpha: 1 });
+
+            // ── 8. Height label (orange badge below camera dot) ───────
+            const hlW = 50 / z;
+            const hlH = 18 / z;
+            g.roundRect(camPos.x - hlW / 2, camPos.y + 16 / z, hlW, hlH, 4 / z);
+            g.fill({ color: 0xff9800, alpha: 0.9 });
+            this._camHeightLabel.visible = true;
+            this._camHeightLabel.text = `${EYE_HEIGHT.toFixed(2)}m`;
+            this._camHeightLabel.position.set(camPos.x, camPos.y + 17 / z);
+            this._camHeightLabel.style.fontSize = 10 / z;
+
+            // ── 9. Draft endpoint handles ─────────────────────────────
+            for (let i = 0; i < dPts.length; i++) {
+                const pt = dPts[i];
+                if (i === 0) continue; // camera dot already drawn above
+                const r = 5 / z;
+                g.circle(pt.x, pt.y, r + 1 / z);
+                g.fill({ color: 0x000000, alpha: 0.15 });
+                g.circle(pt.x, pt.y, r);
+                g.fill({ color: 0xFFFFFF, alpha: 1 });
+                g.circle(pt.x, pt.y, r);
+                g.stroke({ color: draftColor, width: 2 / z, alpha: 1 });
+            }
+        }
+
+        // ── Draw committed camera position indicator (selected lens) ──────
+        if (!data.draftPoints?.length && data.cameraPosition) {
+            const cp = data.cameraPosition;
+            const rot = data.cameraRotation ?? 0;
+            const fov = data.cameraFov ?? 50;
+            const g = this._cameraStudioGfx;
+
+            // ── FOV cone (filled orange transparent triangle) ─────────
+            const halfFov = (fov * Math.PI / 180) / 2;
+            const coneLen = 50 / z;
+            const fovL = { x: cp.x + Math.cos(rot - halfFov) * coneLen, y: cp.y + Math.sin(rot - halfFov) * coneLen };
+            const fovR = { x: cp.x + Math.cos(rot + halfFov) * coneLen, y: cp.y + Math.sin(rot + halfFov) * coneLen };
+
+            g.moveTo(cp.x, cp.y);
+            g.lineTo(fovL.x, fovL.y);
+            g.lineTo(fovR.x, fovR.y);
+            g.closePath();
+            g.fill({ color: 0xff9800, alpha: 0.35 });
+            g.moveTo(cp.x, cp.y);
+            g.lineTo(fovL.x, fovL.y);
+            g.lineTo(fovR.x, fovR.y);
+            g.closePath();
+            g.stroke({ color: 0xff9800, width: 2 / z, alpha: 0.8 });
+
+            // ── FOV edge handles (white dots on cone edges) ───────────
+            const handleR = 6 / z;
+            g.circle(fovL.x, fovL.y, handleR);
+            g.fill({ color: 0xFFFFFF, alpha: 1 });
+            g.circle(fovL.x, fovL.y, handleR);
+            g.stroke({ color: 0xff9800, width: 1.5 / z, alpha: 1 });
+            g.circle(fovR.x, fovR.y, handleR);
+            g.fill({ color: 0xFFFFFF, alpha: 1 });
+            g.circle(fovR.x, fovR.y, handleR);
+            g.stroke({ color: 0xff9800, width: 1.5 / z, alpha: 1 });
+
+            // ── Blue dashed look-at line ──────────────────────────────
+            const lookDist = 80 / z;
+            const lookAt = { x: cp.x + Math.cos(rot) * lookDist, y: cp.y + Math.sin(rot) * lookDist };
+            const ddx = lookAt.x - cp.x;
+            const ddy = lookAt.y - cp.y;
+            const dd = Math.sqrt(ddx * ddx + ddy * ddy);
+            const dashL = 10 / z;
+            const gapL = 8 / z;
+            const segL = dashL + gapL;
+            const numS = Math.max(1, Math.floor(dd / segL));
+            const nnx = ddx / (dd || 1);
+            const nny = ddy / (dd || 1);
+            for (let i = 0; i < numS; i++) {
+                const sx = cp.x + nnx * i * segL;
+                const sy = cp.y + nny * i * segL;
+                const ex = cp.x + nnx * (i * segL + dashL);
+                const ey = cp.y + nny * (i * segL + dashL);
+                g.moveTo(sx, sy);
+                g.lineTo(ex, ey);
+                g.stroke({ color: 0x2196F3, width: 3 / z, alpha: 0.9 });
+            }
+
+            // ── Blue crosshair at look-at point ──────────────────────
+            const crSize = 10 / z;
+            g.circle(lookAt.x, lookAt.y, crSize + 4 / z);
+            g.fill({ color: 0x2196F3, alpha: 0.15 });
+            g.circle(lookAt.x, lookAt.y, crSize + 4 / z);
+            g.stroke({ color: 0x2196F3, width: 1.5 / z, alpha: 0.6 });
+            g.circle(lookAt.x, lookAt.y, 3 / z);
+            g.fill({ color: 0x2196F3, alpha: 1 });
+            g.moveTo(lookAt.x - crSize, lookAt.y);
+            g.lineTo(lookAt.x - crSize * 0.35, lookAt.y);
+            g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
+            g.moveTo(lookAt.x + crSize * 0.35, lookAt.y);
+            g.lineTo(lookAt.x + crSize, lookAt.y);
+            g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
+            g.moveTo(lookAt.x, lookAt.y - crSize);
+            g.lineTo(lookAt.x, lookAt.y - crSize * 0.35);
+            g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
+            g.moveTo(lookAt.x, lookAt.y + crSize * 0.35);
+            g.lineTo(lookAt.x, lookAt.y + crSize);
+            g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
+
+            // ── Angle label (dark tooltip near crosshair) ─────────────
+            const angleDeg = Math.round(((rot * 180 / Math.PI) + 360) % 360);
+            const angleLblW = 36 / z;
+            const angleLblH = 18 / z;
+            g.roundRect(lookAt.x - angleLblW / 2, lookAt.y - crSize - angleLblH - 10 / z, angleLblW, angleLblH, 4 / z);
+            g.fill({ color: 0x1c1c1c, alpha: 0.9 });
+            const arwY = lookAt.y - crSize - 10 / z;
+            const arwS = 4 / z;
+            g.moveTo(lookAt.x - arwS, arwY);
+            g.lineTo(lookAt.x, arwY + arwS);
+            g.lineTo(lookAt.x + arwS, arwY);
+            g.closePath();
+            g.fill({ color: 0x1c1c1c, alpha: 0.9 });
+
+            this._camAngleLabel.visible = true;
+            this._camAngleLabel.removeChildren();
+            const angleText = new Text({
+                text: `${angleDeg}°`,
+                style: new TextStyle({ fontSize: 10 / z, fontWeight: 'bold', fill: 0xFFFFFF, fontFamily: 'Nunito, sans-serif' }),
+            });
+            angleText.anchor.set(0.5, 0.5);
+            angleText.position.set(lookAt.x, lookAt.y - crSize - 10 / z - angleLblH / 2);
+            this._camAngleLabel.addChild(angleText);
+
+            // ── Direction arrow from camera ───────────────────────────
+            const arrowLen = 25 / z;
+            const arrowEndX = cp.x + Math.cos(rot) * arrowLen;
+            const arrowEndY = cp.y + Math.sin(rot) * arrowLen;
+            g.moveTo(cp.x, cp.y);
+            g.lineTo(arrowEndX, arrowEndY);
+            g.stroke({ color: 0xFFFFFF, width: 5 / z, alpha: 0.7 });
+            g.moveTo(cp.x, cp.y);
+            g.lineTo(arrowEndX, arrowEndY);
+            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
+            const headLen = 8 / z;
+            const headAngle = 0.5;
+            g.moveTo(arrowEndX, arrowEndY);
+            g.lineTo(arrowEndX - Math.cos(rot - headAngle) * headLen, arrowEndY - Math.sin(rot - headAngle) * headLen);
+            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
+            g.moveTo(arrowEndX, arrowEndY);
+            g.lineTo(arrowEndX - Math.cos(rot + headAngle) * headLen, arrowEndY - Math.sin(rot + headAngle) * headLen);
+            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
+
+            // ── Orange camera dot with white border ───────────────────
+            g.circle(cp.x, cp.y, 10 / z);
+            g.fill({ color: 0xff9800, alpha: 1 });
+            g.circle(cp.x, cp.y, 10 / z);
+            g.stroke({ color: 0xFFFFFF, width: 2.5 / z, alpha: 1 });
+
+            // ── Height label (orange badge below camera dot) ──────────
+            const hlW = 50 / z;
+            const hlH = 18 / z;
+            g.roundRect(cp.x - hlW / 2, cp.y + 16 / z, hlW, hlH, 4 / z);
+            g.fill({ color: 0xff9800, alpha: 0.9 });
+            this._camHeightLabel.visible = true;
+            this._camHeightLabel.text = `${(0.80).toFixed(2)}m`;
+            this._camHeightLabel.position.set(cp.x, cp.y + 17 / z);
+            this._camHeightLabel.style.fontSize = 10 / z;
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -7957,6 +8562,16 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
                 break;
             case 'IMAGE_ERROR':
                 editor.handleImageError(e.data.payload.id);
+                break;
+            // ── Camera Studio ───────────────────────────────────────────────
+            case 'ENTER_CAMERA_STUDIO':
+                editor.enterCameraStudio();
+                break;
+            case 'EXIT_CAMERA_STUDIO':
+                editor.exitCameraStudio();
+                break;
+            case 'CAMERA_PATH_UPDATE':
+                editor.updateCameraPath(e.data.payload);
                 break;
         }
     } catch (err) {

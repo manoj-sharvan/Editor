@@ -101,7 +101,8 @@ export const RenderOptionsContent: React.FC<RenderOptionsContentProps> = ({ onCl
             icon: <Video size={20} />,
             description: 'Create cinematic walkthrough animations',
             action: () => {
-                alert('Video feature is coming soon!');
+                setViewMode('2d');
+                useUIStore.getState().enterCameraStudio();
                 onClose();
             }
         }

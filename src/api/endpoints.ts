@@ -34,5 +34,8 @@ export const API_ENDPOINTS = {
         GET_ALL:         (userId: number) => `/Notification/GetAllNotificationsByUserId/${userId}`,
         MARK_AS_READ:    '/Notification/MarkNotificationAsRead',
         MARK_ALL_AS_READ:'/Notification/MarkAllNotificationsAsRead',
+        GENERATE_4K_VIDEO: '/Project/generate4KVideoRendering',
+        GET_VIDEO_URLS_BY_ID: '/Project/getProjectVideoUrlsById',
+        GET_VIDEO_URLS_BY_USER: '/Project/getProjectVideoUrlsByUser',
     }
 };

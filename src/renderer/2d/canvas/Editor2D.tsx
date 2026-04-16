@@ -3,6 +3,7 @@ import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import { pushAction } from '../../../store/actionStack';
 import { areaEngine } from '../../../core/engine/areaEngine';
+import { setEditor2DWorker } from './editor2dWorkerRef';
 import { resolveWallIntersections } from '../../../core/geometry/wallGeometry';
 import type { DomEventPayload, PatchFloorPayload, PatchUIPayload, DimensionEditRequestPayload, DrawingDimensionUpdatePayload, HoleDimensionEditRequestPayload } from '../worker/types';
 import { v4 as uuid } from 'uuid';
@@ -147,6 +148,7 @@ export const Editor2D: React.FC = () => {
 
         const canvas = document.createElement('canvas');
         canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;';
+        canvas.setAttribute('data-editor2d', 'true');
         canvasRef.current = canvas;
         containerRef.current.appendChild(canvas);
 
@@ -155,6 +157,7 @@ export const Editor2D: React.FC = () => {
             { type: 'module' }
         );
         workerRef.current = worker;
+        setEditor2DWorker(worker);
 
         const containerW = Math.max(100, Math.floor(containerRef.current.clientWidth));
         const containerH = Math.max(100, Math.floor(containerRef.current.clientHeight));
@@ -334,9 +337,13 @@ export const Editor2D: React.FC = () => {
                     useSceneStore.getState().mutate(state => {
                         const item = state.items[id];
                         if (item && !item.isLock) {
-                            item.x = x;
-                            item.y = y;
-                            item.rotation = rotation;
+                            // Replace the moved entity immutably so only this item changes.
+                            state.items[id] = {
+                                ...item,
+                                x,
+                                y,
+                                rotation,
+                            };
                         }
                     }, done); // saveHistory = done
                     break;
@@ -440,15 +447,26 @@ export const Editor2D: React.FC = () => {
                     useSceneStore.getState().mutate(state => {
                         const s = state.structures[id];
                         if (s) {
-                            s.x = x;
-                            s.y = y;
-                            s.rotation = rotation;
+                            const nextStructure = {
+                                ...s,
+                                x,
+                                y,
+                                rotation,
+                            };
                             if (width !== undefined) {
-                                s.properties = { ...s.properties, width: { length: width } };
+                                nextStructure.properties = {
+                                    ...nextStructure.properties,
+                                    width: { length: width },
+                                };
                             }
                             if (depth !== undefined) {
-                                s.properties = { ...s.properties, depth: { length: depth } };
+                                nextStructure.properties = {
+                                    ...nextStructure.properties,
+                                    depth: { length: depth },
+                                };
                             }
+                            // Replace the moved entity immutably so only this structure changes.
+                            state.structures[id] = nextStructure;
                         }
                     }, done);
                     break;
@@ -758,6 +776,7 @@ export const Editor2D: React.FC = () => {
         };
 
         return () => {
+            setEditor2DWorker(null);
             worker.terminate();
             canvas.remove();
         };
@@ -907,6 +926,98 @@ export const Editor2D: React.FC = () => {
         return () => unsub();
     }, []);
 
+    // ── 3d. Camera Studio overlay sync — forward lens data to 2D worker ──
+    useEffect(() => {
+        const unsub = useUIStore.subscribe((state) => {
+            const worker = workerRef.current;
+            if (!worker) return;
+
+            if (state.isCameraStudioOpen) {
+                worker.postMessage({ type: 'ENTER_CAMERA_STUDIO' });
+
+                // Build camera path data for the 2D overlay
+                const studio = state.cameraStudio;
+                const lenses = studio.lenses.map((lens: any) => {
+                    const points: Array<{ x: number; y: number }> = [];
+                    if (lens.type === 'STRAIGHT') {
+                        points.push(lens.path.start, lens.path.end);
+                    } else if (lens.type === 'CURVED') {
+                        points.push(lens.path.start, lens.path.control, lens.path.end);
+                    } else if (lens.type === 'VERTICAL') {
+                        points.push(lens.path.start);
+                    }
+                    const colors: Record<string, string> = {
+                        STRAIGHT: '#2196F3',
+                        CURVED: '#14b8a6',
+                        VERTICAL: '#E91E63',
+                    };
+                    return {
+                        id: lens.id,
+                        type: lens.type,
+                        points,
+                        color: colors[lens.type] || '#1E8F82',
+                        selected: lens.id === studio.selectedLensId,
+                        startHeight: (lens as any).startHeight ?? 0.80,
+                        endHeight: (lens as any).endHeight ?? 0.80,
+                    };
+                });
+
+                // Build camera position from selected lens or from playback state
+                let cameraPosition: { x: number; y: number } | undefined;
+                let cameraRotation: number | undefined;
+                let cameraFov: number | undefined;
+
+                // During playback, use the interpolated camera state
+                // so the 2D camera indicator animates along the path.
+                if (studio.isPlaying && studio.currentCameraState) {
+                    const camState = studio.currentCameraState;
+                    if (camState) {
+                        // currentCameraState.position is in 3D world coords (meters).
+                        // Convert back to 2D canvas coords (mm):
+                        //   worldX = canvasX * 0.001  →  canvasX = worldX / 0.001 = worldX * 1000
+                        cameraPosition = {
+                            x: camState.position.x / 0.001,
+                            y: camState.position.z / 0.001,
+                        };
+                        // Compute rotation from lookAt direction
+                        const dx3d = camState.lookAt.x - camState.position.x;
+                        const dz3d = camState.lookAt.z - camState.position.z;
+                        cameraRotation = Math.atan2(dz3d, dx3d);
+                        cameraFov = camState.fov;
+                    }
+                }
+
+                // If no playback state, fall back to selected lens static position
+                if (!cameraPosition && studio.selectedLensId) {
+                    const selectedLens = studio.lenses.find((l: any) => l.id === studio.selectedLensId);
+                    if (selectedLens) {
+                        cameraPosition = selectedLens.path.start;
+                        cameraRotation = selectedLens.rotation != null
+                            ? (selectedLens.rotation * Math.PI) / 180
+                            : 0;
+                        cameraFov = selectedLens.fov ?? 50;
+                    }
+                }
+
+                worker.postMessage({
+                    type: 'CAMERA_PATH_UPDATE',
+                    payload: {
+                        lenses,
+                        cameraPosition,
+                        cameraRotation,
+                        cameraFov,
+                        // Draft path being drawn
+                        draftPoints: studio.draftPoints.length > 0 ? studio.draftPoints : undefined,
+                        draftMode: studio.draftMode || undefined,
+                    },
+                });
+            } else {
+                worker.postMessage({ type: 'EXIT_CAMERA_STUDIO' });
+            }
+        });
+        return () => unsub();
+    }, []);
+
     // ── 4. Resize Listener ──────────────────────────────────────────────────
     useEffect(() => {
         const obs = new ResizeObserver(entries => {
@@ -949,7 +1060,9 @@ export const Editor2D: React.FC = () => {
 
             // Capture the pointer on pointerdown so that pointerup is always
             // delivered to this element even if the cursor leaves the canvas.
-            if (e.type === 'pointerdown' && me.pointerId !== undefined) {
+            // Skip for synthetic (forwarded) events — capturing a forwarded pointer
+            // would steal events from the overlay's window-level pan handlers.
+            if (e.type === 'pointerdown' && me.pointerId !== undefined && e.isTrusted) {
                 try { canvas.setPointerCapture(me.pointerId); } catch (_) { /* ignore */ }
             }
 
