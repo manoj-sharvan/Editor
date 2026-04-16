@@ -51,7 +51,6 @@ export const RenderService = {
             formData.append('UserId', userId.toString());
             formData.append('Id', '0');
             formData.append('UploadImage', blob, fileName);
-            
             if (params.renderType) {
                 formData.append('RenderType', params.renderType);
             }
@@ -81,9 +80,52 @@ export const RenderService = {
     },
 
     /**
+     * Trigger a 4K video rendering using camera animation data.
+     */
+    generate4KVideoRendering: async (projectId: string, userId: number, exportData: any, params: { renderType?: string, renderQuality?: number } = {}) => {
+        try {
+            const formData = new FormData();
+            formData.append('ProjectId', projectId.toString());
+            formData.append('UserId', userId.toString());
+            formData.append('Id', '0');
+            formData.append('ProjectJson', JSON.stringify(exportData));
+
+            if (params.renderType) {
+                formData.append('RenderType', params.renderType);
+            }
+            if (params.renderQuality !== undefined) {
+                formData.append('RenderQuality', params.renderQuality.toString());
+            }
+
+            const response: any = await api.post(API_ENDPOINTS.PROJECT.GENERATE_4K_VIDEO, formData, {
+                headers: {
+                    'Content-Type': 'multipart/form-data',
+                },
+            });
+            return response?.data || response;
+        } catch (error) {
+            console.error('[RenderService] 4K Video Rendering failed:', error);
+            throw error;
+        }
+    },
+
+    /**
+     * Get rendered video URLs by project ID.
+     */
+    getProjectVideoUrlsById: async (projectId: string) => {
+        try {
+            const response: any = await api.get(`${API_ENDPOINTS.PROJECT.GET_VIDEO_URLS_BY_ID}?projectId=${projectId}`);
+            return response?.data || response;
+        } catch (error) {
+            console.error('[RenderService] Get video URLs failed:', error);
+            throw error;
+        }
+    },
+
+    /**
      * Upload a high-resolution screenshot to the project gallery.
      */
-    uploadScreenshot: async (projectId: string, userId: number, imageData: string) => {
+    uploadScreenshot: async (projectId: string, userId: number, imageData: string , params: { renderType?: string, renderQuality?: number }) => {
         try {
             const blob = await dataURLToBlob(imageData);
             const fileName = `zrealty-render-${Date.now()}.png`;
@@ -95,6 +137,13 @@ export const RenderService = {
             formData.append('Id', '0');
             formData.append('UploadImage', blob, fileName);
 
+             if (params.renderType) {
+                formData.append('RenderType', params.renderType);
+            }
+            if (params.renderQuality !== undefined) {
+                formData.append('RenderQuality', params.renderQuality.toString());
+            }
+
             // POST to the dedicated gallery upload endpoint
             const response: any = await api.post(API_ENDPOINTS.PROJECT.UPLOAD_GALLERY, formData, {
                 headers: {
@@ -105,6 +154,19 @@ export const RenderService = {
             return response?.data || response;
         } catch (error) {
             console.error('[RenderService] Global upload failed:', error);
+            throw error;
+        }
+    },
+
+    /**
+     * Fetch all gallery images for a project (renders, screenshots, etc.)
+     */
+    getProjectGallery: async (projectId: string | number) => {
+        try {
+            const response: any = await api.get(API_ENDPOINTS.PROJECT.GET_PROJECT_GALLERY(projectId));
+            return response?.data || response;
+        } catch (error) {
+            console.error('[RenderService] Failed to fetch project gallery:', error);
             throw error;
         }
     }

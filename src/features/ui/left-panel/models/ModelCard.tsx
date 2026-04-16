@@ -238,13 +238,20 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                 }}
             >
                 <Box>
-                    <CardMedia
-                        component="img"
-                        height="180"
-                        image={getFullImageUrl(model.asset3D?.thumbnail_Url)}
-                        alt={label}
-                        sx={{ objectFit: 'cover' }}
-                    />
+                    <Box sx={{ height: 200, backgroundColor: 'rgba(0,0,0,0.03)', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 1 }}>
+                        <CardMedia
+                            component="img"
+                            image={getFullImageUrl(model.asset3D?.thumbnail_Url)}
+                            alt={label}
+                            sx={{ 
+                                maxHeight: '100%', 
+                                maxWidth: '100%', 
+                                width: 'auto', 
+                                height: 'auto', 
+                                objectFit: 'contain' 
+                            }}
+                        />
+                    </Box>
                     <Box sx={{ p: 2 }}>
                         <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
                             {label}

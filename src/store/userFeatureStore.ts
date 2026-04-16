@@ -7,6 +7,7 @@ interface FeatureStatus {
   count: number;
   restrictionType: string;
   name: string;
+  featureCode : number
 }
 
 interface UserFeatureState {
@@ -44,6 +45,7 @@ export const useUserFeatureStore = create<UserFeatureState>((set, get) => ({
         statusMap[fieldName] = {
           name: feature?.featureName,
           isEnabled,
+          featureCode : feature?.featureCode,
           count: feature.restrictionValue - feature.usedCount,
           restrictionType: feature.restrictionType,
           isUnlimited : feature.restrictionType === "Unlimited" || false

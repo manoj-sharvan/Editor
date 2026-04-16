@@ -324,13 +324,27 @@ export class WorkerLightingManager {
         else if (this.assetLightTemperature <= 6000) colorMood = 'Day';
         else colorMood = 'Cool';
 
+        // Extract detailed three.js lighting data for high-fidelity cloud rendering
+        const sun = this.realLights.getSun();
+        const ambient = (this.realLights as any).ambient; // Access internal ambient light
+
         return {
             timeOfDay: this.timeOfDay,
             sunAzimuth: this.sunAzimuth,
             sunAltitude: this.sunAltitude,
             nightLightOn: this.nightLightOn,
             illuminationLevel,
-            colorMood
+            colorMood,
+            
+            // Raw light data for Blender script
+            ambient: ambient?.intensity ?? 0.15,
+            directional: sun.intensity,
+            directionalPosition: { x: sun.position.x, y: sun.position.y, z: sun.position.z },
+            directionalColor: { r: sun.color.r, g: sun.color.g, b: sun.color.b },
+            directionalTarget: { x: sun.target.position.x, y: sun.target.position.y, z: sun.target.position.z },
+            directionalCastShadow: sun.castShadow,
+            directionalShadowMapSize: sun.shadow.mapSize.width,
+            directionalShadowBias: sun.shadow.bias
         };
     }
 

@@ -7,6 +7,7 @@ import plannerTheme from './theme/plannerTheme';
 import plannerDarkTheme from './theme/plannerDarkTheme';
 
 const Scene3D = lazy(() => import('./renderer/3d/scene/Scene3D').then(m => ({ default: m.Scene3D })));
+const CameraStudioOverlay = lazy(() => import('./features/video-render/CameraStudioOverlay').then(m => ({ default: m.CameraStudioOverlay })));
 
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
 import { Toolbar } from './features/ui/left-panel/Toolbar';
@@ -24,6 +25,7 @@ import { EditorDialogPlaceholder } from './features/ui/EditorDialogPlaceholder';
 import { CommonToaster } from './features/ui/components/CommonToaster';
 import RenderLoader from './features/ui/components/RenderLoader';
 import { NetworkStatus } from './features/ui/components/NetworkStatus';
+import { DirectionIndicatorOverlay } from './features/ui/components/DirectionIndicatorOverlay';
 import './styles/global.css';
 import './styles/editor.css';
 
@@ -298,6 +300,7 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
         </div>
     );
 };
+import { GalleryModal } from './features/ui/gallery/GalleryModal';
 
 const App: React.FC = () => {
     const viewMode = useUIStore(s => s.viewMode);
@@ -308,6 +311,7 @@ const App: React.FC = () => {
     const interactionMode3D = useUIStore((s) => s.interactionMode3D);
     const renderLoader = useUIStore((s) => s.renderLoader);
     const isMaterialEditorOpen = useUIStore(s => s.editorDialog.type) === 'material_editor';
+    const isCameraStudioOpen = useUIStore(s => s.isCameraStudioOpen);
 
     // Network Status State
     const [isOffline, setIsOffline] = React.useState(!navigator.onLine);
@@ -436,6 +440,31 @@ const App: React.FC = () => {
 
                         {/* Aspect Ratio Render Overlay */}
                         {!isMaterialEditorOpen && <RenderAspectOverlay />}
+
+                        {/* Direction Overlay (Top Left) */}
+                        {!isMaterialEditorOpen && viewMode === '2d' && (
+                            <div style={{
+                                position: 'absolute',
+                                top: '80px',
+                                left: '80px',
+                                width: '40px',
+                                height: '40px',
+                                padding: '4px',
+                                borderRadius: '50%',
+                                background: isDark ? 'rgba(14, 22, 33, 0.96)' : '#ffffff',
+                                boxShadow: isDark ? '0 4px 16px rgba(0,0,0,0.5)' : '0px 2px 8px rgba(0, 0, 0, 0.1)',
+                                border: isDark ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
+                                zIndex: 1000,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                pointerEvents: 'auto',
+                                backdropFilter: 'blur(16px)',
+                                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                            }}>
+                                <DirectionIndicatorOverlay />
+                            </div>
+                        )}
                     </div>
                   {/* Bottom canvas cobtrol */}
                     {!isMaterialEditorOpen && <CanvasControls />}
@@ -449,7 +478,7 @@ const App: React.FC = () => {
                 </main>
 
                 {!isMaterialEditorOpen && <RenderActions />}
-                {!isMaterialEditorOpen && <StatusBar />}
+                {!isMaterialEditorOpen && !isCameraStudioOpen && <StatusBar />}
 
                 {/* Global Toasters / Loaders */}
                 <CommonToaster />
@@ -463,6 +492,15 @@ const App: React.FC = () => {
                     showOfflineStatus={isOffline}
                     showOnlineStatus={showBackOnline}
                 />
+                
+                <GalleryModal />
+
+                {/* Camera Studio (Video Render) Overlay */}
+                {isCameraStudioOpen && (
+                    <Suspense fallback={null}>
+                        <CameraStudioOverlay />
+                    </Suspense>
+                )}
             </div>
         </ThemeProvider>
     );

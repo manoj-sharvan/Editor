@@ -30,6 +30,7 @@ import type {
     EnterMaterialEditorPayload,
     MaterialOverridePayload,
     CommitMaterialEditPayload,
+    CameraStudioUpdatePayload,
 } from './protocol';
 
 import { RenderSceneManager } from './RenderSceneManager';
@@ -49,6 +50,9 @@ let lightingManager: WorkerLightingManager | null = null;
 let matEditor: MaterialEditorManager | null = null;
 let running = false;
 let previewMode = false;   // throttled 10fps preview (docked panel in 2D view)
+let cameraStudioMode = false;  // true when camera studio is driving the camera
+let _lastScreenshotTime = 0;
+let _cameraStudioEnterTime = 0; // when camera studio started (for deferring screenshots)
 let loopRunning = false;   // prevents duplicate rAF chains
 let lastTime = 0;
 let _lastPreviewFrame = 0;
@@ -210,8 +214,8 @@ function _loop(now: number): void {
     }
     requestAnimationFrame(_loop);
 
-    if (previewMode && now - _lastPreviewFrame < 100) return;
-    if (previewMode) _lastPreviewFrame = now;
+    if (previewMode && !cameraStudioMode && now - _lastPreviewFrame < 100) return;
+    if (previewMode && !cameraStudioMode) _lastPreviewFrame = now;
 
     const delta = Math.min((now - lastTime) / 1000, 0.1);
     lastTime = now;
@@ -219,12 +223,16 @@ function _loop(now: number): void {
     if (!renderer || !camMgr || !sceneManager || !lightingManager) return;
 
     // ── CameraManager drives all camera movement ──────────────────────────────
-    if (!previewMode) {
+    // In camera studio mode, the camera is driven externally by
+    // CAMERA_STUDIO_UPDATE messages — skip ALL camera manager updates to avoid
+    // overwriting the externally-driven camera position.
+    if (!previewMode && !cameraStudioMode) {
         camMgr.update(delta);
-    } else {
-        // Preview: only orbit update (static view, no walk movement)
+    } else if (previewMode && !cameraStudioMode) {
+        // Preview mode (docked panel): only orbit update
         if (camMgr.orbitEnabled) camMgr.update(delta);
     }
+    // When cameraStudioMode: do NOT call camMgr.update() at all
 
     const cam = camMgr.activeCamera;
 
@@ -241,11 +249,14 @@ function _loop(now: number): void {
     renderer.render(sceneManager.scene, cam);
 
     // Camera sync — skip in preview mode
-    if (!previewMode && now - _lastCamSync > 33) {
+    if (!previewMode && !cameraStudioMode && now - _lastCamSync > 33) {
         _lastCamSync = now;
         const sync = camMgr.getSyncPayload();
         send({ type: 'CAMERA_SYNC', payload: sync });
     }
+
+    // Screenshot capture for camera studio is handled in handleCameraStudioUpdate
+    // to avoid flooding the message channel from the render loop.
 }
 
 // ── SCENE UPDATE ──────────────────────────────────────────────────────────────
@@ -322,6 +333,16 @@ function handleCameraUpdate(payload: CameraUpdatePayload): void {
 
 function handleLightingUpdate(payload: LightingUpdatePayload): void {
     lightingManager?.update(payload);
+
+    // In camera studio mode the preview is screenshot-driven, not a live canvas.
+    // Lighting changes must trigger an immediate re-render + screenshot capture
+    // so the preview panel reflects the new day/night state right away.
+    if (cameraStudioMode && camMgr && renderer && sceneManager && lightingManager) {
+        const cam = camMgr.activeCamera as THREE.PerspectiveCamera;
+        lightingManager.tick(0, cam, renderer);
+        renderer.render(sceneManager.scene, cam);
+        _captureStudioScreenshot();
+    }
 }
 
 // ── PLACEMENT MODE ────────────────────────────────────────────────────────────────
@@ -470,23 +491,29 @@ function handleRenderControl(payload: RenderControlPayload): void {
         }, [flippedBuffer.buffer]);
 
     } else if (payload.action === 'render_data') {
-        const cam = camMgr.activeCamera;
+        const cam = camMgr.activeCamera as THREE.PerspectiveCamera;
         let targetVec = new THREE.Vector3(0, 0, 0);
 
         if (camMgr.mode === 'EDIT') {
             targetVec = camMgr.orbit.target.clone();
-        } else if (camMgr.mode === 'WALK') {
-            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
-            targetVec = cam.position.clone().add(forward.multiplyScalar(5));
+        } else {
+            // WALK or TOP - use direction
+            const direction = new THREE.Vector3();
+            cam.getWorldDirection(direction);
+            const distance = 10; 
+            targetVec = cam.position.clone().add(direction.multiplyScalar(distance));
         }
 
         send({
             type: 'RENDER_DATA_READY',
             payload: {
                 camera: {
-                    position: [cam.position.x, cam.position.y, cam.position.z],
+                    position: [cam.position.x, Math.max(cam.position.y, 0), cam.position.z],
+                    rotation: [cam.rotation.x, cam.rotation.y, cam.rotation.z],
                     target: [targetVec.x, targetVec.y, targetVec.z],
-                    fov: (cam as THREE.PerspectiveCamera).fov || 50
+                    fov: cam.fov || 50,
+                    near: cam.near || 0.1,
+                    far: cam.far || 1000
                 },
                 lighting: lightingManager?.getRenderLightingData() ?? {
                     timeOfDay: 'day', sunAzimuth: 225, sunAltitude: 45, nightLightOn: true
@@ -628,7 +655,7 @@ function handleInput(payload: InputEventPayload): void {
                             x: (pos?.x ?? gizmoDrag.startPosX) * 1000,
                             y: (pos?.z ?? gizmoDrag.startPosZ) * 1000,
                             altitude: (pos?.y ?? gizmoDrag.startPosY) * 1000,
-                            rotation: -rotY,
+                            rotation: -(rotY * 180) / Math.PI,
                             rotation_full: [rotX, rotY, rotZ],
                             isDragging: false,
                         },
@@ -832,7 +859,7 @@ function handleInput(payload: InputEventPayload): void {
                                 x: nx * 1000,
                                 y: nz * 1000,
                                 altitude: ny * 1000,
-                                rotation: -gizmoDrag.startRotY,
+                                rotation: -(gizmoDrag.startRotY * 180) / Math.PI,
                                 isDragging: true,
                             },
                         });
@@ -848,7 +875,7 @@ function handleInput(payload: InputEventPayload): void {
                                     x: gizmoDrag.startPosX * 1000,
                                     y: gizmoDrag.startPosZ * 1000,
                                     altitude: gizmoDrag.startPosY * 1000,
-                                    rotation: -gizmoDrag.startRotY,
+                                    rotation: -(gizmoDrag.startRotY * 180) / Math.PI,
                                     rotation_full: [newRotX, gizmoDrag.startRotY, gizmoDrag.startRotZ],
                                     isDragging: true,
                                 },
@@ -863,7 +890,7 @@ function handleInput(payload: InputEventPayload): void {
                                     x: gizmoDrag.startPosX * 1000,
                                     y: gizmoDrag.startPosZ * 1000,
                                     altitude: gizmoDrag.startPosY * 1000,
-                                    rotation: -gizmoDrag.startRotY,
+                                    rotation: -(gizmoDrag.startRotY * 180) / Math.PI,
                                     rotation_full: [gizmoDrag.startRotX, gizmoDrag.startRotY, newRotZ],
                                     isDragging: true,
                                 },
@@ -879,7 +906,7 @@ function handleInput(payload: InputEventPayload): void {
                                     x: gizmoDrag.startPosX * 1000,
                                     y: gizmoDrag.startPosZ * 1000,
                                     altitude: gizmoDrag.startPosY * 1000,
-                                    rotation: -newRotY,
+                                    rotation: -(newRotY * 180) / Math.PI,
                                     rotation_full: [gizmoDrag.startRotX, newRotY, gizmoDrag.startRotZ],
                                     isDragging: true,
                                 },
@@ -1250,6 +1277,114 @@ function handleExitMaterialEditor(): void {
     send({ type: 'MATERIAL_EDITOR_CLOSED', payload: {} });
 }
 
+// ── CAMERA STUDIO (Video Render) ─────────────────────────────────────────────
+
+function handleEnterCameraStudio(): void {
+    if (!camMgr || !renderer) return;
+    cameraStudioMode = true;
+    _lastScreenshotTime = 0;
+    _cameraStudioEnterTime = performance.now(); // defer screenshots for first 500ms
+
+    // Ensure render loop is running (may be stopped if 3D panel was hidden)
+    running = true;
+    if (!loopRunning) {
+        loopRunning = true;
+        _loop(performance.now());
+    }
+
+    // Switch lighting to RENDER mode so the live preview has proper illumination
+    if (lightingManager) {
+        lightingManager.update({ mode: 'RENDER' });
+    }
+}
+
+function handleExitCameraStudio2(): void {
+    if (!camMgr) return;
+    cameraStudioMode = false;
+
+    // Restore lighting to EDIT mode
+    if (lightingManager) {
+        lightingManager.update({ mode: 'EDIT' });
+    }
+}
+
+/**
+ * Capture current render as an ImageBitmap and send it to the main thread.
+ * Uses a small OffscreenCanvas + separate WebGL context for the thumbnail,
+ * avoiding readPixels entirely. Falls back to transferToImageBitmap on the
+ * main renderer canvas if the secondary context isn't available.
+ */
+let _studioThumbCanvas: OffscreenCanvas | null = null;
+let _studioThumbCtx: OffscreenCanvasRenderingContext2D | null = null;
+
+function _captureStudioScreenshot(): void {
+    if (!renderer || !sceneManager) return;
+
+    // Render scene to the main canvas (already done by caller), then
+    // grab the canvas content as an ImageBitmap.
+    try {
+        const canvas = renderer.domElement as unknown as OffscreenCanvas;
+        const bitmap = canvas.transferToImageBitmap();
+
+        // Resize to thumbnail via a 2D OffscreenCanvas
+        const THUMB_W = 256;
+        const aspect = (canvasRect.width / canvasRect.height) || (16 / 9);
+        const THUMB_H = Math.round(THUMB_W / aspect);
+
+        if (!_studioThumbCanvas || _studioThumbCanvas.width !== THUMB_W || _studioThumbCanvas.height !== THUMB_H) {
+            _studioThumbCanvas = new OffscreenCanvas(THUMB_W, THUMB_H);
+            _studioThumbCtx = _studioThumbCanvas.getContext('2d');
+        }
+
+        if (_studioThumbCtx) {
+            _studioThumbCtx.drawImage(bitmap, 0, 0, THUMB_W, THUMB_H);
+            bitmap.close(); // free the full-size bitmap
+
+            const thumb = _studioThumbCanvas.transferToImageBitmap();
+            (self as any).postMessage(
+                { type: 'CAMERA_STUDIO_FRAME', payload: { bitmap: thumb } },
+                [thumb],
+            );
+        } else {
+            // Fallback: send full-size bitmap directly
+            (self as any).postMessage(
+                { type: 'CAMERA_STUDIO_FRAME', payload: { bitmap } },
+                [bitmap],
+            );
+        }
+    } catch (err) {
+        console.error('[render.worker] Screenshot capture failed:', err);
+    }
+}
+
+function handleCameraStudioUpdate(payload: CameraStudioUpdatePayload): void {
+    if (!camMgr || !renderer || !sceneManager || !lightingManager) return;
+
+    const cam = camMgr.activeCamera as THREE.PerspectiveCamera;
+
+    // Drive camera position, target, and FOV
+    cam.position.set(payload.position[0], payload.position[1], payload.position[2]);
+    cam.lookAt(payload.lookAt[0], payload.lookAt[1], payload.lookAt[2]);
+    if (cam.fov !== payload.fov) {
+        cam.fov = payload.fov;
+        cam.updateProjectionMatrix();
+    }
+
+    // Always render immediately for responsive preview
+    lightingManager.tick(0, cam, renderer);
+    renderer.render(sceneManager.scene, cam);
+
+    // Capture screenshot at ~5fps (200ms) — fast enough for a small thumbnail
+    // preview, slow enough not to starve the main thread RAF loop.
+    // Skip screenshots for the first 500ms after entering camera studio so the
+    // RAF loop can stabilize without bitmap-transfer overhead blocking it.
+    const now = performance.now();
+    if (now - _cameraStudioEnterTime > 500 && now - _lastScreenshotTime >= 200) {
+        _lastScreenshotTime = now;
+        _captureStudioScreenshot();
+    }
+}
+
 // ── Message router ─────────────────────────────────────────────────────────────
 
 self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
@@ -1288,6 +1423,10 @@ self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
         case 'MATERIAL_OVERRIDE': handleMaterialOverride(msg.payload as MaterialOverridePayload); break;
         case 'COMMIT_MATERIAL_EDIT': handleCommitMaterialEdit(msg.payload as CommitMaterialEditPayload); break;
         case 'EXIT_MATERIAL_EDITOR': handleExitMaterialEditor(); break;
+        // ── Camera Studio (Video Render) ─────────────────────────────────
+        case 'ENTER_CAMERA_STUDIO': handleEnterCameraStudio(); break;
+        case 'EXIT_CAMERA_STUDIO': handleExitCameraStudio2(); break;
+        case 'CAMERA_STUDIO_UPDATE': handleCameraStudioUpdate(msg.payload as CameraStudioUpdatePayload); break;
         default: break;
     }
 };

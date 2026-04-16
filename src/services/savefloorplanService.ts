@@ -56,11 +56,5 @@ export const BlueprintService = {
         return response;
     },
 
-    /**
-     * Fetch all blueprints
-     */
-    getAllBlueprints: async () => {
-        const response: any = await api.get(API_ENDPOINTS.BLUEPRINTS.GET_ALL);
-        return response;
-    }
+  
 };

@@ -391,6 +391,15 @@ export interface InputEventPayload {
     gizmoAxis?: 'X' | 'Z' | 'XZ' | 'Y' | 'FREE' | 'ROT_X' | 'ROT_Y' | 'ROT_Z' | 'ROT_FREE';
 }
 
+// ── CAMERA STUDIO (Video Render) ─────────────────────────────────────────────
+
+export interface CameraStudioUpdatePayload {
+    position: [number, number, number];
+    lookAt: [number, number, number];
+    fov: number;
+    isPlayback?: boolean;
+}
+
 // ── DISCRIMINATED UNION (Main → Worker) ──────────────────────────────────────
 
 export type WorkerInMessage =
@@ -410,6 +419,9 @@ export type WorkerInMessage =
     | { type: 'MATERIAL_OVERRIDE'; payload: MaterialOverridePayload }
     | { type: 'COMMIT_MATERIAL_EDIT'; payload: CommitMaterialEditPayload }
     | { type: 'EXIT_MATERIAL_EDITOR'; payload: ExitMaterialEditorPayload }
+    | { type: 'ENTER_CAMERA_STUDIO'; payload: Record<string, never> }
+    | { type: 'EXIT_CAMERA_STUDIO'; payload: Record<string, never> }
+    | { type: 'CAMERA_STUDIO_UPDATE'; payload: CameraStudioUpdatePayload }
     ;
 
 // ── MATERIAL EDITOR INBOUND PAYLOADS ─────────────────────────────────────────
@@ -498,8 +510,11 @@ export interface ScreenshotPayload {
 export interface RenderDataPayload {
     camera: {
         position: [number, number, number];
+        rotation: [number, number, number];
         target: [number, number, number];
         fov: number;
+        near: number;
+        far: number;
     };
     lighting: {
         timeOfDay: 'day' | 'night';
@@ -531,5 +546,7 @@ export type WorkerOutMessage =
     | { type: 'STRUCTURE_TRANSFORM'; payload: StructureTransformPayload }
     | { type: 'PLACEMENT_RESULT'; payload: PlacementResultPayload }
     | { type: 'MATERIAL_EDITOR_READY'; payload: MaterialEditorReadyPayload }
-    | { type: 'MATERIAL_EDITOR_CLOSED'; payload: MaterialEditorClosedPayload };
+    | { type: 'MATERIAL_EDITOR_CLOSED'; payload: MaterialEditorClosedPayload }
+    | { type: 'CAMERA_STUDIO_SCREENSHOT'; payload: ScreenshotPayload }
+    | { type: 'CAMERA_STUDIO_FRAME'; payload: { bitmap: ImageBitmap } };
 

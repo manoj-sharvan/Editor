@@ -23,7 +23,11 @@ export type WorkerMessageType =
     | 'REDO_OVERLAY'   // main → worker: redo last undone grid-line / dimension action
     | 'LOAD_OVERLAY_DATA'  // main → worker: load saved grid lines + dimensions from project
     | 'IMAGE_LOADED'
-    | 'IMAGE_ERROR';
+    | 'IMAGE_ERROR'
+    // Camera Studio (Video Render)
+    | 'ENTER_CAMERA_STUDIO'     // main → worker: enable camera path overlay mode
+    | 'EXIT_CAMERA_STUDIO'      // main → worker: disable camera path overlay mode
+    | 'CAMERA_PATH_UPDATE';     // main → worker: update lens paths to draw
 
 // ─── Outbound (Worker → Main) ─────────────────────────────────────────────────
 export type WorkerOutboundType =
@@ -58,7 +62,10 @@ export type WorkerOutboundType =
     | 'DIMENSION_CONTEXT_MENU'     // worker → main: show context menu for dimension annotation
     | 'DIMENSION_ANNOTATION_EDIT_REQUEST'  // worker → main: user clicked dim label, show editable input
     | 'OVERLAY_ACTION_PUSHED'  // worker → main: overlay undo stack was pushed (for unified action ordering)
-    | 'SYNC_OVERLAY_DATA';  // worker → main: sync grid lines + dimensions data for project save
+    | 'SYNC_OVERLAY_DATA'  // worker → main: sync grid lines + dimensions data for project save
+    // Camera Studio (Video Render)
+    | 'CAMERA_STUDIO_CLICK'     // worker → main: user clicked on canvas in camera studio mode
+    | 'CAMERA_STUDIO_HOVER';    // worker → main: user moved cursor in camera studio mode
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 export interface WorkerMessage {
@@ -219,4 +226,39 @@ export interface StateSyncPayload {
         theme: 'dark' | 'light';
         unit: string;
     };
+}
+
+// ─── Camera Studio (Video Render) ────────────────────────────────────────────
+
+export interface CameraPathLens {
+    id: string;
+    type: 'STRAIGHT' | 'CURVED' | 'VERTICAL';
+    points: Array<{ x: number; y: number }>;
+    color: string;
+    selected: boolean;
+    startHeight?: number;
+    endHeight?: number;
+}
+
+export interface CameraPathUpdatePayload {
+    lenses: CameraPathLens[];
+    cameraPosition?: { x: number; y: number };
+    cameraRotation?: number;
+    cameraFov?: number;
+    draftPoints?: Array<{ x: number; y: number }>;
+    draftMode?: 'STRAIGHT' | 'CURVED' | 'VERTICAL' | null;
+}
+
+export interface CameraStudioClickPayload {
+    worldX: number;
+    worldY: number;
+    canvasX: number;
+    canvasY: number;
+    hitLensId?: string;
+    hitHandleType?: 'start' | 'end' | 'control';
+}
+
+export interface CameraStudioHoverPayload {
+    worldX: number;
+    worldY: number;
 }

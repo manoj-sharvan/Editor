@@ -11,7 +11,7 @@ import { CommonConfirmation } from './CommonConfirmation';
 import { useUserFeatureStore } from '../../../store/userFeatureStore.ts';
 import { useAuthStore } from '../../../store/authStore.ts';
 import { BlenderCameraConverter } from '../../../utils/render/blendorCameraConverter.ts';
-import { AI_INSPIRATION_INSPIRATION, UPGRADE_PLAN_MESSAGE } from '../../../core/constants/featureConstants.ts';
+import * as FEATURE from '../../../core/constants/featureConstants.ts';
 
 /**
  * RenderActions.tsx
@@ -32,8 +32,10 @@ export const RenderActions: React.FC = () => {
     const { showNotification } = useNotificationStore();
 
     // Feature status mapping
-    const aiFeature = useUserFeatureStore((s) => s.featureStatus[AI_INSPIRATION_INSPIRATION]);
+    const aiFeature = useUserFeatureStore((s) => s.featureStatus[FEATURE.AI_INSPIRATION_INSPIRATION]);
     const isAIEnabled = aiFeature?.isEnabled ?? false;
+
+    const featureStatusMap = useUserFeatureStore((s) => s.featureStatus);
 
     // Dialog state
     const [confirmState, setConfirmState] = useState<{ open: boolean; type: 'REALISTIC' | 'AI' | null }>({
@@ -86,43 +88,57 @@ export const RenderActions: React.FC = () => {
 
     const constructBlenderPayload = (project: any, renderData: any, quality: string) => {
         const threeCameraData = {
-            position: renderData.camera.position,
-            rotation: renderData.camera.rotation,
-            target: renderData.camera.target,
-            fov: renderData.camera.fov,
-            near: renderData.camera.near,
-            far: renderData.camera.far
+            position: {
+                x: renderData.camera.position[0],
+                y: renderData.camera.position[1],
+                z: renderData.camera.position[2]
+            },
+            rotation: {
+                x: renderData.camera.rotation[0],
+                y: renderData.camera.rotation[1],
+                z: renderData.camera.rotation[2]
+            },
+            target: {
+                x: renderData.camera.target[0],
+                y: renderData.camera.target[1],
+                z: renderData.camera.target[2]
+            },
+            fov: renderData.camera.fov || 50,
+            near: renderData.camera.near || 0.1,
+            far: renderData.camera.far || 1000
         };
 
         const blenderCameraData = BlenderCameraConverter.convertCamera(threeCameraData);
         const blenderTargetData = BlenderCameraConverter.createCameraTarget(threeCameraData.target);
         const blenderScript = BlenderCameraConverter.generateBlenderScript(threeCameraData);
 
+        // Safety check for lighting
+        const lighting = renderData.lighting || {};
+
         return {
-            ...project,
             blender_camera: blenderCameraData,
             blender_target: blenderTargetData,
             blender_script: blenderScript,
             threejs_camera: threeCameraData,
             coordinate_system: "right_handed_y_up",
             target_coordinate_system: "right_handed_z_up",
-            _lightingSettings: renderData.lighting,
-            ambient_light: { intensity: renderData.lighting.ambient },
+            _lightingSettings: lighting,
+            ambient_light: { intensity: lighting.ambient ?? 0.15 },
             directional_light: {
-                intensity: renderData.lighting.directional,
-                position: renderData.lighting.directionalPosition,
-                color: renderData.lighting.directionalColor,
-                target: renderData.lighting.directionalTarget,
-                cast_shadow: renderData.lighting.directionalCastShadow,
-                shadow_map_size: renderData.lighting.directionalShadowMapSize,
-                shadow_bias: renderData.lighting.directionalShadowBias
+                intensity: lighting.directional ?? 3.0,
+                position: lighting.directionalPosition ?? { x: 0, y: 100, z: 0 },
+                color: lighting.directionalColor ?? { r: 1, g: 1, b: 1 },
+                target: lighting.directionalTarget ?? { x: 0, y: 0, z: 0 },
+                cast_shadow: lighting.directionalCastShadow ?? true,
+                shadow_map_size: lighting.directionalShadowMapSize ?? 2048,
+                shadow_bias: lighting.directionalShadowBias ?? -0.0001
             },
             floor_plan_data: JSON.stringify(project),
             timestamp: Date.now(),
             aspect_ratio: renderAspectRatio,
             render_quality: quality,
-            day_render: renderData.lighting.lightingMode === 'day',
-            night_render: renderData.lighting.lightingMode === 'night',
+            day_render: (lighting.timeOfDay || 'day') === 'day',
+            night_render: lighting.timeOfDay === 'night',
         };
     };
 
@@ -161,17 +177,41 @@ export const RenderActions: React.FC = () => {
 
                     setRenderLoader({ step: 'RENDER' });
                     const dataURL = await processScreenshotToDataURL(shot);
-
+                    const featureCode = featureStatusMap[FEATURE.IMAGE_RENDERING_DRAFT]?.featureCode;
                     if (dataURL) {
-                        await RenderService.uploadScreenshot(projectIdStr, user.userId, dataURL);
+                        await RenderService.uploadScreenshot(projectIdStr, user.userId, dataURL ,
+                             {
+                        renderType: 'screenshot',
+                        renderQuality: featureCode
+                    }
+                        );
                         showNotification('Draft preview saved to gallery!', 'success');
                     }
                 } else {
                     const renderData = await RenderWorkerManager.requestRenderData();
                     const richPayload = constructBlenderPayload(project, renderData, renderResolution);
 
+                    // Map resolution to feature constant
+                    const resMap: Record<string, string> = {
+                        'Draft': FEATURE.IMAGE_RENDERING_DRAFT,
+                        'HD': FEATURE.IMAGE_RENDERING_HD,
+                        '720p': FEATURE.IMAGE_RENDERING_HD,
+                        'Full HD': FEATURE.IMAGE_RENDERING_FULLHD,
+                        '1080p': FEATURE.IMAGE_RENDERING_FULLHD,
+                        '2K': FEATURE.IMAGE_RENDERING_QUADHD,
+                        'QHD': FEATURE.IMAGE_RENDERING_QUADHD,
+                        '4K': FEATURE.IMAGE_RENDERING_4K,
+                        '6K': FEATURE.IMAGE_RENDERING_6K,
+                        '8K': FEATURE.IMAGE_RENDERING_8K,
+                        '12K': FEATURE.IMAGE_RENDERING_12K,
+                    };
+
+                    const featureKey = resMap[renderResolution] || FEATURE.IMAGE_RENDERING_HD;
+                    const featureCode = featureStatusMap[featureKey]?.featureCode;
+
                     response = await RenderService.startRealisticRender(projectIdStr, user.userId, richPayload, {
-                        renderType: 'realistic'
+                        renderType: 'realistic',
+                        renderQuality: featureCode
                     });
                 }
             } else {
@@ -187,7 +227,7 @@ export const RenderActions: React.FC = () => {
                     setRenderLoader({ step: 'AI_RENDER' });
                     response = await RenderService.startAIRender(projectIdStr, user.userId, dataURL, {
                         renderType: 'Ai Rendor',
-                        renderQuality: 1
+                        renderQuality: aiFeature?.featureCode,
                     });
                 }
             }
@@ -259,7 +299,7 @@ export const RenderActions: React.FC = () => {
 
                 {/* AI Render */}
                 {isRenderMode && (
-                    <Tooltip title={isAIEnabled ? "Enhance with AI" : UPGRADE_PLAN_MESSAGE} arrow placement="top">
+                    <Tooltip title={isAIEnabled ? "Enhance with AI" : FEATURE.UPGRADE_PLAN_MESSAGE} arrow placement="top">
                         <Box
                             sx={{
                                 ...commonBtnStyle,
