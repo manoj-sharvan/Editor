@@ -14,6 +14,7 @@ import { RenderService } from '../../services/renderService';
 import { getEditor2DWorker } from '../../renderer/2d/canvas/editor2dWorkerRef';
 import { TopBar } from './components/TopBar';
 import { LeftToolbar } from './components/LeftToolbar';
+import { StoryboardPanel } from './components/StoryboardPanel';
 import { TimelineScrubber } from './components/TimelineScrubber';
 import { RightInspectorPanel } from './components/RightInspectorPanel';
 import { useCameraPlayback } from './hooks/useCameraPlayback';
@@ -22,6 +23,7 @@ import { useInteractionHandlers } from './hooks/useInteractionHandlers';
 import { getTotalDuration } from './utils/cameraPathUtils';
 import { createCompleteExportData } from './utils/cameraExportUtils';
 import { CANVAS_TO_WORLD_SCALE, EYE_HEIGHT, DEFAULT_FOV } from './utils/cameraConstants';
+import { useSceneStore } from '../../store/sceneStore';
 import type { Lens, Point2D } from './types/cameraTypes';
 
 const TEAL = '#1E8F82';
@@ -137,6 +139,31 @@ export const CameraStudioOverlay: React.FC = () => {
         };
     }, []);
 
+    // Sync day/night lighting mode to 3D worker preview while camera studio is open.
+    // SceneBridge's normal subscriber handles this in the regular 3D view, but camera
+    // studio mode bypasses that path, so we push the update directly here.
+    useEffect(() => {
+        const { sunAzimuth, sunAltitude, nightLightOn, assetLightMetas,
+                assetLightIntensity, assetLightTemperature,
+                envUrl, envEnabled, envBackground, performanceMode, theme } = useUIStore.getState();
+        RenderWorkerManager.send('LIGHTING_UPDATE', {
+            mode: 'RENDER',
+            lightingMode,
+            theme,
+            quality: performanceMode === 'LOW' ? 'LOW' : 'HIGH',
+            performanceMode,
+            sunAzimuth,
+            sunAltitude,
+            nightLightOn,
+            assetLightMetas,
+            assetLightIntensity,
+            assetLightTemperature,
+            envUrl,
+            envEnabled,
+            envBackground,
+        });
+    }, [lightingMode]);
+
     // Sync selected lens properties to 3D preview when they change
     // (FOV, rotation, height, pitch changes from sliders in RightInspectorPanel)
     useEffect(() => {
@@ -197,10 +224,12 @@ export const CameraStudioOverlay: React.FC = () => {
         showNotification('Preparing 4K video render...', 'info');
 
         try {
+            const project = useSceneStore.getState().project;
             const exportData = createCompleteExportData(
                 lenses,
                 currentCameraState,
                 lightingMode,
+                JSON.stringify(project),
             );
 
             await RenderService.generate4KVideoRendering(
@@ -726,10 +755,12 @@ export const CameraStudioOverlay: React.FC = () => {
                 totalDuration={totalDuration}
             />
 
+            <LeftToolbar orientation="horizontal" />
+
             {/* Main Content Area */}
             <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-                {/* Left Toolbar */}
-                <LeftToolbar />
+                {/* Left Storyboard Panel */}
+                <StoryboardPanel />
 
                 {/* Center: 2D Canvas Area — Events are captured here and either
                     handled (indicator drag, lens selection) or forwarded to the

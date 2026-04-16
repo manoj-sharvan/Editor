@@ -333,6 +333,16 @@ function handleCameraUpdate(payload: CameraUpdatePayload): void {
 
 function handleLightingUpdate(payload: LightingUpdatePayload): void {
     lightingManager?.update(payload);
+
+    // In camera studio mode the preview is screenshot-driven, not a live canvas.
+    // Lighting changes must trigger an immediate re-render + screenshot capture
+    // so the preview panel reflects the new day/night state right away.
+    if (cameraStudioMode && camMgr && renderer && sceneManager && lightingManager) {
+        const cam = camMgr.activeCamera as THREE.PerspectiveCamera;
+        lightingManager.tick(0, cam, renderer);
+        renderer.render(sceneManager.scene, cam);
+        _captureStudioScreenshot();
+    }
 }
 
 // ── PLACEMENT MODE ────────────────────────────────────────────────────────────────
@@ -639,7 +649,7 @@ function handleInput(payload: InputEventPayload): void {
                             x: (pos?.x ?? gizmoDrag.startPosX) * 1000,
                             y: (pos?.z ?? gizmoDrag.startPosZ) * 1000,
                             altitude: (pos?.y ?? gizmoDrag.startPosY) * 1000,
-                            rotation: -rotY,
+                            rotation: -(rotY * 180) / Math.PI,
                             rotation_full: [rotX, rotY, rotZ],
                             isDragging: false,
                         },
@@ -843,7 +853,7 @@ function handleInput(payload: InputEventPayload): void {
                                 x: nx * 1000,
                                 y: nz * 1000,
                                 altitude: ny * 1000,
-                                rotation: -gizmoDrag.startRotY,
+                                rotation: -(gizmoDrag.startRotY * 180) / Math.PI,
                                 isDragging: true,
                             },
                         });
@@ -859,7 +869,7 @@ function handleInput(payload: InputEventPayload): void {
                                     x: gizmoDrag.startPosX * 1000,
                                     y: gizmoDrag.startPosZ * 1000,
                                     altitude: gizmoDrag.startPosY * 1000,
-                                    rotation: -gizmoDrag.startRotY,
+                                    rotation: -(gizmoDrag.startRotY * 180) / Math.PI,
                                     rotation_full: [newRotX, gizmoDrag.startRotY, gizmoDrag.startRotZ],
                                     isDragging: true,
                                 },
@@ -874,7 +884,7 @@ function handleInput(payload: InputEventPayload): void {
                                     x: gizmoDrag.startPosX * 1000,
                                     y: gizmoDrag.startPosZ * 1000,
                                     altitude: gizmoDrag.startPosY * 1000,
-                                    rotation: -gizmoDrag.startRotY,
+                                    rotation: -(gizmoDrag.startRotY * 180) / Math.PI,
                                     rotation_full: [gizmoDrag.startRotX, gizmoDrag.startRotY, newRotZ],
                                     isDragging: true,
                                 },
@@ -890,7 +900,7 @@ function handleInput(payload: InputEventPayload): void {
                                     x: gizmoDrag.startPosX * 1000,
                                     y: gizmoDrag.startPosZ * 1000,
                                     altitude: gizmoDrag.startPosY * 1000,
-                                    rotation: -newRotY,
+                                    rotation: -(newRotY * 180) / Math.PI,
                                     rotation_full: [gizmoDrag.startRotX, newRotY, gizmoDrag.startRotZ],
                                     isDragging: true,
                                 },

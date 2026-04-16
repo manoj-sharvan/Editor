@@ -343,13 +343,14 @@ export class SceneBridge {
             );
 
             if (lightingOrModeChanged) {
+                const workerMode = state.isCameraStudioOpen ? 'RENDER' : state.interactionMode3D;
                 this.prevLightingMode = state.lightingMode;
                 this.prevInteractionMode = state.interactionMode3D;
                 this.prevPerformanceMode = state.performanceMode;
                 this.prevTheme = state.theme;
 
                 RenderWorkerManager.send('LIGHTING_UPDATE', {
-                    mode: state.interactionMode3D,
+                    mode: workerMode,
                     lightingMode: state.lightingMode,
                     theme: state.theme,
                     quality: state.performanceMode === 'LOW' ? 'LOW' : 'HIGH',
@@ -367,17 +368,18 @@ export class SceneBridge {
             }
 
             if (modeChanged || renderCamChanged || camPropsChanged) {
+                const workerMode = state.isCameraStudioOpen ? 'RENDER' : state.interactionMode3D;
 
                 // Derive cameraType from mode (Mode ≠ Camera principle)
                 // EDIT  → PERSPECTIVE (forced)
                 // WALK  → WALK (forced)
                 // RENDER → user-selected renderCameraType
                 let cameraType = state.renderCameraType;
-                if (state.interactionMode3D === 'EDIT') cameraType = 'PERSPECTIVE';
-                if (state.interactionMode3D === 'WALK') cameraType = 'WALK';
+                if (workerMode === 'EDIT') cameraType = 'PERSPECTIVE';
+                if (workerMode === 'WALK') cameraType = 'WALK';
 
                 RenderWorkerManager.send('CAMERA_UPDATE', {
-                    mode: state.interactionMode3D,
+                    mode: workerMode,
                     cameraType,
                     fov: state.cameraFOV,
                     clipping: state.cameraClipping,
@@ -718,12 +720,13 @@ export class SceneBridge {
 
     private _fullLightingSync(): void {
         const ui = useUIStore.getState();
+        const workerMode = ui.isCameraStudioOpen ? 'RENDER' : ui.interactionMode3D;
         this.prevLightingMode = ui.lightingMode;
         this.prevInteractionMode = ui.interactionMode3D;
         this.prevPerformanceMode = ui.performanceMode;
         this.prevTheme = ui.theme;
         RenderWorkerManager.send('LIGHTING_UPDATE', {
-            mode: ui.interactionMode3D,
+            mode: workerMode,
             lightingMode: ui.lightingMode,
             theme: ui.theme,
             quality: ui.performanceMode === 'LOW' ? 'LOW' : 'HIGH',
@@ -742,14 +745,15 @@ export class SceneBridge {
 
     private _fullCameraSync(): void {
         const ui = useUIStore.getState();
+        const workerMode = ui.isCameraStudioOpen ? 'RENDER' : ui.interactionMode3D;
         // NOTE: We do NOT send position on startup — CameraManager defaults handle that.
         // We only tell the worker the mode so it enables the correct camera/controls.
         let cameraType = ui.renderCameraType;
-        if (ui.interactionMode3D === 'EDIT') cameraType = 'PERSPECTIVE';
-        if (ui.interactionMode3D === 'WALK') cameraType = 'WALK';
+        if (workerMode === 'EDIT') cameraType = 'PERSPECTIVE';
+        if (workerMode === 'WALK') cameraType = 'WALK';
 
         RenderWorkerManager.send('CAMERA_UPDATE', {
-            mode: ui.interactionMode3D,
+            mode: workerMode,
             cameraType,
             fov: ui.cameraFOV,
             clipping: ui.cameraClipping,
@@ -816,18 +820,17 @@ export class SceneBridge {
 
             // Full 3-axis rotation from payload (present when X or Z gizmo was used)
             // Store convention for Y: negated radians; X and Z stored as-is
-            const storeRotY  = -rotationY;
-            const storeRotX  = payload.rotation?.[0] ?? 0;
-            const storeRotZ  = payload.rotation?.[2] ?? 0;
+            const storeRotY = -rotationY;
+            const storeRotX = payload.rotation?.[0] ?? 0;
+            const storeRotZ = payload.rotation?.[2] ?? 0;
 
             useSceneStore.getState().updateItem(itemId, {
                 x,
                 y,
-                rotation:  storeRotY,
+                rotation: storeRotY,
                 rotationX: storeRotX !== 0 ? storeRotX : undefined,
                 rotationZ: storeRotZ !== 0 ? storeRotZ : undefined,
                 properties: {
-                    // Merge altitude — keep existing props intact by spreading
                     ...(useSceneStore.getState().activeLayer?.items?.[itemId]?.properties ?? {}),
                     altitude: { length: alt },
                 },
@@ -837,10 +840,10 @@ export class SceneBridge {
         const unsubStructureTransform = RenderWorkerManager.onMessage('STRUCTURE_TRANSFORM', (payload) => {
             if (payload.isDragging) return;
             const { structureId, x, y, altitude, rotation, rotation_full } = payload;
-            
+
             const storeRotX = rotation_full?.[0] ?? 0;
             const storeRotZ = rotation_full?.[2] ?? 0;
-            
+
             useSceneStore.getState().updateStructure(structureId, {
                 x,
                 y,

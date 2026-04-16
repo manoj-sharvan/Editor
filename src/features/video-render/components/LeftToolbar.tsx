@@ -40,24 +40,33 @@ const tools: ToolDef[] = [
   },
 ];
 
-export const LeftToolbar: React.FC = () => {
+interface LeftToolbarProps {
+  orientation?: 'vertical' | 'horizontal';
+}
+
+export const LeftToolbar: React.FC<LeftToolbarProps> = ({ orientation = 'vertical' }) => {
   const theme = useTheme();
   const authoringMode = useUIStore((s) => s.cameraStudio.authoringMode);
   const setAuthoringMode = useUIStore((s) => s.setCameraStudioAuthoringMode);
+  const isHorizontal = orientation === 'horizontal';
 
   return (
     <Box
       sx={{
-        width: 80,
+        width: isHorizontal ? '100%' : 80,
+        minHeight: isHorizontal ? 68 : 'auto',
         display: 'flex',
-        flexDirection: 'column',
+        flexDirection: isHorizontal ? 'row' : 'column',
         alignItems: 'center',
+        px: isHorizontal ? 2 : 0,
         py: 1.5,
-        gap: 0.5,
+        gap: isHorizontal ? 1 : 0.5,
         background: theme.palette.background.paper,
-        borderRight: `1px solid ${theme.palette.divider}`,
-        boxShadow: '2px 0 8px rgba(0,0,0,0.06)',
+        borderBottom: isHorizontal ? `1px solid ${theme.palette.divider}` : 'none',
+        borderRight: isHorizontal ? 'none' : `1px solid ${theme.palette.divider}`,
+        boxShadow: isHorizontal ? '0 2px 8px rgba(0,0,0,0.04)' : '2px 0 8px rgba(0,0,0,0.06)',
         flexShrink: 0,
+        overflowX: isHorizontal ? 'auto' : 'hidden',
         overflowY: 'auto',
         pointerEvents: 'auto',
       }}
@@ -65,16 +74,23 @@ export const LeftToolbar: React.FC = () => {
       {tools.map((tool) => {
         const isActive = authoringMode === tool.mode;
         return (
-          <Tooltip key={tool.label} title={tool.tooltip} placement="right" arrow>
+          <Tooltip
+            key={tool.label}
+            title={tool.tooltip}
+            placement={isHorizontal ? 'bottom' : 'right'}
+            arrow
+          >
             <Box
               onClick={() => setAuthoringMode(tool.mode)}
               sx={{
                 display: 'flex',
-                flexDirection: 'column',
+                flexDirection: isHorizontal ? 'row' : 'column',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: 0.3,
-                width: 58,
+                gap: isHorizontal ? 0.75 : 0.3,
+                width: isHorizontal ? 'auto' : 58,
+                minWidth: isHorizontal ? 120 : 58,
+                px: isHorizontal ? 1.4 : 0,
                 py: 1,
                 borderRadius: '10px',
                 cursor: 'pointer',
@@ -100,7 +116,7 @@ export const LeftToolbar: React.FC = () => {
               {tool.icon}
               <Typography
                 sx={{
-                  fontSize: '9.5px',
+                  fontSize: isHorizontal ? '11px' : '9.5px',
                   fontWeight: isActive ? 700 : 600,
                   fontFamily: 'Nunito, sans-serif',
                   lineHeight: 1.2,

@@ -242,17 +242,21 @@ export function createCompleteExportData(
     units: 'cm',
     coordinate_system: 'threejs_rh_y_up',
     target_coordinate_system: 'unreal_lh_z_up',
-    lighting: {
-      mode: lightingMode,
-      ambient_light: { intensity: 0.5 },
-      directional_light: {
-        intensity: 1.5,
-        position: { x: 5, y: 10, z: 5 },
-        color: { r: 1, g: 1, b: 1 },
-        target: { x: 0, y: 0, z: 0 },
-        cast_shadow: false,
-      },
+    // Top-level lighting fields (aligned with existing project backend contract)
+    ambient_light: {
+      intensity: lightingMode === 'night' ? 0.1 : 0.5,
     },
+    directional_light: {
+      intensity: lightingMode === 'night' ? 0.0 : 1.5,
+      position: { x: 5, y: 10, z: 5 },
+      color: { r: 1, g: 1, b: 1 },
+      target: { x: 0, y: 0, z: 0 },
+      cast_shadow: false,
+      shadow_map_size: 512,
+      shadow_bias: 0,
+    },
+    day_render: lightingMode === 'day',
+    night_render: lightingMode === 'night',
     aspect_ratio: '16:9',
     render_quality: '4k',
     timestamp: Date.now(),
