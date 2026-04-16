@@ -125,7 +125,7 @@ export const RenderService = {
     /**
      * Upload a high-resolution screenshot to the project gallery.
      */
-    uploadScreenshot: async (projectId: string, userId: number, imageData: string) => {
+    uploadScreenshot: async (projectId: string, userId: number, imageData: string , params: { renderType?: string, renderQuality?: number }) => {
         try {
             const blob = await dataURLToBlob(imageData);
             const fileName = `zrealty-render-${Date.now()}.png`;
@@ -136,8 +136,13 @@ export const RenderService = {
             formData.append('UserId', userId.toString());
             formData.append('Id', '0');
             formData.append('UploadImage', blob, fileName);
-            formData.append('RenderType', "screenshot");
-            formData.append('RenderQuality', '9');
+
+             if (params.renderType) {
+                formData.append('RenderType', params.renderType);
+            }
+            if (params.renderQuality !== undefined) {
+                formData.append('RenderQuality', params.renderQuality.toString());
+            }
 
             // POST to the dedicated gallery upload endpoint
             const response: any = await api.post(API_ENDPOINTS.PROJECT.UPLOAD_GALLERY, formData, {

@@ -7,7 +7,8 @@ import { RenderWorkerManager } from '../../../renderer/3d/core/RenderWorkerManag
 import { RenderService } from '../../../services/renderService';
 import { useNotificationStore } from '../../../store/notificationStore';
 import { useAuthStore } from '../../../store/authStore';
-
+import { useUserFeatureStore } from '../../../store/userFeatureStore';
+import * as FEATURE from '../../../core/constants/featureConstants.ts';
 interface RenderOptionsContentProps {
     onClose: () => void;
 }
@@ -24,6 +25,7 @@ export const RenderOptionsContent: React.FC<RenderOptionsContentProps> = ({ onCl
     const { showNotification } = useNotificationStore();
     const { user, projectBasicDetails } = useAuthStore();
 
+    const featureStatusMap = useUserFeatureStore((s) => s.featureStatus);
     const handleScreenshot = async () => {
         if (viewMode === '2d' || !project) return;
 
@@ -56,12 +58,19 @@ export const RenderOptionsContent: React.FC<RenderOptionsContentProps> = ({ onCl
                 const idata = new ImageData(shot.imageData as any, shot.width, shot.height);
                 ctx.putImageData(idata, 0, 0);
                 const dataURL = canvas.toDataURL('image/png');
+ 
 
+                const featureCode = featureStatusMap[FEATURE.IMAGE_RENDERING_DRAFT]?.featureCode;
+                                 
                 // 3. Upload to dedicated screenshot/export API using FormData
                 await RenderService.uploadScreenshot(
                     projectBasicDetails.projectId.toString(),
                     user.userId,
-                    dataURL
+                    dataURL,
+                        {
+                                        renderType: 'screenshot',
+                                        renderQuality: featureCode
+                                    }
                 );
 
                 showNotification('4K Screenshot saved to gallery!', 'success');

@@ -5,6 +5,7 @@ export interface UserSubscriptionFeature {
   featureId: number;
   featureName: string;
   featureCodeName: string;
+  featureCode:number;
   featureCodeValue: string;
   restrictionType: string;
   restrictionValue: number;
