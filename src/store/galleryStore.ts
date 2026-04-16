@@ -96,7 +96,11 @@ export const useGalleryStore = create<GalleryStore>((set) => ({
                 };
             });
 
-            set({ items: [...floorPlans, ...renders], isLoading: false });
+            const combined = [...renders, ...floorPlans].sort((a, b) => 
+                new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+            );
+
+            set({ items: combined, isLoading: false });
         } catch (error) {
             console.error('[GalleryStore] Failed to sync items:', error);
             set({ isLoading: false });
