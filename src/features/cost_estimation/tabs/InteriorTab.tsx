@@ -25,6 +25,7 @@ interface InteriorTabProps {
   itemsWithCosts: any[];
   allRoomsWithCosts: any[];
   maxValue: number;
+  thumbnailBlobUrls?: Record<string, string>;
 }
 
 const InteriorTab: React.FC<InteriorTabProps> = ({
@@ -41,10 +42,9 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
   itemsWithCosts,
   allRoomsWithCosts,
   maxValue,
+  thumbnailBlobUrls = {},
 }) => {
-  // thumbnailBlobUrls removed from hook — default to empty object
-  const thumbnailBlobUrls: Record<string, string> = {};
-  // ── Calculation Logic ──
+  // ── 1. Room Selection Logic (Calculations handled in useCostValues) ──
   const roomTotal = useMemo(() => {
     return selectedObject === 'all'
       ? itemsGroupedByRoom.reduce((t: number, r: any) => t + r.items.reduce((s: number, i: any) => s + (i.cost || 0), 0), 0)
@@ -54,6 +54,7 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
   const budgetPercentage = maxValue > 0 ? (roomTotal / maxValue) * 100 : 0;
   const isExceeded = budgetPercentage > 100;
 
+  // ── 4. Right Side: Price Summary & Budget ──
   const priceSummaryRows = useMemo(() => {
     if (allRoomsWithCosts.length === 0) return [];
     const rows = allRoomsWithCosts.map((room: any) => ({
@@ -70,11 +71,11 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
     return rows;
   }, [allRoomsWithCosts]);
 
-  // ── Helper: Get Room Name for an item ──
+  // ── Coordinate-based Room Matching Utility ──
   const getItemRoomName = (item: any) => {
     if (selectedObject !== 'all' || !floorPlanData || item.x === undefined) return selectedRoomName;
     try {
-      const layer1 = floorPlanData?.layers?.['layer-1'];
+      const layer1 = floorPlanData; // activeLayer passed as floorPlanData
       if (!layer1?.areas || !layer1?.vertices) return selectedRoomName;
       for (const [, area] of Object.entries(layer1.areas)) {
         const areaData = area as any;
@@ -85,10 +86,10 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
         }
       }
     } catch (e) { console.error(e); }
-    return selectedRoomName;
+    return "Outdoor";
   };
 
-  // ── Sub-component: Product Details ──
+  // ── 3. Center UI: Product Detail & Grouped Price ──
   const renderProductDetail = () => {
     if (itemsInSelectedArea.length === 0) {
       return (
@@ -109,6 +110,7 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
 
     return (
       <CostLayout title="Product Detail" sections={[]} sharp sx={{ position: 'sticky', top: 0, height: 'max-content', maxHeight: 'calc(100vh - 200px)', overflowY: 'auto' }}>
+        {/* Detail Card */}
         <Box sx={{ display: 'flex', gap: 3, pb: 4, mb: 2, borderBottom: '1px solid #eee' }}>
           <Box sx={{ width: '40%' }}>
             <CommonGalleryCard title="" time="" imageUrl={thumbnailUrl || materialIndoorIcon} isMoreIcon={false} sx={{ width: '100%', height: '180px', borderRadius: 0, border: '1px solid #eee' }} />
@@ -125,6 +127,7 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
           </Box>
         </Box>
 
+        {/* 3. Aggregation Logic: Grouped Price Summary */}
         <SubTitle subtitle="Price Summary" sx={{ mb: 2, fontWeight: 800, color: '#1a1a1a' }} />
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
           {(selectedObject === 'all' ? itemsGroupedByRoom : [{ roomName: selectedRoomName, items: itemsWithCosts }]).map((group: any, idx: number) => {
@@ -158,7 +161,7 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
 
   return (
     <Box sx={{ width: '100%', p: 1, display: 'flex', gap: 2 }}>
-      {/* ── Room Selector + Asset Grid ── */}
+      {/* ── 1. Room Selection Logic (Left Panel) ── */}
       <Box sx={{ width: '30%', display: 'flex', flexDirection: 'column', gap: 2 }}>
         <CommonSelect
           label="Select Room"
@@ -201,19 +204,22 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
         </CostLayout>
       </Box>
 
-      {/* ── Product Detail View ── */}
+      {/* ── Center UI: Product Detail & Grouped Price ── */}
       <Box sx={{ width: '40%', p: 1 }}>
         {renderProductDetail()}
       </Box>
 
-      {/* ── Budget + Price Summary ── */}
+      {/* ── 4. Right Side: Price Summary & Budget ── */}
       <Box sx={{ width: '30%', p: 1 }}>
         <CostLayout title="Project Budget" sections={[]} sharp sx={{ mb: 1 }}>
-          <SubLabel sublabel={`${budgetPercentage.toFixed(0)}% Used`} sx={{ mb: 1, color: isExceeded ? 'error.main' : 'text.secondary', display: 'block' }} />
+          <SubLabel sublabel={`${budgetPercentage.toFixed(0)}% Used`} sx={{ mb: 1, color: isExceeded ? '#e53935' : 'text.secondary', display: 'block' }} />
           <LinearProgress
             variant="determinate"
             value={Math.min(budgetPercentage, 100)}
-            sx={{ height: 4, borderRadius: 0, '& .MuiLinearProgress-bar': { backgroundColor: isExceeded ? '#e53935' : '#29B0A1' } }}
+            sx={{ height: 4, borderRadius: 0, 
+                  backgroundColor: '#eef2f6',
+                  '& .MuiLinearProgress-bar': { backgroundColor: isExceeded ? '#e53935' : '#29B0A1' } 
+            }}
           />
         </CostLayout>
 

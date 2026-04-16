@@ -6,7 +6,6 @@ import { useCostEstimationStore } from '../../store/costEstimationStore';
 import { useNotificationStore } from '../../store/notificationStore';
 
 export const emptyArray: any[] = [];
-import { useUIStore } from '../../store/uiStore';
 import costEstimationService from '../../services/costEstimationService';
 
 
@@ -549,7 +548,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     if (!validEstimatedData?.estimate_id) return;
     const { material, rcc, finishing, days, ...cleanLabour } = labour as any;
     const payload = {
-      estimate_id: validEstimatedData.estimate_id,
+      estimate_id: validEstimatedData.estimate_id || validEstimatedData.id || (validEstimatedData as any).EstimateId,
       projectId: projectIdForGallery || 0,
       materials,
       structural: { ...rccMaterials, ...structureDetails, labour: cleanLabour },
@@ -787,7 +786,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   }, [totals, totalAreaSqft, companyDetails, customNotes]);
 
   const handleTriggerGeneration = useCallback(() => {
-    const estimateId = EstimatedData?.estimate_id || EstimatedData?.id;
+    const estimateId = EstimatedData?.estimate_id || EstimatedData?.id || (EstimatedData as any)?.EstimateId;
     if (!estimateId) {
       showNotification("No valid estimate session found.", 'error');
       return;
@@ -1352,45 +1351,33 @@ const extractSiteDirection = (buildingLayoutJson: string): string => {
   } catch { return 'North'; }
 };
 
-export const dispatchCostEstimation = async (currentProject: any, currentUser: any, latitude: number = 22.5726, longitude: number = 88.3639): Promise<any> => {
-  if (!currentProject) throw new Error('No current project found');
-  if (!currentProject.buildingLayoutJson) throw new Error('No building layout data found in current project');
-  const siteDirection = extractSiteDirection(currentProject.buildingLayoutJson);
+export const dispatchCostEstimation = async (buildingLayout: any, latitude: number = 22.5726, longitude: number = 88.3639): Promise<any> => {
+  const storeProject = useAuthStore.getState().projectBasicDetails;
+  const currentUser = useAuthStore.getState().user;
 
-  const rawId = currentProject.id || currentProject.project_id || currentProject.projectId;
-  const numericProjectId = (!isNaN(Number(rawId)) && rawId !== '') ? Number(rawId) : 3254;
+  if (!storeProject) throw new Error('No project metadata found in store');
+  if (!currentUser) throw new Error('No authenticated user found');
 
-  const projectJsonObj = {
-    ProjectId: numericProjectId,
-    ProjectName: currentProject.name || currentProject.project_name || currentProject.projectName || 'New Project',
-    ProjectLocation: currentProject.address || currentProject.project_address || currentProject.location || currentProject.projectLocation || currentProject.projectAddress || 'India',
-    ProjectTypeId: Number(currentProject.project_type_id || currentProject.projectTypeId || 1),
-    ConstructionTypeId: Number(currentProject.construction_type_id || currentProject.constructionTypeId || 1),
-    SiteArea: Math.max(Number(currentProject.site_area || currentProject.siteArea || 0), 100),
-    NoOfFloor: Math.max(Number(currentProject.no_of_floor || currentProject.noOfFloor || 1), 1),
-    BudgetRange: typeof currentProject.budgetRange === 'string' ? JSON.parse(currentProject.budgetRange) : (currentProject.budgetRange || { Min: 1000000, Max: 2500000 }),
-    BuildingLayoutJson: currentProject.buildingLayoutJson || '{}',
-    SiteDirection: siteDirection,
-    Latitude: latitude,
-    Longitude: longitude,
-    UserId: Number(currentUser.userId || currentUser.id || currentUser.user_id || 16631),
-    Unit: useUIStore.getState().unit || 'ft',
+  const buildingLayoutJson = typeof buildingLayout === 'string' ? buildingLayout : JSON.stringify(buildingLayout);
+  const siteDirection = extractSiteDirection(buildingLayoutJson);
+
+  const projectBasicDetails: any = {
+    ...storeProject,
+    buildingLayoutJson: buildingLayoutJson,
+    siteDirection: siteDirection,
   };
 
   const payload: any = {
     Latitude: latitude,
     Longitude: longitude,
-    ProjectJson: JSON.stringify(projectJsonObj),
-    UserId: projectJsonObj.UserId,
-    ProjectId: projectJsonObj.ProjectId
+    UserId: currentUser.userId,
+    projectBasicDetails: projectBasicDetails
   };
 
   try {
     console.log('=== COST ESTIMATION PAYLOAD ===');
-    console.log('ProjectJson parsed:', projectJsonObj);
-    console.log('buildingLayoutJson empty?', projectJsonObj.BuildingLayoutJson === '{}');
+    console.log('projectBasicDetails:', projectBasicDetails);
     console.log('userId:', payload.UserId);
-    console.log('projectId:', payload.ProjectId);
     console.log('lat/lon:', payload.Latitude, payload.Longitude);
     console.log('===============================');
 
@@ -1411,7 +1398,7 @@ export const dispatchCostEstimation = async (currentProject: any, currentUser: a
 const processAssets = (assets: any[], assetResults?: any, rooms: any[] = [], EstimatedData?: any) => {
   let dCost = val(assetResults?.door_material_cost || assetResults?.carpentry_cost?.cost_breakdown?.total_door_cost);
   let wCost = val(assetResults?.window_material_cost || assetResults?.carpentry_cost?.cost_breakdown?.total_window_cost);
-  
+
   // 🛠️ FIX: Only use grand_total if it's explicitly from asset results summary, not a top-level project total
   let furnitureTotal = val(assetResults?.asset_count_summary?.total_cost_summary?.grand_total);
 
@@ -1475,7 +1462,7 @@ export const useCostValues = () => {
       openings: { material: 0, labour: 0 },
       subStructure: emptySub,
       additionalCosts: emptySub,
-      totalAreaSqft: val(EstimatedData?.input_summary?.total_area_sqft || 1200),
+      totalAreaSqft: val(EstimatedData?.input_summary?.total_area_sqft || 0),
       customPerSqft: null,
       discount: { type: 'flat', value: 0 },
       hasEdited: false,
@@ -1503,7 +1490,7 @@ export const useCostValues = () => {
   const totalAreaSqft = useMemo(() => {
     const ed = EstimatedData as any;
     if (displayBuiltUpArea > 0) return displayBuiltUpArea;
-    return ed?.input_summary?.total_area_sqft || (ed?.input_analysis?.processed_total_area_m2 ? Math.round(ed.input_analysis.processed_total_area_m2 * 10.7639) : 0) || 1200;
+    return ed?.input_summary?.total_area_sqft || (ed?.input_analysis?.processed_total_area_m2 ? Math.round(ed.input_analysis.processed_total_area_m2 * 10.7639) : 0) || 0;
   }, [EstimatedData, displayBuiltUpArea]);
 
   const staticTotalAreaSqft = useMemo(() => {
@@ -1511,10 +1498,10 @@ export const useCostValues = () => {
     const staticFloorPlan = parseDetailedFloorPlan(ed);
     const { displayBuiltUpArea: sArea } = calculateAreas(staticFloorPlan, 0);
     if (sArea > 0) return sArea;
-    return ed?.input_summary?.total_area_sqft || (ed?.input_analysis?.processed_total_area_m2 ? Math.round(ed.input_analysis.processed_total_area_m2 * 10.7639) : 0) || 1200;
+    return ed?.input_summary?.total_area_sqft || (ed?.input_analysis?.processed_total_area_m2 ? Math.round(ed.input_analysis.processed_total_area_m2 * 10.7639) : 0) || 0;
   }, [EstimatedData]);
 
-  const projectLocation = (plannerProject as any)?.projectLocation || (EstimatedData as any)?.location_analysis?.detected_location || "General India";
+  const projectLocation = (plannerProject as any)?.projectLocation || (EstimatedData as any)?.location_analysis?.detected_location || "Location not set";
   const floorCount = useMemo(() => {
     const ed = EstimatedData as any;
     if (floorPlans?.length > 0) return floorPlans.length;
@@ -1600,8 +1587,8 @@ export const useCostValues = () => {
       if (bd.material_breakdown) {
         const mb = bd.material_breakdown;
         if (key === 'bricks') {
-          return (mb.bricks?.value || mb.aac_blocks?.value || mb.flyash_bricks?.value || 0) + 
-                 (mb.sand?.value || 0) + (mb.cement?.value || 0) + (bd.plastering_total_cost || 0);
+          return (mb.bricks?.value || mb.aac_blocks?.value || mb.flyash_bricks?.value || 0) +
+            (mb.sand?.value || 0) + (mb.cement?.value || 0) + (bd.plastering_total_cost || 0);
         }
         const concreteCost = (mb.sand?.value || 0) + (mb.aggregate?.value || 0);
         return (mb.steel?.value || mb.steel?.total_cost || 0) + concreteCost + (mb.cement?.value || mb.cement?.total_cost || 0);
@@ -1609,14 +1596,14 @@ export const useCostValues = () => {
 
       // Fallback only if no material breakdown is present
       if (key === 'bricks') {
-        const directSum = (bd.bricks_cost || bd.aac_blocks_cost || bd.flyash_bricks_cost || 0) + 
-                          (bd.sand_cost || bd.aac_sand_cost || 0) + (bd.mortar_cement_cost || 0) + 
-                          (bd.plastering_total_cost || 0);
+        const directSum = (bd.bricks_cost || bd.aac_blocks_cost || bd.flyash_bricks_cost || 0) +
+          (bd.sand_cost || bd.aac_sand_cost || 0) + (bd.mortar_cement_cost || 0) +
+          (bd.plastering_total_cost || 0);
         return directSum || bd.total_masonry_cost || bd.value || 0;
       }
-      
-      const directSumRcc = (bd.total_steel_cost || 0) + (bd.total_cement_cost || 0) + 
-                           (bd.concrete_cost || bd.total_concrete_cost || (bd.sand_cost || 0) + (bd.aggregate_cost || 0));
+
+      const directSumRcc = (bd.total_steel_cost || 0) + (bd.total_cement_cost || 0) +
+        (bd.concrete_cost || bd.total_concrete_cost || (bd.sand_cost || 0) + (bd.aggregate_cost || 0));
       return directSumRcc || bd.total_rcc_cost || bd.material_cost || bd.total_cost || bd.value || 0;
     };
 
@@ -1711,21 +1698,31 @@ export const useCostValues = () => {
   }, [EstimatedData, dynamicEstimatedData, isDynamicDataActive]);
 
   const additionalCosts = useMemo(() => {
-    const data = isDynamicDataActive ? dynamicEstimatedData : EstimatedData;
+    const data = (isDynamicDataActive && dynamicEstimatedData) ? dynamicEstimatedData : EstimatedData;
 
-    // The JSON path from the user's provided structure
-    const raw = data?.additional_construction_details ||
+    // 1. Try to get from total_cost_values (often the most reliable summary)
+    // 2. Fallback to structural_estimation paths
+    const raw = data?.total_cost_values?.additional_construction_cost ||
+      data?.additional_construction_details ||
+      data?.structural_estimation?.additional_construction_cost ||
       data?.structural_estimation?.rcc?.additional_construction_cost || {};
 
+    const staircaseCost = raw.staircase_cost || raw.staircase?.cost || raw.staircase?.amount || 0;
+    const tankCost = raw.overhead_tank_and_pump_cost || raw.overhead_tank_pump_cost || raw.overhead_tank_pump?.cost || raw.overhead_tank?.cost || 0;
+    const septicCost = raw.septic_tank_and_drainage_cost || raw.septic_tank_drainage_cost || raw.septic_tank_drainage?.cost || raw.septic_tank?.cost || 0;
+
     const items = [
-      { name: 'Overhead Tank & Pump', cost: raw.overhead_tank_pump?.cost || 0 },
-      { name: 'Septic Tank & Drainage', cost: raw.septic_tank_drainage?.cost || 0 }
+      { name: 'Overhead Tank & Pump', cost: tankCost },
+      { name: 'Septic Tank & Drainage', cost: septicCost }
     ];
 
-    return {
-      total: (raw as any).total_additional_cost || raw.total || 0,
-      items
-    };
+    if (staircaseCost > 0) {
+      items.unshift({ name: 'Staircase Work', cost: staircaseCost });
+    }
+
+    const total = (raw as any).total_additional_cost || raw.total || raw.amount || (staircaseCost + tankCost + septicCost);
+
+    return { total, items };
   }, [EstimatedData, dynamicEstimatedData, isDynamicDataActive]);
 
   // const totalEstimate = useMemo(() => {
@@ -1753,7 +1750,7 @@ export const useCostValues = () => {
   const totalEstimate = useMemo(() => {
     // 1. Core Structural (Already recalculated bottom-up in bricksTotal/rccTotal)
     // 2. Extra Structural (Borewell, Labour, etc. from the parsed list - using separate memo)
-    
+
     // 3. Finishing & MEP (Calculated bottom-up via helper functions)
     const finishesTotal = getPaintingTotalCost(selectedPaintingQuality) + getTilesTotalCost(selectedTileQuality);
     const mepTotal = getPlumbingTotalCost() + getElectricalTotalCost();
@@ -1763,14 +1760,14 @@ export const useCostValues = () => {
     const siteWorksTotal = (subStructure?.total || 0) + (additionalCosts?.total || 0);
 
     // 5. CALCULATE ENGINE TOTAL
-    const layoutGrandTotal = bricksTotal + rccTotal + otherStructural + finishesTotal + 
-                             mepTotal + fittingsTotal + siteWorksTotal;
+    const layoutGrandTotal = bricksTotal + rccTotal + otherStructural + finishesTotal +
+      mepTotal + fittingsTotal + siteWorksTotal;
 
     // 6. HEADER TOTAL = Layout + Pure Furniture Asset Total
     return layoutGrandTotal + (furnitureTotal || 0);
 
   }, [
-    bricksTotal, rccTotal, totalsummary_cost_List, 
+    bricksTotal, rccTotal, totalsummary_cost_List,
     selectedPaintingQuality, selectedTileQuality,
     getPlumbingTotalCost, getElectricalTotalCost, getCarpentryTotalCost, getPaintingTotalCost, getTilesTotalCost,
     doorsAndWindows.totalCost, subStructure?.total, additionalCosts?.total, furnitureTotal
@@ -1831,14 +1828,15 @@ export const useCostValues = () => {
         const qualityStr = selectedQuality.charAt(0).toUpperCase() + selectedQuality.slice(1);
 
         // Construct a unique key for the current request
-        const currentParamKey = `${effectiveUserId}-${EstimatedData?.estimate_id}-${qualityStr}-${targetCostNum}`;
+        const currentEstimateId = EstimatedData?.estimate_id || EstimatedData?.id || (EstimatedData as any)?.EstimateId;
+        const currentParamKey = `${effectiveUserId}-${currentEstimateId}-${qualityStr}-${targetCostNum}`;
 
-        if (effectiveUserId && EstimatedData?.estimate_id && targetCostNum > 0 && !isDynamicLoading) {
+        if (effectiveUserId && currentEstimateId && targetCostNum > 0 && !isDynamicLoading) {
           if (currentParamKey !== lastDynamicParamsRef.current) {
             lastDynamicParamsRef.current = currentParamKey;
             getDynamicTier({
               UserId: Number(effectiveUserId),
-              EstimateId: EstimatedData.estimate_id,
+              EstimateId: currentEstimateId,
               QualityTier: qualityStr,
               TargetCostSqft: targetCostNum
             });
@@ -1943,9 +1941,9 @@ export const useCostValues = () => {
     selectedBrickType, setSelectedBrickType, selectedRccGrade, setSelectedRccGrade, selectedTileQuality, setSelectedTileQuality, selectedPaintingQuality, setSelectedPaintingQuality, selectedQuality, setSelectedQuality,
     showChanges, setShowChanges, costPerSqFt, setCostPerSqFt, isDynamicDataActive, totalAreaSqft, projectLocation, floorCount, propertyDirection,
     getPlumbingTotalCost, getCarpentryTotalCost, getElectricalTotalCost, getTilesTotalCost, getPaintingTotalCost,
-    doorsAndWindows, totalsummary_cost_List, furnitureTotal, totalEstimate, 
+    doorsAndWindows, totalsummary_cost_List, furnitureTotal, totalEstimate,
     bricksTotal, rccTotal, otherStructural, // 🛠️ Exported for Absolute Sync
-    calculatedLayoutTotal: totalEstimate - (furnitureTotal || 0), 
+    calculatedLayoutTotal: totalEstimate - (furnitureTotal || 0),
     maxValue, subStructure, additionalCosts,
     selectedObject, setSelectedObject, selectedMaterial, setSelectedMaterial, objectTypes, itemsInSelectedArea, selectedRoomName, itemsGroupedByRoom, itemsWithCosts, allRoomsWithCosts,
     isDynamicLoading

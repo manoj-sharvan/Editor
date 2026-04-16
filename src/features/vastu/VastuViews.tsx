@@ -13,14 +13,12 @@ import {
 import * as htmlToImage from 'html-to-image';
 import { jsPDF } from 'jspdf';
 
-import { useUIStore } from '../../store/uiStore';
 import { useSceneStore } from '../../store/sceneStore';
 import { useAuthStore } from '../../store/authStore';
 import { useVastuStore } from '../../store/vastuStore';
 import { useNotificationStore } from '../../store/notificationStore';
-import { useCostEstimationStore } from '../../store/costEstimationStore';
 
-import vastuService, { type VastuCheckPayload } from '../../services/vastuService.ts';
+import vastuService, { type VastuCheckPayload } from '../../services/vastuService';
 import { VastuPDFReport } from './VastuPDFReport';
 import { 
     type VastuReportData, type RoomData 
@@ -34,8 +32,8 @@ import {
 } from './VastuComponents';
 
 import CommonButton from '../../components/CommonButton';
-import CommonIconButton from '../../components/CommonIconButton';
 import CommonDialog from '../../components/CommonDialog';
+import CommonIconButton from '../../components/CommonIconButton';
 import Label from '../../components/CommonLabel';
 import SubLabel from '../../components/CommonSubLabel';
 import SubTitle from '../../components/CommonSubTitle';
@@ -45,11 +43,11 @@ import SubTitle from '../../components/CommonSubTitle';
 // ============================================
 export const VastuPreview: React.FC = () => {
     const theme = useTheme();
-    const setVastuReportOpen = useUIStore(s => s.setVastuReportOpen);
-    const currentProject = useSceneStore(s => s.project);
+    const setVastuReportOpen = useVastuStore(s => s.setVastuReportOpen);
+    const vastuReportOpen = useVastuStore(s => s.vastuReportOpen);
     const activeLayer = useSceneStore(s => s.activeLayer);
     const currentUser = useAuthStore(s => s.user);
-    const estimatedData = useCostEstimationStore(s => s.data);
+    const storeProject = useAuthStore(s => s.projectBasicDetails);
     
     const { data: vastuResult, loading, setData, setLoading, setError } = useVastuStore();
     const showNotification = useNotificationStore(s => s.showNotification);
@@ -61,42 +59,33 @@ export const VastuPreview: React.FC = () => {
     }, [activeLayer]);
 
     const handleCheckVastu = async () => {
-        if (!currentProject || !activeLayer) {
-            showNotification('No project data available', 'error');
-            return;
-        }
+        if (!activeLayer || !storeProject) return;
         setLoading(true);
         try {
             const payload: VastuCheckPayload = {
-                projectId: (currentProject as any).id || (currentProject as any).projectId || 0,
-                projectName: currentProject.name || "Unknown Project",
-                projectLocation: estimatedData?.project_details?.location || (currentProject as any).projectAddress || "Chennai, India",
-                projectTypeId: (currentProject as any).projectTypeId || 1,
-                constructionTypeId: (currentProject as any).constructionTypeId || 1,
-                projectType: (currentProject as any).projectType || "NewProject",
-                constructionType: (currentProject as any).constructionType || "Residencial",
-                siteArea: (currentProject as any).siteArea || 0,
-                noOfFloor: (currentProject as any).noOfFloor || 1,
-                budgetRange: typeof (currentProject as any).budgetRange === 'string' ? (currentProject as any).budgetRange : JSON.stringify((currentProject as any).budgetRange || {}),
-                buildingLayoutJson: JSON.stringify(activeLayer),
-                latitude: parseFloat((currentProject as any)?.latitude || (currentProject as any)?.Latitude) || 12.9716,
-                longitude: parseFloat((currentProject as any)?.longitude || (currentProject as any)?.Longitude) || 77.5946,
                 userId: currentUser?.userId || 0,
+                latitude: Math.round(parseFloat((storeProject as any)?.latitude || (storeProject as any)?.Latitude) || 12),
+                longitude: Math.round(parseFloat((storeProject as any)?.longitude || (storeProject as any)?.Longitude) || 77),
+                projectBasicDetails: {
+                    ...storeProject,
+                    buildingLayoutJson: JSON.stringify(activeLayer),
+                } as any
             };
             const response = await vastuService.checkVastuService(payload);
-            setData(response);
+            // Handle various response wrappers (flat, data, Data, or response field)
+            const finalData = response?.data || response?.Data || response?.response || response;
+            setData(finalData);
+            setVastuReportOpen(true);
             showNotification("Vastu analysis complete!", "success");
-        } catch (err: any) {
-            setError(err?.message || 'Failed to analyze floor plan');
-            showNotification('Vastu analysis failed', 'error');
-        } finally {
-            setLoading(false);
-        }
+        } catch (error: any) {
+            setError(error?.message || 'Failed to analyze floor plan');
+            showNotification(error?.message || 'Failed to analyze floor plan', 'error');
+        } finally { setLoading(false); }
     };
 
     return (
-        <Box sx={{ p: 2, height: '100%', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            {loading ? (
+        <Box sx={{ p: 2, height: '100%', display: 'flex', flexDirection: 'column' }}>
+            {loading && !vastuResult ? (
                 <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, py: 6 }}>
                     <CircularProgress size={40} thickness={2} />
                     <Typography variant="body2" sx={{ fontWeight: 700, color: 'text.secondary' }}>Aligning Energy...</Typography>
@@ -131,6 +120,10 @@ export const VastuPreview: React.FC = () => {
                     </Box>
                 </Box>
             )}
+            <VastuCheckDialog 
+                open={vastuReportOpen} 
+                onClose={() => setVastuReportOpen(false)} 
+            />
         </Box>
     );
 };
@@ -162,6 +155,19 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
     const pdfReportRef = useRef<HTMLDivElement | null>(null);
     const pdfContainerRef = useRef<HTMLDivElement | null>(null);
 
+    // ADD THIS PROTECTION BLOCK
+    if (!data || !data.vastu_scores) {
+        return (
+            <Box sx={{ p: 10, textAlign: 'center', height: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3 }}>
+                <WarningIcon sx={{ fontSize: 60, color: 'warning.main', opacity: 0.5 }} />
+                <Typography variant="h5" fontWeight={900}>Invalid Report Structure</Typography>
+                <Typography color="text.secondary">The analysis returned incomplete data. Please try re-analyzing the floor plan.</Typography>
+                <CommonButton name="Retry Analysis" variant="contained" onClick={onRetry} />
+                <CommonButton name="Close" variant="text" onClick={onClose} />
+            </Box>
+        );
+    }
+
     const sections = useMemo(() => [
         { id: 'overview', label: 'Overview', icon: DashboardIcon },
         { id: 'scores', label: 'Score Breakdown', icon: SpeedIcon },
@@ -186,7 +192,7 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
                 if (i > 0) pdf.addPage();
                 pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297);
             }
-            pdf.save(`Vastu_Report_${data.input_summary.project_name}.pdf`);
+            pdf.save(`Vastu_Report_${data?.input_summary?.project_name || 'Project'}.pdf`);
             showNotification("Report Exported!", "success");
         } catch (err) { showNotification("Export Failed.", "error"); }
         finally { if (pdfContainerRef.current) pdfContainerRef.current.style.display = 'none'; setIsDownloading(false); }
@@ -215,7 +221,7 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
                 <Paper elevation={0} sx={{ height: 100, px: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', bgcolor: 'white', zIndex: 10 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                         {isMobile && <CommonIconButton onClick={() => setIsSidebarOpen(true)}><MenuIcon /></CommonIconButton>}
-                        <Box><Typography variant="subtitle2" fontWeight={800}>Report Viewer</Typography><Typography variant="caption" fontWeight={600} color="text.secondary">{data.input_summary.project_name}</Typography></Box>
+                        <Box><Typography variant="subtitle2" fontWeight={800}>Report Viewer</Typography><Typography variant="caption" fontWeight={600} color="text.secondary">{data?.input_summary?.project_name || 'Project Analysis'}</Typography></Box>
                     </Box>
                     <Box sx={{ display: 'flex', gap: 2 }}>
                         {onRetry && <CommonButton variant="outlined" startIcon={<RefreshIcon />} onClick={onRetry} name="Retry" sx={{ borderRadius: 2 }} />}
@@ -225,13 +231,42 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
                 <Box sx={{ flex: 1, overflowY: 'auto', p: { xs: 3, md: 8 } }}>
                     <Box sx={{ maxWidth: 1240, mx: 'auto' }}>
                         <ModernReportHeader data={data} />
-                        <ReportSection id="overview" title="Executive Overview" label="QUICK STATS"><ExecutiveOverview data={data} /><VastuVisualEngine data={data} _floorPlanData={floorPlanData} /></ReportSection>
-                        <ReportSection id="scores" title="Energy Metrics" label="QUANTIFIED"><ModernScoreBreakdown scores={data.vastu_scores} /></ReportSection>
-                        <ReportSection id="entrance" title="Main Entrance" label="CRITICAL"><MainEntranceAnalysis details={data.summary.main_entrance_details} score={data.vastu_scores.entrance_score || 0} /></ReportSection>
-                        <ReportSection id="rooms" title="Rooms Analysis" label="BY CATEGORY"><ModernRoomsTable rooms={data.rooms_analysis} onSelectRoom={setSelectedRoom} /></ReportSection>
-                        <ReportSection id="brahmasthan" title="Center Point" label="VITALITY"><BrahmasthanCard data={data.summary.energy_flow_analysis.brahmasthan_empty} /></ReportSection>
-                        <ReportSection id="elements" title="Elements" label="STATISTICAL"><ModernElementalBalance elements={data.summary.element_analysis} /></ReportSection>
-                        <ReportSection id="recommendations" title="Remediation" label="EXPERT ADVICE"><ModernRecommendations items={data.recommendations} onDownload={handleDownloadPDF} isDownloading={isDownloading} /></ReportSection>
+                        
+                        <ReportSection id="overview" title="Executive Overview" label="QUICK STATS">
+                            <ExecutiveOverview data={data} />
+                            <VastuVisualEngine data={data} _floorPlanData={floorPlanData} />
+                        </ReportSection>
+
+                        <ReportSection id="scores" title="Energy Metrics" label="QUANTIFIED">
+                            <ModernScoreBreakdown scores={data.vastu_scores} />
+                        </ReportSection>
+
+                        <ReportSection id="entrance" title="Main Entrance" label="CRITICAL">
+                            <MainEntranceAnalysis 
+                                details={data?.summary?.main_entrance_details || {}} 
+                                score={data?.vastu_scores?.entrance_score || 0} 
+                            />
+                        </ReportSection>
+
+                        <ReportSection id="rooms" title="Rooms Analysis" label="BY CATEGORY">
+                            <ModernRoomsTable rooms={data?.rooms_analysis || []} onSelectRoom={setSelectedRoom} />
+                        </ReportSection>
+
+                        <ReportSection id="brahmasthan" title="Center Point" label="VITALITY">
+                            {data?.summary?.energy_flow_analysis ? (
+                                <BrahmasthanCard data={data.summary.energy_flow_analysis.brahmasthan_empty} />
+                            ) : <Typography sx={{ p: 4, bgcolor: '#f8fafc', borderRadius: 2, color: 'text.secondary', border: '1px dashed divider' }}>Brahmasthan analysis data unavailable in current report.</Typography>}
+                        </ReportSection>
+
+                        <ReportSection id="elements" title="Elements" label="STATISTICAL">
+                            {data?.summary?.element_analysis ? (
+                                <ModernElementalBalance elements={data.summary.element_analysis} />
+                            ) : <Typography sx={{ p: 4, bgcolor: '#f8fafc', borderRadius: 2, color: 'text.secondary', border: '1px dashed divider' }}>Elemental balance analysis unavailable.</Typography>}
+                        </ReportSection>
+
+                        <ReportSection id="recommendations" title="Remediation" label="EXPERT ADVICE">
+                            <ModernRecommendations items={data?.recommendations || []} onDownload={handleDownloadPDF} isDownloading={isDownloading} />
+                        </ReportSection>
                     </Box>
                 </Box>
             </Box>
@@ -245,10 +280,9 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
 // 3. VASTU CHECK DIALOG (Wrapper)
 // ============================================
 export const VastuCheckDialog: React.FC<{ open: boolean, onClose: () => void }> = ({ open, onClose }) => {
-    const currentProject = useSceneStore(s => s.project);
     const activeLayer = useSceneStore(s => s.activeLayer);
     const currentUser = useAuthStore(s => s.user);
-    const estimatedData = useCostEstimationStore(s => s.data);
+    const storeProject = useAuthStore(s => s.projectBasicDetails);
     const { data: vastuResult, loading: isLoading, setData, setLoading, setError } = useVastuStore();
     const showNotification = useNotificationStore(s => s.showNotification);
     const [hasAttempted, setHasAttempted] = useState(false);
@@ -261,27 +295,21 @@ export const VastuCheckDialog: React.FC<{ open: boolean, onClose: () => void }> 
     }, [open, vastuResult, isLoading, hasAttempted]);
 
     const handleCheckVastu = async () => {
-        if (!currentProject || !activeLayer) return;
+        if (!activeLayer || !storeProject) return;
         setLoading(true);
         try {
             const payload: VastuCheckPayload = {
-                projectId: (currentProject as any).id || (currentProject as any).projectId || 0,
-                projectName: currentProject.name || "Unknown Project",
-                projectLocation: estimatedData?.project_details?.location || (currentProject as any).projectAddress || "Chennai, India",
-                projectTypeId: (currentProject as any).projectTypeId || 1,
-                constructionTypeId: (currentProject as any).constructionTypeId || 1,
-                projectType: (currentProject as any).projectType || "NewProject",
-                constructionType: (currentProject as any).constructionType || "Residencial",
-                siteArea: (currentProject as any).siteArea || 0,
-                noOfFloor: (currentProject as any).noOfFloor || 1,
-                budgetRange: typeof (currentProject as any).budgetRange === 'string' ? (currentProject as any).budgetRange : JSON.stringify((currentProject as any).budgetRange || {}),
-                buildingLayoutJson: JSON.stringify(activeLayer),
-                latitude: parseFloat((currentProject as any)?.latitude || (currentProject as any)?.Latitude) || 12.9716,
-                longitude: parseFloat((currentProject as any)?.longitude || (currentProject as any)?.Longitude) || 77.5946,
                 userId: currentUser?.userId || 0,
+                latitude: Math.round(parseFloat((storeProject as any)?.latitude || (storeProject as any)?.Latitude) || 12.9716),
+                longitude: Math.round(parseFloat((storeProject as any)?.longitude || (storeProject as any)?.Longitude) || 77.5946),
+                projectBasicDetails: {
+                    ...storeProject,
+                    buildingLayoutJson: JSON.stringify(activeLayer),
+                } as any
             };
             const response = await vastuService.checkVastuService(payload);
-            setData(response);
+            const finalData = response?.data || response;
+            setData(finalData);
             showNotification("Vastu analysis complete!", "success");
         } catch (error: any) {
             setError(error?.message || 'Failed to analyze floor plan');

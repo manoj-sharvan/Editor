@@ -12,12 +12,13 @@ const ENDPOINTS_COST_ESTIMATION = API_ENDPOINTS.CostEstimation;
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
+import { type ProjectBasicDetails } from '../store/authStore';
+
 export interface CostEstimationRequest {
   Latitude: number;
   Longitude: number;
   UserId: number;
-  ProjectId: number | string;
-  ProjectJson: string;
+  projectBasicDetails: ProjectBasicDetails;
 }
 
 export interface DynamicCostEstimationRequest {
@@ -350,42 +351,36 @@ export interface ProjectVersionDetailsResponse {
 
 /**
  * Primary Estimation Service.
- * Converts ProjectJson from Millimeters (MM) to Centimeters (CM) 
- * before sending to the backend.
+ * Always converts layouts to Centimeters (CM) for the backend.
  */
 export const getCostEstimationService = async (payload: CostEstimationRequest): Promise<CostEstimationResponse> => {
-  let projectJsonToSend = payload.ProjectJson;
+  const { projectBasicDetails, Latitude, Longitude, UserId } = payload;
+
+  // 1. Create a deep copy of project details to avoid mutating the original store state
+  const updatedProjectDetails = { ...projectBasicDetails };
 
   try {
-    // 1. The payload you provided has 'BuildingLayoutJson' as a string inside the main object
-    // but the actual values are in MM. 
-    const projectData = JSON.parse(payload.ProjectJson);
+    // 2. Process layout: ALWAYS scale to CM (0.1 multiplier)
+    if (updatedProjectDetails.buildingLayoutJson) {
+      const layoutData = JSON.parse(updatedProjectDetails.buildingLayoutJson);
 
-    // 2. Check the unit. Even if it says "ft" at the top, the layout values are MM.
-    // We force conversion if it's 'mm' or if we detect large values like 2100 for a door.
-    if (projectData.unit === 'mm' || projectData.Unit === 'mm' || !projectData.unit) {
-      console.log("[Service] MM detected. Scaling BuildingLayoutJson to CM for Backend...");
+      console.log("[Service] Normalizing layout to CM for Backend...");
+      UnitConverter.processLayer(layoutData, 0.1, false);
+      layoutData.unit = 'cm';
 
-      // Use the converter
-      const convertedProject = UnitConverter.convertMmToCm(projectData);
-
-      // Ensure the unit is set to 'cm' so the backend knows what it's receiving
-      convertedProject.unit = 'cm';
-
-      projectJsonToSend = JSON.stringify(convertedProject);
+      updatedProjectDetails.buildingLayoutJson = JSON.stringify(layoutData);
     }
   } catch (error) {
     console.error("[Service] Unit conversion failed:", error);
   }
 
   const formData = new FormData();
-  formData.append('Latitude', payload.Latitude.toString());
-  formData.append('Longitude', payload.Longitude.toString());
-  formData.append('UserId', payload.UserId.toString());
-  formData.append('ProjectId', payload.ProjectId.toString());
+  formData.append('Latitude', Latitude.toString());
+  formData.append('Longitude', Longitude.toString());
+  formData.append('UserId', UserId.toString());
 
-  // This now contains the CM version (e.g., Door Height 210 instead of 2100)
-  formData.append('ProjectJson', projectJsonToSend);
+  // The backend expects ProjectJson to contain the full project metadata object
+  formData.append('ProjectJson', JSON.stringify(updatedProjectDetails));
 
   return await api.post(ENDPOINTS_COST_ESTIMATION.GET_COST_ESTIMATION, formData, {
     headers: { 'Content-Type': 'multipart/form-data' }
@@ -395,10 +390,11 @@ export const getCostEstimationService = async (payload: CostEstimationRequest): 
 export const getDynamicCostEstimationService = async (payload: DynamicCostEstimationRequest): Promise<CostEstimationResponse> => {
   const params = new URLSearchParams();
   params.append('UserId', payload.UserId.toString());
+  params.append('EstimateId', payload.EstimateId);
   if (payload.QualityTier) params.append('QualityTier', payload.QualityTier);
   if (payload.TargetCostSqft) params.append('TargetCostSqft', payload.TargetCostSqft.toString());
 
-  return await api.get(`${ENDPOINTS_COST_ESTIMATION.GET_DYNAMIC_COST_ESTIMATION}${payload.EstimateId}?${params.toString()}`);
+  return await api.get(`${ENDPOINTS_COST_ESTIMATION.GET_DYNAMIC_COST_ESTIMATION}?${params.toString()}`);
 };
 
 export const getDynamicCostBusinessService = async (payload: DynamicCostBusinessRequest): Promise<CostEstimationResponse> => {

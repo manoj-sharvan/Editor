@@ -9,12 +9,6 @@ import type {
   GenerateReportRequest,
   GenerateReportResponse
 } from '../services/costEstimationService';
-import fallbackDataRaw from '../features/cost_estimation/output_json.json.json';
-
-// Parse the fallback data using the service to ensure correct structure
-export const FALLBACK_DATA: CostEstimationData | null = costEstimationService.parseCostEstimationData({ 
-  json: JSON.stringify(fallbackDataRaw) 
-});
 
 /** 
  * ─────────────────────────────────────────────────────────────────────────────
@@ -93,7 +87,7 @@ interface CostEstimationActions {
 
 export const useCostEstimationStore = create<CostEstimationState & CostEstimationActions>((set, get) => ({
   // Initial State
-  data: FALLBACK_DATA,
+  data: null,
   loading: false,
   error: null,
 
@@ -105,12 +99,12 @@ export const useCostEstimationStore = create<CostEstimationState & CostEstimatio
   projectHistoryLoading: false,
   projectHistoryError: null,
 
-  selectedBrickType: 'red_bricks',
-  selectedRccGrade: 'm20',
-  selectedTileQuality: 'normal',
-  selectedPaintingQuality: 'normal',
-  selectedQualityTier: 'Premium',
-  selectedTargetCostSqft: 2450,
+  selectedBrickType: '',
+  selectedRccGrade: '',
+  selectedTileQuality: '',
+  selectedPaintingQuality: '',
+  selectedQualityTier: '',
+  selectedTargetCostSqft: 0,
 
   generateReportLoading: false,
   generateReportSuccess: false,

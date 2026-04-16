@@ -17,15 +17,11 @@ interface LayoutTabProps {
   propertyDirection: string;
   floorCount: number;
   totalAreaSqft: number;
-  totalsummary_cost_List: any[];
-  getTilesTotalCost: (quality: any) => number;
-  getPaintingTotalCost: (quality: any) => number;
   getPlumbingTotalCost: () => number;
-  getCarpentryTotalCost: () => number;
   getElectricalTotalCost: () => number;
   doorsAndWindows: any;
   subStructure: any;
-  additionalCosts: any;
+  costPerSqFt: number | string;
 }
 
 // ── Local Render Helpers ─────────────────────────────────────────────────────
@@ -176,35 +172,19 @@ const LayoutTab: React.FC<LayoutTabProps> = ({
   propertyDirection,
   floorCount,
   totalAreaSqft,
-  totalsummary_cost_List,
-  getTilesTotalCost,
-  getPaintingTotalCost,
   getPlumbingTotalCost,
-  getCarpentryTotalCost,
   getElectricalTotalCost,
   doorsAndWindows,
   subStructure,
-  additionalCosts,
+  costPerSqFt,
 }) => {
   const detailed = useMemo(() => parseDetailedFloorPlan(EstimatedData), [EstimatedData]);
   const { floorPlans, displayBuiltUpArea, displayPlotArea } = useMemo(() => calculateAreas(detailed, totalAreaSqft), [detailed, totalAreaSqft]);
 
-  const layoutTotalCost = useMemo(() => (
-    totalsummary_cost_List.reduce((sum, item) => sum + (item.cost || 0), 0) +
-    getTilesTotalCost(selectedTileQuality) +
-    getPaintingTotalCost(selectedPaintingQuality) +
-    getPlumbingTotalCost() +
-    getElectricalTotalCost() +
-    doorsAndWindows.totalCost +
-    (subStructure?.total || 0) +
-    (additionalCosts?.total || 0)
-  ), [totalsummary_cost_List, getTilesTotalCost, selectedTileQuality, getPaintingTotalCost, selectedPaintingQuality, getPlumbingTotalCost, getCarpentryTotalCost, getElectricalTotalCost, doorsAndWindows, subStructure, additionalCosts]);
-
-  const layoutCostPerSqFt = displayBuiltUpArea > 0 ? Math.round(layoutTotalCost / displayBuiltUpArea) : 0;
 
   const scopeRows = useMemo(() => getScopeRows({
-    floorCount, displayBuiltUpArea, displayPlotArea, floorPlans, propertyDirection, costPerSqFt: layoutCostPerSqFt
-  }), [floorCount, displayBuiltUpArea, displayPlotArea, floorPlans, propertyDirection, layoutCostPerSqFt]);
+    floorCount, displayBuiltUpArea, displayPlotArea, floorPlans, propertyDirection, costPerSqFt: Number(costPerSqFt)
+  }), [floorCount, displayBuiltUpArea, displayPlotArea, floorPlans, propertyDirection, costPerSqFt]);
 
   const brickLabel = showChanges ? 'Bricks'
     : selectedBrickType === 'red_bricks' ? 'Red Bricks'
@@ -292,7 +272,6 @@ const LayoutTab: React.FC<LayoutTabProps> = ({
                   )}
                 </Box>
               )}
-
             </Box>
 
           </Box>

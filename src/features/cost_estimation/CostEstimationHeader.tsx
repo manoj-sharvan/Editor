@@ -24,6 +24,7 @@ interface CostEstimationHeaderProps {
   onClose: () => void;
   onEdit: () => void;
   isDynamicLoading?: boolean;
+  isBusinessUser?: boolean;
 }
 
 const CostEstimationHeader: React.FC<CostEstimationHeaderProps> = ({
@@ -39,6 +40,7 @@ const CostEstimationHeader: React.FC<CostEstimationHeaderProps> = ({
   onClose,
   onEdit,
   isDynamicLoading = false,
+  isBusinessUser = false,
 }) => {
   return (
     <Box
@@ -179,19 +181,21 @@ const CostEstimationHeader: React.FC<CostEstimationHeaderProps> = ({
               borderWidth: '1.5px', fontSize: '0.75rem', borderRadius: 0
             }}
           />
-          <CommonButton
-            name="EDIT"
-            variant="contained"
-            onClick={onEdit}
-            rounded={false}
-            width="auto"
-            sx={{
-              bgcolor: '#29B0A1', color: 'white', fontWeight: 800,
-              height: '40px', px: 3,
-              '&:hover': { bgcolor: '#26a69a' },
-              fontSize: '0.75rem', borderRadius: 0
-            }}
-          />
+          {isBusinessUser && (
+            <CommonButton
+              name="EDIT"
+              variant="contained"
+              onClick={onEdit}
+              rounded={false}
+              width="auto"
+              sx={{
+                bgcolor: '#29B0A1', color: 'white', fontWeight: 800,
+                height: '40px', px: 3,
+                '&:hover': { bgcolor: '#26a69a' },
+                fontSize: '0.75rem', borderRadius: 0
+              }}
+            />
+          )}
         </Box>
       </Box>
     </Box>

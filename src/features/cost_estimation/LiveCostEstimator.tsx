@@ -16,9 +16,9 @@ import {
   History as HistoryIcon,
   Calculate as CalculateIcon,
 } from '@mui/icons-material';
-import { useAuthStore } from '../../store/authStore';
 import { useSceneStore } from '../../store/sceneStore';
-import { useCostEstimationStore, FALLBACK_DATA } from '../../store/costEstimationStore';
+import { useAuthStore } from '../../store/authStore';
+import { useCostEstimationStore } from '../../store/costEstimationStore';
 import { useNotificationStore } from '../../store/notificationStore';
 import CommonComponentCard from '../../components/CommonCardComponent';
 import Label from '../../components/CommonLabel';
@@ -38,8 +38,7 @@ interface LiveCostEstimatorProps {
 
 const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, anchorEl, inline = false }) => {
   const showNotification = useNotificationStore(s => s.showNotification);
-  const currentProject = useSceneStore(s => s.project);
-  const currentUser = useAuthStore(s => s.user);
+  const storeProject = useAuthStore(s => s.projectBasicDetails);
   const loading = useCostEstimationStore(s => s.loading);
   const error = useCostEstimationStore(s => s.error);
   const clearStatus = useCostEstimationStore(s => s.clearStatus);
@@ -64,7 +63,7 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
   }, [error, clearStatus, showNotification]);
 
   const handleGetCostEstimation = async () => {
-    if (!currentProject) {
+    if (!storeProject) {
       showNotification('No project data available', 'error');
       return;
     }
@@ -77,17 +76,11 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
 
       if (typeof setLoading === 'function') setLoading(true);
 
-      const lat = parseFloat((currentProject as any)?.latitude || (currentProject as any)?.Latitude) || 22.5726;
-      const lon = parseFloat((currentProject as any)?.longitude || (currentProject as any)?.Longitude) || 88.3639;
+      const lat = parseFloat((storeProject as any)?.latitude || (storeProject as any)?.Latitude) || 0;
+      const lon = parseFloat((storeProject as any)?.longitude || (storeProject as any)?.Longitude) || 0;
       
-      const buildingLayoutJson = JSON.stringify(activeLayer);
-      
-      // Trigger API call - even if session is expired, we let it try to show the trigger in network tab
-      const resp = await dispatchCostEstimation(
-        { ...currentProject, buildingLayoutJson }, 
-        currentUser || { userId: 0, userName: 'Guest' }, 
-        lat, lon
-      );
+      // Trigger API call with live active layer and coordinates
+      const resp = await dispatchCostEstimation(activeLayer, lat, lon);
       
       if (resp) {
         const parsedData = costEstimationService.parseCostEstimationData(resp);
@@ -95,11 +88,8 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
         showNotification('Cost estimation calculated successfully', 'success');
       }
     } catch (error: any) {
-      console.warn('[LiveCostEstimator] API call failed or session expired, using fallback:', error);
-      showNotification('Using fallback data for preview...', 'warning');
-      if (FALLBACK_DATA && typeof setEstimationData === 'function') {
-        setEstimationData(FALLBACK_DATA);
-      }
+      console.error('[LiveCostEstimator] Calculation failed:', error);
+      showNotification('Failed to update cost estimation. Please check your connection.', 'error');
     } finally {
       if (typeof setLoading === 'function') setLoading(false);
     }
@@ -151,7 +141,7 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
   const mepSystemsCost = getElectricalTotalCost() + getPlumbingTotalCost();
   const interiorsOpeningsCost = getCarpentryTotalCost() + (doorsAndWindows?.totalCost || 0);
 
-  const currentPid = currentProject?.id || (currentProject as any)?.projectId || 3254;
+  const currentPid = storeProject?.projectId || 0;
 
   // Final totals for UI display
   const totalCost = totalConstructionCost > 0 ? totalConstructionCost : 0;
@@ -165,9 +155,9 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
 
   // Budget logic
   let maxBudget = 1000000;
-  if ((currentProject as any)?.budgetRange) {
+  if (storeProject?.budgetRange) {
     try {
-      const budgetRange = JSON.parse((currentProject as any).budgetRange);
+      const budgetRange = JSON.parse(storeProject.budgetRange);
       maxBudget = budgetRange.Max || 1000000;
     } catch (e) { }
   }

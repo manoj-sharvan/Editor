@@ -8,7 +8,6 @@ export const API_ENDPOINTS = {
         LOGIN: '/auth/login',
         LOGOUT: '/auth/logout',
     },
-<<<<<<< HEAD
     CostEstimation: {
         GET_COST_ESTIMATION: "/Project/getCostEstimation",
         GET_DYNAMIC_COST_ESTIMATION: "/Project/getDynamicCostEstimation",
@@ -23,7 +22,8 @@ export const API_ENDPOINTS = {
     VASTU: {
         CHECK: "/Vastu/vastu-analyze",
         IMPROVE: "/Vastu/vastu-improve",
-=======
+
+    },
     INSPIRATIONS: {
         GET_ROOM_TYPES: '/RoomMaster/GetActiveRoomType',
         GET_STYLES: '/StyleMaster/GetAllStyleByAdmin',
@@ -43,6 +43,5 @@ export const API_ENDPOINTS = {
         CREATE: '/Project/CreateFloorPlanBluePrint',
         GET_BY_PROJECT: (projectId: string | number) => `/Project/GetAllFloorPlanBluePrintsByProject?ProjectId=${projectId}`,
         GET_ALL: '/Project/GetAllFloorPlanBluePrints',
->>>>>>> b00be3a640f658cd9da6acb8a329899f552a1d13
     }
 };

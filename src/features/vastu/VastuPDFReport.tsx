@@ -111,12 +111,12 @@ const SVGRenderingEngine = ({ rooms, width = 500, height = 500, mode = 'STANDARD
 };
 
 export const VastuPDFReport = ({ data, _floorPlanData, reportRef }: { data: VastuReportData, _floorPlanData?: any, reportRef: any }) => {
-    const roomsSource = data.rooms_analysis || [];
+    const roomsSource = data?.rooms_analysis || [];
     const rooms: RoomData[] = useMemo(() => {
         if (!_floorPlanData) return roomsSource;
         const layer = _floorPlanData.layers ? _floorPlanData.layers[_floorPlanData.selectedLayer] : _floorPlanData;
-        if (!layer) return roomsSource;
-        const areas = Object.values(layer.areas || {}) as any[];
+        if (!layer || !layer.areas) return roomsSource;
+        const areas = Object.values(layer.areas) as any[];
         return areas.map((area: any) => {
             const analyticalRoom = roomsSource.find((r: any) => (r.id === area.id) || (r.name?.toLowerCase() === area.name?.toLowerCase()));
             const vIds = area.vertices || [];
@@ -142,24 +142,26 @@ export const VastuPDFReport = ({ data, _floorPlanData, reportRef }: { data: Vast
         });
     }, [roomsSource, _floorPlanData]);
 
-    const counts = getStatusCounts(rooms);
+    const counts = getStatusCounts(rooms || []);
 
     return (
         <Box ref={reportRef} sx={{ bgcolor: '#eee', p: 4, display: 'flex', flexDirection: 'column', gap: 0 }}>
             {/* PAGE 1 */}
-            <PDFPage pageNumber={1} title="Executive Overview" projectName={data.input_summary.project_name} projectLocation={data.input_summary.project_location}>
+            <PDFPage pageNumber={1} title="Executive Overview" projectName={data?.input_summary?.project_name || 'Project'} projectLocation={data?.input_summary?.project_location || 'Location'}>
                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 4, mt: 2 }}>
                     <Box sx={{ flex: 1.5 }}>
-                        <Typography sx={{ fontSize: '28px', fontWeight: 900, color: '#101B2B', mb: 0.5 }}>{data.input_summary.project_name}</Typography>
-                        <Typography sx={{ fontSize: '9.5px', color: '#64748b', mb: 3, fontWeight: 700 }}>📍 {data.input_summary.project_location}</Typography>
+                        <Typography sx={{ fontSize: '28px', fontWeight: 900, color: '#101B2B', mb: 0.5 }}>{data?.input_summary?.project_name || 'Project Analysis'}</Typography>
+                        <Typography sx={{ fontSize: '9.5px', color: '#64748b', mb: 3, fontWeight: 700 }}>📍 {data?.input_summary?.project_location || 'Address not registered'}</Typography>
                         <Box sx={{ bgcolor: alpha('#16A34A', 0.05), border: '1px solid #DCFCE7', p: 3, borderRadius: 3, borderLeft: '6px solid #16A34A' }}>
                             <Typography sx={{ fontSize: '12px', fontWeight: 800, color: '#166534', lineHeight: 1.5 }}>
-                                Healthy energy flow detected across all cardinal zones. The property alignment shows strong Vastu compliance.
+                                {data?.vastu_scores?.final_score > 70 
+                                    ? 'Healthy energy flow detected across all cardinal zones. The property alignment shows strong Vastu compliance.'
+                                    : 'Some energy imbalances detected. Review the recommendations for corrective Vastu measures.'}
                             </Typography>
                         </Box>
                     </Box>
                     <Box sx={{ textAlign: 'center' }}>
-                        <Typography sx={{ fontSize: '42px', fontWeight: 900, color: '#101B2B' }}>{data.vastu_scores.final_score}</Typography>
+                        <Typography sx={{ fontSize: '42px', fontWeight: 900, color: '#101B2B' }}>{data?.vastu_scores?.final_score || 0}</Typography>
                         <Typography sx={{ fontSize: '10px', fontWeight: 900, color: '#00A99D', letterSpacing: '1px' }}>OVERALL SCORE</Typography>
                     </Box>
                 </Box>
@@ -176,24 +178,25 @@ export const VastuPDFReport = ({ data, _floorPlanData, reportRef }: { data: Vast
             </PDFPage>
 
             {/* PAGE 2 */}
-            <PDFPage pageNumber={2} title="Layout Analysis" projectName={data.input_summary.project_name} projectLocation={data.input_summary.project_location}>
+            <PDFPage pageNumber={2} title="Layout Analysis" projectName={data?.input_summary?.project_name || 'Project'} projectLocation={data?.input_summary?.project_location || 'Location'}>
                 <Typography sx={{ fontSize: '18px', fontWeight: 900, color: '#101B2B', mb: 1 }}>Zonal Visualization</Typography>
                 <Typography sx={{ fontSize: '10px', color: '#64748B', mb: 4 }}>Actual floor plan overlaid with Vastu compliance ratings.</Typography>
                 <Box sx={{ width: '100%', p: 3, borderRadius: 6, border: '1px solid #F1F5F9', bgcolor: 'white', mb: 4, display: 'flex', justifyContent: 'center' }}>
-                    <SVGRenderingEngine rooms={rooms} width={430} height={430} mode="STANDARD" northAngle={data.input_summary.directionangle || 0} />
+                    <SVGRenderingEngine rooms={rooms || []} width={430} height={430} mode="STANDARD" northAngle={data?.input_summary?.directionangle || 0} />
                 </Box>
             </PDFPage>
 
             {/* PAGE 3 */}
-            <PDFPage pageNumber={3} title="Actionable Insights" projectName={data.input_summary.project_name} projectLocation={data.input_summary.project_location}>
+            <PDFPage pageNumber={3} title="Actionable Insights" projectName={data?.input_summary?.project_name || 'Project'} projectLocation={data?.input_summary?.project_location || 'Location'}>
                  <Typography sx={{ fontSize: '14px', fontWeight: 900, mb: 2 }}>🎯 Recommendations</Typography>
                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-                    {data.recommendations.slice(0, 6).map((rec, i) => (
+                    {(data?.recommendations || []).slice(0, 6).map((rec: string, i: number) => (
                         <Box key={i} sx={{ px: 4, py: 2.5, borderRadius: 3, border: '1px solid #CCFBF1', bgcolor: alpha('#00A99D', 0.03), display: 'flex', alignItems: 'center' }}>
                             <Box sx={{ width: 24, height: 24, borderRadius: '50%', bgcolor: '#00A99D', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: 900, mr: 3 }}>{i + 1}</Box>
                             <Typography sx={{ fontSize: '10px', color: '#0F766E', fontWeight: 800, lineHeight: 1.4 }}>{rec}</Typography>
                         </Box>
                     ))}
+                    {(data?.recommendations || []).length === 0 && <Typography sx={{ fontSize: '10px', color: '#64748b', p: 4, textAlign: 'center' }}>No specific corrective actions required for this layout.</Typography>}
                  </Box>
             </PDFPage>
         </Box>

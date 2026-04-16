@@ -5,6 +5,7 @@ import {
 } from "@mui/material";
 import { useSceneStore } from "../../store/sceneStore";
 import { useCostEstimationStore } from "../../store/costEstimationStore";
+import { useAuthStore } from "../../store/authStore";
 import FullCostEditMode from './FullCostEditMode';
 
 // Shared Components
@@ -41,6 +42,8 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
   const dynamicEstimatedData = useCostEstimationStore(s => s.dynamicData);
   const fullEditModeOpen = useCostEstimationStore(s => s.fullEditModeOpen);
   const setFullEditModeOpen = useCostEstimationStore(s => s.setFullEditModeOpen);
+  const currentUser = useAuthStore(s => s.user);
+  const isBusinessUser = currentUser?.accountTypeId === 2;
 
   // Tab State
   const [activeTab, setActiveTab] = useState("layout");
@@ -155,6 +158,7 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
           onClose={onClose}
           onEdit={() => setFullEditModeOpen(true)}
           isDynamicLoading={isDynamicLoading}
+          isBusinessUser={isBusinessUser}
         />
 
         <Box sx={{ px: 3, mt: 1 }}>
@@ -181,15 +185,11 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
               propertyDirection={propertyDirection}
               floorCount={floorCount}
               totalAreaSqft={totalAreaSqft}
-              totalsummary_cost_List={totalsummary_cost_List}
-              getTilesTotalCost={getTilesTotalCost}
-              getPaintingTotalCost={getPaintingTotalCost}
               getPlumbingTotalCost={getPlumbingTotalCost}
-              getCarpentryTotalCost={getCarpentryTotalCost}
               getElectricalTotalCost={getElectricalTotalCost}
               doorsAndWindows={doorsAndWindows}
               subStructure={subStructure}
-              additionalCosts={additionalCosts}
+              costPerSqFt={costPerSqFt}
             />
           )}
 

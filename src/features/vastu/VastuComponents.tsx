@@ -90,14 +90,14 @@ export const ModernReportHeader = ({ data }: { data: VastuReportData }) => (
         bgcolor: 'white'
     }}>
         <Box>
-            <SubTitle subtitle={data.input_summary.project_name} sx={{ mb: 1, fontWeight: 900, fontSize: '2rem' }} />
-            <SubLabel sublabel={data.input_summary.project_location} sx={{ mb: 4, display: 'block' }} />
+            <SubTitle subtitle={data?.input_summary?.project_name || 'Project Analysis'} sx={{ mb: 1, fontWeight: 900, fontSize: '2rem' }} />
+            <SubLabel sublabel={data?.input_summary?.project_location || 'Location Not Specified'} sx={{ mb: 4, display: 'block' }} />
             
             <Box sx={{ display: 'flex', gap: 6 }}>
                 {[
-                    { l: 'SITE AREA', v: `${data.input_summary.total_area_sqm} m²` },
-                    { l: 'FLOORS', v: data.input_summary.floors },
-                    { l: 'TOTAL ROOMS', v: data.input_summary.total_rooms },
+                    { l: 'SITE AREA', v: `${data?.input_summary?.total_area_sqm || 0} m²` },
+                    { l: 'FLOORS', v: data?.input_summary?.floors || 1 },
+                    { l: 'TOTAL ROOMS', v: data?.input_summary?.total_rooms || 0 },
                 ].map(s => (
                     <Box key={s.l}>
                         <SubLabel sublabel={s.l} sx={{ letterSpacing: '0.5px', mb: 0.5, display: 'block' }} />
@@ -111,7 +111,7 @@ export const ModernReportHeader = ({ data }: { data: VastuReportData }) => (
             textAlign: 'center', p: 5, px: 7, bgcolor: '#fbfcfd', borderRadius: '16px', border: '1px solid #f1f5f9', minWidth: 220
         }}>
             <SubLabel sublabel="VASTU SCORE" sx={{ letterSpacing: '1px', textTransform: 'uppercase', display: 'block', mb: 1 }} />
-            <Typography variant="h2" fontWeight={900} color="#f43f5e" sx={{ lineHeight: 1 }}>{data.vastu_scores.final_score}</Typography>
+            <Typography variant="h2" fontWeight={900} color="#f43f5e" sx={{ lineHeight: 1 }}>{data?.vastu_scores?.final_score || 0}</Typography>
             <Typography variant="h6" fontWeight={800} color="#94a3b8" sx={{ mt: 1, opacity: 0.8 }}>/ 100</Typography>
         </Box>
     </Paper>
@@ -119,10 +119,11 @@ export const ModernReportHeader = ({ data }: { data: VastuReportData }) => (
 
 // --- Overview Row ---
 export const ExecutiveOverview = ({ data }: { data: VastuReportData }) => {
+    const rooms = data?.rooms_analysis || [];
     const stats = [
-        { label: 'TOTAL ISSUES', value: data.rooms_analysis.filter(r => r.placement_status === 'Avoid').length, status: 'Requires Attention', color: '#ef4444' },
-        { label: 'GOOD ROOMS', value: data.rooms_analysis.filter(r => r.placement_status === 'Ideal').length, status: 'Optimized', color: '#10b981' },
-        { label: 'NEUTRAL', value: data.rooms_analysis.filter(r => r.placement_status === 'Neutral').length, status: 'Functional', color: '#64748b' },
+        { label: 'TOTAL ISSUES', value: rooms.filter(r => r.placement_status === 'Avoid').length, status: 'Requires Attention', color: '#ef4444' },
+        { label: 'GOOD ROOMS', value: rooms.filter(r => r.placement_status === 'Ideal').length, status: 'Optimized', color: '#10b981' },
+        { label: 'NEUTRAL', value: rooms.filter(r => r.placement_status === 'Neutral').length, status: 'Functional', color: '#64748b' },
         { label: 'MAIN ENTRY', value: 'Analyzed', status: 'Status', color: '#10b981' },
     ];
 
@@ -149,10 +150,11 @@ export const ExecutiveOverview = ({ data }: { data: VastuReportData }) => {
 
 // --- Score Metrics ---
 export const ModernScoreBreakdown = ({ scores }: { scores: any }) => {
+    const s = scores || {};
     const metrics = [
-        { label: "Overall Placement", value: scores.placement_score || 0, desc: "Positions of rooms relative to directions" },
-        { label: "Entrance Energy", value: scores.entrance_score || 0, desc: "Flow of energy from main entry" },
-        { label: "Elemental Balance", value: scores.element_score || 0, desc: "Harmony of Fire, Water, Earth, Air, Space" },
+        { label: "Overall Placement", value: s.placement_score || 0, desc: "Positions of rooms relative to directions" },
+        { label: "Entrance Energy", value: s.entrance_score || 0, desc: "Flow of energy from main entry" },
+        { label: "Elemental Balance", value: s.element_score || 0, desc: "Harmony of Fire, Water, Earth, Air, Space" },
     ];
 
     return (
@@ -355,7 +357,7 @@ export const ModernRecommendations = ({ items = [], onDownload, isDownloading }:
 
 // --- Brahmasthan ---
 export const BrahmasthanCard = ({ data }: { data: any }) => {
-    const isCompliant = data?.compliance?.includes("Compliant") || data?.is_compliant;
+    const isCompliant = data?.compliance?.includes("Compliant") || data?.is_compliant || false;
     return (
         <Paper elevation={0} sx={{ p: 4, borderRadius: 5, border: `1px solid ${THEME.border}`, background: 'linear-gradient(to right, #fdfbf7, #ffffff)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <Box sx={{ display: 'flex', gap: 3, alignItems: 'center' }}>
@@ -535,14 +537,31 @@ export const VastuVisualEngine = ({ data, _floorPlanData, highlightedRoomNames =
     const rooms = useMemo(() => {
         if (!_floorPlanData) return roomsSource;
         const layer = _floorPlanData.layers ? _floorPlanData.layers[_floorPlanData.selectedLayer] : _floorPlanData;
-        if (!layer) return roomsSource;
-        const areas = Object.values(layer.areas || {}) as any[];
+        if (!layer || !layer.areas) return roomsSource;
+        const areas = Object.values(layer.areas) as any[];
         return areas.map((area: any) => {
             const analyticalRoom = roomsSource.find((r: any) => (r.id === area.id) || (r.name?.toLowerCase() === area.name?.toLowerCase()));
             const vIds = area.vertices || [];
-            const points = vIds.map((vId: string) => { const v = layer.vertices?.[vId]; return v ? `${v.x},${v.y}` : null; }).filter(Boolean).join(' ');
-            let sx = 0, sy = 0, c = 0; vIds.forEach((vId: string) => { const v = layer.vertices?.[vId]; if(v){sx+=v.x; sy+=v.y; c++;}});
-            return { ...analyticalRoom, id: area.id, name: area.name || analyticalRoom?.name || 'Area', geometry: { points, cx: sx/(c||1), cy: sy/(c||1) } };
+            const points = vIds.map((vId: string) => { 
+                const v = layer.vertices?.[vId]; 
+                return v ? `${v.x},${v.y}` : null; 
+            }).filter(Boolean).join(' ');
+            
+            let sx = 0, sy = 0, c = 0; 
+            vIds.forEach((vId: string) => { 
+                const v = layer.vertices?.[vId]; 
+                if(v){sx+=v.x; sy+=v.y; c++;}
+            });
+            return { 
+                ...analyticalRoom, 
+                id: area.id, 
+                name: area.name || analyticalRoom?.name || 'Area', 
+                geometry: { 
+                    points: points || "0,0", 
+                    cx: c > 0 ? sx/c : 0, 
+                    cy: c > 0 ? sy/c : 0 
+                } 
+            };
         });
     }, [roomsSource, _floorPlanData]);
 

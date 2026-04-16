@@ -274,6 +274,7 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
   bricksTotal,
   rccTotal,
   otherStructural,
+  costPerSqFt,
 }) => {
   const detailed = useMemo(() => parseDetailedFloorPlan(EstimatedData), [EstimatedData]);
   const { floorPlans, displayBuiltUpArea, displayPlotArea } = useMemo(() => calculateAreas(detailed, totalAreaSqft), [detailed, totalAreaSqft]);
@@ -306,10 +307,9 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
   // Final Sum - Sidebar & Grand Total Source of Truth
   const calculatedLayoutTotal = bricksTotal + rccTotal + otherStructural + paintingTotal + tilesTotal + elecTotal + plumbingTotal + carpTotal + doorsTotal + subTotal + sitesTotal;
 
-  const layoutCostPerSqFt = displayBuiltUpArea > 0 ? Math.round(calculatedLayoutTotal / displayBuiltUpArea) : 0;
   const scopeRows = useMemo(() => getScopeRows({
-    floorCount, displayBuiltUpArea, displayPlotArea, floorPlans, propertyDirection, costPerSqFt: layoutCostPerSqFt
-  }), [floorCount, displayBuiltUpArea, displayPlotArea, floorPlans, propertyDirection, layoutCostPerSqFt]);
+    floorCount, displayBuiltUpArea, displayPlotArea, floorPlans, propertyDirection, costPerSqFt: Number(costPerSqFt)
+  }), [floorCount, displayBuiltUpArea, displayPlotArea, floorPlans, propertyDirection, costPerSqFt]);
 
   const priceSummaryRows: any[] = [
     ...(subTotal > 0 ? [{ label: 'Sub-Structure Construction', value: `₹ ${formatToTwoDecimalswithcomma(subTotal)}` }] : []),
