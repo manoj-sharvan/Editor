@@ -24,6 +24,8 @@ import { getTotalDuration } from './utils/cameraPathUtils';
 import { createCompleteExportData } from './utils/cameraExportUtils';
 import { CANVAS_TO_WORLD_SCALE, EYE_HEIGHT, DEFAULT_FOV } from './utils/cameraConstants';
 import { useSceneStore } from '../../store/sceneStore';
+import { useUserFeatureStore } from '../../store/userFeatureStore';
+import * as FEATURE from '../../core/constants/featureConstants';
 import type { Lens, Point2D } from './types/cameraTypes';
 
 const TEAL = '#1E8F82';
@@ -232,11 +234,17 @@ export const CameraStudioOverlay: React.FC = () => {
                 JSON.stringify(project),
             );
 
+            const featureStatusMap = useUserFeatureStore.getState().featureStatus;
+            const featureCode = featureStatusMap[FEATURE.VIDEO_RENDERING_4K]?.featureCode;
+
             await RenderService.generate4KVideoRendering(
                 projectBasicDetails.projectId.toString(),
                 user.userId,
                 exportData,
-                { renderType: 'video', renderQuality: 1 },
+                {
+                    renderType: 'video',
+                    renderQuality: featureCode,
+                },
             );
 
             showNotification('4K video render submitted successfully!', 'success');

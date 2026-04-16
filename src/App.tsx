@@ -25,6 +25,7 @@ import { EditorDialogPlaceholder } from './features/ui/EditorDialogPlaceholder';
 import { CommonToaster } from './features/ui/components/CommonToaster';
 import RenderLoader from './features/ui/components/RenderLoader';
 import { NetworkStatus } from './features/ui/components/NetworkStatus';
+import { DirectionIndicatorOverlay } from './features/ui/components/DirectionIndicatorOverlay';
 import './styles/global.css';
 import './styles/editor.css';
 
@@ -439,6 +440,31 @@ const App: React.FC = () => {
 
                         {/* Aspect Ratio Render Overlay */}
                         {!isMaterialEditorOpen && <RenderAspectOverlay />}
+
+                        {/* Direction Overlay (Top Left) */}
+                        {!isMaterialEditorOpen && viewMode === '2d' && (
+                            <div style={{
+                                position: 'absolute',
+                                top: '80px',
+                                left: '80px',
+                                width: '40px',
+                                height: '40px',
+                                padding: '4px',
+                                borderRadius: '50%',
+                                background: isDark ? 'rgba(14, 22, 33, 0.96)' : '#ffffff',
+                                boxShadow: isDark ? '0 4px 16px rgba(0,0,0,0.5)' : '0px 2px 8px rgba(0, 0, 0, 0.1)',
+                                border: isDark ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
+                                zIndex: 1000,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                pointerEvents: 'auto',
+                                backdropFilter: 'blur(16px)',
+                                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                            }}>
+                                <DirectionIndicatorOverlay />
+                            </div>
+                        )}
                     </div>
                   {/* Bottom canvas cobtrol */}
                     {!isMaterialEditorOpen && <CanvasControls />}
