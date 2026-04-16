@@ -337,9 +337,13 @@ export const Editor2D: React.FC = () => {
                     useSceneStore.getState().mutate(state => {
                         const item = state.items[id];
                         if (item && !item.isLock) {
-                            item.x = x;
-                            item.y = y;
-                            item.rotation = rotation;
+                            // Replace the moved entity immutably so only this item changes.
+                            state.items[id] = {
+                                ...item,
+                                x,
+                                y,
+                                rotation,
+                            };
                         }
                     }, done); // saveHistory = done
                     break;
@@ -443,15 +447,26 @@ export const Editor2D: React.FC = () => {
                     useSceneStore.getState().mutate(state => {
                         const s = state.structures[id];
                         if (s) {
-                            s.x = x;
-                            s.y = y;
-                            s.rotation = rotation;
+                            const nextStructure = {
+                                ...s,
+                                x,
+                                y,
+                                rotation,
+                            };
                             if (width !== undefined) {
-                                s.properties = { ...s.properties, width: { length: width } };
+                                nextStructure.properties = {
+                                    ...nextStructure.properties,
+                                    width: { length: width },
+                                };
                             }
                             if (depth !== undefined) {
-                                s.properties = { ...s.properties, depth: { length: depth } };
+                                nextStructure.properties = {
+                                    ...nextStructure.properties,
+                                    depth: { length: depth },
+                                };
                             }
+                            // Replace the moved entity immutably so only this structure changes.
+                            state.structures[id] = nextStructure;
                         }
                     }, done);
                     break;
