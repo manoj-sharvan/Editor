@@ -28,5 +28,11 @@ export const API_ENDPOINTS = {
         CREATE: '/Project/CreateFloorPlanBluePrint',
         GET_BY_PROJECT: (projectId: string | number) => `/Project/GetAllFloorPlanBluePrintsByProject?ProjectId=${projectId}`,
         GET_ALL: '/Project/GetAllFloorPlanBluePrints',
+    },
+    NOTIFICATION: {
+        GET_UNREAD:      (userId: number) => `/Notification/GetUnreadNotifications/${userId}`,
+        GET_ALL:         (userId: number) => `/Notification/GetAllNotificationsByUserId/${userId}`,
+        MARK_AS_READ:    '/Notification/MarkNotificationAsRead',
+        MARK_ALL_AS_READ:'/Notification/MarkAllNotificationsAsRead',
     }
 };
