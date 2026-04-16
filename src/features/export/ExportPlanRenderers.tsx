@@ -2,7 +2,6 @@ import {
     Box, Typography, IconButton, Button, Tooltip, Menu, MenuItem, ListItemText, CircularProgress, Popover, Checkbox, FormControlLabel, Stack, Paper
 } from '@mui/material';
 import {
-    GridView as GalleryIcon,
     KeyboardArrowDown as ArrowDownIcon,
     Download as DownloadIcon,
     ZoomIn as ZoomInIcon,
@@ -16,6 +15,7 @@ import {
 } from '@mui/icons-material';
 import { Save as LucideSave, ChevronLeft } from 'lucide-react';
 import type { StyleConfig } from './renderUtils';
+import { GalleryTrigger } from '../ui/gallery/GalleryTrigger';
 
 // --- Shared Helper Component ---
 
@@ -143,7 +143,7 @@ export function renderHoleStylePanel({ onClose, onStyleChange, styles, currentNa
 }
 
 
-export function renderGeneratorToolbar({ onSettingsOpen, isExporting, downloadAnchorEl, setDownloadAnchorEl, imageMenuAnchorEl, setImageMenuAnchorEl, pdfMenuAnchorEl, setPdfMenuAnchorEl, handleDownload, handlePdfDownload, onSaveClick, onGalleryClick, onClose, theme }: any) {
+export function renderGeneratorToolbar({ onSettingsOpen, isExporting, downloadAnchorEl, setDownloadAnchorEl, imageMenuAnchorEl, setImageMenuAnchorEl, pdfMenuAnchorEl, setPdfMenuAnchorEl, handleDownload, handlePdfDownload, onSaveClick, onClose, theme }: any) {
     const actionBtnSx = (type: 'primary' | 'secondary' | 'outlined') => ({
         textTransform: 'none',
         fontWeight: 600,
@@ -170,27 +170,27 @@ export function renderGeneratorToolbar({ onSettingsOpen, isExporting, downloadAn
     });
     return (
         <Box
-                           component="header"
-                           sx={{
-                               height: "52px",
-                               zIndex: 1100,
-                               position: "fixed",
-                               top: theme.spacing(0),
-                               left: theme.spacing(0),
-                               right: theme.spacing(0),
-                               borderBottomLeftRadius: theme.spacing(2),
-                               borderBottomRightRadius: theme.spacing(2),
-                               backgroundColor: theme.palette.background.paper,
-                               boxShadow: "0 2px 8px rgba(0, 0, 0, 0.08)",
-                               display: "flex",
-                               alignItems: "center",
-                               justifyContent: "space-between",
-                               px: 2,
-                               gap: 1.5,
-                               width: "calc(100%)",
-                               border: `1px solid ${theme.palette.divider}`,
-                           }}
-                       >
+            component="header"
+            sx={{
+                height: "52px",
+                zIndex: 1100,
+                position: "fixed",
+                top: theme.spacing(0),
+                left: theme.spacing(0),
+                right: theme.spacing(0),
+                borderBottomLeftRadius: theme.spacing(2),
+                borderBottomRightRadius: theme.spacing(2),
+                backgroundColor: theme.palette.background.paper,
+                boxShadow: "0 2px 8px rgba(0, 0, 0, 0.08)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                px: 2,
+                gap: 1.5,
+                width: "calc(100%)",
+                border: `1px solid ${theme.palette.divider}`,
+            }}
+        >
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexShrink: 0 }}>
                 <Tooltip title="Back to Editor">
                     <IconButton
@@ -240,11 +240,7 @@ export function renderGeneratorToolbar({ onSettingsOpen, isExporting, downloadAn
                         </IconButton>
                     </Tooltip>
 
-                    <Tooltip title="View Project Gallery">
-                        <Button variant="outlined" startIcon={<GalleryIcon />} onClick={onGalleryClick} sx={actionBtnSx('outlined')}>
-                            <Typography sx={{ display: { xs: 'none', md: 'block' }, fontWeight: 'inherit', fontSize: 'inherit' }}>Gallery</Typography>
-                        </Button>
-                    </Tooltip>
+                    <GalleryTrigger defaultCategory="floor_plan" />
 
                     <Button variant="contained" startIcon={isExporting ? <CircularProgress size={16} color="inherit" /> : <DownloadIcon />} onClick={(e) => setDownloadAnchorEl(e.currentTarget)} sx={actionBtnSx('primary')}>
                         <Typography sx={{ display: { xs: 'none', md: 'block' }, fontWeight: 'inherit', fontSize: 'inherit' }}>{isExporting ? 'Generating...' : 'Download'}</Typography>

@@ -85,6 +85,7 @@ interface UIStore {
             GLB_File_URL: string | null;
             thumbnail_url?: string | null;
         };
+        altitude?: number;
     } | null;
 
     activePopoverId: string | null;
@@ -468,7 +469,8 @@ export const useUIStore = create<UIStore>((set) => ({
                     wallLen: 0,
                     assetId: p.assetId,
                     name: p.name,
-                    asset_urls: p.asset_urls
+                    asset_urls: p.asset_urls,
+                    altitude: p.altitude
                 }
             };
         }

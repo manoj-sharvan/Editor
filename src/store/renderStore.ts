@@ -1,7 +1,26 @@
 import { create } from 'zustand';
+import { RenderService } from '../services/renderService';
 
 export type RenderType = 'REALISTIC' | 'AI';
 export type RenderStatus = 'IDLE' | 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+
+export interface GalleryImage {
+    id: number;
+    projectId: number;
+    imageUrl: string;
+    renderType: string;
+    status: string;
+    statusMessage: string;
+    progress: number | null;
+    createdOn: string;
+    projectName: string;
+}
+
+export interface GalleryResponse {
+    id: number;
+    imageUrls: GalleryImage[];
+    totalCount: number;
+}
 
 interface RenderJob {
     id: string;
@@ -14,13 +33,16 @@ interface RenderJob {
 
 interface RenderStore {
     jobs: RenderJob[];
+    galleryImages: GalleryImage[];
     isRendering: boolean;
     currentJobId: string | null;
+    galleryLoading: boolean;
 
     addJob: (job: RenderJob) => void;
     updateJobStatus: (id: string, status: RenderStatus, progress?: number) => void;
     setIsRendering: (v: boolean) => void;
     setCurrentJobId: (id: string | null) => void;
+    fetchProjectGallery: (projectId: string | number) => Promise<void>;
 }
 
 /**
@@ -30,8 +52,10 @@ interface RenderStore {
  */
 export const useRenderStore = create<RenderStore>((set) => ({
     jobs: [],
+    galleryImages: [],
     isRendering: false,
     currentJobId: null,
+    galleryLoading: false,
 
     addJob: (job) => set((s) => ({ 
         jobs: [job, ...s.jobs],
@@ -45,5 +69,18 @@ export const useRenderStore = create<RenderStore>((set) => ({
     })),
 
     setIsRendering: (v) => set({ isRendering: v }),
-    setCurrentJobId: (id) => set({ currentJobId: id })
+    setCurrentJobId: (id) => set({ currentJobId: id }),
+
+    fetchProjectGallery: async (projectId) => {
+        set({ galleryLoading: true });
+        try {
+            const response = await RenderService.getProjectGallery(projectId);
+            // Handle both response object with imageUrls or raw array
+            const images = response?.imageUrls || (Array.isArray(response) ? response : []);
+            set({ galleryImages: images, galleryLoading: false });
+        } catch (error) {
+            console.error('[RenderStore] Fetch Gallery failed:', error);
+            set({ galleryLoading: false });
+        }
+    }
 }));

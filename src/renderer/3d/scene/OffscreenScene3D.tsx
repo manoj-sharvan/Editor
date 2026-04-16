@@ -34,8 +34,13 @@ import { SelectionContextMenu } from '../../../features/ui/EntityToolbar';
 export const OffscreenScene3D: React.FC = () => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const bridgeRef = useRef<SceneBridge | null>(null);
-    const [workerReady, setWorkerReady] = React.useState(false);
-    const workerReadyRef = useRef(false);
+    // Initialize from the manager's live state to prevent flash on StrictMode double-mount
+    const [workerReady, setWorkerReady] = React.useState(() => RenderWorkerManager.isReady());
+    const workerReadyRef = useRef(RenderWorkerManager.isReady());
+    // Debounced overlay visibility — only show after 400ms of continuous loading to avoid flicker
+    const [showOverlay, setShowOverlay] = React.useState(false);
+    const overlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const syncingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const viewMode = useUIStore(s => s.viewMode);
     const interactionMode = useUIStore(s => s.interactionMode3D);
@@ -44,6 +49,46 @@ export const OffscreenScene3D: React.FC = () => {
     const is3DSyncing = useUIStore(s => s.is3DSyncing);
     const editorDialogType = useUIStore(s => s.editorDialog.type);
     const isMaterialEditorOpen = editorDialogType === 'material_editor';
+
+    // ── Debounce overlay: only show after 400ms of continuous loading ─────────
+    React.useEffect(() => {
+        const shouldShow = (is3DSyncing || !workerReady) && !isMaterialEditorOpen;
+        if (shouldShow) {
+            overlayTimerRef.current = setTimeout(() => setShowOverlay(true), 400);
+        } else {
+            if (overlayTimerRef.current) {
+                clearTimeout(overlayTimerRef.current);
+                overlayTimerRef.current = null;
+            }
+            setShowOverlay(false);
+        }
+        return () => {
+            if (overlayTimerRef.current) {
+                clearTimeout(overlayTimerRef.current);
+                overlayTimerRef.current = null;
+            }
+        };
+    }, [is3DSyncing, workerReady, isMaterialEditorOpen]);
+
+    // ── Safety timeout: force-clear is3DSyncing after 10s to prevent permanent stuck state ─
+    React.useEffect(() => {
+        if (is3DSyncing) {
+            syncingTimeoutRef.current = setTimeout(() => {
+                useUIStore.getState().set3DSyncing(false);
+            }, 10_000);
+        } else {
+            if (syncingTimeoutRef.current) {
+                clearTimeout(syncingTimeoutRef.current);
+                syncingTimeoutRef.current = null;
+            }
+        }
+        return () => {
+            if (syncingTimeoutRef.current) {
+                clearTimeout(syncingTimeoutRef.current);
+                syncingTimeoutRef.current = null;
+            }
+        };
+    }, [is3DSyncing]);
     // Track whether any placement preview is active so keyboard shortcuts can decide
     const placementActive = useUIStore(s =>
         s.previewItem != null || s.previewHole != null || s.previewStructure != null,
@@ -145,6 +190,8 @@ export const OffscreenScene3D: React.FC = () => {
             bridge.dispose();
             bridgeRef.current = null;
             workerReadyRef.current = false;
+            // Always clear syncing state on unmount so stale true never bleeds into next mount
+            useUIStore.getState().set3DSyncing(false);
             RenderWorkerManager.dispose();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -482,7 +529,7 @@ export const OffscreenScene3D: React.FC = () => {
     return (
         <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
             {/* Dedicated 3D-Sync Overlay (Shaders/Compilation/Initial Boot) */}
-            {!isMaterialEditorOpen && (is3DSyncing || !workerReady) && (
+            {showOverlay && (
                 <div style={{
                     position: 'absolute',
                     top: 0,

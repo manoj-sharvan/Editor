@@ -21,7 +21,8 @@ export const API_ENDPOINTS = {
     PROJECT: {
         UPLOAD_GALLERY: '/Project/UploadProjectGallery',
         AI_RENDER: '/Project/ProjectImageAIRender',
-        REALISTIC_RENDER: '/Project/generate4KRendering'
+        REALISTIC_RENDER: '/Project/generate4KRendering',
+        GET_PROJECT_GALLERY: (id: string | number) => `/Project/getProjectGalleryUrlsById?id=${id}`
     },
     BLUEPRINTS: {
         CREATE: '/Project/CreateFloorPlanBluePrint',
