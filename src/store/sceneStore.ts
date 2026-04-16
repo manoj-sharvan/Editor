@@ -93,6 +93,7 @@ interface SceneStore {
 
     // Transient cached adjacency map for 3D lines (avoids O(N^2) hook loops)
     getConnectedWalls: (vIds: string[]) => Record<string, Line>;
+    setDirectionAngle: (angle: number) => void;
 }
 
 // Global cache for O(1) lookups during React renders
@@ -592,5 +593,12 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             }
         }
         return relevant;
+    },
+    setDirectionAngle: (angle: number) => {
+        set((state) => ({
+            project: { ...state.project, directionangle: angle },
+            past: historyStore.push(state.past, state.project),
+            future: [],
+        }));
     },
 }));
