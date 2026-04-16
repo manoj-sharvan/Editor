@@ -22,7 +22,7 @@
  *   RenderWorkerManager.dispose()
  */
 
-import type { WorkerInMessage, WorkerOutMessage, ScreenshotPayload, RenderDataPayload, MaterialEditorReadyPayload } from '../worker/protocol';
+import type { WorkerInMessage, WorkerOutMessage, ScreenshotPayload, RenderDataPayload, MaterialEditorReadyPayload, CameraStudioUpdatePayload } from '../worker/protocol';
 
 type MessageHandler = (payload: any) => void;
 
@@ -254,6 +254,36 @@ class _RenderWorkerManager {
     }
 
     // ── Dispose (deferred) ────────────────────────────────────────────────────
+
+    // ── Camera Studio (Video Render) ─────────────────────────────────────────
+
+    enterCameraStudio(): void {
+        this.send('ENTER_CAMERA_STUDIO', {});
+    }
+
+    exitCameraStudio(): void {
+        this.send('EXIT_CAMERA_STUDIO', {});
+    }
+
+    updateCameraStudioState(payload: CameraStudioUpdatePayload): void {
+        if (!this.worker) return;
+        this.worker.postMessage({ type: 'CAMERA_STUDIO_UPDATE', payload });
+    }
+
+    requestCameraStudioScreenshot(): Promise<ScreenshotPayload> {
+        return new Promise((resolve, reject) => {
+            if (!this.worker) return reject(new Error('Worker not running'));
+            const cleanup = this.onMessage('CAMERA_STUDIO_SCREENSHOT', (payload: ScreenshotPayload) => {
+                cleanup();
+                resolve(payload);
+            });
+            // The worker captures a screenshot after processing CAMERA_STUDIO_UPDATE
+            setTimeout(() => {
+                cleanup();
+                reject(new Error('Camera studio screenshot timed out'));
+            }, 3000);
+        });
+    }
 
     /**
      * Schedule worker termination after a 200ms grace period.

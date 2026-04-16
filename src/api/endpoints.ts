@@ -22,7 +22,10 @@ export const API_ENDPOINTS = {
         UPLOAD_GALLERY: '/Project/UploadProjectGallery',
         AI_RENDER: '/Project/ProjectImageAIRender',
         REALISTIC_RENDER: '/Project/generate4KRendering',
-        GET_PROJECT_GALLERY: (id: string | number) => `/Project/getProjectGalleryUrlsById?id=${id}`
+        GET_PROJECT_GALLERY: (id: string | number) => `/Project/getProjectGalleryUrlsById?id=${id}`,
+        GENERATE_4K_VIDEO: '/Project/generate4KVideoRendering',
+        GET_VIDEO_URLS_BY_ID: '/Project/getProjectVideoUrlsById',
+        GET_VIDEO_URLS_BY_USER: '/Project/getProjectVideoUrlsByUser',
     },
     BLUEPRINTS: {
         CREATE: '/Project/CreateFloorPlanBluePrint',
@@ -34,5 +37,8 @@ export const API_ENDPOINTS = {
         GET_ALL:         (userId: number) => `/Notification/GetAllNotificationsByUserId/${userId}`,
         MARK_AS_READ:    '/Notification/MarkNotificationAsRead',
         MARK_ALL_AS_READ:'/Notification/MarkAllNotificationsAsRead',
+        GENERATE_4K_VIDEO: '/Project/generate4KVideoRendering',
+        GET_VIDEO_URLS_BY_ID: '/Project/getProjectVideoUrlsById',
+        GET_VIDEO_URLS_BY_USER: '/Project/getProjectVideoUrlsByUser',
     }
 };

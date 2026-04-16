@@ -7,6 +7,7 @@ import plannerTheme from './theme/plannerTheme';
 import plannerDarkTheme from './theme/plannerDarkTheme';
 
 const Scene3D = lazy(() => import('./renderer/3d/scene/Scene3D').then(m => ({ default: m.Scene3D })));
+const CameraStudioOverlay = lazy(() => import('./features/video-render/CameraStudioOverlay').then(m => ({ default: m.CameraStudioOverlay })));
 
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
 import { Toolbar } from './features/ui/left-panel/Toolbar';
@@ -309,6 +310,7 @@ const App: React.FC = () => {
     const interactionMode3D = useUIStore((s) => s.interactionMode3D);
     const renderLoader = useUIStore((s) => s.renderLoader);
     const isMaterialEditorOpen = useUIStore(s => s.editorDialog.type) === 'material_editor';
+    const isCameraStudioOpen = useUIStore(s => s.isCameraStudioOpen);
 
     // Network Status State
     const [isOffline, setIsOffline] = React.useState(!navigator.onLine);
@@ -450,7 +452,7 @@ const App: React.FC = () => {
                 </main>
 
                 {!isMaterialEditorOpen && <RenderActions />}
-                {!isMaterialEditorOpen && <StatusBar />}
+                {!isMaterialEditorOpen && !isCameraStudioOpen && <StatusBar />}
 
                 {/* Global Toasters / Loaders */}
                 <CommonToaster />
@@ -466,6 +468,13 @@ const App: React.FC = () => {
                 />
                 
                 <GalleryModal />
+
+                {/* Camera Studio (Video Render) Overlay */}
+                {isCameraStudioOpen && (
+                    <Suspense fallback={null}>
+                        <CameraStudioOverlay />
+                    </Suspense>
+                )}
             </div>
         </ThemeProvider>
     );

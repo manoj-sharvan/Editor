@@ -3,6 +3,8 @@ import { type Unit } from '../core/utils/units';
 import type { AssetLightMetaWire as AssetLightMeta, CameraType } from '../renderer/3d/worker/protocol';
 export type { AssetLightMeta, CameraType };
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/zoomScale';
+import type { CameraStudioState, AuthoringMode, CameraState, Lens, Point2D } from '../features/video-render/types/cameraTypes';
+import { INITIAL_CAMERA_STUDIO_STATE } from '../features/video-render/types/cameraTypes';
 
 export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
 export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'structure' | 'face' | 'hole' | null;
@@ -259,6 +261,21 @@ interface UIStore {
     // Material editor closing transition state
     materialEditorClosing: boolean;
     setMaterialEditorClosing: (v: boolean) => void;
+
+    // Camera Studio (Video Render)
+    isCameraStudioOpen: boolean;
+    cameraStudio: CameraStudioState;
+    enterCameraStudio: () => void;
+    exitCameraStudio: () => void;
+    setCameraStudioLenses: (lenses: Lens[]) => void;
+    setCameraStudioAuthoringMode: (mode: AuthoringMode) => void;
+    setCameraStudioSelectedLens: (id: string | null) => void;
+    setCameraStudioTime: (t: number) => void;
+    setCameraStudioCameraState: (state: CameraState | null) => void;
+    setCameraStudioPlaying: (v: boolean) => void;
+    setCameraStudioLooping: (v: boolean) => void;
+    setCameraStudioExporting: (v: boolean) => void;
+    setCameraStudioDraft: (points: Point2D[], mode: AuthoringMode) => void;
 }
 
 /**
@@ -524,6 +541,51 @@ export const useUIStore = create<UIStore>((set) => ({
     materialEditorClosing: false,
     setMaterialEditorClosing: (v) => set({ materialEditorClosing: v }),
     setSaveStatus: (v) => set({ saveStatus: v }),
+
+    // Camera Studio (Video Render)
+    isCameraStudioOpen: false,
+    cameraStudio: INITIAL_CAMERA_STUDIO_STATE,
+    enterCameraStudio: () => set({
+        isCameraStudioOpen: true,
+        cameraStudio: INITIAL_CAMERA_STUDIO_STATE,
+        // Clear any active selection / wall editor so they don't persist
+        selectedId: null,
+        selectedType: null,
+        selectedFace: null,
+        floatingToolbar: { type: null, position: null, entityId: null },
+        editorDialog: { type: null, entityId: null, side: null },
+    }),
+    exitCameraStudio: () => set({
+        isCameraStudioOpen: false,
+        cameraStudio: INITIAL_CAMERA_STUDIO_STATE,
+    }),
+    setCameraStudioLenses: (lenses) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, lenses },
+    })),
+    setCameraStudioAuthoringMode: (mode) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, authoringMode: mode },
+    })),
+    setCameraStudioSelectedLens: (id) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, selectedLensId: id, currentCameraState: null, currentTime: 0 },
+    })),
+    setCameraStudioTime: (t) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, currentTime: t },
+    })),
+    setCameraStudioCameraState: (state) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, currentCameraState: state },
+    })),
+    setCameraStudioPlaying: (v) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, isPlaying: v },
+    })),
+    setCameraStudioLooping: (v) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, isLooping: v },
+    })),
+    setCameraStudioExporting: (v) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, isExporting: v },
+    })),
+    setCameraStudioDraft: (points, mode) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, draftPoints: points, draftMode: mode },
+    })),
 
     is3DSyncing: false,
     set3DSyncing: (v) => set({ is3DSyncing: v }),
