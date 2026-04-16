@@ -498,8 +498,11 @@ export interface ScreenshotPayload {
 export interface RenderDataPayload {
     camera: {
         position: [number, number, number];
+        rotation: [number, number, number];
         target: [number, number, number];
         fov: number;
+        near: number;
+        far: number;
     };
     lighting: {
         timeOfDay: 'day' | 'night';

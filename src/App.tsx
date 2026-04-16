@@ -298,6 +298,7 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
         </div>
     );
 };
+import { GalleryModal } from './features/ui/gallery/GalleryModal';
 
 const App: React.FC = () => {
     const viewMode = useUIStore(s => s.viewMode);
@@ -463,6 +464,8 @@ const App: React.FC = () => {
                     showOfflineStatus={isOffline}
                     showOnlineStatus={showBackOnline}
                 />
+                
+                <GalleryModal />
             </div>
         </ThemeProvider>
     );

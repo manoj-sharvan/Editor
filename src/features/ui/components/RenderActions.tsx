@@ -86,43 +86,57 @@ export const RenderActions: React.FC = () => {
 
     const constructBlenderPayload = (project: any, renderData: any, quality: string) => {
         const threeCameraData = {
-            position: renderData.camera.position,
-            rotation: renderData.camera.rotation,
-            target: renderData.camera.target,
-            fov: renderData.camera.fov,
-            near: renderData.camera.near,
-            far: renderData.camera.far
+            position: { 
+                x: renderData.camera.position[0], 
+                y: renderData.camera.position[1], 
+                z: renderData.camera.position[2] 
+            },
+            rotation: { 
+                x: renderData.camera.rotation[0], 
+                y: renderData.camera.rotation[1], 
+                z: renderData.camera.rotation[2] 
+            },
+            target: { 
+                x: renderData.camera.target[0], 
+                y: renderData.camera.target[1], 
+                z: renderData.camera.target[2] 
+            },
+            fov: renderData.camera.fov || 50,
+            near: renderData.camera.near || 0.1,
+            far: renderData.camera.far || 1000
         };
 
         const blenderCameraData = BlenderCameraConverter.convertCamera(threeCameraData);
         const blenderTargetData = BlenderCameraConverter.createCameraTarget(threeCameraData.target);
         const blenderScript = BlenderCameraConverter.generateBlenderScript(threeCameraData);
 
+        // Safety check for lighting
+        const lighting = renderData.lighting || {};
+
         return {
-            ...project,
             blender_camera: blenderCameraData,
             blender_target: blenderTargetData,
             blender_script: blenderScript,
             threejs_camera: threeCameraData,
             coordinate_system: "right_handed_y_up",
             target_coordinate_system: "right_handed_z_up",
-            _lightingSettings: renderData.lighting,
-            ambient_light: { intensity: renderData.lighting.ambient },
+            _lightingSettings: lighting,
+            ambient_light: { intensity: lighting.ambient ?? 0.15 },
             directional_light: {
-                intensity: renderData.lighting.directional,
-                position: renderData.lighting.directionalPosition,
-                color: renderData.lighting.directionalColor,
-                target: renderData.lighting.directionalTarget,
-                cast_shadow: renderData.lighting.directionalCastShadow,
-                shadow_map_size: renderData.lighting.directionalShadowMapSize,
-                shadow_bias: renderData.lighting.directionalShadowBias
+                intensity: lighting.directional ?? 3.0,
+                position: lighting.directionalPosition ?? { x: 0, y: 100, z: 0 },
+                color: lighting.directionalColor ?? { r: 1, g: 1, b: 1 },
+                target: lighting.directionalTarget ?? { x: 0, y: 0, z: 0 },
+                cast_shadow: lighting.directionalCastShadow ?? true,
+                shadow_map_size: lighting.directionalShadowMapSize ?? 2048,
+                shadow_bias: lighting.directionalShadowBias ?? -0.0001
             },
             floor_plan_data: JSON.stringify(project),
             timestamp: Date.now(),
             aspect_ratio: renderAspectRatio,
             render_quality: quality,
-            day_render: renderData.lighting.lightingMode === 'day',
-            night_render: renderData.lighting.lightingMode === 'night',
+            day_render: (lighting.timeOfDay || 'day') === 'day',
+            night_render: lighting.timeOfDay === 'night',
         };
     };
 
@@ -171,7 +185,8 @@ export const RenderActions: React.FC = () => {
                     const richPayload = constructBlenderPayload(project, renderData, renderResolution);
 
                     response = await RenderService.startRealisticRender(projectIdStr, user.userId, richPayload, {
-                        renderType: 'realistic'
+                        renderType: 'realistic',
+                         renderQuality : 6 ,
                     });
                 }
             } else {

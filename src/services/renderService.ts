@@ -51,7 +51,6 @@ export const RenderService = {
             formData.append('UserId', userId.toString());
             formData.append('Id', '0');
             formData.append('UploadImage', blob, fileName);
-            
             if (params.renderType) {
                 formData.append('RenderType', params.renderType);
             }
@@ -94,6 +93,8 @@ export const RenderService = {
             formData.append('UserId', userId.toString());
             formData.append('Id', '0');
             formData.append('UploadImage', blob, fileName);
+            formData.append('RenderType', "screenshot");
+            formData.append('RenderQuality', '9');
 
             // POST to the dedicated gallery upload endpoint
             const response: any = await api.post(API_ENDPOINTS.PROJECT.UPLOAD_GALLERY, formData, {
@@ -105,6 +106,19 @@ export const RenderService = {
             return response?.data || response;
         } catch (error) {
             console.error('[RenderService] Global upload failed:', error);
+            throw error;
+        }
+    },
+
+    /**
+     * Fetch all gallery images for a project (renders, screenshots, etc.)
+     */
+    getProjectGallery: async (projectId: string | number) => {
+        try {
+            const response: any = await api.get(API_ENDPOINTS.PROJECT.GET_PROJECT_GALLERY(projectId));
+            return response?.data || response;
+        } catch (error) {
+            console.error('[RenderService] Failed to fetch project gallery:', error);
             throw error;
         }
     }

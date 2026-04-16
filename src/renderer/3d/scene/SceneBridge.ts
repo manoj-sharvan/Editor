@@ -216,7 +216,7 @@ function structureToWire(id: string, s: any, layerAltitude: number): WireStructu
         altitude: p.altitude?.length ?? 0,
         layerAltitude,
         rotation: s.rotation ?? 0,
-          rotationX: s.rotationX ?? 0,
+        rotationX: s.rotationX ?? 0,
         rotationZ: s.rotationZ ?? 0,
         width: p.width?.length ?? 1000,
         depth: p.depth?.length ?? 1000,
@@ -401,7 +401,7 @@ export class SceneBridge {
             });
         });
         this.unsubscribers.push(camSub);
-            // ── Placement preview → worker PLACEMENT_MODE ──────────────────────────────────────
+        // ── Placement preview → worker PLACEMENT_MODE ──────────────────────────────────────
         // Watches all three preview slices. When any becomes non-null (user
         // selected a model / door / structure from the left panel), we push
         // PLACEMENT_MODE to the worker which creates the ghost mesh.
@@ -438,7 +438,7 @@ export class SceneBridge {
                         width: h.width,
                         depth: h.thickness,   // hole thickness → door depth
                         height: h.height,
-                        altitude: 0,
+                        altitude: h.altitude ?? 0,
                         holeType: hType,
                         layerAltitude: layerAlt,
                     });
@@ -810,20 +810,20 @@ export class SceneBridge {
             if (payload.isDragging) return; // skip preview frames
             const { itemId, position, rotationY } = payload;
             // Convert metres → mm for sceneStore (which stores mm)
-            const x   = position[0] * 1000;
-            const y   = position[2] * 1000; // z in 3D = y in 2D plan
+            const x = position[0] * 1000;
+            const y = position[2] * 1000; // z in 3D = y in 2D plan
             const alt = position[1] * 1000;
 
             // Full 3-axis rotation from payload (present when X or Z gizmo was used)
             // Store convention for Y: negated radians; X and Z stored as-is
-            const storeRotY  = -rotationY;
-            const storeRotX  = payload.rotation?.[0] ?? 0;
-            const storeRotZ  = payload.rotation?.[2] ?? 0;
+            const storeRotY = -rotationY;
+            const storeRotX = payload.rotation?.[0] ?? 0;
+            const storeRotZ = payload.rotation?.[2] ?? 0;
 
             useSceneStore.getState().updateItem(itemId, {
                 x,
                 y,
-                rotation:  storeRotY,
+                rotation: storeRotY,
                 rotationX: storeRotX !== 0 ? storeRotX : undefined,
                 rotationZ: storeRotZ !== 0 ? storeRotZ : undefined,
                 properties: {
@@ -837,10 +837,10 @@ export class SceneBridge {
         const unsubStructureTransform = RenderWorkerManager.onMessage('STRUCTURE_TRANSFORM', (payload) => {
             if (payload.isDragging) return;
             const { structureId, x, y, altitude, rotation, rotation_full } = payload;
-            
+
             const storeRotX = rotation_full?.[0] ?? 0;
             const storeRotZ = rotation_full?.[2] ?? 0;
-            
+
             useSceneStore.getState().updateStructure(structureId, {
                 x,
                 y,
@@ -876,9 +876,9 @@ export class SceneBridge {
     // ── Placement commit (worker PLACEMENT_RESULT → sceneStore) ──────────────────────────────
 
     private _commitPlacement(payload: PlacementResultPayload): void {
-        const scene  = useSceneStore.getState();
-        const ui     = useUIStore.getState();
-        const layer  = scene.activeLayer;
+        const scene = useSceneStore.getState();
+        const ui = useUIStore.getState();
+        const layer = scene.activeLayer;
 
         // ─ Item (furniture / fixture) ───────────────────────────────────────────────
         if (payload.mode === 'item') {
@@ -898,9 +898,9 @@ export class SceneBridge {
                 visible: true,
                 selected: false,
                 properties: {
-                    width:    { length: p.width },
-                    depth:    { length: p.depth },
-                    height:   { length: p.height },
+                    width: { length: p.width },
+                    depth: { length: p.depth },
+                    height: { length: p.height },
                     altitude: { length: payload.altitude },
                 },
                 asset_urls: p.asset_urls as any ?? { GLB_File_URL: null },
@@ -940,9 +940,9 @@ export class SceneBridge {
                 visible: true,
                 selected: false,
                 properties: {
-                    width:     { length: h.width },
-                    height:    { length: h.height },
-                    altitude:  { length: 0 },
+                    width: { length: h.width },
+                    height: { length: h.height },
+                    altitude: { length: h.altitude ?? 0 },
                     thickness: { length: h.thickness },
                 },
                 asset_urls: h.asset_urls as any ?? { GLB_File_URL: null },
@@ -1041,7 +1041,7 @@ export class SceneBridge {
                 properties: baseProps,
                 materials: materials,
             });
-            
+
             ui.setPreviewStructure(null);
             ui.clearSelection();
             ui.setTool('select');

@@ -20,6 +20,7 @@ import { modelService } from '../../../services/modelService';
 import { useAuthStore } from '../../../store/authStore';
 import { useExit } from '../../../hooks/useExit';
 import { CommonConfirmation } from '../components/CommonConfirmation';
+import { GalleryTrigger } from '../gallery/GalleryTrigger';
 
 // --- Custom Components extracted from ZRealty3DEditor ---
 
@@ -286,6 +287,8 @@ export const EditorTopBar: React.FC = () => {
                     <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".json" onChange={handleImportJSON} />
 
                 </>
+
+                <GalleryTrigger defaultCategory="all" />
 
                 <UserFeatureList />
                 <SaveProject />

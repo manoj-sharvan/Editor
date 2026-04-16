@@ -470,23 +470,29 @@ function handleRenderControl(payload: RenderControlPayload): void {
         }, [flippedBuffer.buffer]);
 
     } else if (payload.action === 'render_data') {
-        const cam = camMgr.activeCamera;
+        const cam = camMgr.activeCamera as THREE.PerspectiveCamera;
         let targetVec = new THREE.Vector3(0, 0, 0);
 
         if (camMgr.mode === 'EDIT') {
             targetVec = camMgr.orbit.target.clone();
-        } else if (camMgr.mode === 'WALK') {
-            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
-            targetVec = cam.position.clone().add(forward.multiplyScalar(5));
+        } else {
+            // WALK or TOP - use direction
+            const direction = new THREE.Vector3();
+            cam.getWorldDirection(direction);
+            const distance = 10; 
+            targetVec = cam.position.clone().add(direction.multiplyScalar(distance));
         }
 
         send({
             type: 'RENDER_DATA_READY',
             payload: {
                 camera: {
-                    position: [cam.position.x, cam.position.y, cam.position.z],
+                    position: [cam.position.x, Math.max(cam.position.y, 0), cam.position.z],
+                    rotation: [cam.rotation.x, cam.rotation.y, cam.rotation.z],
                     target: [targetVec.x, targetVec.y, targetVec.z],
-                    fov: (cam as THREE.PerspectiveCamera).fov || 50
+                    fov: cam.fov || 50,
+                    near: cam.near || 0.1,
+                    far: cam.far || 1000
                 },
                 lighting: lightingManager?.getRenderLightingData() ?? {
                     timeOfDay: 'day', sunAzimuth: 225, sunAltitude: 45, nightLightOn: true

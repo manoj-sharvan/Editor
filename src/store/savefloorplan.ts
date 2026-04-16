@@ -1,9 +1,23 @@
 import { create } from 'zustand';
 import { BlueprintService, type CreateBluePrintPayload } from '../services/savefloorplanService';
 
+export interface ProjectBlueprint {
+    id: number;
+    bluePrintName: string;
+    imageUrl: string;
+    projectId: number;
+    projectName: string;
+    userId: number;
+    userName: string;
+    createdBy: string;
+    createdOn: string;
+    updatedBy: string | null;
+    updatedOn: string | null;
+    isActive: boolean;
+}
+
 interface BlueprintState {
-    blueprints: any[];
-    projectBlueprints: any[];
+    projectBlueprints: ProjectBlueprint[];
     saveplanloading: boolean;
     error: string | null;
     success: boolean;
@@ -11,12 +25,10 @@ interface BlueprintState {
 
     createBlueprint: (payload: CreateBluePrintPayload) => Promise<void>;
     fetchProjectBlueprints: (projectId: string | number) => Promise<void>;
-    fetchAllBlueprints: () => Promise<void>;
     resetStatus: () => void;
 }
 
 export const useBlueprintStore = create<BlueprintState>()((set) => ({
-    blueprints: [],
     projectBlueprints: [],
     saveplanloading: false,
     error: null,
@@ -53,20 +65,7 @@ export const useBlueprintStore = create<BlueprintState>()((set) => ({
             });
         }
     },
-
-    fetchAllBlueprints: async () => {
-        set({ saveplanloading: true, error: null });
-        try {
-            const response = await BlueprintService.getAllBlueprints();
-            set({ saveplanloading: false, blueprints: response || [] });
-        } catch (error: any) {
-            set({ 
-                saveplanloading: false, 
-                error: error.response?.data?.message || error.message || 'Failed to fetch blueprints' 
-            });
-        }
-    },
-
+     
     resetStatus: () => {
         set({ saveplanloading: false, error: null, success: false, successMessage: null });
     },
