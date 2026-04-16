@@ -11,8 +11,95 @@ import { DefaultDesignSection } from './DefaultDesignSection';
 import { ViewSettingsSection } from './ViewSettingsSection';
 import { CameraPropertiesSection } from './CameraPropertiesSection';
 import { TestAssetsSection } from './TestAssetsSection';
+import { VideoRightInspectorPanel } from '../../video-render/components/VideoRightInspectorPanel';
+
+const PANEL_WIDTH_STUDIO = 340;
+
+const CameraStudioRightContent: React.FC = () => {
+    const rightPanelOpen = useUIStore(s => s.cameraStudio.rightPanelOpen);
+    const setCameraStudioRightPanel = useUIStore(s => s.setCameraStudioRightPanel);
+    const appTheme = useUIStore(s => s.theme);
+    const t = appTheme === 'dark' ? dk : lt;
+
+    return (
+        <>
+            {/* Toggle button — matches normal right panel toggle style */}
+            <button
+                onClick={() => setCameraStudioRightPanel(!rightPanelOpen)}
+                aria-label={rightPanelOpen ? 'Collapse Inspector' : 'Expand Inspector'}
+                style={{
+                    position: 'absolute',
+                    top: '50%',
+                    right: rightPanelOpen ? PANEL_WIDTH_STUDIO : 0,
+                    transform: 'translateY(-50%)',
+                    zIndex: 1200,
+                    width: 20,
+                    height: 38,
+                    borderRadius: '20px 0 0 20px',
+                    border: appTheme === 'dark'
+                        ? '1px solid rgba(0, 229, 255, 0.1)'
+                        : '1px solid rgba(0, 0, 0, 0.06)',
+                    borderRight: 'none',
+                    background: appTheme === 'dark'
+                        ? 'rgba(14, 22, 33, 0.9)'
+                        : 'rgba(255, 255, 255, 0.34)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: appTheme === 'dark' ? '#8da0b2' : '#6B7280',
+                    boxShadow: '-2px 0 8px rgba(0,0,0,0.08)',
+                    transition: 'right 0.3s cubic-bezier(0.4, 0, 0.2, 1), background 0.2s, color 0.2s',
+                    padding: 0,
+                }}
+                onMouseEnter={(e) => {
+                    const btn = e.currentTarget as HTMLButtonElement;
+                    btn.style.background = t.accent;
+                    btn.style.color = 'white';
+                }}
+                onMouseLeave={(e) => {
+                    const btn = e.currentTarget as HTMLButtonElement;
+                    btn.style.background = appTheme === 'dark'
+                        ? 'rgba(14, 22, 33, 0.9)'
+                        : 'rgba(255, 255, 255, 0.34)';
+                    btn.style.color = appTheme === 'dark' ? '#8da0b2' : '#6B7280';
+                }}
+            >
+                {rightPanelOpen ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+            </button>
+
+            {/* Inspector panel — absolute, slides in/out via transform */}
+            <aside
+                className="right-panel-aside"
+                style={{
+                    position: 'absolute',
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: PANEL_WIDTH_STUDIO,
+                    background: appTheme === 'dark' ? 'rgba(10, 17, 32, 0.96)' : 'rgba(255, 255, 255, 0.9)',
+                    backdropFilter: 'blur(24px) saturate(180%)',
+                    WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+                    borderLeft: appTheme === 'dark' ? '1px solid rgba(0, 229, 255, 0.1)' : '1px solid rgba(0, 0, 0, 0.06)',
+                    overflow: 'hidden',
+                    zIndex: 1100,
+                    boxShadow: appTheme === 'dark'
+                        ? '-8px 0 32px rgba(0,0,0,0.55), -4px 0 16px rgba(0,229,255,0.05)'
+                        : '-8px 0 32px rgba(0,0,0,0.06), -4px 0 16px rgba(41,176,161,0.04)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    transform: rightPanelOpen ? 'translateX(0)' : `translateX(${PANEL_WIDTH_STUDIO}px)`,
+                    transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                }}
+            >
+                <VideoRightInspectorPanel />
+            </aside>
+        </>
+    );
+};
 
 export const RightPanel: React.FC = () => {
+    const isCameraStudioOpen = useUIStore(s => s.isCameraStudioOpen);
     const appTheme = useUIStore(s => s.theme);
     const rightPanelOpen = useUIStore(s => s.rightPanelOpen);
     const toggleRightPanel = useUIStore(s => s.toggleRightPanel);
@@ -29,6 +116,9 @@ export const RightPanel: React.FC = () => {
     const t = appTheme === 'dark' ? dk : lt;
     const styles = React.useMemo(() => getSharedStyles(t), [t]);
     const { rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle } = styles;
+
+    // ── Early return for Camera Studio mode ───────────────────────────────────
+    if (isCameraStudioOpen) return <CameraStudioRightContent />;
 
     const PANEL_WIDTH = 290;
     const previewHeightbasedonexpand = previewExpanded ? previewHeight : 44;

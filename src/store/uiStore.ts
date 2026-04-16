@@ -43,6 +43,7 @@ interface UIStore {
     performanceMode: PerformanceMode;
     theme: ThemeMode;
     lightingMode: 'day' | 'night';
+    _savedLightingMode: 'day' | 'night' | null;
     unit: Unit;
     tool: Tool2D;
     selectedId: string | null;
@@ -276,6 +277,9 @@ interface UIStore {
     setCameraStudioLooping: (v: boolean) => void;
     setCameraStudioExporting: (v: boolean) => void;
     setCameraStudioDraft: (points: Point2D[], mode: AuthoringMode) => void;
+    setCameraStudioLeftPanel: (open: boolean) => void;
+    setCameraStudioRightPanel: (open: boolean) => void;
+    setCameraStudioPreviewOpen: (open: boolean) => void;
 }
 
 /**
@@ -322,6 +326,7 @@ export const useUIStore = create<UIStore>((set) => ({
     performanceMode: 'BALANCED',
     theme: 'light',
     lightingMode: 'day',
+    _savedLightingMode: null,
     unit: 'ft',
     tool: 'select',
     selectedId: null,
@@ -545,20 +550,23 @@ export const useUIStore = create<UIStore>((set) => ({
     // Camera Studio (Video Render)
     isCameraStudioOpen: false,
     cameraStudio: INITIAL_CAMERA_STUDIO_STATE,
-    enterCameraStudio: () => set({
+    enterCameraStudio: () => set((s) => ({
         isCameraStudioOpen: true,
         cameraStudio: INITIAL_CAMERA_STUDIO_STATE,
+        _savedLightingMode: s.lightingMode,
         // Clear any active selection / wall editor so they don't persist
         selectedId: null,
         selectedType: null,
         selectedFace: null,
         floatingToolbar: { type: null, position: null, entityId: null },
         editorDialog: { type: null, entityId: null, side: null },
-    }),
-    exitCameraStudio: () => set({
+    })),
+    exitCameraStudio: () => set((s) => ({
         isCameraStudioOpen: false,
         cameraStudio: INITIAL_CAMERA_STUDIO_STATE,
-    }),
+        lightingMode: s._savedLightingMode ?? s.lightingMode,
+        _savedLightingMode: null,
+    })),
     setCameraStudioLenses: (lenses) => set((s) => ({
         cameraStudio: { ...s.cameraStudio, lenses },
     })),
@@ -585,6 +593,15 @@ export const useUIStore = create<UIStore>((set) => ({
     })),
     setCameraStudioDraft: (points, mode) => set((s) => ({
         cameraStudio: { ...s.cameraStudio, draftPoints: points, draftMode: mode },
+    })),
+    setCameraStudioLeftPanel: (open) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, leftPanelOpen: open },
+    })),
+    setCameraStudioRightPanel: (open) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, rightPanelOpen: open },
+    })),
+    setCameraStudioPreviewOpen: (open) => set((s) => ({
+        cameraStudio: { ...s.cameraStudio, previewOpen: open },
     })),
 
     is3DSyncing: false,

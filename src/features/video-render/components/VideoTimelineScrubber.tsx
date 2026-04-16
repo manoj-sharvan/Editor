@@ -6,14 +6,11 @@ import {
   SkipBack,
   SkipForward,
   Square,
-  Repeat,
-  Maximize2,
-  ZoomIn,
-  ZoomOut,
+  RotateCcw,
 } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
 import { formatTime } from '../utils/cameraPathUtils';
-import { getEditor2DWorker } from '../../../renderer/2d/canvas/editor2dWorkerRef';
+import { BASE_ZOOM, internalToDisplay } from '../../../core/utils/zoomScale';
 
 const TEAL = '#1E8F82';
 const TIMELINE_HEIGHT = 54;
@@ -26,7 +23,7 @@ interface TimelineScrubberProps {
   isPlaying: boolean;
 }
 
-export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
+export const VideoTimelineScrubber: React.FC<TimelineScrubberProps> = ({
   onPlay,
   onPause,
   onReset,
@@ -36,45 +33,13 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
   const theme = useTheme();
   const totalDuration = useUIStore((s) => s.cameraStudio.lenses.reduce((sum, lens) => sum + lens.duration, 0));
   const currentTime = useUIStore((s) => s.cameraStudio.currentTime);
-  const isLooping = useUIStore((s) => s.cameraStudio.isLooping);
-  const toggleLooping = useUIStore((s) => s.setCameraStudioLooping);
 
   const canvasZoom = useUIStore((s) => s.zoom);
+  const setZoom = useUIStore((s) => s.setZoom);
   const currentAbsoluteTime = currentTime * totalDuration;
 
-  const handleZoomIn = () => {
-    // Send a synthetic wheel event to the 2D worker at canvas center
-    // This lets the worker compute proper zoom + pan adjustment
-    const worker = getEditor2DWorker();
-    const canvas = document.querySelector('canvas[data-editor2d]') as HTMLCanvasElement | null;
-    if (worker && canvas) {
-      const rect = canvas.getBoundingClientRect();
-      worker.postMessage({
-        type: 'DOM_EVENT',
-        payload: {
-          type: 'wheel',
-          deltaY: -300, // negative = zoom in
-          clientX: rect.width / 2,
-          clientY: rect.height / 2,
-        },
-      });
-    }
-  };
-  const handleZoomOut = () => {
-    const worker = getEditor2DWorker();
-    const canvas = document.querySelector('canvas[data-editor2d]') as HTMLCanvasElement | null;
-    if (worker && canvas) {
-      const rect = canvas.getBoundingClientRect();
-      worker.postMessage({
-        type: 'DOM_EVENT',
-        payload: {
-          type: 'wheel',
-          deltaY: 300, // positive = zoom out
-          clientX: rect.width / 2,
-          clientY: rect.height / 2,
-        },
-      });
-    }
+  const handleResetZoom = () => {
+    setZoom(BASE_ZOOM);
   };
 
   const handleSkipBack = () => onScrubTo(0);
@@ -166,27 +131,8 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
         {/* Spacer */}
         <Box sx={{ flex: 1 }} />
 
-        {/* Loop toggle */}
-        <IconButton
-          size="small"
-          onClick={() => toggleLooping(!isLooping)}
-          sx={{
-            color: isLooping ? TEAL : theme.palette.text.secondary,
-            background: isLooping ? `${TEAL}14` : 'transparent',
-            border: isLooping ? `1px solid ${TEAL}44` : '1px solid transparent',
-            '&:hover': {
-              background: isLooping ? `${TEAL}1F` : theme.palette.action.hover,
-            },
-          }}
-        >
-          <Repeat size={15} />
-        </IconButton>
-
-        {/* Zoom controls */}
+        {/* Zoom display + reset */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, ml: 0.5 }}>
-          <IconButton size="small" onClick={handleZoomOut} sx={{ color: theme.palette.text.secondary }}>
-            <ZoomOut size={15} />
-          </IconButton>
           <Typography
             sx={{
               fontSize: '11px',
@@ -197,20 +143,15 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
               textAlign: 'center',
             }}
           >
-            {Math.round(canvasZoom * 100)}%
+            {internalToDisplay(canvasZoom)}%
           </Typography>
-          <IconButton size="small" onClick={handleZoomIn} sx={{ color: theme.palette.text.secondary }}>
-            <ZoomIn size={15} />
+          <IconButton size="small" onClick={handleResetZoom} sx={{ color: theme.palette.text.secondary, ml: 0.25 }}>
+            <RotateCcw size={15} />
           </IconButton>
         </Box>
-
-        {/* Fullscreen */}
-        <IconButton size="small" sx={{ color: theme.palette.text.secondary, ml: 0.5 }}>
-          <Maximize2 size={15} />
-        </IconButton>
       </Box>
     </Box>
   );
 };
 
-export default TimelineScrubber;
+export default VideoTimelineScrubber;

@@ -49,7 +49,7 @@ export const OffscreenScene3D: React.FC = () => {
     const is3DSyncing = useUIStore(s => s.is3DSyncing);
     const editorDialogType = useUIStore(s => s.editorDialog.type);
     const isMaterialEditorOpen = editorDialogType === 'material_editor';
-
+    const isCameraStudioOpen = useUIStore(s => s.isCameraStudioOpen);
     // ── Debounce overlay: only show after 400ms of continuous loading ─────────
     React.useEffect(() => {
         const shouldShow = (is3DSyncing || !workerReady) && !isMaterialEditorOpen;
@@ -529,7 +529,7 @@ export const OffscreenScene3D: React.FC = () => {
     return (
         <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
             {/* Dedicated 3D-Sync Overlay (Shaders/Compilation/Initial Boot) */}
-            {showOverlay && (
+            {!isMaterialEditorOpen && !isCameraStudioOpen && (is3DSyncing || !workerReady) && (
                 <div style={{
                     position: 'absolute',
                     top: 0,
@@ -560,12 +560,12 @@ export const OffscreenScene3D: React.FC = () => {
             )}
 
             {/* DOM overlay — position/rotation gizmo */}
-            {!isMaterialEditorOpen && <GizmoHUD />}
+            {!isMaterialEditorOpen && !isCameraStudioOpen && <GizmoHUD />}
 
             {/* DOM overlay — 3D Viewport Controls */}
-            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && <ViewportGizmoHUD />}
+            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && !isCameraStudioOpen && <ViewportGizmoHUD />}
             {/* Placement mode overlay: crosshair + "Press R to rotate / Esc to cancel" hint */}
-            {placementActive && viewMode === '3d' && !isMaterialEditorOpen && (
+            {placementActive && viewMode === '3d' && !isMaterialEditorOpen && !isCameraStudioOpen && (
                 <div style={{
                     position: 'absolute',
                     bottom: 12,
@@ -621,8 +621,8 @@ export const OffscreenScene3D: React.FC = () => {
             />
 
             {/* DOM overlays — wall face tooltip & selection context menu */}
-            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && <WallFaceTooltip />}
-            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && <SelectionContextMenu />}
+            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && !isCameraStudioOpen && <WallFaceTooltip />}
+            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && !isCameraStudioOpen && <SelectionContextMenu />}
         </div>
     );
 };

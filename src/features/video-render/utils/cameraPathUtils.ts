@@ -459,6 +459,93 @@ export const easingFunctions = {
  * @param vertices Record of Vertex objects (from activeLayer)
  * @returns true if the point is inside at least one room polygon
  */
+// ============================================================================
+// PATH-POINT HIT-TESTING
+// ============================================================================
+
+export type PointHit = { lensId: string; pointType: 'start' | 'end' | 'control' | 'body' };
+
+/** Distance from point (px,py) to line segment (ax,ay)-(bx,by). */
+export function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.sqrt((px - ax) ** 2 + (py - ay) ** 2);
+  let t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  const projX = ax + t * dx, projY = ay + t * dy;
+  return Math.sqrt((px - projX) ** 2 + (py - projY) ** 2);
+}
+
+/**
+ * Returns which point of which lens is under the cursor, or null.
+ * 'body' means the cursor is on the path line itself (not a handle).
+ */
+export function hitTestPathPoints(
+  world: { x: number; y: number },
+  lenses: Lens[],
+  zoom: number,
+): PointHit | null {
+  const HIT_RADIUS = 14 / zoom;
+  const dist = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+
+  for (const lens of lenses) {
+    if (dist(world, lens.path.start) < HIT_RADIUS) {
+      return { lensId: lens.id, pointType: 'start' };
+    }
+
+    if (lens.type === 'STRAIGHT') {
+      if (dist(world, lens.path.end) < HIT_RADIUS) {
+        return { lensId: lens.id, pointType: 'end' };
+      }
+    }
+
+    if (lens.type === 'CURVED') {
+      if (dist(world, lens.path.control) < HIT_RADIUS) {
+        return { lensId: lens.id, pointType: 'control' };
+      }
+      if (dist(world, lens.path.end) < HIT_RADIUS) {
+        return { lensId: lens.id, pointType: 'end' };
+      }
+    }
+
+    if (lens.type === 'STRAIGHT') {
+      const d = distToSegment(
+        world.x, world.y,
+        lens.path.start.x, lens.path.start.y,
+        lens.path.end.x, lens.path.end.y,
+      );
+      if (d < HIT_RADIUS) return { lensId: lens.id, pointType: 'body' };
+    }
+
+    if (lens.type === 'CURVED') {
+      const { start, control, end } = lens.path;
+      const SAMPLES = 20;
+      let prevX = start.x, prevY = start.y;
+      for (let i = 1; i <= SAMPLES; i++) {
+        const t = i / SAMPLES;
+        const mt = 1 - t;
+        const cx = mt * mt * start.x + 2 * mt * t * control.x + t * t * end.x;
+        const cy = mt * mt * start.y + 2 * mt * t * control.y + t * t * end.y;
+        const d = distToSegment(world.x, world.y, prevX, prevY, cx, cy);
+        if (d < HIT_RADIUS) return { lensId: lens.id, pointType: 'body' };
+        prevX = cx; prevY = cy;
+      }
+    }
+
+    if (lens.type === 'VERTICAL') {
+      if (dist(world, lens.path.start) < HIT_RADIUS * 1.5) {
+        return { lensId: lens.id, pointType: 'body' };
+      }
+    }
+  }
+  return null;
+}
+
+// ============================================================================
+// ROOM BOUNDARY VALIDATION (ray-casting point-in-polygon)
+// ============================================================================
+
 export function isPointInsideAnyRoom(
   point: Point2D,
   areas: Record<string, { vertices: string[] }>,

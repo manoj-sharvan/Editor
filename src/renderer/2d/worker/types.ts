@@ -245,6 +245,7 @@ export interface CameraPathUpdatePayload {
     cameraPosition?: { x: number; y: number };
     cameraRotation?: number;
     cameraFov?: number;
+    cameraHeight?: number;
     draftPoints?: Array<{ x: number; y: number }>;
     draftMode?: 'STRAIGHT' | 'CURVED' | 'VERTICAL' | null;
 }

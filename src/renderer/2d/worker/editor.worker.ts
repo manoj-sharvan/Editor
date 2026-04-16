@@ -4887,22 +4887,19 @@ class EditorWorker {
             const rot = lookAt ? Math.atan2(lookAt.y - camPos.y, lookAt.x - camPos.x) : 0;
             const angleDeg = Math.round(((rot * 180 / Math.PI) + 360) % 360);
 
-            // ── 1. FOV cone (filled orange transparent triangle) ──────
+            // ── 1. FOV cone with arc (matching walkthrough SVG) ──────
             const halfFov = (DEFAULT_FOV * Math.PI / 180) / 2;
             const coneLen = 50 / z;
-            const fovL = { x: camPos.x + Math.cos(rot - halfFov) * coneLen, y: camPos.y + Math.sin(rot - halfFov) * coneLen };
-            const fovR = { x: camPos.x + Math.cos(rot + halfFov) * coneLen, y: camPos.y + Math.sin(rot + halfFov) * coneLen };
-
             g.moveTo(camPos.x, camPos.y);
-            g.lineTo(fovL.x, fovL.y);
-            g.lineTo(fovR.x, fovR.y);
+            g.lineTo(camPos.x + Math.cos(rot - halfFov) * coneLen, camPos.y + Math.sin(rot - halfFov) * coneLen);
+            const arcSteps = 16;
+            for (let i = 1; i <= arcSteps; i++) {
+                const t = i / arcSteps;
+                const angle = rot - halfFov + t * (2 * halfFov);
+                g.lineTo(camPos.x + Math.cos(angle) * coneLen, camPos.y + Math.sin(angle) * coneLen);
+            }
             g.closePath();
-            g.fill({ color: 0xff9800, alpha: 0.35 });
-            g.moveTo(camPos.x, camPos.y);
-            g.lineTo(fovL.x, fovL.y);
-            g.lineTo(fovR.x, fovR.y);
-            g.closePath();
-            g.stroke({ color: 0xff9800, width: 2 / z, alpha: 0.8 });
+            g.fill({ color: 0x000000, alpha: 0.4 });
 
             // ── 2. Draft path guide lines ──────────────────────────────
             if (dPts.length >= 2) {
@@ -4959,116 +4956,96 @@ class EditorWorker {
                 }
             }
 
-            // ── 3. Blue dashed line from camera → look-at crosshair ───
+            // ── 3. Target anchor (teal circle + rotation triangles, matching walkthrough SVG) ──
             if (lookAt) {
-                const ddx = lookAt.x - camPos.x;
-                const ddy = lookAt.y - camPos.y;
-                const dd = Math.sqrt(ddx * ddx + ddy * ddy);
-                const dashL = 10 / z;
-                const gapL = 8 / z;
-                const segL = dashL + gapL;
-                const numS = Math.max(1, Math.floor(dd / segL));
-                const nnx = ddx / (dd || 1);
-                const nny = ddy / (dd || 1);
-                for (let i = 0; i < numS; i++) {
-                    const sx = camPos.x + nnx * i * segL;
-                    const sy = camPos.y + nny * i * segL;
-                    const ex = camPos.x + nnx * (i * segL + dashL);
-                    const ey = camPos.y + nny * (i * segL + dashL);
-                    g.moveTo(sx, sy);
-                    g.lineTo(ex, ey);
-                    g.stroke({ color: 0x2196F3, width: 3 / z, alpha: 0.9 });
-                }
-
-                // ── 4. Blue crosshair at look-at target ───────────────
-                const crSize = 10 / z;
-                // Outer ring
-                g.circle(lookAt.x, lookAt.y, crSize + 4 / z);
-                g.fill({ color: 0x2196F3, alpha: 0.15 });
-                g.circle(lookAt.x, lookAt.y, crSize + 4 / z);
-                g.stroke({ color: 0x2196F3, width: 1.5 / z, alpha: 0.6 });
-                // Center dot
-                g.circle(lookAt.x, lookAt.y, 3 / z);
-                g.fill({ color: 0x2196F3, alpha: 1 });
-                // Crosshair lines
-                g.moveTo(lookAt.x - crSize, lookAt.y);
-                g.lineTo(lookAt.x - crSize * 0.35, lookAt.y);
-                g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
-                g.moveTo(lookAt.x + crSize * 0.35, lookAt.y);
-                g.lineTo(lookAt.x + crSize, lookAt.y);
-                g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
-                g.moveTo(lookAt.x, lookAt.y - crSize);
-                g.lineTo(lookAt.x, lookAt.y - crSize * 0.35);
-                g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
-                g.moveTo(lookAt.x, lookAt.y + crSize * 0.35);
-                g.lineTo(lookAt.x, lookAt.y + crSize);
-                g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
-
-                // ── 5. Angle label (dark tooltip near crosshair) ──────
-                const angleLblW = 36 / z;
-                const angleLblH = 18 / z;
-                g.roundRect(lookAt.x - angleLblW / 2, lookAt.y - crSize - angleLblH - 10 / z, angleLblW, angleLblH, 4 / z);
-                g.fill({ color: 0x1c1c1c, alpha: 0.9 });
-                // Arrow pointer under the tooltip
-                const arwY = lookAt.y - crSize - 10 / z;
-                const arwS = 4 / z;
-                g.moveTo(lookAt.x - arwS, arwY);
-                g.lineTo(lookAt.x, arwY + arwS);
-                g.lineTo(lookAt.x + arwS, arwY);
+                // Main circular knob at look-at point
+                g.circle(lookAt.x, lookAt.y, 7 / z);
+                g.fill({ color: TEAL, alpha: 1 });
+                g.circle(lookAt.x, lookAt.y, 7 / z);
+                g.stroke({ color: 0xFFFFFF, width: 1.5 / z, alpha: 1 });
+                // Left/right rotation indicator triangles (perpendicular to camera→target)
+                const perpA = rot + Math.PI / 2;
+                const triDist = 12 / z;
+                const triSize = 3 / z;
+                // Left triangle
+                const ltX = lookAt.x - Math.cos(perpA) * triDist;
+                const ltY = lookAt.y - Math.sin(perpA) * triDist;
+                g.moveTo(ltX - Math.cos(perpA) * triSize, ltY - Math.sin(perpA) * triSize);
+                g.lineTo(ltX + Math.cos(rot) * triSize, ltY + Math.sin(rot) * triSize);
+                g.lineTo(ltX - Math.cos(rot) * triSize, ltY - Math.sin(rot) * triSize);
                 g.closePath();
-                g.fill({ color: 0x1c1c1c, alpha: 0.9 });
-
-                // Place angle text via the label container
-                this._camAngleLabel.visible = true;
-                this._camAngleLabel.removeChildren();
-                const angleText = new Text({
-                    text: `${angleDeg}°`,
-                    style: new TextStyle({ fontSize: 10 / z, fontWeight: 'bold', fill: 0xFFFFFF, fontFamily: 'Nunito, sans-serif' }),
-                });
-                angleText.anchor.set(0.5, 0.5);
-                angleText.position.set(lookAt.x, lookAt.y - crSize - 10 / z - angleLblH / 2);
-                this._camAngleLabel.addChild(angleText);
+                g.fill({ color: TEAL, alpha: 1 });
+                g.moveTo(ltX - Math.cos(perpA) * triSize, ltY - Math.sin(perpA) * triSize);
+                g.lineTo(ltX + Math.cos(rot) * triSize, ltY + Math.sin(rot) * triSize);
+                g.lineTo(ltX - Math.cos(rot) * triSize, ltY - Math.sin(rot) * triSize);
+                g.closePath();
+                g.stroke({ color: 0xFFFFFF, width: 1 / z, alpha: 1 });
+                // Right triangle
+                const rtX = lookAt.x + Math.cos(perpA) * triDist;
+                const rtY = lookAt.y + Math.sin(perpA) * triDist;
+                g.moveTo(rtX + Math.cos(perpA) * triSize, rtY + Math.sin(perpA) * triSize);
+                g.lineTo(rtX + Math.cos(rot) * triSize, rtY + Math.sin(rot) * triSize);
+                g.lineTo(rtX - Math.cos(rot) * triSize, rtY - Math.sin(rot) * triSize);
+                g.closePath();
+                g.fill({ color: TEAL, alpha: 1 });
+                g.moveTo(rtX + Math.cos(perpA) * triSize, rtY + Math.sin(perpA) * triSize);
+                g.lineTo(rtX + Math.cos(rot) * triSize, rtY + Math.sin(rot) * triSize);
+                g.lineTo(rtX - Math.cos(rot) * triSize, rtY - Math.sin(rot) * triSize);
+                g.closePath();
+                g.stroke({ color: 0xFFFFFF, width: 1 / z, alpha: 1 });
             }
 
-            // ── 6. Direction arrow from camera ────────────────────────
-            const arrowLen = 25 / z;
-            const arrowEndX = camPos.x + Math.cos(rot) * arrowLen;
-            const arrowEndY = camPos.y + Math.sin(rot) * arrowLen;
-            // White shadow arrow
-            g.moveTo(camPos.x, camPos.y);
-            g.lineTo(arrowEndX, arrowEndY);
-            g.stroke({ color: 0xFFFFFF, width: 5 / z, alpha: 0.7 });
-            // Orange arrow
-            g.moveTo(camPos.x, camPos.y);
-            g.lineTo(arrowEndX, arrowEndY);
-            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
-            // Arrow head
-            const headLen = 8 / z;
-            const headAngle = 0.5;
-            g.moveTo(arrowEndX, arrowEndY);
-            g.lineTo(arrowEndX - Math.cos(rot - headAngle) * headLen, arrowEndY - Math.sin(rot - headAngle) * headLen);
-            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
-            g.moveTo(arrowEndX, arrowEndY);
-            g.lineTo(arrowEndX - Math.cos(rot + headAngle) * headLen, arrowEndY - Math.sin(rot + headAngle) * headLen);
-            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
+            // ── 4. Camera body (matching walkthrough SVG: rect body + viewfinder + lens) ──
+            const s = 1.2 / z;
+            const bodyRot = rot - Math.PI / 2; // SVG points up, rotate to face direction
+            const cosR = Math.cos(bodyRot);
+            const sinR = Math.sin(bodyRot);
+            const rp = (px: number, py: number) => ({
+                x: camPos.x + (px * cosR - py * sinR) * s,
+                y: camPos.y + (px * sinR + py * cosR) * s,
+            });
+            // Body rectangle
+            const b0 = rp(-12, -6); const b1 = rp(12, -6);
+            const b2 = rp(12, 10); const b3 = rp(-12, 10);
+            g.moveTo(b0.x, b0.y); g.lineTo(b1.x, b1.y);
+            g.lineTo(b2.x, b2.y); g.lineTo(b3.x, b3.y);
+            g.closePath();
+            g.fill({ color: 0x4B5563, alpha: 1 });
+            // Viewfinder top
+            const v0 = rp(-6, -10); const v1 = rp(6, -10);
+            const v2 = rp(6, -6); const v3 = rp(-6, -6);
+            g.moveTo(v0.x, v0.y); g.lineTo(v1.x, v1.y);
+            g.lineTo(v2.x, v2.y); g.lineTo(v3.x, v3.y);
+            g.closePath();
+            g.fill({ color: 0x4B5563, alpha: 1 });
+            // Dark lens area
+            const la0 = rp(-4, -6); const la1 = rp(4, -6);
+            const la2 = rp(4, -2); const la3 = rp(-4, -2);
+            g.moveTo(la0.x, la0.y); g.lineTo(la1.x, la1.y);
+            g.lineTo(la2.x, la2.y); g.lineTo(la3.x, la3.y);
+            g.closePath();
+            g.fill({ color: 0x374151, alpha: 1 });
+            // Outer lens circle
+            const lc = rp(0, 2);
+            g.circle(lc.x, lc.y, 4 * s);
+            g.fill({ color: 0x1F2937, alpha: 1 });
+            // Inner lens circle
+            g.circle(lc.x, lc.y, 2 * s);
+            g.fill({ color: 0x9CA3AF, alpha: 1 });
 
-            // ── 7. Orange camera dot with white border ────────────────
-            g.circle(camPos.x, camPos.y, 10 / z);
-            g.fill({ color: 0xff9800, alpha: 1 });
-            g.circle(camPos.x, camPos.y, 10 / z);
-            g.stroke({ color: 0xFFFFFF, width: 2.5 / z, alpha: 1 });
-
-            // ── 8. Height label (orange badge below camera dot) ───────
-            const hlW = 50 / z;
+            // ── 5. Height label (teal badge to the left of camera body) ──
+            const hlW = 56 / z;
             const hlH = 18 / z;
-            g.roundRect(camPos.x - hlW / 2, camPos.y + 16 / z, hlW, hlH, 4 / z);
-            g.fill({ color: 0xff9800, alpha: 0.9 });
+            const hlX = camPos.x - 20 / z - hlW;
+            const hlY = camPos.y - hlH / 2;
+            g.roundRect(hlX, hlY, hlW, hlH, 4 / z);
+            g.fill({ color: TEAL, alpha: 0.9 });
             this._camHeightLabel.visible = true;
-            this._camHeightLabel.text = `${EYE_HEIGHT.toFixed(2)}m`;
-            this._camHeightLabel.position.set(camPos.x, camPos.y + 17 / z);
+            this._camHeightLabel.text = `H: ${EYE_HEIGHT.toFixed(2)}m`;
+            this._camHeightLabel.position.set(hlX + hlW / 2, hlY + 1 / z);
             this._camHeightLabel.style.fontSize = 10 / z;
 
-            // ── 9. Draft endpoint handles ─────────────────────────────
+            // ── 6. Draft endpoint handles ─────────────────────────────
             for (let i = 0; i < dPts.length; i++) {
                 const pt = dPts[i];
                 if (i === 0) continue; // camera dot already drawn above
@@ -5082,141 +5059,134 @@ class EditorWorker {
             }
         }
 
-        // ── Draw committed camera position indicator (selected lens) ──────
-        if (!data.draftPoints?.length && data.cameraPosition) {
-            const cp = data.cameraPosition;
+        // ── Draw committed camera indicator (matching CameraOverlay2D.tsx walkthrough SVG) ──
+        if (!data.draftMode && data.cameraPosition && data.cameraFov != null) {
+            const camP = data.cameraPosition;
             const rot = data.cameraRotation ?? 0;
-            const fov = data.cameraFov ?? 50;
+            const fovVal = data.cameraFov ?? 50;
             const g = this._cameraStudioGfx;
 
-            // ── FOV cone (filled orange transparent triangle) ─────────
-            const halfFov = (fov * Math.PI / 180) / 2;
-            const coneLen = 50 / z;
-            const fovL = { x: cp.x + Math.cos(rot - halfFov) * coneLen, y: cp.y + Math.sin(rot - halfFov) * coneLen };
-            const fovR = { x: cp.x + Math.cos(rot + halfFov) * coneLen, y: cp.y + Math.sin(rot + halfFov) * coneLen };
-
-            g.moveTo(cp.x, cp.y);
+            // ── 1. FOV cone with arc (matches SVG path with A arc command) ──
+            const halfFov = (fovVal * Math.PI / 180) / 2;
+            const coneLen = 70 / z;
+            const fovL = { x: camP.x + Math.cos(rot - halfFov) * coneLen, y: camP.y + Math.sin(rot - halfFov) * coneLen };
+            const fovR = { x: camP.x + Math.cos(rot + halfFov) * coneLen, y: camP.y + Math.sin(rot + halfFov) * coneLen };
+            // Draw cone: camera → left edge → arc along radius → right edge → close
+            g.moveTo(camP.x, camP.y);
             g.lineTo(fovL.x, fovL.y);
-            g.lineTo(fovR.x, fovR.y);
-            g.closePath();
-            g.fill({ color: 0xff9800, alpha: 0.35 });
-            g.moveTo(cp.x, cp.y);
-            g.lineTo(fovL.x, fovL.y);
-            g.lineTo(fovR.x, fovR.y);
-            g.closePath();
-            g.stroke({ color: 0xff9800, width: 2 / z, alpha: 0.8 });
-
-            // ── FOV edge handles (white dots on cone edges) ───────────
-            const handleR = 6 / z;
-            g.circle(fovL.x, fovL.y, handleR);
-            g.fill({ color: 0xFFFFFF, alpha: 1 });
-            g.circle(fovL.x, fovL.y, handleR);
-            g.stroke({ color: 0xff9800, width: 1.5 / z, alpha: 1 });
-            g.circle(fovR.x, fovR.y, handleR);
-            g.fill({ color: 0xFFFFFF, alpha: 1 });
-            g.circle(fovR.x, fovR.y, handleR);
-            g.stroke({ color: 0xff9800, width: 1.5 / z, alpha: 1 });
-
-            // ── Blue dashed look-at line ──────────────────────────────
-            const lookDist = 80 / z;
-            const lookAt = { x: cp.x + Math.cos(rot) * lookDist, y: cp.y + Math.sin(rot) * lookDist };
-            const ddx = lookAt.x - cp.x;
-            const ddy = lookAt.y - cp.y;
-            const dd = Math.sqrt(ddx * ddx + ddy * ddy);
-            const dashL = 10 / z;
-            const gapL = 8 / z;
-            const segL = dashL + gapL;
-            const numS = Math.max(1, Math.floor(dd / segL));
-            const nnx = ddx / (dd || 1);
-            const nny = ddy / (dd || 1);
-            for (let i = 0; i < numS; i++) {
-                const sx = cp.x + nnx * i * segL;
-                const sy = cp.y + nny * i * segL;
-                const ex = cp.x + nnx * (i * segL + dashL);
-                const ey = cp.y + nny * (i * segL + dashL);
-                g.moveTo(sx, sy);
-                g.lineTo(ex, ey);
-                g.stroke({ color: 0x2196F3, width: 3 / z, alpha: 0.9 });
+            // Approximate the arc with line segments
+            const arcSteps = 16;
+            for (let i = 1; i <= arcSteps; i++) {
+                const t = i / arcSteps;
+                const angle = rot - halfFov + t * (2 * halfFov);
+                g.lineTo(camP.x + Math.cos(angle) * coneLen, camP.y + Math.sin(angle) * coneLen);
             }
-
-            // ── Blue crosshair at look-at point ──────────────────────
-            const crSize = 10 / z;
-            g.circle(lookAt.x, lookAt.y, crSize + 4 / z);
-            g.fill({ color: 0x2196F3, alpha: 0.15 });
-            g.circle(lookAt.x, lookAt.y, crSize + 4 / z);
-            g.stroke({ color: 0x2196F3, width: 1.5 / z, alpha: 0.6 });
-            g.circle(lookAt.x, lookAt.y, 3 / z);
-            g.fill({ color: 0x2196F3, alpha: 1 });
-            g.moveTo(lookAt.x - crSize, lookAt.y);
-            g.lineTo(lookAt.x - crSize * 0.35, lookAt.y);
-            g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
-            g.moveTo(lookAt.x + crSize * 0.35, lookAt.y);
-            g.lineTo(lookAt.x + crSize, lookAt.y);
-            g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
-            g.moveTo(lookAt.x, lookAt.y - crSize);
-            g.lineTo(lookAt.x, lookAt.y - crSize * 0.35);
-            g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
-            g.moveTo(lookAt.x, lookAt.y + crSize * 0.35);
-            g.lineTo(lookAt.x, lookAt.y + crSize);
-            g.stroke({ color: 0x2196F3, width: 2.5 / z, alpha: 1 });
-
-            // ── Angle label (dark tooltip near crosshair) ─────────────
-            const angleDeg = Math.round(((rot * 180 / Math.PI) + 360) % 360);
-            const angleLblW = 36 / z;
-            const angleLblH = 18 / z;
-            g.roundRect(lookAt.x - angleLblW / 2, lookAt.y - crSize - angleLblH - 10 / z, angleLblW, angleLblH, 4 / z);
-            g.fill({ color: 0x1c1c1c, alpha: 0.9 });
-            const arwY = lookAt.y - crSize - 10 / z;
-            const arwS = 4 / z;
-            g.moveTo(lookAt.x - arwS, arwY);
-            g.lineTo(lookAt.x, arwY + arwS);
-            g.lineTo(lookAt.x + arwS, arwY);
             g.closePath();
-            g.fill({ color: 0x1c1c1c, alpha: 0.9 });
+            g.fill({ color: 0x000000, alpha: 0.4 });
 
-            this._camAngleLabel.visible = true;
-            this._camAngleLabel.removeChildren();
-            const angleText = new Text({
-                text: `${angleDeg}°`,
-                style: new TextStyle({ fontSize: 10 / z, fontWeight: 'bold', fill: 0xFFFFFF, fontFamily: 'Nunito, sans-serif' }),
+            // ── 2. Target anchor (teal circle + rotation triangles, matches SVG) ──
+            const targetDist = coneLen; // target sits at end of cone
+            const tgtX = camP.x + Math.cos(rot) * targetDist;
+            const tgtY = camP.y + Math.sin(rot) * targetDist;
+            // Main circular knob
+            g.circle(tgtX, tgtY, 7 / z);
+            g.fill({ color: TEAL, alpha: 1 });
+            g.circle(tgtX, tgtY, 7 / z);
+            g.stroke({ color: 0xFFFFFF, width: 1.5 / z, alpha: 1 });
+            // Left/right rotation indicator triangles (perpendicular to camera direction)
+            const perpAngle = rot + Math.PI / 2;
+            const triDist = 12 / z;
+            const triSize = 3 / z;
+            // Left triangle
+            const ltX = tgtX - Math.cos(perpAngle) * triDist;
+            const ltY = tgtY - Math.sin(perpAngle) * triDist;
+            g.moveTo(ltX - Math.cos(perpAngle) * triSize, ltY - Math.sin(perpAngle) * triSize);
+            g.lineTo(ltX + Math.cos(rot) * triSize, ltY + Math.sin(rot) * triSize);
+            g.lineTo(ltX - Math.cos(rot) * triSize, ltY - Math.sin(rot) * triSize);
+            g.closePath();
+            g.fill({ color: TEAL, alpha: 1 });
+            g.moveTo(ltX - Math.cos(perpAngle) * triSize, ltY - Math.sin(perpAngle) * triSize);
+            g.lineTo(ltX + Math.cos(rot) * triSize, ltY + Math.sin(rot) * triSize);
+            g.lineTo(ltX - Math.cos(rot) * triSize, ltY - Math.sin(rot) * triSize);
+            g.closePath();
+            g.stroke({ color: 0xFFFFFF, width: 1 / z, alpha: 1 });
+            // Right triangle
+            const rtX = tgtX + Math.cos(perpAngle) * triDist;
+            const rtY = tgtY + Math.sin(perpAngle) * triDist;
+            g.moveTo(rtX + Math.cos(perpAngle) * triSize, rtY + Math.sin(perpAngle) * triSize);
+            g.lineTo(rtX + Math.cos(rot) * triSize, rtY + Math.sin(rot) * triSize);
+            g.lineTo(rtX - Math.cos(rot) * triSize, rtY - Math.sin(rot) * triSize);
+            g.closePath();
+            g.fill({ color: TEAL, alpha: 1 });
+            g.moveTo(rtX + Math.cos(perpAngle) * triSize, rtY + Math.sin(perpAngle) * triSize);
+            g.lineTo(rtX + Math.cos(rot) * triSize, rtY + Math.sin(rot) * triSize);
+            g.lineTo(rtX - Math.cos(rot) * triSize, rtY - Math.sin(rot) * triSize);
+            g.closePath();
+            g.stroke({ color: 0xFFFFFF, width: 1 / z, alpha: 1 });
+
+            // ── 3. Camera body (matches SVG: rect body + viewfinder top + lens) ──
+            // All coordinates are relative to camera center, rotated by (rot - PI/2)
+            // because SVG viewBox has camera pointing "up" (negative Y) and we rotate
+            // The SVG is 24x20 viewBox, centered at (12, 10). We scale it to fit ~24/z.
+            const s = 1.2 / z; // scale factor
+            const bodyRot = rot - Math.PI / 2; // SVG points up, we rotate to face direction
+            const cosR = Math.cos(bodyRot);
+            const sinR = Math.sin(bodyRot);
+            // Helper: rotate a point (px,py) relative to camera center around bodyRot
+            const rp = (px: number, py: number): { x: number; y: number } => ({
+                x: camP.x + (px * cosR - py * sinR) * s,
+                y: camP.y + (px * sinR + py * cosR) * s,
             });
-            angleText.anchor.set(0.5, 0.5);
-            angleText.position.set(lookAt.x, lookAt.y - crSize - 10 / z - angleLblH / 2);
-            this._camAngleLabel.addChild(angleText);
 
-            // ── Direction arrow from camera ───────────────────────────
-            const arrowLen = 25 / z;
-            const arrowEndX = cp.x + Math.cos(rot) * arrowLen;
-            const arrowEndY = cp.y + Math.sin(rot) * arrowLen;
-            g.moveTo(cp.x, cp.y);
-            g.lineTo(arrowEndX, arrowEndY);
-            g.stroke({ color: 0xFFFFFF, width: 5 / z, alpha: 0.7 });
-            g.moveTo(cp.x, cp.y);
-            g.lineTo(arrowEndX, arrowEndY);
-            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
-            const headLen = 8 / z;
-            const headAngle = 0.5;
-            g.moveTo(arrowEndX, arrowEndY);
-            g.lineTo(arrowEndX - Math.cos(rot - headAngle) * headLen, arrowEndY - Math.sin(rot - headAngle) * headLen);
-            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
-            g.moveTo(arrowEndX, arrowEndY);
-            g.lineTo(arrowEndX - Math.cos(rot + headAngle) * headLen, arrowEndY - Math.sin(rot + headAngle) * headLen);
-            g.stroke({ color: 0xff9800, width: 2.5 / z, alpha: 1 });
+            // Body rectangle: SVG rect y=4, width=24, height=16, rx=3 → centered: x=[-12,12], y=[-6,10]
+            const b0 = rp(-12, -6); const b1 = rp(12, -6);
+            const b2 = rp(12, 10); const b3 = rp(-12, 10);
+            g.moveTo(b0.x, b0.y);
+            g.lineTo(b1.x, b1.y);
+            g.lineTo(b2.x, b2.y);
+            g.lineTo(b3.x, b3.y);
+            g.closePath();
+            g.fill({ color: 0x4B5563, alpha: 1 });
 
-            // ── Orange camera dot with white border ───────────────────
-            g.circle(cp.x, cp.y, 10 / z);
-            g.fill({ color: 0xff9800, alpha: 1 });
-            g.circle(cp.x, cp.y, 10 / z);
-            g.stroke({ color: 0xFFFFFF, width: 2.5 / z, alpha: 1 });
+            // Viewfinder top: SVG path x=[6,18] y=[0,4] → centered: x=[-6,6], y=[-10,-6]
+            const v0 = rp(-6, -10); const v1 = rp(6, -10);
+            const v2 = rp(6, -6); const v3 = rp(-6, -6);
+            g.moveTo(v0.x, v0.y);
+            g.lineTo(v1.x, v1.y);
+            g.lineTo(v2.x, v2.y);
+            g.lineTo(v3.x, v3.y);
+            g.closePath();
+            g.fill({ color: 0x4B5563, alpha: 1 });
 
-            // ── Height label (orange badge below camera dot) ──────────
-            const hlW = 50 / z;
+            // Dark lens area: SVG rect x=8 y=4 width=8 height=6 → centered: x=[-4,4], y=[-6,0]
+            const la0 = rp(-4, -6); const la1 = rp(4, -6);
+            const la2 = rp(4, -2); const la3 = rp(-4, -2);
+            g.moveTo(la0.x, la0.y);
+            g.lineTo(la1.x, la1.y);
+            g.lineTo(la2.x, la2.y);
+            g.lineTo(la3.x, la3.y);
+            g.closePath();
+            g.fill({ color: 0x374151, alpha: 1 });
+
+            // Outer lens circle: SVG circle cx=12 cy=12 r=4 → centered: (0, 2)
+            const lensCenter = rp(0, 2);
+            g.circle(lensCenter.x, lensCenter.y, 4 * s);
+            g.fill({ color: 0x1F2937, alpha: 1 });
+            // Inner lens circle: SVG circle cx=12 cy=12 r=2 → centered: (0, 2)
+            g.circle(lensCenter.x, lensCenter.y, 2 * s);
+            g.fill({ color: 0x9CA3AF, alpha: 1 });
+
+            // ── 4. Height label (teal badge to the left of camera body) ──
+            const camHeight = data.cameraHeight ?? 0.80;
+            const hlW = 56 / z;
             const hlH = 18 / z;
-            g.roundRect(cp.x - hlW / 2, cp.y + 16 / z, hlW, hlH, 4 / z);
-            g.fill({ color: 0xff9800, alpha: 0.9 });
+            const hlX = camP.x - 20 / z - hlW;
+            const hlY = camP.y - hlH / 2;
+            g.roundRect(hlX, hlY, hlW, hlH, 4 / z);
+            g.fill({ color: TEAL, alpha: 0.9 });
             this._camHeightLabel.visible = true;
-            this._camHeightLabel.text = `${(0.80).toFixed(2)}m`;
-            this._camHeightLabel.position.set(cp.x, cp.y + 17 / z);
+            this._camHeightLabel.text = `H: ${camHeight.toFixed(2)}m`;
+            this._camHeightLabel.position.set(hlX + hlW / 2, hlY + 1 / z);
             this._camHeightLabel.style.fontSize = 10 / z;
         }
     }

@@ -179,6 +179,9 @@ export interface CameraStudioState {
   isExporting: boolean;
   draftPoints: Point2D[];     // live draft path points during authoring
   draftMode: AuthoringMode;   // which mode the draft is for (or null)
+  leftPanelOpen: boolean;
+  rightPanelOpen: boolean;
+  previewOpen: boolean;
 }
 
 export const INITIAL_CAMERA_STUDIO_STATE: CameraStudioState = {
@@ -192,4 +195,7 @@ export const INITIAL_CAMERA_STUDIO_STATE: CameraStudioState = {
   isExporting: false,
   draftPoints: [],
   draftMode: null,
+  leftPanelOpen: true,
+  rightPanelOpen: true,
+  previewOpen: true,
 };

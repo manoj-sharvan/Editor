@@ -547,6 +547,5 @@ export type WorkerOutMessage =
     | { type: 'PLACEMENT_RESULT'; payload: PlacementResultPayload }
     | { type: 'MATERIAL_EDITOR_READY'; payload: MaterialEditorReadyPayload }
     | { type: 'MATERIAL_EDITOR_CLOSED'; payload: MaterialEditorClosedPayload }
-    | { type: 'CAMERA_STUDIO_SCREENSHOT'; payload: ScreenshotPayload }
-    | { type: 'CAMERA_STUDIO_FRAME'; payload: { bitmap: ImageBitmap } };
+    | { type: 'CAMERA_STUDIO_SCREENSHOT'; payload: ScreenshotPayload };
 
