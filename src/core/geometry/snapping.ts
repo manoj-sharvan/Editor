@@ -1,5 +1,7 @@
 import type { Vertex, Layer, Line } from '../models/Scene';
 import { dist } from '../utils/math';
+import type { Point2D } from './polygonUtils';
+import { closestPointOnSegment as closestPointOnSegmentPoly } from './polygonUtils';
 
 export type SnapType = 'vertex' | 'midpoint' | 'edge-center' | 'edge-left' | 'edge-right' | 'extension-x' | 'extension-y' | 'intersection' | 'grid' | 'none';
 
@@ -329,4 +331,79 @@ export function snapToWallLine(point: { x: number; y: number }, wall: Line, vert
         offset: t * wallLen,
         wallLen
     };
+}
+
+// ── Polygon snap helpers (for Material/Floor Editor) ────────────────────────
+
+export interface PolygonSnapResult {
+    point: Point2D;
+    edgeIndex: number | null;   // index of the edge (i -> i+1) that was snapped to
+    vertexIndex: number | null; // index of the vertex if snapped to a corner
+    distance: number;
+}
+
+/**
+ * Find the closest snap target on a polygon (edges + vertices).
+ * Returns null if no target is within `threshold`.
+ */
+export function snapToPolygon(
+    pt: Point2D,
+    polygon: Point2D[],
+    threshold: number,
+): PolygonSnapResult | null {
+    const n = polygon.length;
+    let best: PolygonSnapResult | null = null;
+
+    // Check edges first (includes closest-point-on-edge AND vertices)
+    for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const { point, distance } = closestPointOnSegmentPoly(pt, polygon[i], polygon[j]);
+        if (distance <= threshold && (!best || distance < best.distance)) {
+            best = { point, edgeIndex: i, vertexIndex: null, distance };
+        }
+    }
+
+    // Check vertices (snap to exact vertex, but still track edgeIndex)
+    for (let i = 0; i < n; i++) {
+        const d = Math.sqrt((pt.x - polygon[i].x) ** 2 + (pt.y - polygon[i].y) ** 2);
+        if (d <= threshold && (!best || d < best.distance)) {
+            best = { point: { ...polygon[i] }, edgeIndex: i, vertexIndex: i, distance: d };
+        }
+    }
+
+    return best;
+}
+
+/**
+ * Snap to existing shape vertices.
+ */
+export function snapToShapeVertices(
+    pt: Point2D,
+    shapes: { points: Point2D[] }[],
+    threshold: number,
+): { point: Point2D; distance: number } | null {
+    let best: { point: Point2D; distance: number } | null = null;
+    for (const shape of shapes) {
+        for (const v of shape.points) {
+            const d = Math.sqrt((pt.x - v.x) ** 2 + (pt.y - v.y) ** 2);
+            if (d <= threshold && (!best || d < best.distance)) {
+                best = { point: { ...v }, distance: d };
+            }
+        }
+    }
+    return best;
+}
+
+/**
+ * Snap to axis alignment with a reference point.
+ */
+export function snapToAxis(
+    pt: Point2D,
+    reference: Point2D,
+    threshold: number,
+): Point2D {
+    const result = { ...pt };
+    if (Math.abs(pt.x - reference.x) < threshold) result.x = reference.x;
+    if (Math.abs(pt.y - reference.y) < threshold) result.y = reference.y;
+    return result;
 }

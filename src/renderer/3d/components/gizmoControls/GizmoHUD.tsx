@@ -1,56 +1,69 @@
 /**
  * GizmoHUD.tsx
  * ─────────────────────────────────────────────────────────────────────────────
- * Renders the GizmoOverlay in the REGULAR React/DOM tree (outside <Canvas>).
+ * Renders the professional transform gizmo panel outside the <Canvas>.
  *
- * Offscreen worker edition: the worker sends ITEM_TRANSFORM with a live
- * 3D world position; we project it ourselves each animation frame using the
- * last known camera matrix from CAMERA_SYNC.
- *
- * When no camera matrix is available (or the item is behind the camera) the
- * overlay centres at the top of the viewport.
+ * Offscreen worker edition:
+ *  - Worker sends ITEM_TRANSFORM / STRUCTURE_TRANSFORM with live 3D position.
+ *  - We project world → screen ourselves each RAF using the last CAMERA_SYNC.
+ *  - Mode bar:   [ ✦ Move ]  [ ↻ Rotate ]
+ *  - Move axes:  [ X ]  [ Z ]  [ XZ ]  [ Y↑ ]  [ ⊕ ]
+ *  - Rot axes:   [ X ]  [ Y ]  [ Z ]  [ ⊙ ]
+ *  - Live card shows axis-filtered deltas / rotation degrees.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { type GizmoMode, type GizmoDragInfo } from './GizmoOverlay';
-import { useGizmoHUDState, setGizmoHUDState } from './gizmoState';
 import * as THREE from 'three';
+import './GizmoOverlay.css';
+import {
+    type GizmoMode,
+    type GizmoMoveAxis,
+    type GizmoRotAxis,
+    GizmoPanel,
+} from './GizmoOverlay';
+import { useGizmoHUDState, setGizmoHUDState } from './gizmoState';
 import { RenderWorkerManager } from '../../core/RenderWorkerManager';
+import { useUIStore } from '../../../../store/uiStore';
+import { formatDimension } from '../../../../core/utils/units';
 
 // Pre-alloc — avoid GC in RAF
-const _v = new THREE.Vector3();
-const _nd = new THREE.Vector3();
-const _cam = new THREE.PerspectiveCamera();
+const _v    = new THREE.Vector3();
+const _nd   = new THREE.Vector3();
+const _cam  = new THREE.PerspectiveCamera();
 const _proj = new THREE.Matrix4();
 const _view = new THREE.Matrix4();
 
 export const GizmoHUD: React.FC = () => {
-    const { dragInfo, mode, visible } = useGizmoHUDState();
+    const { dragInfo, mode, visible, moveAxis, rotAxis } = useGizmoHUDState();
     const [screenPos, setScreenPos] = useState<{ x: number; y: number } | null>(null);
-    const rafRef = useRef<number>(0);
+    const rafRef    = useRef<number>(0);
     const lastPosRef = useRef<[number, number, number] | null>(null);
+    const [snapFlash, setSnapFlash] = useState(false);
 
-
-    // Subscribe to ITEM_TRANSFORM to get world position
+    // Subscribe to ITEM_TRANSFORM / STRUCTURE_TRANSFORM for world position
     useEffect(() => {
-        const unsub = RenderWorkerManager.onMessage('ITEM_TRANSFORM', (payload) => {
+        const unsubItem = RenderWorkerManager.onMessage('ITEM_TRANSFORM', (payload) => {
             lastPosRef.current = [payload.position[0], payload.position[1], payload.position[2]];
         });
-        return () => unsub();
+        const unsubStruct = RenderWorkerManager.onMessage('STRUCTURE_TRANSFORM', (payload) => {
+            // structure position is in mm — convert to metres for projection
+            lastPosRef.current = [payload.x / 1000, payload.altitude / 1000, payload.y / 1000];
+        });
+        return () => { unsubItem(); unsubStruct(); };
     }, []);
 
     // Subscribe to CAMERA_SYNC to rebuild projection matrix
     useEffect(() => {
         const unsub = RenderWorkerManager.onMessage('CAMERA_SYNC', (camPayload) => {
-            const pos = new THREE.Vector3(...camPayload.position);
+            const pos    = new THREE.Vector3(...camPayload.position);
             const target = new THREE.Vector3(...camPayload.target);
-            _cam.fov = camPayload.fov ?? 50;
-            const cvs = document.querySelector<HTMLCanvasElement>('canvas[data-scene3d]') || document.querySelector<HTMLCanvasElement>('canvas');
-            const w = cvs ? cvs.offsetWidth : window.innerWidth;
-            const h = cvs ? cvs.offsetHeight : window.innerHeight;
+            _cam.fov    = camPayload.fov ?? 50;
+            const cvs   = document.querySelector<HTMLCanvasElement>('canvas[data-scene3d]') || document.querySelector<HTMLCanvasElement>('canvas');
+            const w     = cvs ? cvs.offsetWidth  : window.innerWidth;
+            const h     = cvs ? cvs.offsetHeight : window.innerHeight;
             _cam.aspect = w / (h || 1);
-            _cam.near = 0.1;
-            _cam.far = 1000;
+            _cam.near   = 0.1;
+            _cam.far    = 1000;
             _cam.updateProjectionMatrix();
             _cam.position.copy(pos);
             _cam.lookAt(target);
@@ -60,21 +73,18 @@ export const GizmoHUD: React.FC = () => {
         return () => unsub();
     }, []);
 
-    // Project world pos to screen in RAF
+    // Project world pos → screen in RAF
     useEffect(() => {
         const loop = () => {
             const pos = lastPosRef.current;
-            // Query dynamically to ensure we always find it, even if mounted out of order
             const cvs = document.querySelector<HTMLCanvasElement>('canvas[data-scene3d]') || document.querySelector<HTMLCanvasElement>('canvas');
-
             if (pos) {
-                const w = cvs ? cvs.offsetWidth : window.innerWidth;
+                const w = cvs ? cvs.offsetWidth  : window.innerWidth;
                 const h = cvs ? cvs.offsetHeight : window.innerHeight;
                 const l = cvs ? cvs.getBoundingClientRect().left : 0;
-                const t = cvs ? cvs.getBoundingClientRect().top : 0;
-
+                const t = cvs ? cvs.getBoundingClientRect().top  : 0;
                 if (w > 0 && h > 0) {
-                    _v.set(pos[0], pos[1], pos[2]);
+                    _v.set(pos[0], pos[1] + 0.5, pos[2]);
                     _nd.copy(_v).applyMatrix4(_view).applyMatrix4(_proj);
                     if (_nd.z <= 1) {
                         setScreenPos({
@@ -82,7 +92,7 @@ export const GizmoHUD: React.FC = () => {
                             y: ((-_nd.y + 1) / 2) * h + t,
                         });
                     } else {
-                        setScreenPos(null); // behind camera
+                        setScreenPos(null);
                     }
                 }
             }
@@ -92,102 +102,54 @@ export const GizmoHUD: React.FC = () => {
         return () => cancelAnimationFrame(rafRef.current);
     }, []);
 
+    // Snap flash
+    useEffect(() => {
+        if (!dragInfo?.snapped && !dragInfo?.floorSnap) return;
+        setSnapFlash(true);
+        const id = setTimeout(() => setSnapFlash(false), 700);
+        return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [dragInfo?.snapped, dragInfo?.floorSnap]);
+
     const handleModeChange = useCallback((m: GizmoMode) => {
         setGizmoHUDState({ mode: m });
         const cb = (window as any).__gizmoModeCallback;
         if (typeof cb === 'function') cb(m);
     }, []);
 
+    const handleMoveAxisChange = useCallback((ax: GizmoMoveAxis) => {
+        setGizmoHUDState({ moveAxis: ax });
+        const cb = (window as any).__gizmoAxisCallback;
+        if (typeof cb === 'function') cb(ax, undefined);
+    }, []);
+
+    const handleRotAxisChange = useCallback((ax: GizmoRotAxis) => {
+        setGizmoHUDState({ rotAxis: ax });
+        const cb = (window as any).__gizmoAxisCallback;
+        if (typeof cb === 'function') cb(undefined, ax);
+    }, []);
+
     if (!visible) return null;
 
-    // Fallback: centre top when projection isn't ready
-    const pos = screenPos ?? { x: window.innerWidth / 2, y: 100 };
+    // Fallback: centre-top when projection isn't ready
+    const pos = screenPos ?? { x: window.innerWidth / 2, y: 120 };
 
-    // We don't have a Three.Group on the main thread — render GizmoOverlay
-    // with a synthetic minimal target so it positions from `pos`.
+    const unit  = useUIStore.getState().unit;
+    const fmtAbs = (v: number) => formatDimension(Math.round(v * 1000), unit);
+
     return (
-        <GizmoOverlayFixed
+        <GizmoPanel
             pos={pos}
             dragging={!!dragInfo?.mode}
             dragInfo={dragInfo ?? null}
             mode={mode}
+            moveAxis={moveAxis}
+            rotAxis={rotAxis}
             onModeChange={handleModeChange}
+            onMoveAxisChange={handleMoveAxisChange}
+            onRotAxisChange={handleRotAxisChange}
+            snapFlash={snapFlash}
+            fmtAbs={fmtAbs}
         />
-    );
-};
-
-// ── Minimal fixed-position wrapper that doesn't need a THREE.Group ────────────
-
-import './GizmoOverlay.css';
-
-const GizmoOverlayFixed: React.FC<{
-    pos: { x: number; y: number };
-    dragging: boolean;
-    dragInfo: GizmoDragInfo | null;
-    mode: GizmoMode;
-    onModeChange: (m: GizmoMode) => void;
-}> = ({ pos, dragging, dragInfo, mode, onModeChange }) => {
-    const info = dragInfo;
-    const isRot = mode === 'rotate';
-
-    const fmtMM = (v: number) => `${Math.round(v * 1000)} mm`;
-    const fmtDeg = (d: number) => `${d >= 0 ? '+' : ''}${d.toFixed(1)}°`;
-
-    return (
-        <div
-            className="gizmo-overlay"
-            style={{ left: pos.x, top: pos.y }}
-        >
-            {/* Mode toggle */}
-            <div className="gizmo-mode-bar">
-                <button
-                    className={`gizmo-mode-btn${mode === 'translate' ? ' active' : ''}`}
-                    onPointerDown={e => { e.stopPropagation(); onModeChange('translate'); }}
-                    title="Move"
-                >
-                    ✦ Move
-                </button>
-                <button
-                    className={`gizmo-mode-btn${mode === 'rotate' ? ' active' : ''}`}
-                    onPointerDown={e => { e.stopPropagation(); onModeChange('rotate'); }}
-                    title="Rotate"
-                >
-                    ↻ Rotate
-                </button>
-            </div>
-
-            {/* Live measurement card */}
-            {info && (
-                <div className="gizmo-card">
-                    {dragging ? (
-                        isRot ? (
-                            <div className="gizmo-rotation-row">
-                                <span className="gizmo-rot-label">{fmtDeg(info.rotationDeg)}</span>
-                            </div>
-                        ) : (
-                            <div className="gizmo-idle">
-                                <span style={{ color: '#ff5577' }}>{fmtMM(info.position.x)}</span>
-                                <span className="g-sep">, </span>
-                                <span style={{ color: '#55aaff' }}>{fmtMM(info.position.z)}</span>
-                                <span className="g-unit"> mm</span>
-                            </div>
-                        )
-                    ) : (
-                        <div className="gizmo-idle">
-                            <span style={{ color: '#ff5577' }}>{fmtMM(info.position.x)}</span>
-                            <span className="g-sep">, </span>
-                            <span style={{ color: '#55aaff' }}>{fmtMM(info.position.z)}</span>
-                            <span className="g-unit"> mm</span>
-                        </div>
-                    )}
-                    {info.snapped && (
-                        <div className="gizmo-badges">
-                            <span className="g-badge snap">📌 Wall Snap</span>
-                        </div>
-                    )}
-                </div>
-            )}
-            <div className="gizmo-stem" />
-        </div>
     );
 };

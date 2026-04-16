@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { workerAssetCache } from '../common/WorkerAssetCache';
+import { applyItemMaterialOverrides, applyWireMaterialOverrides } from '../common/MaterialUtils';
 import type { WireItem, WireEntityUpdate } from '../../protocol';
 
 const LOD_PROXY_DIST = 12;  // metres
@@ -22,6 +23,8 @@ export class ItemManager {
             mat.depthTest = false;
             mat.transparent = true;
             mat.opacity = 0.8;
+            bh.frustumCulled = false;
+            bh.renderOrder = 999;
             this.scene.add(bh);
         });
     }
@@ -39,6 +42,7 @@ export class ItemManager {
         if (itemId && itemId !== this._selectItemId) {
             const lod = this.items.get(itemId);
             if (lod) {
+                lod.updateMatrixWorld(true);
                 this._hoverBoxHelper.setFromObject(lod);
                 this._hoverBoxHelper.visible = true;
                 return;
@@ -56,6 +60,7 @@ export class ItemManager {
         if (itemId) {
             const lod = this.items.get(itemId);
             if (lod) {
+                lod.updateMatrixWorld(true);
                 this._selectBoxHelper.setFromObject(lod);
                 this._selectBoxHelper.visible = true;
                 return;
@@ -86,7 +91,18 @@ export class ItemManager {
         if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
     }
 
+    /** Set full 3-axis rotation (rx=pitch, ry=yaw, rz=roll) in radians.
+     *  Used by gizmo X and Z axis rotation handles. */
+    setItemRotation(itemId: string, rx: number, ry: number, rz: number): void {
+        const lod = this.items.get(itemId);
+        if (!lod) return;
+        lod.rotation.set(rx, ry, rz);
+        if (this._selectItemId === itemId) this._selectBoxHelper.update();
+        if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
+    }
+
     addItem(data: WireItem): void {
+        this.removeItem(data.id);
         if (!data.glbUrl || !data.visible) return;
 
         const sc_ = (mm: number) => mm / 1000;
@@ -117,12 +133,37 @@ export class ItemManager {
         this.scene.add(lod);
         this.items.set(data.id, lod);
 
+        // Synchronize highlight state if this item was already selected/hovered
+        if (this._selectItemId === data.id) {
+            lod.updateMatrixWorld(true);
+            this._selectBoxHelper.setFromObject(lod);
+            this._selectBoxHelper.visible = true;
+            this._selectBoxHelper.update();
+        }
+        if (this._hoverItemId === data.id) {
+            lod.updateMatrixWorld(true);
+            this._hoverBoxHelper.setFromObject(lod);
+            this._hoverBoxHelper.visible = true;
+            this._hoverBoxHelper.update();
+        }
+
         workerAssetCache.load(data.glbUrl).then((model: THREE.Object3D) => {
             if (this.items.get(data.id) !== lod) return;
             lod.remove(placeholder);
             phGeo.dispose();
             phMat.dispose();
             this._attachLODLevels(lod, model, data);
+            // Apply initial material overrides if any
+            if (data.materials && Object.keys(data.materials).length > 0) {
+                const glbRoot = lod.levels[0]?.object;
+                if (glbRoot) applyWireMaterialOverrides(glbRoot, data.materials);
+            }
+
+
+            // Apply persisted material overrides from sceneStore
+            if (data.materials) {
+                applyItemMaterialOverrides(model, data.materials);
+            }
         }).catch((err: any) => {
             console.error('[ItemManager] Item GLB failed:', data.glbUrl, err);
         });
@@ -149,18 +190,45 @@ export class ItemManager {
         model.userData.rawCenter = center.clone();
         model.userData.rawMinY = bbox.min.y;
 
+        // ── Deep-clone model + materials per-instance ──────────────────────
+        // WorkerAssetCache returns the SAME Object3D for the same URL.
+        // If we add it directly, all items with the same GLB share material
+        // instances — a material change on item A immediately corrupts item B.
+        // We clone the hierarchy and clone every material so each LOD level
+        // owns independent material instances.
+        const cloned = model.clone(true);     // clone geometry refs (shared is fine)
+        cloned.userData = { ...model.userData }; // preserve rawSize / rawCenter
+
+        // Recompute bbox on clone (clone resets transforms)
+        cloned.scale.set(1, 1, 1);
+        cloned.position.set(0, 0, 0);
+        cloned.updateMatrixWorld(true);
+
+        // Use the already-computed bbox/size from the original
+        cloned.traverse(obj => {
+            const m = obj as THREE.Mesh;
+            if (!m.isMesh) return;
+            // Clone material(s) so this instance owns them exclusively
+            if (Array.isArray(m.material)) {
+                m.material = m.material.map((mat: THREE.Material) => mat.clone());
+            } else if (m.material) {
+                m.material = (m.material as THREE.Material).clone();
+            }
+            m.castShadow = true;
+            m.receiveShadow = true;
+        });
+
         const sx = size.x > 0.0001 ? tW / size.x : 1;
         const sy = size.y > 0.0001 ? tH / size.y : 1;
         const sz = size.z > 0.0001 ? tD / size.z : 1;
 
-        model.scale.set(sx, sy, sz);
-        model.position.set(-center.x * sx, -bbox.min.y * sy, -center.z * sz);
+        cloned.scale.set(sx, sy, sz);
+        cloned.position.set(-center.x * sx, -bbox.min.y * sy, -center.z * sz);
+        cloned.userData.rawSize = size.clone();
+        cloned.userData.rawCenter = center.clone();
+        cloned.userData.rawMinY = bbox.min.y;
 
-        model.traverse(obj => {
-            const m = obj as THREE.Mesh;
-            if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
-        });
-        lod.addLevel(model, 0);
+        lod.addLevel(cloned, 0);
 
         const proxyGeo = new THREE.BoxGeometry(tW, tH, tD);
         const proxyMat = new THREE.MeshStandardMaterial({ color: 0xc8b89a, roughness: 0.9 });
@@ -181,6 +249,12 @@ export class ItemManager {
         if (ch.scale) lod.scale.set(ch.scale[0], ch.scale[1], ch.scale[2]);
         if (ch.visible !== undefined) lod.visible = ch.visible;
         Object.assign(lod.userData, ch);
+
+        // Apply material overrides when materials change
+        if (ch.materials && lod.levels.length > 0) {
+            const model = lod.levels[0].object;
+            applyItemMaterialOverrides(model, ch.materials);
+        }
 
         if (ch.itemWidth !== undefined || ch.itemHeight !== undefined || ch.itemDepth !== undefined) {
             const data = lod.userData as WireItem;
@@ -216,13 +290,25 @@ export class ItemManager {
             if (this._selectItemId === update.id) this._selectBoxHelper.update();
             if (this._hoverItemId === update.id) this._hoverBoxHelper.update();
         }
+
+        // Apply material overrides
+        // if (ch.materials !== undefined && lod.levels.length > 0) {
+        //     const glbRoot = lod.levels[0]?.object;
+        //     if (glbRoot && ch.materials) {
+        //         applyWireMaterialOverrides(glbRoot, ch.materials);
+        //     }
+        // }
+        // NOTE: material overrides are already applied above via applyItemMaterialOverrides
+        // at line ~255. The duplicate applyWireMaterialOverrides call here has been removed
+        // to avoid redundant full-tree traversal on every material update.
+
     }
 
     removeItem(id: string): void {
         const lod = this.items.get(id);
         if (!lod) return;
         this.scene.remove(lod);
-        lod.levels.forEach(({ object }) => this.disposeObject(object));
+        this.disposeObject(lod);
         this.items.delete(id);
     }
 
@@ -232,6 +318,10 @@ export class ItemManager {
             lod.levels.forEach(({ object }) => this.disposeObject(object));
         });
         this.items.clear();
+        this._hoverItemId = null;
+        this._selectItemId = null;
+        this._hoverBoxHelper.visible = false;
+        this._selectBoxHelper.visible = false;
     }
 
     disposeObject(obj: THREE.Object3D): void {

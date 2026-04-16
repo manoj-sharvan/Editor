@@ -1,4 +1,3 @@
-import React, { useState } from 'react';
 import { 
     Box, 
     Avatar, 
@@ -7,16 +6,30 @@ import {
     Button
 } from '@mui/material';
 import { 
-    ChevronDown,
     Mail,
     Shield
 } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
 import { lt, dk } from '../right-panel/theme';
+import { useAuthStore } from '../../../store/authStore';
+import { CommonConfirmation } from './CommonConfirmation';
+import { useExit } from '../../../hooks/useExit';
+
+import React, { useState } from 'react';
 
 const UserProfile: React.FC = () => {
     const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
     
+    const { 
+        showExitConfirm, 
+        setShowExitConfirm, 
+        isSaving, 
+        handleExitClick, 
+        handleSaveAndExit, 
+        performExit 
+    } = useExit();
+
+    const auth = useAuthStore();
     const appTheme = useUIStore((s: any) => s.theme);
     const t = appTheme === 'dark' ? dk : lt;
 
@@ -31,12 +44,7 @@ const UserProfile: React.FC = () => {
     const open = Boolean(anchorEl);
 
     // Mock User Data
-    const userData = {
-        name: 'John Zrealty',
-        email: 'john@zrealty.io',
-        role: 'Pro Architect',
-        avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?ixlib=rb-1.2.1&auto=format&fit=crop&w=100&q=80'
-    };
+    const userData = {...auth.user};
 
     return (
         <>
@@ -46,9 +54,7 @@ const UserProfile: React.FC = () => {
                     display: 'flex',
                     alignItems: 'center',
                     gap: 1.25,
-                    pl: 1,
-                    pr: 1.5,
-                    py: 0.5,
+                    p: 0.5,
                     borderRadius: '24px',
                     cursor: 'pointer',
                     transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
@@ -61,7 +67,7 @@ const UserProfile: React.FC = () => {
                 }}
             >
                 <Avatar 
-                    src={userData.avatar} 
+                    src={userData.coverProfileUrl || ""} 
                     sx={{ 
                         width: 28, 
                         height: 28, 
@@ -69,28 +75,7 @@ const UserProfile: React.FC = () => {
                         boxShadow: `0 0 8px ${t.accent}33`
                     }} 
                 />
-                <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
-                    <Typography sx={{ 
-                        fontSize: '12px', 
-                        fontWeight: 800, 
-                        color: t.headerColor,
-                        lineHeight: 1
-                    }}>
-                        {userData.name}
-                    </Typography>
-                    <Typography sx={{ 
-                        fontSize: '9px', 
-                        fontWeight: 600, 
-                        color: t.accent,
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.4px',
-                        mt: 0.2
-                    }}>
-                        {userData.role}
-                    </Typography>
                 </Box>
-                <ChevronDown size={14} color={t.textMuted} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.3s' }} />
-            </Box>
 
             <Popover
                 open={open}
@@ -123,17 +108,17 @@ const UserProfile: React.FC = () => {
                 <Box sx={{ p: 2.5, bgcolor: appTheme === 'dark' ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)' }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
                         <Avatar 
-                            src={userData.avatar} 
+                            src={userData.coverProfileUrl || ""} 
                             sx={{ width: 48, height: 48, border: `2px solid ${t.accent}` }} 
                         />
                         <Box>
                             <Typography sx={{ fontWeight: 800, fontSize: '15px', color: t.headerColor }}>
-                                {userData.name}
+                                {userData.userName}
                             </Typography>
                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.2 }}>
                                 <Shield size={10} color={t.accent} />
                                 <Typography sx={{ fontSize: '10px', fontWeight: 700, color: t.accent, textTransform: 'uppercase' }}>
-                                    Professional Plan
+                                    {userData.currentPlanId || ""}
                                 </Typography>
                             </Box>
                         </Box>
@@ -142,7 +127,7 @@ const UserProfile: React.FC = () => {
                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                             <Mail size={12} color={t.textMuted} />
-                            <Typography sx={{ fontSize: '12px', color: t.textMuted }}>{userData.email}</Typography>
+                            <Typography sx={{ fontSize: '12px', color: t.textMuted }}>{userData.emailId}</Typography>
                         </Box>
                     </Box>
 
@@ -162,10 +147,43 @@ const UserProfile: React.FC = () => {
                     >
                         View Profile
                     </Button>
-                </Box>
 
-              
+                    <Button 
+                        fullWidth 
+                        size="small"
+                        onClick={() => {
+                            handleClose();
+                            handleExitClick();
+                        }}
+                        sx={{ 
+                            mt: 1, 
+                            bgcolor: 'rgba(239, 68, 68, 0.1)', 
+                            color: '#ef4444',
+                            fontWeight: 800,
+                            borderRadius: '8px',
+                            textTransform: 'none',
+                            fontSize: '12px',
+                            '&:hover': { bgcolor: 'rgba(239, 68, 68, 0.2)' }
+                        }}
+                    >
+                        Exit Tool
+                    </Button>
+                </Box>
             </Popover>
+
+            <CommonConfirmation 
+                open={showExitConfirm}
+                title="Unsaved Changes"
+                message="You have unsaved changes in your project. Would you like to save them before exiting?"
+                confirmLabel="Save & Exit"
+                secondaryConfirmLabel="Exit anyway"
+                cancelLabel="Cancel"
+                isLoading={isSaving}
+                severity="warning"
+                onConfirm={handleSaveAndExit}
+                onSecondaryConfirm={performExit}
+                onCancel={() => setShowExitConfirm(false)}
+            />
         </>
     );
 };

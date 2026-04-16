@@ -34,18 +34,22 @@ export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
 
     const handleColorChangeBoth = (e: React.ChangeEvent<HTMLInputElement>) => {
         const value = e.target.value;
+        const outerMat = selection.outer_properties?.material || { code: 'standard' };
+        const innerMat = selection.inner_properties?.material || { code: 'standard' };
         updateWall(selectedId, {
-            outer_properties: { material: { ...selection.outer_properties.material, color: value } },
-            inner_properties: { material: { ...selection.inner_properties.material, color: value } }
+            outer_properties: { material: { ...outerMat, color: value } },
+            inner_properties: { material: { ...innerMat, color: value } }
         });
     };
 
     const handleFaceColorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const value = e.target.value;
         if (selectedFace === 'left') {
-            updateWall(selectedId, { outer_properties: { material: { ...selection.outer_properties.material, color: value } } });
+            const mat = selection.outer_properties?.material || { code: 'standard' };
+            updateWall(selectedId, { outer_properties: { material: { ...mat, color: value } } });
         } else {
-            updateWall(selectedId, { inner_properties: { material: { ...selection.inner_properties.material, color: value } } });
+            const mat = selection.inner_properties?.material || { code: 'standard' };
+            updateWall(selectedId, { inner_properties: { material: { ...mat, color: value } } });
         }
     };
 
@@ -117,7 +121,7 @@ export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
                     <label style={labelStyle}>Color</label>
                     <input
                         type="color"
-                        value={selection.outer_properties.material.color || '#ffffff'}
+                        value={selection.outer_properties?.material?.color || '#ffffff'}
                         onChange={handleColorChangeBoth}
                         onInput={handleColorChangeBoth as any}
                         style={{ width: '100%', height: '28px', border: `1px solid ${t.colorSwatchBorder}`, borderRadius: '6px', padding: '0', cursor: 'pointer', background: 'none' }}
@@ -128,7 +132,7 @@ export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
                     <label style={{ ...labelStyle, flex: 1 }}>{selectedFace === 'left' ? 'Outer Face' : 'Inner Face'}</label>
                     <input
                         type="color"
-                        value={selectedFace === 'left' ? selection.outer_properties.material.color : selection.inner_properties.material.color || '#ffffff'}
+                        value={selectedFace === 'left' ? selection.outer_properties?.material?.color : selection.inner_properties?.material?.color || '#ffffff'}
                         onChange={handleFaceColorChange}
                         onInput={handleFaceColorChange as any}
                         style={{ width: '36px', height: '24px', border: `1px solid ${t.colorSwatchBorder}`, borderRadius: '4px', padding: '0', cursor: 'pointer', background: 'none' }}

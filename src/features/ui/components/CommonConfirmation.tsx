@@ -1,14 +1,14 @@
 import React from 'react';
-import { 
-    Dialog, 
-    DialogTitle, 
-    DialogContent, 
-    DialogActions, 
-    Button, 
-    Typography, 
-    Box, 
+import {
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogActions,
+    Button,
+    Typography,
     IconButton,
-    useTheme
+    useTheme,
+    Box
 } from '@mui/material';
 import { X, AlertCircle } from 'lucide-react';
 
@@ -17,31 +17,27 @@ interface CommonConfirmationProps {
     title: string;
     message: string;
     confirmLabel?: string;
+    secondaryConfirmLabel?: string;
     cancelLabel?: string;
     onConfirm: () => void;
+    onSecondaryConfirm?: () => void;
     onCancel: () => void;
     severity?: 'info' | 'warning' | 'error';
+    isLoading?: boolean;
 }
 
-/**
- * CommonConfirmation.tsx
- * ─────────────────────────────────────────────────────────────────────────────
- * A unified, premium confirmation modal for the Zlendo Studio.
- * 
- * Features:
- * - Glassmorphism design elements.
- * - Severity-aware iconography.
- * - Backdrop-blur based focus.
- */
 export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
     open,
     title,
     message,
     confirmLabel = 'Confirm',
+    secondaryConfirmLabel,
     cancelLabel = 'Cancel',
     onConfirm,
+    onSecondaryConfirm,
     onCancel,
-    severity = 'info'
+    severity = 'info',
+    isLoading = false
 }) => {
     const theme = useTheme();
 
@@ -54,8 +50,8 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
     };
 
     return (
-        <Dialog 
-            open={open} 
+        <Dialog
+            open={open}
             onClose={onCancel}
             PaperProps={{
                 sx: {
@@ -92,7 +88,7 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
                     <X size={20} />
                 </IconButton>
             </DialogTitle>
-            
+
             <DialogContent sx={{ px: 3, pb: 2 }}>
                 <Typography sx={{ color: 'text.secondary', lineHeight: 1.6, fontSize: '0.95rem' }}>
                     {message}
@@ -100,11 +96,12 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
             </DialogContent>
 
             <DialogActions sx={{ p: 2, px: 3, gap: 1 }}>
-                <Button 
-                    onClick={onCancel} 
-                    sx={{ 
-                        textTransform: 'none', 
-                        fontWeight: 700, 
+                <Button
+                    onClick={onCancel}
+                    disabled={isLoading}
+                    sx={{
+                        textTransform: 'none',
+                        fontWeight: 700,
                         color: 'text.secondary',
                         borderRadius: '10px',
                         px: 3
@@ -112,9 +109,26 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
                 >
                     {cancelLabel}
                 </Button>
-                <Button 
-                    onClick={onConfirm} 
-                    variant="contained" 
+                <Box sx={{ flex: 1 }} />
+                {onSecondaryConfirm && secondaryConfirmLabel && (
+                    <Button
+                        onClick={onSecondaryConfirm}
+                        disabled={isLoading}
+                        sx={{
+                            textTransform: 'none',
+                            fontWeight: 700,
+                            color: theme.palette.error.main,
+                            borderRadius: '10px',
+                            px: 3
+                        }}
+                    >
+                        {secondaryConfirmLabel}
+                    </Button>
+                )}
+                <Button
+                    onClick={onConfirm}
+                    variant="contained"
+                    disabled={isLoading}
                     autoFocus
                     sx={{
                         textTransform: 'none',
@@ -130,7 +144,7 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
                         }
                     }}
                 >
-                    {confirmLabel}
+                    {isLoading ? 'Processing...' : confirmLabel}
                 </Button>
             </DialogActions>
         </Dialog>

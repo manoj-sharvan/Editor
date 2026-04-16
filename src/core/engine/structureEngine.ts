@@ -46,6 +46,13 @@ export const structureEngine = {
         }
 
         const { properties, materials, ...rest } = updates;
+        
+        // Normalize rotation to [0, 2*PI)
+        if (rest.rotation !== undefined) {
+            const TWO_PI = Math.PI * 2;
+            rest.rotation = ((rest.rotation % TWO_PI) + TWO_PI) % TWO_PI;
+        }
+
         Object.assign(updated, rest);
 
         layer.structures[id] = updated;

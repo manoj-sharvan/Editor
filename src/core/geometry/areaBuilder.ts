@@ -142,6 +142,7 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
                 prototype: 'area',
                 vertices: vertexIds,
                 holes: [],
+                misc: {},
                 properties: {
                     height: { length: 2800 },
                     type: 'room',
@@ -151,12 +152,12 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
                 ceiling_properties: {
                     isvisible: true,
                     thickness: 152.4, // 6 inch
-                    material: { color: '#ffffff', roughness: 0.8, metalness: 0, }
+                    material: { code: 'DEFAULT', color: '#ffffff', roughness: 0.8, metalness: 0, repeatX: 304.8, repeatY: 304.8 }
                 },
                 floor_properties: {
                     isvisible: true,
                     thickness: 20,
-                    material: { color: '#ffffff', roughness: 0.8, metalness: 0, 
+                    material: { code: 'DEFAULT', color: '#ffffff', roughness: 0.8, metalness: 0, repeatX: 304.8, repeatY: 304.8,
                         mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
                 }
             };

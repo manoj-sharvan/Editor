@@ -1,13 +1,13 @@
 import { create } from 'zustand';
 import { type Unit } from '../core/utils/units';
-import type { AssetLightMetaWire as AssetLightMeta } from '../renderer/3d/worker/protocol';
+import type { AssetLightMetaWire as AssetLightMeta, CameraType } from '../renderer/3d/worker/protocol';
+export type { AssetLightMeta, CameraType };
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/zoomScale';
 
 export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
 export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'structure' | 'face' | 'hole' | null;
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
-export type CameraType = 'PERSPECTIVE' | 'WALK' | 'TOP';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
 export type PlacementMode = 'FLOOR' | 'CEILING';
 export type Editor2DMode = 'draw' | 'presentation';
@@ -24,6 +24,7 @@ export interface RenderLoaderState {
 export interface EditorDialogState {
     type: EditorDialogType;
     entityId: string | null;
+    side: 'inner' | 'outer' | null;
 }
 
 export interface VisibilitySettings {
@@ -166,7 +167,10 @@ interface UIStore {
     // Artificial light settings
     assetLightIntensity: number;   // 0 to 2
     assetLightTemperature: number; // Kelvin (2000 to 7500)
-    
+    envUrl: string;
+    envEnabled: boolean;
+    envBackground: boolean;
+
     setSunAzimuth: (v: number) => void;
     setSunAltitude: (v: number) => void;
     setNightLightOn: (v: boolean) => void;
@@ -174,17 +178,34 @@ interface UIStore {
     setAssetLightTemperature: (v: number) => void;
     setRenderAspectRatio: (v: '16:9' | '4:3' | '3:4' | '1:1') => void;
     setRenderResolution: (v: 'Draft' | '1K' | '2K' | '4K' | '8K') => void;
+    setEnvUrl: (v: string) => void;
+    setEnvEnabled: (v: boolean) => void;
+    setEnvBackground: (v: boolean) => void;
 
     // Editor dialog state
     editorDialog: EditorDialogState;
-    
+
     // Project saving state
     saveStatus: SaveStatus;
     setSaveStatus: (v: SaveStatus) => void;
 
+    // 3D Scene intensive tasks (Shader compilation, heavy sync)
+    is3DSyncing: boolean;
+    set3DSyncing: (v: boolean) => void;
+
     // Render Loader state
     renderLoader: RenderLoaderState;
     setRenderLoader: (v: Partial<RenderLoaderState>) => void;
+    lightingDebug: {
+        edit: { ambientIntensity: number; dir1Intensity: number; dir2Intensity: number; };
+        real: {
+            sunIntensity: number; sunColor: string;
+            hemiSkyColor: string; hemiGroundColor: string; hemiIntensity: number;
+            ambientColor: string; ambientIntensity: number;
+            exposure: number; fogColor: string; fogNear: number; fogFar: number;
+        };
+    };
+    setLightingDebug: (path: string, value: any) => void;
 
     // Actions
     setViewMode: (m: '2d' | '3d') => void;
@@ -231,8 +252,12 @@ interface UIStore {
     setEditor2DMode: (m: Editor2DMode) => void;
     showFloatingToolbar: (type: FloatingToolbarType, entityId: string | null, position: { x: number; y: number } | null) => void;
     hideFloatingToolbar: () => void;
-    openEditorDialog: (type: EditorDialogType, entityId: string) => void;
+    openEditorDialog: (type: UIStore['editorDialog']['type'], entityId: string, side?: 'inner' | 'outer') => void;
     closeEditorDialog: () => void;
+
+    // Material editor closing transition state
+    materialEditorClosing: boolean;
+    setMaterialEditorClosing: (v: boolean) => void;
 }
 
 /**
@@ -256,6 +281,25 @@ function getStructureDefaults(type: string, _subtype?: string) {
 
 export const useUIStore = create<UIStore>((set) => ({
     viewMode: '2d',
+    lightingDebug: {
+        edit: { ambientIntensity: 0.7, dir1Intensity: 1.0, dir2Intensity: 0.6 },
+        real: {
+            sunIntensity: 5.0, sunColor: '#fff1d6', hemiSkyColor: '#cae9ff', hemiGroundColor: '#444455',
+            hemiIntensity: 0.25, ambientColor: '#ffffff', ambientIntensity: 0.4, exposure: 0.95,
+            fogColor: '#d0d0d0', fogNear: 20, fogFar: 55
+        }
+    },
+    setLightingDebug: (path, value) => set((s) => {
+        const parts = path.split('.');
+        const next = JSON.parse(JSON.stringify(s.lightingDebug));
+        let curr = next;
+        for (let i = 0; i < parts.length - 1; i++) {
+            if (!curr[parts[i]]) curr[parts[i]] = {};
+            curr = curr[parts[i]];
+        }
+        curr[parts[parts.length - 1]] = value;
+        return { lightingDebug: next };
+    }),
     interactionMode3D: 'EDIT',
     performanceMode: 'BALANCED',
     theme: 'light',
@@ -288,6 +332,7 @@ export const useUIStore = create<UIStore>((set) => ({
     editorDialog: {
         type: null,
         entityId: null,
+        side: null,
     },
     zoom: BASE_ZOOM,
     panX: 0,
@@ -317,7 +362,7 @@ export const useUIStore = create<UIStore>((set) => ({
     cameraProjection: 'perspective',
     cameraCorrection: false,
     renderCameraType: 'PERSPECTIVE',
-    
+
     sunAzimuth: 225,
     sunAltitude: 45,
     nightLightOn: true,
@@ -325,6 +370,9 @@ export const useUIStore = create<UIStore>((set) => ({
     assetLightTemperature: 3000,
     renderAspectRatio: '16:9',
     renderResolution: 'Draft',
+    envUrl: '',
+    envEnabled: false,
+    envBackground: false,
     saveStatus: 'SAVED',
     renderLoader: {
         loading: false,
@@ -339,7 +387,7 @@ export const useUIStore = create<UIStore>((set) => ({
     setCameraProjection: (v) => set({ cameraProjection: v }),
     setCameraCorrection: (v) => set({ cameraCorrection: v }),
     setRenderCameraType: (v) => set({ renderCameraType: v }),
-    
+
     setSunAzimuth: (v) => set({ sunAzimuth: v }),
     setSunAltitude: (v) => set({ sunAltitude: v }),
     setNightLightOn: (v) => set({ nightLightOn: v }),
@@ -347,6 +395,9 @@ export const useUIStore = create<UIStore>((set) => ({
     setAssetLightTemperature: (v) => set({ assetLightTemperature: v }),
     setRenderAspectRatio: (v) => set({ renderAspectRatio: v }),
     setRenderResolution: (v) => set({ renderResolution: v }),
+    setEnvUrl: (v) => set({ envUrl: v }),
+    setEnvEnabled: (v) => set({ envEnabled: v }),
+    setEnvBackground: (v) => set({ envBackground: v }),
 
     setViewMode: (m) => set({ viewMode: m }),
     setInteractionMode3D: (m) => set({ interactionMode3D: m }),
@@ -451,18 +502,29 @@ export const useUIStore = create<UIStore>((set) => ({
         visibilitySettings: { ...s.visibilitySettings, [key]: !s.visibilitySettings[key] }
     })),
     setEditor2DMode: (m) => set({ editor2DMode: m }),
-    showFloatingToolbar: (type, entityId, position) => set({ 
+    showFloatingToolbar: (type, entityId, position) => set({
         floatingToolbar: { type, entityId, position }
     }),
     hideFloatingToolbar: () => set({
         floatingToolbar: { type: null, position: null, entityId: null }
     }),
-    openEditorDialog: (type, entityId) => set({
-        editorDialog: { type, entityId }
+    openEditorDialog: (type, entityId, side) => set({
+        editorDialog: { type, entityId, side: side ?? null },
+        // Clear selection UI so toolbars/panels don't linger behind the editor overlay
+        selectedId: null,
+        selectedType: null,
+        selectedFace: null,
+        floatingToolbar: { type: null, position: null, entityId: null },
     }),
     closeEditorDialog: () => set({
-        editorDialog: { type: null, entityId: null }
+        editorDialog: { type: null, entityId: null, side: null }
     }),
+    materialEditorClosing: false,
+    setMaterialEditorClosing: (v) => set({ materialEditorClosing: v }),
     setSaveStatus: (v) => set({ saveStatus: v }),
+
+    is3DSyncing: false,
+    set3DSyncing: (v) => set({ is3DSyncing: v }),
+
     setRenderLoader: (v) => set((s) => ({ renderLoader: { ...s.renderLoader, ...v } })),
 }));

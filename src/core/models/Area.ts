@@ -1,17 +1,31 @@
 import type { BaseElement } from './BaseElement';
 
 export interface AreaMaterialConfig {
+    code: string;
+    color?: string;
+    mapUrl?: string;
+    normalUrl?: string;
+    roughnessUrl?: string;
+    metalnessUrl?: string;
+    aoUrl?: string;
+    emissionUrl?: string;
+    displacementUrl?: string;
     roughness?: number;
     metalness?: number;
     opacity?: number;
-    color?: string; // hex string, e.g., "8c6969"
-
-    textureId?: number | null;
-    mapUrl?: string | null;
-
-    repeat?: [number, number];
+    repeatX?: number;
+    repeatY?: number;
     rotation?: number;
     flipY?: boolean;
+}
+
+/** A custom shape drawn on a floor or ceiling surface */
+export interface CustomShape {
+    id: string;
+    points: { x: number; y: number }[];
+    material?: AreaMaterialConfig;
+    /** True when this shape was created by splitting the base floor polygon */
+    isBaseFloorSplit?: boolean;
 }
 
 export interface AreaProperties extends Record<string, any> {
@@ -25,17 +39,19 @@ export interface Area extends BaseElement {
     vertices: string[]; // enclosing vertex ids
     holes: string[];
     properties: AreaProperties;
-
+    misc: {};
     ceiling_properties: {
         isvisible: boolean;
         thickness?: number;
         height?: number;
         material: AreaMaterialConfig;
+        customShapes?: CustomShape[];
     };
     floor_properties: {
         isvisible: boolean;
         thickness?: number;
         height?: number;
         material: AreaMaterialConfig;
+        customShapes?: CustomShape[];
     };
 }

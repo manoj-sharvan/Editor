@@ -4,15 +4,17 @@ import {
     ChevronLeft, 
     Box as BoxIcon, 
     Footprints, 
-    Layout as TopViewIcon,
-    Camera
+    Layout as TopViewIcon
 } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
 import UserProfile from '../components/UserProfile';
 import { Notification } from '../components/Notification';
 import { SaveProject } from '../components/SaveProject';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { UserFeatureList } from '../components/UserFeatureList';
 import type { CameraType } from '../../../store/uiStore';
+import { useExit } from '../../../hooks/useExit';
+import { CommonConfirmation } from '../components/CommonConfirmation';
 
 export const RenderTopBar: React.FC = () => {
     const theme = useTheme();
@@ -23,6 +25,15 @@ export const RenderTopBar: React.FC = () => {
         setCameraFOV,
         setCameraHeight,
     } = useUIStore();
+
+    const { 
+        showExitConfirm, 
+        setShowExitConfirm, 
+        isSaving, 
+        handleExitClick, 
+        handleSaveAndExit, 
+        performExit 
+    } = useExit();
 
     const handleBack = () => {
         setInteractionMode3D('EDIT');
@@ -97,11 +108,23 @@ export const RenderTopBar: React.FC = () => {
                         <ChevronLeft size={20} />
                     </IconButton>
                 </Tooltip>
-                <img 
-                    src="/Zrealty_logo.svg" 
-                    alt="Logo" 
-                    style={{ height: 28, width: 'auto' }} 
-                />
+                <Box 
+                    onClick={handleExitClick}
+                    sx={{ 
+                        cursor: 'pointer', 
+                        display: 'flex', 
+                        alignItems: 'center',
+                        transition: 'transform 0.2s',
+                        '&:hover': { transform: 'scale(1.02)' },
+                        '&:active': { transform: 'scale(0.98)' }
+                    }}
+                >
+                    <img 
+                        src="/Zrealty_logo.svg" 
+                        alt="Logo" 
+                        style={{ height: 28, width: 'auto' }} 
+                    />
+                </Box>
                 <Typography variant="subtitle1" sx={{ 
                     fontWeight: 800, 
                     color: theme.palette.text.primary,
@@ -173,11 +196,25 @@ export const RenderTopBar: React.FC = () => {
             {/* Right: Render Action */}
             <Box sx={{ ml: 'auto', display: 'flex', gap: 1.5, alignItems: 'center' }}>
                 <ThemeToggle />
-
+                <UserFeatureList />
                 <SaveProject />
                 <Notification />
                 <UserProfile />
             </Box>
+
+            <CommonConfirmation 
+                open={showExitConfirm}
+                title="Unsaved Changes"
+                message="You have unsaved changes in your project. Would you like to save them before exiting?"
+                confirmLabel="Save & Exit"
+                secondaryConfirmLabel="Exit anyway"
+                cancelLabel="Cancel"
+                isLoading={isSaving}
+                severity="warning"
+                onConfirm={handleSaveAndExit}
+                onSecondaryConfirm={performExit}
+                onCancel={() => setShowExitConfirm(false)}
+            />
         </Box>
     );
 };

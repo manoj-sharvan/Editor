@@ -2,6 +2,7 @@ import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { useUIStore } from '../../../store/uiStore';
 import { useSceneStore } from '../../../store/sceneStore';
 import { ZoomIn, ZoomOut, Eye, ChevronDown, Grid3x3, Layers } from 'lucide-react';
+import { useTheme } from '@mui/material';
 import { internalToDisplay, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import type { VisibilitySettings, PlacementMode } from '../../../store/uiStore';
 import { formatArea } from '../../../core/utils/units';
@@ -25,22 +26,6 @@ const pillStyle: React.CSSProperties = {
     border: '1px solid #f3f4f6',
     cursor: 'pointer',
     gap: '8px',
-};
-
-const circleButtonStyle: React.CSSProperties = {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    background: '#ffffff',
-    borderRadius: '50%',
-    boxShadow: '0 2px 10px rgba(0, 0, 0, 0.08)',
-    width: '40px',
-    height: '40px',
-    zIndex: 1000,
-    pointerEvents: 'auto',
-    border: '1px solid #f3f4f6',
-    cursor: 'pointer',
-    color: ACCENT,
 };
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
@@ -248,6 +233,7 @@ const PlacementModeSelector: React.FC = () => {
                     border: '1px solid rgba(0,0,0,0.06)',
                     zIndex: 2000,
                     padding: '4px',
+                    pointerEvents: 'auto',
                 }}>
                     {options.map(opt => (
                         <div
@@ -281,9 +267,27 @@ const PlacementModeSelector: React.FC = () => {
 
 // ─── Main Component ──────────────────────────────────────────────────────────
 export const CanvasControls: React.FC = () => {
-    const { zoom, setZoom, selectedId } = useUIStore();
-    const isPanelVisible = !!selectedId;
-    const controlRightOffset = isPanelVisible ? 280 + 32 : 76;
+    const theme = useTheme();
+    const isDark = theme.palette.mode === 'dark';
+
+    const {
+        zoom, setZoom,
+        rightPanelOpen,
+        leftPanelOpen,
+        viewMode,
+        interactionMode3D
+    } = useUIStore();
+
+    const RIGHT_PANEL_WIDTH = 290;
+    const LEFT_TOOLBAR_WIDTH = 64;
+    const LEFT_PANEL_WIDTH = 300;
+
+    // Calculate right offset for zoom controls
+    const controlRightOffset = rightPanelOpen ? RIGHT_PANEL_WIDTH + 16 : 16;
+
+    // Left Side Logic
+    const isLeftDrawerOpen = (leftPanelOpen) && (viewMode === '3d' && (interactionMode3D === 'WALK' || interactionMode3D === 'RENDER'));
+    const controlLeftOffset = isLeftDrawerOpen ? LEFT_PANEL_WIDTH + 16 : LEFT_TOOLBAR_WIDTH + 16;
 
     const handleZoomIn = () => setZoom(zoom * 1.2);
     const handleZoomOut = () => setZoom(zoom / 1.2);
@@ -295,22 +299,22 @@ export const CanvasControls: React.FC = () => {
         position: 'absolute',
         bottom: '34px',
         right: `${controlRightOffset}px`,
-        transition: 'right 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         display: 'flex',
         alignItems: 'center',
-        background: '#ffffff',
+        background: isDark ? 'rgba(14, 22, 33, 0.9)' : '#ffffff',
         borderRadius: '24px',
-        boxShadow: '0px 2px 8px rgba(0, 0, 0, 0.1)',
+        boxShadow: isDark ? '0 4px 16px rgba(0,0,0,0.5)' : '0px 2px 8px rgba(0, 0, 0, 0.1)',
         padding: '2px 8px',
         zIndex: 1000,
         pointerEvents: 'auto',
-        border: '1px solid #E5E7EB',
+        border: isDark ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
     };
 
     const zoomBtnStyle = (disabled: boolean): React.CSSProperties => ({
         background: 'transparent',
         border: 'none',
-        color: disabled ? '#9CA3AF' : ACCENT,
+        color: disabled ? (isDark ? '#4a607a' : '#9CA3AF') : ACCENT,
         padding: '6px',
         cursor: disabled ? 'not-allowed' : 'pointer',
         display: 'flex',
@@ -319,19 +323,35 @@ export const CanvasControls: React.FC = () => {
         transition: 'color 0.2s',
     });
 
+    const pillContainerStyle: React.CSSProperties = {
+        position: 'absolute',
+        bottom: '34px',
+        left: `${controlLeftOffset}px`,
+        display: 'flex',
+        gap: '8px',
+        zIndex: 1000,
+        pointerEvents: 'none',
+        alignItems: 'center',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+    };
+
+    const activePillStyle: React.CSSProperties = {
+        ...pillStyle,
+        background: isDark ? 'rgba(14, 22, 33, 0.9)' : '#ffffff',
+        border: isDark ? '1px solid rgba(0,229,255,0.1)' : '1px solid #f3f4f6',
+        boxShadow: isDark ? '0 4px 16px rgba(0,0,0,0.5)' : '0 2px 10px rgba(0, 0, 0, 0.08)',
+    };
+
     return (
         <>
             {/* ── Bottom Left Controls ── */}
-            <div style={{ position: 'absolute', bottom: '34px', left: '84px', display: 'flex', gap: '8px', zIndex: 1000, pointerEvents: 'none', alignItems: 'center' }}>
+            <div style={pillContainerStyle}>
                 {/* Floor Selector + Visibility Eye */}
-                <div style={{ ...pillStyle, gap: '4px', padding: '4px 6px 4px 4px' }}>
+                <div style={{ ...activePillStyle, gap: '4px', padding: '4px 6px 4px 4px' }}>
                     <FloorPlanManager variant="bottom" />
-                    <div style={{ width: '1px', height: '18px', background: '#e5e7eb' }} />
+                    <div style={{ width: '1px', height: '18px', background: isDark ? 'rgba(0,229,255,0.1)' : '#e5e7eb' }} />
                     <VisibilityToggle />
                 </div>
-
-                {/* Total Area */}
-                {/* <TotalAreaDisplay /> */}
 
                 {/* Placement Mode */}
                 <PlacementModeSelector />
@@ -339,27 +359,14 @@ export const CanvasControls: React.FC = () => {
 
 
 
-
-            <div style={{
-                ...circleButtonStyle,
-                position: 'absolute',
-                bottom: '34px',
-                right: '16px',
-            }}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="12" r="10" />
-                    <circle cx="12" cy="12" r="3" />
-                </svg>
-            </div>
-
             {/* ── Zoom Controls (Bottom Right Pill) ── */}
             <div style={zoomContainerStyle}>
                 <button onClick={handleZoomOut} disabled={isZoomOutDisabled} style={zoomBtnStyle(isZoomOutDisabled)}>
                     <ZoomOut size={16} />
                 </button>
                 <div style={{
-                    fontWeight: 600, fontSize: '11px', color: ACCENT,
-                    minWidth: '40px', textAlign: 'center', fontFamily: 'Inter, sans-serif',
+                    fontWeight: 700, fontSize: '12px', color: isDark ? '#00e5ff' : ACCENT,
+                    minWidth: '42px', textAlign: 'center', fontFamily: 'Nunito, sans-serif',
                 }}>
                     {internalToDisplay(zoom)}%
                 </div>

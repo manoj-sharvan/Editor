@@ -31,6 +31,7 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
     const lockItem = useSceneStore(s => s.lockItem);
     const deleteHole = useSceneStore(s => s.deleteHole);
     const copyHole = useSceneStore(s => s.copyHole);
+    const lockHole = useSceneStore(s => s.lockHole);
     const flipHoleHorizontal = useSceneStore(s => s.flipHoleHorizontal);
     const flipHoleVertical = useSceneStore(s => s.flipHoleVertical);
     const centerHole = useSceneStore(s => s.centerHole);
@@ -46,6 +47,7 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
     const clearSelection = useUIStore(s => s.clearSelection);
     const hideFloatingToolbar = useUIStore(s => s.hideFloatingToolbar);
     const openEditorDialog = useUIStore(s => s.openEditorDialog);
+    const selectedFace = useUIStore(s => s.selectedFace);
 
     // Reactive entity data for conditional logic (lock/visibility state)
     const layer = useSceneStore(s => s.activeLayer);
@@ -87,7 +89,14 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
                 label: 'Delete',
             };
             actions.wallEditor = {
-                handler: () => openEditorDialog('wall_editor', entityId),
+                handler: () => {
+                    // 3D: map face selection (left → outer, right → inner)
+                    // 2D: no face selected → pass undefined so editor shows side toggle
+                    const side = selectedFace
+                        ? (selectedFace === 'right' ? 'inner' as const : 'outer' as const)
+                        : undefined;
+                    openEditorDialog('wall_editor', entityId, side);
+                },
                 label: 'Wall Editor',
             };
         }
@@ -132,14 +141,16 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
         // ── Hole actions ────────────────────────────────────────────────
         if (entityType === 'hole') {
             const hole = entityData as any;
+            const locked = hole?.isLock ?? false;
             actions.replaceModel = {
                 handler: () => openEditorDialog('replace_model', entityId),
                 label: 'Replace',
             };
             actions.center = { handler: () => centerHole(entityId), label: 'Center' };
             actions.copy = { handler: () => copyHole(entityId), label: 'Copy' };
-            actions.flipH = { handler: () => flipHoleHorizontal(entityId), label: 'Flip Horizontal' };
-            actions.flipV = { handler: () => flipHoleVertical(entityId), label: 'Flip Vertical' };
+            actions.flipH = { handler: () => flipHoleHorizontal(entityId), label: 'Flip Horizontal', disabled: locked };
+            actions.flipV = { handler: () => flipHoleVertical(entityId), label: 'Flip Vertical', disabled: locked };
+            actions.lock = { handler: () => lockHole(entityId), label: locked ? 'Unlock' : 'Lock' };
             actions.delete = {
                 handler: () => {
                     if (hole) deleteHole(hole.line, entityId);
@@ -178,8 +189,8 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
         splitWall, toggleWallVisibility, deleteWall,
         deleteArea, copyArea, deleteItem, copyItem, mirrorItem,
         flipItemHorizontal, flipItemVertical, lockItem,
-        deleteHole, copyHole, flipHoleHorizontal, flipHoleVertical, centerHole,
+        deleteHole, copyHole, lockHole, flipHoleHorizontal, flipHoleVertical, centerHole,
         copyExternalArea, lockExternalArea, deleteExternalArea,
         copyStructure, flipStructureHorizontal, flipStructureVertical, lockStructure, deleteStructure,
-        openEditorDialog]);
+        openEditorDialog, selectedFace]);
 }

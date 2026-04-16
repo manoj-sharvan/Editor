@@ -15,7 +15,11 @@ import UserProfile from '../components/UserProfile';
 import { Notification } from '../components/Notification';
 import { SaveProject } from '../components/SaveProject';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { UserFeatureList } from '../components/UserFeatureList';
 import { modelService } from '../../../services/modelService';
+import { useAuthStore } from '../../../store/authStore';
+import { useExit } from '../../../hooks/useExit';
+import { CommonConfirmation } from '../components/CommonConfirmation';
 
 // --- Custom Components extracted from ZRealty3DEditor ---
 
@@ -39,9 +43,19 @@ export const EditorTopBar: React.FC = () => {
         interactionMode3D
     } = useUIStore();
     const { project, undo, redo, importProject } = useSceneStore();
+     const projectDetails = useAuthStore(state => state.projectBasicDetails);
     const theme = useTheme();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
+    
+    const { 
+        showExitConfirm, 
+        setShowExitConfirm, 
+        isSaving, 
+        handleExitClick, 
+        handleSaveAndExit, 
+        performExit 
+    } = useExit();
 
 
     // Reset to draw mode whenever user switches to 3D and is NOT in RENDER mode
@@ -130,14 +144,43 @@ export const EditorTopBar: React.FC = () => {
             }}
         >
             <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-                <img
-                    src="/Zrealty_logo.svg"
-                    alt="Logo"
-                    style={{ height: 32, width: 'auto' }}
-                />
+                <Box 
+                    onClick={handleExitClick}
+                    sx={{ 
+                        cursor: 'pointer', 
+                        display: 'flex', 
+                        alignItems: 'center',
+                        transition: 'transform 0.2s',
+                        '&:hover': { transform: 'scale(1.02)' },
+                        '&:active': { transform: 'scale(0.98)' }
+                    }}
+                >
+                    <img
+                        src="/Zrealty_logo.svg"
+                        alt="Logo"
+                        style={{ height: 32, width: 'auto' }}
+                    />
+                </Box>
                 <Typography variant="h6" sx={{ fontSize: "1.05rem", fontWeight: 800, fontFamily: "Nunito", color: theme.palette.text.primary, letterSpacing: '-0.2px' }}>
-                    {project.name}
+                    { projectDetails?.projectName || "untitled" }
                 </Typography>
+
+
+                <Box sx={{ width: '1px', height: 24, bgcolor: 'divider', mx: 0.5 }} />
+
+                  {!isWalkMode && (<Tooltip title="Undo">
+                        <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleUndo}>
+                            <Undo2 size={18} />
+                        </CommonIconButton>
+                    </Tooltip>)}
+                    {!isWalkMode && (<Tooltip title="Redo">
+                        <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleRedo}>
+                            <Redo2 size={18} />
+                        </CommonIconButton>
+                    </Tooltip>)}
+
+                  
+                
             </Box>
 
             {/* Center-left icon group moved to right — see Right section below */}
@@ -150,65 +193,65 @@ export const EditorTopBar: React.FC = () => {
                     {viewMode === '2d' && (
                         <>
                             {((import.meta as any).env?.DEV) && (
-                                <Button
-                                    variant="outlined"
-                                    size="small"
-                                    color="secondary"
-                                    onClick={async () => {
-                                        try {
-                                            const res = await modelService.fetchModels()
-                                            const items = Array.isArray(res) ? res : [];
-                                            if (!items.length) return alert('No items found');
+                                    <Button
+                                        variant="outlined"
+                                        size="small"
+                                        color="secondary"
+                                        onClick={async () => {
+                                            try {
+                                                const res = await modelService.fetchModels()
+                                                const items = Array.isArray(res) ? res : [];
+                                                if (!items.length) return alert('No items found');
 
-                                            useSceneStore.getState().mutate(state => {
-                                                let col = 0, row = 0;
-                                                for (let i = 0; i < items.length; i++) {
-                                                    const model = items[i % items.length];
-                                                    const asset = model.asset3D;
-                                                    if (!asset) continue;
+                                                useSceneStore.getState().mutate(state => {
+                                                    let col = 0, row = 0;
+                                                    for (let i = 0; i < items.length; i++) {
+                                                        const model = items[i % items.length];
+                                                        const asset = model.asset3D;
+                                                        if (!asset) continue;
 
-                                                    const id = uuid();
-                                                    state.items[id] = {
-                                                        id,
-                                                        type: 'item',
-                                                        selected: false,
-                                                        x: col * 1200 - 15000,
-                                                        y: row * 1200 - 15000,
-                                                        rotation: 0,
-                                                        visible: true,
-                                                        flipX: false,
-                                                        flipZ: false,
-                                                        prototype: '',
-                                                        assetId: asset.asset3D_Id?.toString() || 'test',
-                                                        name: asset.label || model.vendorProductName || 'Stress Test Item',
-                                                        properties: {
-                                                            width: { length: asset.width || 1000 },
-                                                            depth: { length: asset.thickness || 1000 },
-                                                            height: { length: asset.height || 1000 },
-                                                            altitude: { length: asset.altitude || 0 }
-                                                        },
-                                                        asset_urls: {
-                                                            SVG_URL: asset.svg_Url,
-                                                            GLB_File_URL: asset.glb_Url,
-                                                            thumbnail_url: asset.thumbnail_Url
-                                                        }
-                                                    };
-                                                    col++;
-                                                    if (col > 40) { col = 0; row++; }
-                                                }
-                                            });
-                                        } catch (e) {
-                                            alert('Failed to load stress test. Check CORS/Network.');
-                                            console.error(e);
-                                        }
-                                    }}
-                                >
-                                    Stress Test API
-                                </Button>
+                                                        const id = uuid();
+                                                        state.items[id] = {
+                                                            id,
+                                                            type: 'item',
+                                                            selected: false,
+                                                            x: col * 1200 - 15000,
+                                                            y: row * 1200 - 15000,
+                                                            rotation: 0,
+                                                            visible: true,
+                                                            flipX: false,
+                                                            flipZ: false,
+                                                            prototype: '',
+                                                            assetId: asset.asset3D_Id?.toString() || 'test',
+                                                            name: asset.label || model.vendorProductName || 'Stress Test Item',
+                                                            properties: {
+                                                                width: { length: asset.width || 1000 },
+                                                                depth: { length: asset.thickness || 1000 },
+                                                                height: { length: asset.height || 1000 },
+                                                                altitude: { length: asset.altitude || 0 }
+                                                            },
+                                                            asset_urls: {
+                                                                SVG_URL: asset.svg_Url,
+                                                                GLB_File_URL: asset.glb_Url,
+                                                                thumbnail_url: asset.thumbnail_Url
+                                                            }
+                                                        };
+                                                        col++;
+                                                        if (col > 40) { col = 0; row++; }
+                                                    }
+                                                });
+                                            } catch (e) {
+                                                alert('Failed to load stress test. Check CORS/Network.');
+                                                console.error(e);
+                                            }
+                                        }}
+                                    >
+                                        Stress Test API
+                                    </Button>
                             )}
                         </>
                     )}
-                  
+
                 </Box>
             )}
 
@@ -216,20 +259,9 @@ export const EditorTopBar: React.FC = () => {
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, ml: "auto" }}>
 
                 <>
-                    {!isWalkMode && (<Tooltip title="Undo">
-                        <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleUndo}>
-                            <Undo2 size={18} />
-                        </CommonIconButton>
-                    </Tooltip>)}
-                    {!isWalkMode && (<Tooltip title="Redo">
-                        <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleRedo}>
-                            <Redo2 size={18} />
-                        </CommonIconButton>
-                    </Tooltip>)}
+                  
 
-                    <Box sx={{ width: '1px', height: 24, bgcolor: 'divider', mx: 0.5 }} />
-
-                    <ThemeToggle />
+                   
                     {viewMode === '2d' && <CanvasToolbar />}
                     {!isWalkMode && (<Tooltip title="Settings">
                         <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={() => setIsSettingsOpen(true)}>
@@ -237,30 +269,47 @@ export const EditorTopBar: React.FC = () => {
                         </CommonIconButton>
                     </Tooltip>)}
 
-                    {!isWalkMode && (<Tooltip title="Export JSON">
+          <Box sx={{ width: '1px', height: 24, bgcolor: 'divider', mx: 0.5 }} />
+                     <ThemeToggle />
+
+                    {!isWalkMode && ((import.meta as any).env?.DEV) &&  (<Tooltip title="Export JSON">
                         <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleExportJSON}>
                             <Download size={18} />
                         </CommonIconButton>
                     </Tooltip>)}
 
-                    {!isWalkMode && (<Tooltip title="Import JSON">
+                    {!isWalkMode && ((import.meta as any).env?.DEV) &&  (<Tooltip title="Import JSON">
                         <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={() => fileInputRef.current?.click()}>
                             <Upload size={18} />
                         </CommonIconButton>
                     </Tooltip>)}
                     <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".json" onChange={handleImportJSON} />
-                  
+
                 </>
 
+                <UserFeatureList />
+                <SaveProject />
 
-                    <SaveProject />
+                <Notification />
+                <UserProfile />
 
-                    <Notification />
-                    <UserProfile />
-             
             </Box>
 
             <SettingsModal open={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+
+            <CommonConfirmation 
+                open={showExitConfirm}
+                title="Unsaved Changes"
+                message="You have unsaved changes in your project. Would you like to save them before exiting?"
+                confirmLabel="Save & Exit"
+                secondaryConfirmLabel="Exit anyway"
+                cancelLabel="Cancel"
+                isLoading={isSaving}
+                severity="warning"
+                onConfirm={handleSaveAndExit}
+                onSecondaryConfirm={performExit}
+                onCancel={() => setShowExitConfirm(false)}
+            />
         </Box>
     );
 };

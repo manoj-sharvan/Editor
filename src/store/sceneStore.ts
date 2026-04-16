@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure, ProjectTool } from '../core/models/Scene';
 import type { MaterialConfig } from '../core/models/Item';
+import type { HoleMaterialConfig } from '../core/models/Hole';
 import { wallEngine } from '../core/engine/wallEngine';
 import { areaEngine } from '../core/engine/areaEngine';
 import { holeEngine } from '../core/engine/holeEngine';
@@ -59,8 +60,10 @@ interface SceneStore {
 
     addHole: (wallId: string, hole: Omit<Hole, 'id'>) => void;
     updateHole: (id: string, updates: Partial<Hole>) => void;
+    updateHoleMaterialOverride: (holeId: string, meshName: string, config: Partial<HoleMaterialConfig>) => void;
     deleteHole: (wallId: string, holeId: string) => void;
     copyHole: (id: string) => void;
+    lockHole: (id: string) => void;
     flipHoleHorizontal: (id: string) => void;
     flipHoleVertical: (id: string) => void;
     centerHole: (id: string) => void;
@@ -115,7 +118,7 @@ const createInitialFloor = (): Layer => ({
 
 const USE_STRESS_TEST = false;
 const initialFloor = USE_STRESS_TEST ? generateStressTestFloor(5000) : createInitialFloor();
-
+const EDITORVERSION = import.meta.env.VITE_EDITOR_VERSION || '2.0.0';
 const initialProject: Project = {
     id: uuid(),
     name: 'New Project',
@@ -123,7 +126,7 @@ const initialProject: Project = {
     selectedLayer: initialFloor.id,
     layers: { [initialFloor.id]: initialFloor },
     directionangle: 0,
-    version: '1.0.0',
+    version: EDITORVERSION,
 };
 
 export const useSceneStore = create<SceneStore>((set, get) => ({
@@ -432,8 +435,14 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
 
     addHole: (wid, hole) => get().mutate((f) => holeEngine.addHole(f, wid, hole)),
     updateHole: (id, updates) => get().mutate((f) => holeEngine.updateHole(f, id, updates)),
+    updateHoleMaterialOverride: (holeId, meshName, config) =>
+        get().mutate((f) => holeEngine.updateMaterialOverride(f, holeId, meshName, config)),
     deleteHole: (wid, hid) => get().mutate((f) => holeEngine.deleteHole(f, wid, hid)),
     copyHole: (id) => get().mutate((f) => holeEngine.copyHole(f, id)),
+    lockHole: (id) => get().mutate((f) => {
+        const hole = f.holes[id];
+        if (hole) holeEngine.updateHole(f, id, { isLock: !hole.isLock });
+    }),
     flipHoleHorizontal: (id) => get().mutate((f) => {
         const hole = f.holes[id];
         if (hole) holeEngine.updateHole(f, id, { flipX: !hole.flipX });
@@ -531,7 +540,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     },
 
     importProject: (p: Project) => {
-        // Convert CM → MM if needed using shared utility
+        // Convert CM → MM if needed
         UnitConverter.convertCmToMm(p);
 
         const floorId = p.selectedLayer || Object.keys(p.layers)[0];

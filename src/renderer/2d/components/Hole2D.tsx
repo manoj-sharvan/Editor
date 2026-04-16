@@ -226,6 +226,8 @@ export function drawHole2D(gfx: Graphics, params: Hole2DParams): void {
             gfx.stroke({ color: arcStrokeColor, width: 0.8 / zoom });
 
             // Draw Door Leaf (Rectangle)
+            // The leaf extends from the hinge perpendicular to the wall (into the room).
+            // flipZ controls which side of the wall it extends to; flipX only moves the hinge.
             let doorAngle = flipZ ? angle - Math.PI / 2 : angle + Math.PI / 2;
 
             const doorNx = Math.cos(doorAngle);
@@ -234,20 +236,18 @@ export function drawHole2D(gfx: Graphics, params: Hole2DParams): void {
             const leafPy = doorNx;
 
             const leafHalf = leafThickness / 2;
-            const tSign = (!flipX && !flipZ) || (flipX && flipZ) ? 1 : -1;
 
             const leafP1 = {
-                x: actualHinge.x - leafPx * leafHalf * tSign,
-                y: actualHinge.y - leafPy * leafHalf * tSign
+                x: actualHinge.x - leafPx * leafHalf,
+                y: actualHinge.y - leafPy * leafHalf
             };
             const leafP2 = {
-                x: actualHinge.x + leafPx * leafHalf * tSign,
-                y: actualHinge.y + leafPy * leafHalf * tSign
+                x: actualHinge.x + leafPx * leafHalf,
+                y: actualHinge.y + leafPy * leafHalf
             };
 
-            const extSign = flipX ? -1 : 1;
-            const leafP3 = { x: leafP2.x + doorNx * width * extSign, y: leafP2.y + doorNy * width * extSign };
-            const leafP4 = { x: leafP1.x + doorNx * width * extSign, y: leafP1.y + doorNy * width * extSign };
+            const leafP3 = { x: leafP2.x + doorNx * width, y: leafP2.y + doorNy * width };
+            const leafP4 = { x: leafP1.x + doorNx * width, y: leafP1.y + doorNy * width };
 
             gfx.beginPath();
             gfx.moveTo(leafP1.x, leafP1.y);

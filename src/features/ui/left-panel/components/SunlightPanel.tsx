@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, Typography, useTheme } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import { ChevronRight } from 'lucide-react';
 import { useUIStore } from '../../../../store/uiStore';
 import { lt, dk } from '../../right-panel/theme';
@@ -11,7 +11,6 @@ interface SunlightPanelProps {
 }
 
 const SunlightPanel: React.FC<SunlightPanelProps> = ({ onNavigate }) => {
-    const theme = useTheme();
     const appTheme = useUIStore((s: any) => s.theme);
     const t = appTheme === 'dark' ? dk : lt;
 

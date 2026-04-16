@@ -53,8 +53,8 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
                     {icon}
                     <span>{title}</span>
                     {headerRight && (
-                        <div 
-                            onClick={(e) => e.stopPropagation()} 
+                        <div
+                            onClick={(e) => e.stopPropagation()}
                             style={{ marginLeft: 'auto', marginRight: '8px', display: 'flex' }}
                         >
                             {headerRight}

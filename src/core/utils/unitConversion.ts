@@ -1,5 +1,5 @@
 import type { Project, Layer } from '../models/Scene';
-
+const EDITORVERSION = import.meta.env.VITE_EDITOR_VERSION || '2.0.0';
 /**
  * unitConversion.ts
  * ─────────────────────────────────────────────────────────────────────────────
@@ -13,7 +13,9 @@ export const UnitConverter = {
      * This is typically used when importing legacy project files.
      */
     convertCmToMm: (project: Project): Project => {
-        if (project.unit !== 'cm') return project;
+        // if (project.unit !== 'cm' || !project.version || project.version <= EDITORVERSION) return project;
+        // if (project.version && project.version == EDITORVERSION) return project;
+      return project;
 
         const scale = 10;
         Object.values(project.layers).forEach(layer => {
@@ -21,6 +23,7 @@ export const UnitConverter = {
         });
 
         project.unit = 'mm';
+         project.version = project.version || EDITORVERSION;
         console.log(`[UnitConverter] Project '${project.name}' converted from CM to MM`);
         return project;
     },
@@ -30,13 +33,12 @@ export const UnitConverter = {
      */
     convertMmToCm: (project: Project): Project => {
         if (project.unit !== 'mm') return project;
-
+       
         const scale = 0.1;
         Object.values(project.layers).forEach(layer => {
             UnitConverter.processLayer(layer, scale, false);
         });
 
-        project.unit = 'cm';
         console.log(`[UnitConverter] Project '${project.name}' converted from MM to CM`);
         return project;
     },

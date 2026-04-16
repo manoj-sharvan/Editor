@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import type { WireWall, WireItem, WireArea, WireEntityUpdate } from './protocol';
+import type { WireWall, WireItem, WireArea, WireStructure, WireEntityUpdate } from './protocol';
 import { AreaManager } from './managers/areas/AreaManager';
 import { ExternalAreaManager } from './managers/areas/ExternalAreaManager';
 import { ItemManager } from './managers/assets/ItemManager';
 import { WallManager } from './managers/walls/WallManager';
 import { HoleManager } from './managers/holes/HoleManager';
 import { HighlightManager } from './managers/common/HighlightManager';
-import { sc } from './managers/common/Utils';
+import { StructureManager } from './managers/structures/StructureManager';
 
 export class RenderSceneManager {
     readonly scene = new THREE.Scene();
@@ -17,9 +17,12 @@ export class RenderSceneManager {
     private holeManager: HoleManager;
     private wallManager: WallManager;
     private highlightManager: HighlightManager;
+    private structureManager: StructureManager;
 
+    private _cachedSunLight: THREE.DirectionalLight | null = null;
     private _raycaster = new THREE.Raycaster();
     private _ndcVec = new THREE.Vector2();
+
 
     constructor() {
         this.areaManager = new AreaManager(this.scene);
@@ -28,9 +31,11 @@ export class RenderSceneManager {
         this.holeManager = new HoleManager(this.scene);
         this.wallManager = new WallManager(this.scene, this.holeManager);
         this.highlightManager = new HighlightManager(this.scene, this.wallManager, this.holeManager, this.areaManager, this.externalAreaManager);
+        this.structureManager = new StructureManager(this.scene);
     }
 
     setSunLight(light: THREE.DirectionalLight): void {
+        this._cachedSunLight = light;
         this.wallManager.setSunLight(light);
     }
 
@@ -60,7 +65,10 @@ export class RenderSceneManager {
     getItemWorldPos(itemId: string): THREE.Vector3 | null { return this.itemManager.getItemWorldPos(itemId); }
     setItemPosition(itemId: string, x: number, y: number, z: number): void { this.itemManager.setItemPosition(itemId, x, y, z); }
     setItemRotationY(itemId: string, radY: number): void { this.itemManager.setItemRotationY(itemId, radY); }
+    setItemRotation(itemId: string, rx: number, ry: number, rz: number): void { this.itemManager.setItemRotation(itemId, rx, ry, rz); }
     getItems() { return this.itemManager.getItems(); }
+    getWallMeshes(): THREE.Mesh[] { return this.wallManager.getWallMeshes(); }
+    findHoleGroup(holeId: string): THREE.Group | null { return this.holeManager.findHoleGroup(holeId); }
 
     // ── Areas & External Areas ─────────────────────────────────────────────────────────────
 
@@ -77,6 +85,19 @@ export class RenderSceneManager {
         else this.areaManager.removeArea(id);
     }
 
+    // ── Structures ────────────────────────────────────────────────────────
+
+    addStructure(data: WireStructure): void { this.structureManager.addStructure(data); }
+    updateStructure(update: WireEntityUpdate): void { this.structureManager.updateStructure(update); }
+    removeStructure(id: string): void { this.structureManager.removeStructure(id); }
+    setStructureHover(id: string | null): void { this.structureManager.setHover(id); }
+    setStructureSelected(id: string | null): void { this.structureManager.setSelected(id); }
+    getStructureWorldPos(structureId: string): THREE.Vector3 | null { return this.structureManager.getStructureWorldPos(structureId); }
+    setStructurePosition(structureId: string, x: number, y: number, z: number): void { this.structureManager.setStructurePosition(structureId, x, y, z); }
+    setStructureRotationY(structureId: string, radY: number): void { this.structureManager.setStructureRotationY(structureId, radY); }
+    setStructureRotation(structureId: string, rx: number, ry: number, rz: number): void { this.structureManager.setStructureRotation(structureId, rx, ry, rz); }
+    getStructures() { return this.structureManager.getStructures(); }
+
     // ── Highlights ────────────────────────────────────────────────────────
 
     updateOutlineResolution(width: number, height: number): void { this.highlightManager.updateOutlineResolution(width, height); }
@@ -91,130 +112,103 @@ export class RenderSceneManager {
         canvasLeft: number, canvasTop: number,
         canvasWidth: number, canvasHeight: number,
         camera: THREE.Camera,
-    ): { wallId: string | null; itemId: string | null; point: THREE.Vector3; faceNormal: THREE.Vector3 | null; faceGroup: number | null; holeId: string | null; areaId: string | null; isFloor: boolean | null } {
+    ): { wallId: string | null; itemId: string | null; structureId: string | null; point: THREE.Vector3; faceNormal: THREE.Vector3 | null; faceGroup: number | null; holeId: string | null; areaId: string | null; isFloor: boolean | null } {
         this._ndcVec.set(
             ((clientX - canvasLeft) / canvasWidth) * 2 - 1,
             -((clientY - canvasTop) / canvasHeight) * 2 + 1,
         );
+        this.scene.updateMatrixWorld(true);
         this._raycaster.setFromCamera(this._ndcVec, camera);
 
-        // ── Holes ──────────────────────────────────────────────────
+        const allHits: THREE.Intersection[] = [];
+
+        // ── Holes (take priority for clicking through walls) ────────────────
         const holeObjects: THREE.Object3D[] = [];
-        this.holeManager.getHoleModels().forEach((list: THREE.Object3D[]) => list.forEach((g: THREE.Object3D) => holeObjects.push(g)));
-        const holeHits = this._raycaster.intersectObjects(holeObjects, true);
-        if (holeHits.length > 0) {
-            let obj: THREE.Object3D | null = holeHits[0].object;
-            while (obj) {
-                if (obj.name.startsWith('hole-')) {
-                    const holeId = obj.name.slice('hole-'.length);
-                    return { wallId: null, itemId: null, point: holeHits[0].point, faceNormal: null, faceGroup: null, holeId, areaId: null, isFloor: null };
-                }
-                obj = obj.parent;
-            }
-            const hitObj = holeHits[0].object;
-            for (const list of this.holeManager.getHoleModels().values()) {
-                for (const group of list) {
-                    if (group.name.startsWith('hole-')) {
-                        let cur: THREE.Object3D | null = hitObj;
-                        while (cur) {
-                            if (cur === group) {
-                                const holeId = group.name.slice('hole-'.length);
-                                return { wallId: null, itemId: null, point: holeHits[0].point, faceNormal: null, faceGroup: null, holeId, areaId: null, isFloor: null };
-                            }
-                            cur = cur.parent;
-                        }
-                    }
-                }
-            }
-        }
+        this.holeManager.getHoleModels().forEach((list) => list.forEach((g) => {
+            if (g.visible) holeObjects.push(g);
+        }));
+        this._raycaster.intersectObjects(holeObjects, true, allHits);
 
         // ── Items ──────────────────────────────────────────────────
         const itemObjects: THREE.Object3D[] = [];
-        this.itemManager.getItems().forEach((lod: THREE.LOD) => itemObjects.push(lod));
-        const itemHits = this._raycaster.intersectObjects(itemObjects, true);
-        if (itemHits.length > 0) {
-            let obj: THREE.Object3D | null = itemHits[0].object;
-            while (obj) {
-                if (obj.name.startsWith('item-')) {
-                    const itemId = obj.name.slice('item-'.length);
-                    return { wallId: null, itemId, point: itemHits[0].point, faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
-                }
-                obj = obj.parent;
-            }
-        }
+        this.itemManager.getItems().forEach((lod) => {
+            if (lod.visible) itemObjects.push(lod);
+        });
+        this._raycaster.intersectObjects(itemObjects, true, allHits);
 
-        // ── Walls & Areas (Combined to natively sort by distance) ─────────
+        // ── Structures ───────────────────────────────────────────────
+        const structureObjects: THREE.Object3D[] = [];
+        this.structureManager.getStructures().forEach(group => {
+            if (group.visible) structureObjects.push(group);
+        });
+        this._raycaster.intersectObjects(structureObjects, true, allHits);
+
+        // ── Walls & Areas ──────────────────────────────────────────────
         const wallMeshes = this.wallManager.getWallMeshes();
         const areaMeshes = this.areaManager.getMeshes();
         const extAreaMeshes = this.externalAreaManager.getMeshes();
-
         const combinedMeshes = [...wallMeshes, ...areaMeshes, ...extAreaMeshes];
-        if (combinedMeshes.length === 0) return { wallId: null, itemId: null, point: new THREE.Vector3(), faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+        this._raycaster.intersectObjects(combinedMeshes, false, allHits);
 
-        const hits = this._raycaster.intersectObjects(combinedMeshes, false);
-        if (hits.length === 0) return { wallId: null, itemId: null, point: new THREE.Vector3(), faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
-
-        const hit = hits[0];
-
-        // 1. Check if the closest hit is an Area or ExternalArea
-        if (hit.object.userData.areaId !== undefined) {
-            const faceNormal = hit.face
-                ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize()
-                : null;
-            return {
-                wallId: null,
-                itemId: null,
-                point: hit.point,
-                faceNormal,
-                faceGroup: null,
-                holeId: null,
-                areaId: hit.object.userData.areaId,
-                isFloor: hit.object.userData.isFloor,
-            };
-        }
-        if (hit.object.userData.externalAreaId !== undefined) {
-            const faceNormal = hit.face
-                ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize()
-                : null;
-            return {
-                wallId: null,
-                itemId: null,
-                point: hit.point,
-                faceNormal,
-                faceGroup: null,
-                holeId: null,
-                areaId: hit.object.userData.externalAreaId, // Treated same as regular area ID!
-                isFloor: true, 
-            };
+        if (allHits.length === 0) {
+            return { wallId: null, itemId: null, structureId: null, point: new THREE.Vector3(), faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
         }
 
-        // Otherwise it's a Wall
-        const faceNormal = hit.face
-            ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize()
-            : null;
+        // Sort all hits by distance
+        allHits.sort((a, b) => a.distance - b.distance);
 
-        const faceGroup: number | null = hit.face ? (hit.face.materialIndex < 2 ? hit.face.materialIndex : null) : null;
+        // Find first valid hit
+        for (const hit of allHits) {
+            let obj: THREE.Object3D | null = hit.object;
+            while (obj) {
+                // Check Item
+                if (obj.name.startsWith('item-')) {
+                    const itemId = obj.name.slice('item-'.length);
+                    const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                    return { wallId: null, itemId, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+                }
+                // Check Structure
+                if (obj.name.startsWith('structure-')) {
+                    const structureId = obj.name.slice('structure-'.length);
+                    const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                    return { wallId: null, itemId: null, structureId, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+                }
+                // Check Hole
+                if (obj.name.startsWith('hole-')) {
+                    const holeId = obj.name.slice('hole-'.length);
+                    const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                    return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId, areaId: null, isFloor: null };
+                }
+                obj = obj.parent;
+            }
 
-        let bestWallId: string | null = null;
-        let bestDist = Infinity;
-        this.wallManager.getWalls().forEach((mesh, wallId) => {
-            const data = mesh.userData as WireWall;
-            if (!data.footprint || data.footprint.length < 8) return;
-            const ax = sc(data.footprint[0]), az = sc(data.footprint[1]);
-            const bx = sc(data.footprint[2]), bz = sc(data.footprint[3]);
-            const wallH = sc(data.height);
-            const ddx = bx - ax, ddz = bz - az;
-            const lenSq = ddx * ddx + ddz * ddz;
-            if (lenSq < 1e-8) return;
-            const t = Math.max(0, Math.min(1, ((hit.point.x - ax) * ddx + (hit.point.z - az) * ddz) / lenSq));
-            const cy = Math.max(0, Math.min(wallH, hit.point.y));
-            const d3 = Math.sqrt((hit.point.x - (ax + t * ddx)) ** 2 + (hit.point.y - cy) ** 2 + (hit.point.z - (az + t * ddz)) ** 2);
-            const wallT = sc(data.thickness ?? 200);
-            const normDist = d3 / wallT;
-            if (normDist < bestDist) { bestDist = normDist; bestWallId = wallId; }
-        });
+            // Check Areas
+            if (hit.object.userData.areaId !== undefined) {
+                const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: hit.object.userData.areaId, isFloor: hit.object.userData.isFloor };
+            }
+            if (hit.object.userData.externalAreaId !== undefined) {
+                const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: hit.object.userData.externalAreaId, isFloor: true };
+            }
 
-        return { wallId: bestWallId, itemId: null, point: hit.point, faceNormal, faceGroup, holeId: null, areaId: null, isFloor: null };
+            // Check Walls
+            const wallId = this._findWallIdFromMesh(hit.object as THREE.Mesh);
+            if (wallId) {
+                const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                const faceGroup = hit.face ? (hit.face.materialIndex < 2 ? hit.face.materialIndex : null) : null;
+                return { wallId, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup, holeId: null, areaId: null, isFloor: null };
+            }
+        }
+
+        return { wallId: null, itemId: null, structureId: null, point: allHits[0].point, faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+    }
+
+    private _findWallIdFromMesh(mesh: THREE.Mesh): string | null {
+        for (const [id, m] of this.wallManager.getWalls().entries()) {
+            if (m === mesh) return id;
+        }
+        return null;
     }
 
     // ── Dispose ──────────────────────────────────────────────────────────
@@ -225,5 +219,30 @@ export class RenderSceneManager {
         this.holeManager.dispose();
         this.itemManager.dispose();
         this.areaManager.dispose();
+        this.externalAreaManager.dispose();
+        this.structureManager.dispose();
+    }
+
+    clearAllEntities(): void {
+        // Dispose all existing objects and reset internal Maps
+        this.highlightManager.dispose();
+        this.wallManager.dispose();
+        this.holeManager.dispose();
+        this.itemManager.dispose();
+        this.areaManager.dispose();
+        this.externalAreaManager.dispose();
+        this.structureManager.dispose();
+
+        // Re-create managers with clean state so subsequent SCENE_UPDATE adds work correctly
+        this.holeManager = new HoleManager(this.scene);
+        this.wallManager = new WallManager(this.scene, this.holeManager);
+        this.itemManager = new ItemManager(this.scene);
+        this.areaManager = new AreaManager(this.scene);
+        this.externalAreaManager = new ExternalAreaManager(this.scene);
+        this.highlightManager = new HighlightManager(this.scene, this.wallManager, this.holeManager, this.areaManager, this.externalAreaManager);
+        this.structureManager = new StructureManager(this.scene);
+
+        // Restore sun light reference on the new WallManager
+        if (this._cachedSunLight) this.wallManager.setSunLight(this._cachedSunLight);
     }
 }

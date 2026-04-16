@@ -6,24 +6,28 @@ import {
     Build as BuildIcon,
     AutoAwesome as AutoAwesomeIcon,
     CameraAlt as CameraAltIcon,
-    HelpOutline as HelpOutlineIcon,
     FileDownload as FileDownloadIcon,
 } from '@mui/icons-material';
-
 import {
     EditFurnishIcon,
     EditFloorPlanIcon, VastuIcon, RupeeIcon
 } from '../../../assets/icons/ZlendoIcons';
-
 import { useUIStore } from '../../../store/uiStore';
 import { useVastuStore } from '../../../store/vastuStore';
 import { BuildToolsContent } from './buildTools/BuildToolsContent';
 import { ToolbarPopover } from './ToolbarPopover';
 import { ModelsPanel } from './models';
+import { InspirationPanel } from './inspirations/InspirationPanel';
 import { FloorPlanManager } from '../floor-panel';
+import { FloorPlanGeneratorDialog } from '../../export/ExportPlanDialog';
+import { AIChatbot } from '../../chatbot/AIChatbot';
 import { RenderOptionsContent } from './RenderOptionsContent';
+<<<<<<< HEAD
 import LiveCostEstimator from '../../cost_estimation/LiveCostEstimator';
 import { VastuCheckDialog as VastuCheck, VastuPreview } from '../../vastu/VastuViews';
+=======
+import { GuideSystem } from '../../guide-tour/GuideSystem';
+>>>>>>> b00be3a640f658cd9da6acb8a329899f552a1d13
 
 // ============================================
 
@@ -38,6 +42,7 @@ export const Toolbar: React.FC = () => {
     const isDark = useUIStore((s) => s.theme) === 'dark';
 
     const [isToolbarOpen, setIsToolbarOpen] = useState(true);
+    const [isChatbotOpen, setIsChatbotOpen] = useState(false);
     const activePopoverId = useUIStore((s) => s.activePopoverId);
     const setActivePopoverId = useUIStore((s) => s.setActivePopoverId);
     const vastuReportOpen = useVastuStore((s) => s.vastuReportOpen);
@@ -121,6 +126,7 @@ export const Toolbar: React.FC = () => {
         return (
             <Box
                 key={tool.id}
+                id={`toolbar-tool-${tool.id}`}
                 sx={{
                     display: 'flex',
                     flexDirection: 'column',
@@ -309,36 +315,16 @@ export const Toolbar: React.FC = () => {
                             py: { xs: 0.5, sm: 0.75, md: 1 },
                         }}
                     >
-                        <Tooltip title="Help & Shortcuts" placement="right" arrow disableInteractive>
-                            <IconButton
-                                sx={{
-                                    width: 40,
-                                    height: 40,
-                                    color: theme.palette.primary.main,
-                                    backgroundColor: "transparent",
-                                    "&:hover": { backgroundColor: "transparent" },
-                                }}
-                            >
-                                <HelpOutlineIcon />
-                            </IconButton>
-                        </Tooltip>
-                        <Typography
-                            variant="caption"
-                            sx={{
-                                fontSize: { xs: '0.5rem', sm: '0.55rem', md: '0.6rem' },
-                                fontWeight: 500,
-                                textAlign: 'center',
-                                color: theme.palette.primary.main,
-                                lineHeight: 1.1,
-                            }}
-                        >
-                            Guide
-                        </Typography>
+                        <GuideSystem
+                            onShortcutsClick={() => console.log('Shortcuts Modal Triggered')}
+                            onTourClick={() => console.log('Product Tour Triggered')}
+                        />
 
                         {/* AI Assistant Chatbot Floating Button Equivalent */}
                         <Box sx={{ mt: 1.5 }}>
                             <Tooltip title="AI Assistant" placement="right" arrow disableInteractive>
                                 <IconButton
+                                    onClick={() => setIsChatbotOpen(!isChatbotOpen)}
                                     sx={{
                                         width: 44,
                                         height: 44,
@@ -361,6 +347,9 @@ export const Toolbar: React.FC = () => {
                 </Box>
             </Box>
 
+            {/* AI Chatbot Widget */}
+            <AIChatbot open={isChatbotOpen} onClose={() => setIsChatbotOpen(false)} />
+
             {/* Dynamic Toolbar Popover Overlay */}
             <ToolbarPopover
                 isOpen={Boolean(activePopoverId)}
@@ -374,11 +363,17 @@ export const Toolbar: React.FC = () => {
                 {activePopoverId === 'build' && <BuildToolsContent onClose={() => setActivePopoverId(null)} />}
                 {activePopoverId === 'models' && <ModelsPanel onClose={() => setActivePopoverId(null)} />}
                 {activePopoverId === 'layer-plan' && <FloorPlanManager variant="full" />}
-                {activePopoverId === 'ai-inspiration' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">AI Inspiration coming soon!</Typography></Box>}
+                {activePopoverId === 'ai-inspiration' && <InspirationPanel />}
                 {activePopoverId === 'render' && <RenderOptionsContent onClose={() => setActivePopoverId(null)} />}
+<<<<<<< HEAD
                 {activePopoverId === 'vastu' && <VastuPreview />}
                 {activePopoverId === 'cost' && <LiveCostEstimator open={true} onClose={() => setActivePopoverId(null)} inline={true} />}
                 {activePopoverId === 'export-plan' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Export plan formats.</Typography></Box>}
+=======
+                {activePopoverId === 'vastu' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Vastu analysis module.</Typography></Box>}
+                {activePopoverId === 'cost' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Real-time cost estimation.</Typography></Box>}
+                {activePopoverId === 'export-plan' && <FloorPlanGeneratorDialog open={true} onClose={() => setActivePopoverId(null)} />}
+>>>>>>> b00be3a640f658cd9da6acb8a329899f552a1d13
             </ToolbarPopover>
 
             <VastuCheck

@@ -26,8 +26,8 @@ import { RenderWorkerManager } from '../core/RenderWorkerManager';
 import { computeJoins, lOff, rOff } from '../../../core/geometry/wallGeometry';
 
 import type {
-    WireWall, WireItem, WireArea, SceneUpdatePayload,
-    RaycastHitPayload, CameraSyncPayload, WireHole,
+    WireWall, WireItem, WireArea, WireStructure, SceneUpdatePayload,
+    RaycastHitPayload, CameraSyncPayload, WireHole, PlacementResultPayload,
 } from '../worker/protocol';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -104,6 +104,8 @@ function wallToWire(
             glbUrl: toAbsoluteUrl(h.asset_urls?.GLB_File_URL) ?? null,
             flipX: h.flipX ?? false,
             flipZ: h.flipZ ?? false,
+            isLock: h.isLock ?? false,
+            materials: h.materials as any ?? undefined,
         }));
 
     return {
@@ -115,8 +117,8 @@ function wallToWire(
         holes: wireHoles,
         visible: wall.visible !== false && wall.properties?.visible !== false,
         transparent,
-        innerMaterial: wall.inner_properties?.material,
-        outerMaterial: wall.outer_properties?.material,
+        materialInner: wall.inner_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
+        materialOuter: wall.outer_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
     };
 }
 
@@ -127,19 +129,26 @@ function itemToWire(id: string, item: Item): WireItem {
     const posZ = (item.y ?? 0) * MMTOM;
     const posY = (item.properties?.altitude?.length ?? 0) * MMTOM;
 
+    // Full 3-axis rotation: store uses negated Y; X and Z stored as-is in radians
+    const rotY = -(item.rotation ?? 0);
+    const rotX = (item.rotationX ?? 0);
+    const rotZ = (item.rotationZ ?? 0);
+
     return {
         id,
         type: 'item',
         glbUrl,
         position: [posX, posY, posZ],
-        rotation: [0, -(item.rotation ?? 0), 0],
+        rotation: [rotX, rotY, rotZ],
         // flip only — actual size scaling done in worker from itemWidth/Depth/Height
         scale: [item.flipX ? -1 : 1, 1, item.flipZ ? -1 : 1],
         visible: item.visible !== false,
+        isLock: item.isLock ?? false,
         // Physical dimensions in mm — worker scales GLB bounding-box to exactly these
         itemWidth: item.properties?.width?.length ?? 1000,
         itemDepth: item.properties?.depth?.length ?? 600,
         itemHeight: item.properties?.height?.length ?? 800,
+        materials: item.materials as any ?? undefined,
     };
 }
 
@@ -196,6 +205,45 @@ function externalAreaToWire(id: string, ea: any, layer: Layer): WireArea | null 
     };
 }
 
+function structureToWire(id: string, s: any, layerAltitude: number): WireStructure {
+    const p = s.properties ?? {};
+    return {
+        id,
+        type: 'structure',
+        structure_type: s.structure_type,
+        x: s.x,
+        y: s.y,
+        altitude: p.altitude?.length ?? 0,
+        layerAltitude,
+        rotation: s.rotation ?? 0,
+          rotationX: s.rotationX ?? 0,
+        rotationZ: s.rotationZ ?? 0,
+        width: p.width?.length ?? 1000,
+        depth: p.depth?.length ?? 1000,
+        height: p.height?.length ?? 1000,
+        // Stair
+        stairType: p.stair?.stair_type,
+        stairFlights: p.stair?.flights?.map((f: any) => ({
+            step_count: f.step_count ?? 10,
+            riser_height: f.riser_height ?? 0,
+            tread_depth: f.tread_depth ?? 0,
+            has_landing: f.has_landing,
+            landing_length: f.landing_length ?? 0,
+        })),
+        stairTurnDir: p.stair?.turn_direction,
+        stairBottomType: p.stair?.bottom_type,
+        // Ramp
+        slope: p.slope,
+        runLength: p.run_length?.length,
+        // False ceiling
+        dropHeight: p.drop_height?.length,
+        patternType: p.pattern_type,
+        // Materials
+        materials: s.materials,
+        visible: s.visible !== false,
+    };
+}
+
 // ── SceneBridge ───────────────────────────────────────────────────────────────
 
 export class SceneBridge {
@@ -208,17 +256,19 @@ export class SceneBridge {
     private prevItems: Record<string, Item> = {};
     private prevAreas: Record<string, Area> = {};
     private prevExternalAreas: Record<string, any> = {};
+    private prevStructures: Record<string, any> = {};
 
     private prevLightingMode = 'day';
     private prevInteractionMode = 'EDIT';
     private prevWallTransparency = false;
     private prevPerformanceMode = 'BALANCED';
+    private prevLayerId: string | null = null;
     private prevTheme = 'light';
 
     // Camera sync back-pressure — don't echo if worker is the source
     private receivingCameraSync = false;
 
-    constructor() {}
+    constructor() { }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -240,9 +290,23 @@ export class SceneBridge {
     private _subscribeToStores(): void {
         // Scene store — wall/vertex/hole/item/area diffs
         const sceneSub = useSceneStore.subscribe((state, _prev) => {
-            this._diffAndSend(state.activeLayer);
+            const layer = state.activeLayer;
+            if (!layer) return;
+
+            if (layer.id !== this.prevLayerId) {
+                this.prevLayerId = layer.id;
+                console.log('[SceneBridge] Active layer changed to:', layer.id, '- triggering full sync');
+                this._fullSceneSync();
+                return;
+            }
+
+            this._diffAndSend(layer);
         });
         this.unsubscribers.push(sceneSub);
+
+        // Ensure starting layer ID is captured if already present
+        const initialLayer = useSceneStore.getState().activeLayer;
+        if (initialLayer) this.prevLayerId = initialLayer.id;
 
         // UI store — lighting, interactionMode, wallTransparency, performanceMode, camera props
         const uiSub = useUIStore.subscribe((state, prev) => {
@@ -272,7 +336,10 @@ export class SceneBridge {
                 state.sunAltitude !== prev.sunAltitude ||
                 state.nightLightOn !== prev.nightLightOn ||
                 state.assetLightIntensity !== prev.assetLightIntensity ||
-                state.assetLightTemperature !== prev.assetLightTemperature
+                state.assetLightTemperature !== prev.assetLightTemperature ||
+                state.envUrl !== prev.envUrl ||
+                state.envEnabled !== prev.envEnabled ||
+                state.envBackground !== prev.envBackground
             );
 
             if (lightingOrModeChanged) {
@@ -293,6 +360,9 @@ export class SceneBridge {
                     nightLightOn: state.nightLightOn,
                     assetLightIntensity: state.assetLightIntensity,
                     assetLightTemperature: state.assetLightTemperature,
+                    envUrl: state.envUrl,
+                    envEnabled: state.envEnabled,
+                    envBackground: state.envBackground,
                 });
             }
 
@@ -331,11 +401,77 @@ export class SceneBridge {
             });
         });
         this.unsubscribers.push(camSub);
+            // ── Placement preview → worker PLACEMENT_MODE ──────────────────────────────────────
+        // Watches all three preview slices. When any becomes non-null (user
+        // selected a model / door / structure from the left panel), we push
+        // PLACEMENT_MODE to the worker which creates the ghost mesh.
+        // When all three become null (Escape / tool-switch) we cancel.
+        const placementSub = useUIStore.subscribe((state, prev) => {
+            const layerAlt = useSceneStore.getState().activeLayer?.altitude ?? 0;
+
+            // ─ previewItem ─────────────────────────────────────────────────────────
+            if (state.previewItem !== prev.previewItem) {
+                const p = state.previewItem;
+                if (p) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', {
+                        mode: 'item',
+                        glbUrl: p.asset_urls?.GLB_File_URL ?? null,
+                        width: p.width,
+                        depth: p.depth,
+                        height: p.height,
+                        altitude: p.altitude ?? 0,
+                        layerAltitude: layerAlt,
+                    });
+                } else if (!state.previewHole && !state.previewStructure) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
+                }
+            }
+
+            // ─ previewHole (door / window) ──────────────────────────────────────────
+            if (state.previewHole !== prev.previewHole) {
+                const h = state.previewHole;
+                if (h) {
+                    const hType = (h.type === 'window') ? 'window' : 'door';
+                    RenderWorkerManager.send('PLACEMENT_MODE', {
+                        mode: 'hole',
+                        glbUrl: h.asset_urls?.GLB_File_URL ?? null,
+                        width: h.width,
+                        depth: h.thickness,   // hole thickness → door depth
+                        height: h.height,
+                        altitude: 0,
+                        holeType: hType,
+                        layerAltitude: layerAlt,
+                    });
+                } else if (!state.previewItem && !state.previewStructure) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
+                }
+            }
+
+            // ─ previewStructure ───────────────────────────────────────────────────
+            if (state.previewStructure !== prev.previewStructure) {
+                const s = state.previewStructure;
+                if (s) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', {
+                        mode: 'structure',
+                        glbUrl: null,
+                        width: s.width,
+                        depth: s.depth,
+                        height: s.height,
+                        altitude: s.altitude ?? 0,
+                        structure_type: s.structure_type,
+                        layerAltitude: layerAlt,
+                    });
+                } else if (!state.previewItem && !state.previewHole) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
+                }
+            }
+        });
+        this.unsubscribers.push(placementSub);
     }
 
     // ── Scene diff ────────────────────────────────────────────────────────────
 
-    private _diffAndSend(layer: Layer): void {
+    private _diffAndSend(layer: Layer, clearAll = false): void {
         const walls = layer.lines ?? {};
         const vertices = layer.vertices ?? {};
         const holes = layer.holes ?? {};
@@ -445,9 +581,9 @@ export class SceneBridge {
                 for (let i = 0; i < lightMetas.length; i++) {
                     const c = currentMetas[i];
                     const n = lightMetas[i];
-                    if (c.id !== n.id || 
-                        Math.abs(c.x - n.x) > 0.001 || 
-                        Math.abs(c.y - n.y) > 0.001 || 
+                    if (c.id !== n.id ||
+                        Math.abs(c.x - n.x) > 0.001 ||
+                        Math.abs(c.y - n.y) > 0.001 ||
                         Math.abs(c.z - n.z) > 0.001) {
                         metasChanged = true;
                         break;
@@ -497,8 +633,31 @@ export class SceneBridge {
             }
         });
 
-        if (adds.length > 0 || updates.length > 0 || removes.length > 0) {
-            RenderWorkerManager.send('SCENE_UPDATE', { adds, updates, removes });
+        // ── Structures ───────────────────────────────────────────────────────
+        const structures = layer.structures ?? {};
+        const prevStructureIds = new Set(Object.keys(this.prevStructures));
+        const nextStructureIds = new Set(Object.keys(structures));
+
+        prevStructureIds.forEach(id => { if (!nextStructureIds.has(id)) removes.push(id); });
+
+        nextStructureIds.forEach(id => {
+            const s = structures[id];
+            if (s !== this.prevStructures[id]) {
+                const wire = structureToWire(id, s, layer.altitude ?? 0);
+                console.log('[SceneBridge] structure', prevStructureIds.has(id) ? 'update' : 'add', id, wire.structure_type, { x: wire.x, y: wire.y, w: wire.width, h: wire.height });
+                if (prevStructureIds.has(id)) updates.push({ id, changes: wire });
+                else adds.push(wire);
+            }
+        });
+
+        if (adds.length > 0 || updates.length > 0 || removes.length > 0 || clearAll) {
+            const sAdds = adds.filter(e => e.type === 'structure').length;
+            if (sAdds > 0) console.log('[SceneBridge] SCENE_UPDATE sending', sAdds, 'structure add(s)');
+            RenderWorkerManager.send('SCENE_UPDATE', {
+                adds, updates, removes,
+                wallTransparency: this.prevWallTransparency,
+                clearAll
+            });
         }
 
         // Save snapshots
@@ -508,6 +667,7 @@ export class SceneBridge {
         this.prevItems = items;
         this.prevAreas = areas;
         this.prevExternalAreas = externalAreas;
+        this.prevStructures = structures;
     }
 
     // ── Full initial syncs ────────────────────────────────────────────────────
@@ -552,7 +712,8 @@ export class SceneBridge {
         this.prevItems = {};
         this.prevAreas = {};
         this.prevExternalAreas = {};
-        this._diffAndSend(useSceneStore.getState().activeLayer);
+        this.prevStructures = {};
+        this._diffAndSend(useSceneStore.getState().activeLayer, true);
     }
 
     private _fullLightingSync(): void {
@@ -573,6 +734,9 @@ export class SceneBridge {
             nightLightOn: ui.nightLightOn,
             assetLightIntensity: ui.assetLightIntensity,
             assetLightTemperature: ui.assetLightTemperature,
+            envUrl: ui.envUrl,
+            envEnabled: ui.envEnabled,
+            envBackground: ui.envBackground,
         });
     }
 
@@ -607,6 +771,8 @@ export class SceneBridge {
                 ui.select('hole', payload.holeId);
             } else if (payload.itemId) {
                 ui.select('item', payload.itemId);
+            } else if (payload.structureId) {
+                ui.select('structure', payload.structureId);
             } else if (payload.areaId) {
                 if (useSceneStore.getState().activeLayer?.externalAreas?.[payload.areaId]) {
                     ui.select('external_area', payload.areaId);
@@ -627,6 +793,16 @@ export class SceneBridge {
             this.receivingCameraSync = false;
         });
 
+        const unsubCompilingStart = RenderWorkerManager.onMessage('COMPILING_START', () => {
+            // Trigger the 3D-specific sync loader
+            useUIStore.getState().set3DSyncing(true);
+        });
+
+        const unsubCompilingEnd = RenderWorkerManager.onMessage('COMPILING_END', () => {
+            // Hide the 3D-specific sync loader
+            useUIStore.getState().set3DSyncing(false);
+        });
+
         // ── Gizmo transform: only commit on final drag-end (isDragging=false) ──
         // During dragging the worker moves the LOD live (0-copy, no store writes).
         // On release we write back to sceneStore so the 2D plan stays in sync.
@@ -637,10 +813,19 @@ export class SceneBridge {
             const x   = position[0] * 1000;
             const y   = position[2] * 1000; // z in 3D = y in 2D plan
             const alt = position[1] * 1000;
+
+            // Full 3-axis rotation from payload (present when X or Z gizmo was used)
+            // Store convention for Y: negated radians; X and Z stored as-is
+            const storeRotY  = -rotationY;
+            const storeRotX  = payload.rotation?.[0] ?? 0;
+            const storeRotZ  = payload.rotation?.[2] ?? 0;
+
             useSceneStore.getState().updateItem(itemId, {
                 x,
                 y,
-                rotation: -rotationY,           // sceneStore uses negated radians
+                rotation:  storeRotY,
+                rotationX: storeRotX !== 0 ? storeRotX : undefined,
+                rotationZ: storeRotZ !== 0 ? storeRotZ : undefined,
                 properties: {
                     // Merge altitude — keep existing props intact by spreading
                     ...(useSceneStore.getState().activeLayer?.items?.[itemId]?.properties ?? {}),
@@ -649,7 +834,218 @@ export class SceneBridge {
             });
         });
 
-        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform);
+        const unsubStructureTransform = RenderWorkerManager.onMessage('STRUCTURE_TRANSFORM', (payload) => {
+            if (payload.isDragging) return;
+            const { structureId, x, y, altitude, rotation, rotation_full } = payload;
+            
+            const storeRotX = rotation_full?.[0] ?? 0;
+            const storeRotZ = rotation_full?.[2] ?? 0;
+            
+            useSceneStore.getState().updateStructure(structureId, {
+                x,
+                y,
+                rotation,
+                rotationX: storeRotX !== 0 ? storeRotX : undefined,
+                rotationZ: storeRotZ !== 0 ? storeRotZ : undefined,
+                properties: {
+                    ...(useSceneStore.getState().activeLayer?.structures?.[structureId]?.properties ?? {}),
+                    altitude: { length: altitude },
+                },
+            });
+        });
+
+        // ── Placement commit: worker → sceneStore ──────────────────────────────────────────────────
+        // PLACEMENT_RESULT fires each time the user left-clicks in placement mode.
+        // We call the same sceneStore actions as the 2D editor.
+        const unsubPlacement = RenderWorkerManager.onMessage('PLACEMENT_RESULT', (payload: PlacementResultPayload) => {
+            this._commitPlacement(payload);
+        });
+
+        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubStructureTransform, unsubCompilingStart, unsubCompilingEnd, unsubPlacement);
+
+        // ── Material editor close → dismiss the editor dialog ──
+        const unsubMatClose = RenderWorkerManager.onMessage('MATERIAL_EDITOR_CLOSED', () => {
+            const { editorDialog } = useUIStore.getState();
+            if (editorDialog.type === 'material_editor') {
+                useUIStore.getState().closeEditorDialog();
+            }
+        });
+        this.unsubscribers.push(unsubMatClose);
     }
 
+    // ── Placement commit (worker PLACEMENT_RESULT → sceneStore) ──────────────────────────────
+
+    private _commitPlacement(payload: PlacementResultPayload): void {
+        const scene  = useSceneStore.getState();
+        const ui     = useUIStore.getState();
+        const layer  = scene.activeLayer;
+
+        // ─ Item (furniture / fixture) ───────────────────────────────────────────────
+        if (payload.mode === 'item') {
+            const p = ui.previewItem;
+            if (!p) return;
+            scene.addItem({
+                x: payload.x,
+                y: payload.y,
+                rotation: -payload.rotation,    // sceneStore convention: negated
+                flipX: false,
+                flipZ: false,
+                assetId: p.assetId ?? '',
+                mounting_type: p.mounting_type,
+                type: p.name ?? 'item',
+                name: p.name ?? 'item',
+                prototype: 'items',
+                visible: true,
+                selected: false,
+                properties: {
+                    width:    { length: p.width },
+                    depth:    { length: p.depth },
+                    height:   { length: p.height },
+                    altitude: { length: payload.altitude },
+                },
+                asset_urls: p.asset_urls as any ?? { GLB_File_URL: null },
+            });
+        }
+
+        // ─ Hole (door / window) ───────────────────────────────────────────────────
+        else if (payload.mode === 'hole') {
+            const h = ui.previewHole;
+            if (!h || !payload.wallId) return;
+
+            const wall = layer?.lines[payload.wallId];
+            if (!wall) return;
+            const va = layer?.vertices[wall.vertices[0]];
+            const vb = layer?.vertices[wall.vertices[1]];
+            if (!va || !vb) return;
+
+            // Project payload world position (mm) onto wall centre-line to get offset (mm)
+            const dx = vb.x - va.x, dy = vb.y - va.y;
+            const lenSq = dx * dx + dy * dy;
+            const wallLen = Math.sqrt(lenSq);
+            let offsetMm = wallLen / 2; // centre fallback
+            if (lenSq > 0) {
+                const t = ((payload.x - va.x) * dx + (payload.y - va.y) * dy) / lenSq;
+                const half = h.width / 2;
+                offsetMm = Math.max(half, Math.min(wallLen - half, t * wallLen));
+            }
+
+            scene.addHole(payload.wallId, {
+                line: payload.wallId,
+                offset: offsetMm,
+                flipX: false,
+                flipZ: false,
+                type: (h.type === 'window' ? 'window' : 'door') as any,
+                name: h.name ?? 'door',
+                prototype: 'holes',
+                visible: true,
+                selected: false,
+                properties: {
+                    width:     { length: h.width },
+                    height:    { length: h.height },
+                    altitude:  { length: 0 },
+                    thickness: { length: h.thickness },
+                },
+                asset_urls: h.asset_urls as any ?? { GLB_File_URL: null },
+            });
+        }
+
+        // ─ Structure ───────────────────────────────────────────────────────────────
+        else if (payload.mode === 'structure') {
+            const s = ui.previewStructure;
+            if (!s) return;
+            const sType = s.structure_type;
+            const stairSub = s.stair_subtype;
+
+            // Build properties with type-specific defaults (all in MM)
+            const baseProps: any = {
+                width: { length: s.width || 500 },
+                depth: { length: s.depth || 500 },
+                height: { length: s.height || 3048 },
+                altitude: { length: payload.altitude || s.altitude || 0 },
+            };
+
+            // Add stair properties for staircases
+            if (sType === 'staircase') {
+                const isMultiFlight = stairSub && ['l_shaped', 'u_shaped', 'winder'].includes(stairSub);
+                baseProps.stair = {
+                    total_height: 3048,
+                    stair_type: stairSub || 'straight',
+                    width: s.width || 1000,
+                    flights: isMultiFlight ? [
+                        { id: 'flight-1', step_count: 6, riser_height: 152.4, tread_depth: 254, width: s.width || 1000, direction: 'forward' },
+                        { id: 'flight-2', step_count: 6, riser_height: 152.4, tread_depth: 254, width: s.width || 1000, direction: 'left' },
+                    ] : [
+                        { id: 'flight-1', step_count: 12, riser_height: 152.4, tread_depth: 254, width: s.width || 1000, direction: 'forward' },
+                    ],
+                    auto_calculate_steps: true,
+                    bottom_type: 'stepped',
+                    turn_direction: 'left',
+                };
+            }
+
+            // Add step properties 
+            if (sType === 'step') {
+                baseProps.stair = {
+                    total_height: 750,
+                    stair_type: 'straight',
+                    width: s.width || 1000,
+                    flights: [
+                        { id: 'flight-1', step_count: 5, riser_height: 150, tread_depth: 250, width: s.width || 1000, direction: 'forward' },
+                    ],
+                    auto_calculate_steps: true,
+                };
+            }
+
+            // Add ramp properties 
+            if (sType === 'ramp') {
+                baseProps.slope = 10;
+                baseProps.run_length = { length: 2000 };
+            }
+
+            // Add false ceiling properties 
+            if (sType === 'falseceiling') {
+                baseProps.drop_height = { length: 200 };
+                baseProps.pattern_type = 'coffered';
+            }
+
+            // Build materials
+            const defaultMat = { color: '#999999', repeat: [1, 1] as [number, number] };
+            let materials: any = undefined;
+            if (sType === 'squarecolumn' || sType === 'circlecolumn') materials = { Column: defaultMat };
+            else if (sType === 'beam') materials = { Beam: defaultMat };
+            else if (sType === 'staircase') materials = {
+                StaircaseTop: defaultMat, StaircaseBottom: defaultMat, StaircaseSides: defaultMat,
+                LandingTop: defaultMat, LandingBottom: defaultMat, LandingSides: defaultMat,
+            };
+            else if (sType === 'step') materials = { Step: defaultMat };
+            else if (sType === 'ramp') materials = { Ramp: defaultMat };
+            else if (sType === 'falseceiling') materials = {
+                'False Ceiling': { ...defaultMat, color: '#ffb87a' },
+                'Drop Section': defaultMat,
+            };
+
+            scene.addStructure({
+                x: payload.x,
+                y: payload.y,
+                offset: 0,
+                rotation: -payload.rotation,
+                flipX: false,
+                flipZ: false,
+                structure_type: sType as any,
+                type: 'structure',
+                name: sType,
+                prototype: 'structures',
+                visible: true,
+                selected: false,
+                isLock: false,
+                properties: baseProps,
+                materials: materials,
+            });
+            
+            ui.setPreviewStructure(null);
+            ui.clearSelection();
+            ui.setTool('select');
+        }
+
+    }
 }

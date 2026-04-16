@@ -65,9 +65,9 @@ export function isCollinear(v1: Pt, v2: Pt, v3: Pt, tol = 1.0): boolean {
     return Math.abs(cross(v1, v2, v3)) / len < tol;
 }
 
-interface WallBox { minX: number; minY: number; maxX: number; maxY: number; wallId: string; }
+export interface WallBox { minX: number; minY: number; maxX: number; maxY: number; wallId: string; }
 
-function buildWallIndex(layer: Layer): RBush<WallBox> {
+export function buildWallIndex(layer: Layer): RBush<WallBox> {
     const tree = new RBush<WallBox>();
     const items: WallBox[] = [];
     for (const [wid, wall] of Object.entries(layer.lines)) {
@@ -130,7 +130,10 @@ export function runCollinearMerge(layer: Layer, targetVertIds?: string[]): void 
 
             if (isCollinear(a1, a2, b1) && isCollinear(a1, a2, b2)) {
                 const pts = [a1, a2, b1, b2];
-                const dx = Math.abs(pts[0].x - pts[3].x), dy = Math.abs(pts[0].y - pts[3].y);
+                // Compute dominant axis from all four points' bounding box
+                const allXs = pts.map(p => p.x), allYs = pts.map(p => p.y);
+                const dx = Math.max(...allXs) - Math.min(...allXs);
+                const dy = Math.max(...allYs) - Math.min(...allYs);
                 pts.sort((a, b) => dx >= dy ? a.x - b.x : a.y - b.y);
                 const unique = Array.from(new Set(pts.map(p => p.id)));
 
@@ -140,6 +143,8 @@ export function runCollinearMerge(layer: Layer, targetVertIds?: string[]): void 
                     color: w1.properties.color,
                     roughness: 0.8,
                     metalness: 0,
+                    repeatX: 0,
+                    repeatY: 0,
                 };
                 layer.lines[mid] = {
                     id: mid,
@@ -256,6 +261,17 @@ export function addWallWithIntersections(
                     splitJobMap.get(wallId)!.push({ splitVid: eid, t });
                 }
             }
+            // Reverse T-junction: check if existing wall endpoints lie on the new wall.
+            // This handles the case where segmentIntersection rejects a crossing at the
+            // endpoint of an existing wall (e.g. drawing through a corner vertex).
+            const newHalfThick = opts.thickness / 2 + 4;
+            for (const [evid, ev] of [[wall.vertices[0], wa], [wall.vertices[1], wb]] as [string, Vertex][]) {
+                if (evid === startId || evid === endId) continue;
+                const t = pointOnSegment(ev, vStart, vEnd, newHalfThick);
+                if (t !== null) {
+                    newPts.push({ id: evid, t });
+                }
+            }
         }
     }
 
@@ -279,8 +295,8 @@ export function addWallWithIntersections(
                 ...w,
                 id: sid,
                 vertices: [dedupPts[i].id, dedupPts[i + 1].id],
-                outer_properties: { material: { ...w.outer_properties.material } },
-                inner_properties: { material: { ...w.inner_properties.material } }
+                outer_properties: { material: { ...(w.outer_properties?.material ?? { code: 'DEFAULT' }) } },
+                inner_properties: { material: { ...(w.inner_properties?.material ?? { code: 'DEFAULT' }) } }
             };
         }
     }
@@ -300,6 +316,8 @@ export function addWallWithIntersections(
                 color: opts.color,
                 roughness: 0.8,
                 metalness: 0,
+                repeatX: 0,
+                repeatY: 0,
             };
             layer.lines[wid] = {
                 id: wid,
@@ -321,7 +339,194 @@ export function addWallWithIntersections(
             };
         }
     }
-    runCollinearMerge(layer);
+    // Scope collinear merge to only vertices involved in this operation
+    const involvedVertIds = sortedNew.map(p => p.id);
+    for (const jobs of splitJobMap.values()) {
+        for (const job of jobs) involvedVertIds.push(job.splitVid);
+    }
+    runCollinearMerge(layer, involvedVertIds);
+}
+
+/**
+ * Post-move intersection resolution.
+ * After vertices have been moved, checks all walls touching those vertices for
+ * new cross-intersections and T-junctions, splits walls as needed, and merges
+ * coincident vertices.
+ */
+export function resolveWallIntersections(layer: Layer, movedVertexIds: string[]): void {
+    if (!movedVertexIds.length) return;
+
+    const movedSet = new Set(movedVertexIds);
+
+    // 1. Vertex merge — if a moved vertex is within tolerance of another, merge them
+    const MERGE_TOL = 8;
+    for (const mid of [...movedSet]) {
+        const mv = layer.vertices[mid];
+        if (!mv) continue;
+        for (const [otherId, ov] of Object.entries(layer.vertices)) {
+            if (otherId === mid || movedSet.has(otherId)) continue;
+            if (dist2(mv, ov) < MERGE_TOL) {
+                // Remap all wall references from mid → otherId
+                for (const w of Object.values(layer.lines)) {
+                    if (w.vertices[0] === mid) w.vertices[0] = otherId;
+                    if (w.vertices[1] === mid) w.vertices[1] = otherId;
+                }
+                delete layer.vertices[mid];
+                movedSet.delete(mid);
+                movedSet.add(otherId);
+                break;
+            }
+        }
+    }
+
+    // Remove degenerate walls (same start and end vertex)
+    for (const [wid, w] of Object.entries(layer.lines)) {
+        if (w.vertices[0] === w.vertices[1]) delete layer.lines[wid];
+    }
+
+    // Remove duplicate walls (same vertex pair in any direction)
+    const seenPairs = new Set<string>();
+    for (const [wid, w] of Object.entries(layer.lines)) {
+        const key = [w.vertices[0], w.vertices[1]].sort().join('|');
+        if (seenPairs.has(key)) { delete layer.lines[wid]; } else { seenPairs.add(key); }
+    }
+
+    // 2. Find all walls touching the moved/merged vertices
+    const affectedWallIds = new Set<string>();
+    for (const [wid, w] of Object.entries(layer.lines)) {
+        if (movedSet.has(w.vertices[0]) || movedSet.has(w.vertices[1])) {
+            affectedWallIds.add(wid);
+        }
+    }
+    if (affectedWallIds.size === 0) return;
+
+    // 3. Build spatial index and find intersections
+    const tree = buildWallIndex(layer);
+    const SEARCH_PAD = 200;
+    const splitJobMap = new Map<string, { splitVid: string; t: number }[]>();
+
+    for (const affWid of affectedWallIds) {
+        const affWall = layer.lines[affWid];
+        if (!affWall) continue;
+        const va = layer.vertices[affWall.vertices[0]], vb = layer.vertices[affWall.vertices[1]];
+        if (!va || !vb) continue;
+
+        const candidates = tree.search({
+            minX: Math.min(va.x, vb.x) - SEARCH_PAD,
+            minY: Math.min(va.y, vb.y) - SEARCH_PAD,
+            maxX: Math.max(va.x, vb.x) + SEARCH_PAD,
+            maxY: Math.max(va.y, vb.y) + SEARCH_PAD,
+        });
+
+        for (const { wallId: candId } of candidates) {
+            if (candId === affWid) continue;
+            const candWall = layer.lines[candId];
+            if (!candWall) continue;
+            // Skip walls that share a vertex — they are adjacent, not crossing
+            const sharedVerts = new Set(affWall.vertices.filter(v => candWall.vertices.includes(v)));
+            if (sharedVerts.size > 0) continue;
+            const ca = layer.vertices[candWall.vertices[0]], cb = layer.vertices[candWall.vertices[1]];
+            if (!ca || !cb) continue;
+
+            // Cross-intersection
+            const ip = segmentIntersection(va, vb, ca, cb);
+            if (ip) {
+                let vid = Object.values(layer.vertices).find(v => dist2(v, ip) < 4)?.id;
+                if (!vid) { vid = uuid(); layer.vertices[vid] = { id: vid, x: ip.x, y: ip.y }; }
+
+                // Split the affected wall
+                const t1 = dist2(va, layer.vertices[vid]) / dist2(va, vb);
+                if (!splitJobMap.has(affWid)) splitJobMap.set(affWid, []);
+                splitJobMap.get(affWid)!.push({ splitVid: vid, t: t1 });
+
+                // Split the candidate wall
+                const t2 = dist2(ca, layer.vertices[vid]) / dist2(ca, cb);
+                if (!splitJobMap.has(candId)) splitJobMap.set(candId, []);
+                splitJobMap.get(candId)!.push({ splitVid: vid, t: t2 });
+            } else {
+                // T-junction: check each endpoint of one wall against the other
+                const wallHalfThick = (candWall.properties?.thickness?.length ?? 200) / 2 + 4;
+                const affHalfThick = (affWall.properties?.thickness?.length ?? 200) / 2 + 4;
+
+                // Check affected wall's endpoints on candidate wall
+                for (const [eid, ev] of [[affWall.vertices[0], va], [affWall.vertices[1], vb]] as [string, { x: number; y: number }][]) {
+                    const t = pointOnSegment(ev, ca, cb, wallHalfThick);
+                    if (t !== null) {
+                        // Snap endpoint to candidate's centerline
+                        const projX = ca.x + t * (cb.x - ca.x);
+                        const projY = ca.y + t * (cb.y - ca.y);
+                        layer.vertices[eid] = { ...layer.vertices[eid], x: projX, y: projY };
+                        if (!splitJobMap.has(candId)) splitJobMap.set(candId, []);
+                        splitJobMap.get(candId)!.push({ splitVid: eid, t });
+                    }
+                }
+
+                // Check candidate wall's endpoints on affected wall
+                for (const [eid, ev] of [[candWall.vertices[0], ca], [candWall.vertices[1], cb]] as [string, { x: number; y: number }][]) {
+                    const t = pointOnSegment(ev, va, vb, affHalfThick);
+                    if (t !== null) {
+                        const projX = va.x + t * (vb.x - va.x);
+                        const projY = va.y + t * (vb.y - va.y);
+                        layer.vertices[eid] = { ...layer.vertices[eid], x: projX, y: projY };
+                        if (!splitJobMap.has(affWid)) splitJobMap.set(affWid, []);
+                        splitJobMap.get(affWid)!.push({ splitVid: eid, t });
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Apply split jobs (same logic as addWallWithIntersections)
+    for (const [wallId, jobs] of splitJobMap) {
+        const w = layer.lines[wallId];
+        if (!w) continue;
+        const wa = layer.vertices[w.vertices[0]], wb = layer.vertices[w.vertices[1]];
+        if (!wa || !wb) continue;
+
+        const allPts = [{ id: w.vertices[0], t: 0 }, { id: w.vertices[1], t: 1 }];
+        for (const job of jobs) {
+            // Recompute t-param from actual positions for consistency
+            const sv = layer.vertices[job.splitVid];
+            if (!sv) continue;
+            const t = dist2(wa, sv) / dist2(wa, wb);
+            allPts.push({ id: job.splitVid, t });
+        }
+        allPts.sort((a, b) => a.t - b.t);
+        // Deduplicate by t
+        const dedupPts = [allPts[0]];
+        for (let i = 1; i < allPts.length; i++) {
+            if (allPts[i].t - dedupPts[dedupPts.length - 1].t > 0.001) dedupPts.push(allPts[i]);
+        }
+        if (dedupPts.length < 3) continue; // no actual splits needed
+
+        delete layer.lines[wallId];
+        for (let i = 0; i < dedupPts.length - 1; i++) {
+            if (dedupPts[i].id === dedupPts[i + 1].id) continue;
+            // Skip if this sub-segment already exists
+            const dup = Object.values(layer.lines).some(existing =>
+                (existing.vertices[0] === dedupPts[i].id && existing.vertices[1] === dedupPts[i + 1].id) ||
+                (existing.vertices[0] === dedupPts[i + 1].id && existing.vertices[1] === dedupPts[i].id)
+            );
+            if (dup) continue;
+            const sid = uuid();
+            layer.lines[sid] = {
+                ...w,
+                id: sid,
+                vertices: [dedupPts[i].id, dedupPts[i + 1].id],
+                holes: [],
+                outer_properties: { material: { ...(w.outer_properties?.material ?? { code: 'DEFAULT' }) } },
+                inner_properties: { material: { ...(w.inner_properties?.material ?? { code: 'DEFAULT' }) } }
+            };
+        }
+    }
+
+    // 5. Clean up degenerate walls again
+    for (const [wid, w] of Object.entries(layer.lines)) {
+        if (w.vertices[0] === w.vertices[1]) delete layer.lines[wid];
+    }
+
+    // 6. Targeted collinear merge
+    runCollinearMerge(layer, [...movedSet]);
 }
 
 export function lOff(w: Line) {

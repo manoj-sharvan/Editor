@@ -8,12 +8,24 @@ import UserProfile from '../components/UserProfile';
 import { Notification } from '../components/Notification';
 import { SaveProject } from '../components/SaveProject';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { UserFeatureList } from '../components/UserFeatureList';
+import { useExit } from '../../../hooks/useExit';
+import { CommonConfirmation } from '../components/CommonConfirmation';
 
 export const WalkTopBar: React.FC = () => {
     const theme = useTheme();
     const { 
         setInteractionMode3D,
     } = useUIStore();
+
+    const { 
+        showExitConfirm, 
+        setShowExitConfirm, 
+        isSaving, 
+        handleExitClick, 
+        handleSaveAndExit, 
+        performExit 
+    } = useExit();
 
     const handleBack = () => {
         setInteractionMode3D('EDIT');
@@ -64,11 +76,23 @@ export const WalkTopBar: React.FC = () => {
                     </IconButton>
                 </Tooltip>
                 
-                <img 
-                    src="/Zrealty_logo.svg" 
-                    alt="Logo" 
-                    style={{ height: 28, width: 'auto' }} 
-                />
+                <Box 
+                    onClick={handleExitClick}
+                    sx={{ 
+                        cursor: 'pointer', 
+                        display: 'flex', 
+                        alignItems: 'center',
+                        transition: 'transform 0.2s',
+                        '&:hover': { transform: 'scale(1.02)' },
+                        '&:active': { transform: 'scale(0.98)' }
+                    }}
+                >
+                    <img 
+                        src="/Zrealty_logo.svg" 
+                        alt="Logo" 
+                        style={{ height: 28, width: 'auto' }} 
+                    />
+                </Box>
                 
                 <Box sx={{ display: 'flex', flexDirection: 'column', ml: 0.5 }}>
                     <Typography 
@@ -97,6 +121,7 @@ export const WalkTopBar: React.FC = () => {
                         Immersive First-Person View
                     </Typography>
                 </Box>
+            
             </Box>
 
         
@@ -104,12 +129,26 @@ export const WalkTopBar: React.FC = () => {
             {/* Right section: Theme + UserProfile */}
             <Box sx={{ ml: 'auto', display: 'flex', gap: 1.5, alignItems: 'center' }}>
                 <ThemeToggle />
-                
+                    <UserFeatureList />
                 <SaveProject />
                 <Notification />
                 <Box sx={{ width: '1px', height: 24, bgcolor: 'divider', mx: 0.5 }} />
                 <UserProfile />
             </Box>
+
+            <CommonConfirmation 
+                open={showExitConfirm}
+                title="Unsaved Changes"
+                message="You have unsaved changes in your project. Would you like to save them before exiting?"
+                confirmLabel="Save & Exit"
+                secondaryConfirmLabel="Exit anyway"
+                cancelLabel="Cancel"
+                isLoading={isSaving}
+                severity="warning"
+                onConfirm={handleSaveAndExit}
+                onSecondaryConfirm={performExit}
+                onCancel={() => setShowExitConfirm(false)}
+            />
         </Box>
     );
 };

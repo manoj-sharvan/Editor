@@ -1,5 +1,5 @@
 import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios';
-import { useAuthStore } from '../store/authStore';
+import { getCookie, useAuthStore } from '../store/authStore';
 
 
 // Create an Axios instance with base configuration
@@ -52,7 +52,7 @@ api.interceptors.response.use(
     async (error: AxiosError) => {
         const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
-        if (error.response?.status === 409 && originalRequest && !originalRequest._retry) {
+        if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
             if (isRefreshing) {
                 return new Promise(function (resolve, reject) {
                     failedQueue.push({ resolve, reject });
@@ -68,10 +68,10 @@ api.interceptors.response.use(
             isRefreshing = true;
 
             try {
-                const { refreshToken } = useAuthStore.getState();
+                const { refreshToken } = useAuthStore.getState() || getCookie('refreshToken');
                 if (!refreshToken) throw new Error('No refresh token available');
 
-                const response = await axios.post(`${api.defaults.baseURL}/auth/refresh-token`, { refreshToken });
+                const response = await axios.post(`${api.defaults.baseURL}/Login/RefreshToken`, { refreshToken });
                 const newAccessToken = response.data.accessToken;
                 const newRefreshToken = response.data.refreshToken || refreshToken;
 
@@ -83,7 +83,7 @@ api.interceptors.response.use(
                 return api(originalRequest);
             } catch (err) {
                 processQueue(err, null);
-                // useAuthStore.getState().logout();
+                useAuthStore.getState().logout();
                 return Promise.reject(err);
             } finally {
                 isRefreshing = false;

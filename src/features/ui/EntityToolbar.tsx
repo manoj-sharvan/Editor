@@ -15,9 +15,11 @@ import {
     CenterFocusStrong as CenterIcon,
     SwapHorizOutlined as ReplaceIcon,
     ChevronRight as ChevronIcon,
+    AutoAwesome as SparkleIcon,
 } from '@mui/icons-material';
 
 import { useUIStore } from '../../store/uiStore';
+import { useInspirationStore } from '../../store/inspirationStore';
 import { useWallSelectState } from '../../renderer/3d/scene/wallSelectState';
 import { useEntityActions, type EntityType, type EntityAction } from '../../hooks/useEntityActions';
 
@@ -111,14 +113,22 @@ function buildWallMenu(actions: ReturnType<typeof useEntityActions>, wallSelectM
     };
 }
 
-function buildFloorMenu(actions: ReturnType<typeof useEntityActions>, placementMode: string): MenuConfig {
+function buildFloorMenu(actions: ReturnType<typeof useEntityActions>, placementMode: string, entityId: string): MenuConfig {
     const isFloor = placementMode === 'FLOOR';
     return {
         title: isFloor ? 'Floor' : 'Ceiling',
         editorLabel: isFloor ? 'Floor Editor' : 'Ceiling Editor',
         editorAction: isFloor ? actions.floorEditor : actions.ceilingEditor,
         buttons: [
-            // <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => {})} />,
+            <MenuButton 
+                key="ai" 
+                icon={<SparkleIcon />} 
+                label="AI Inspiration" 
+                onClick={() => {
+                    useUIStore.getState().setActivePopoverId('ai-inspiration');
+                    useInspirationStore.getState().setTargetAreaId(entityId);
+                }} 
+            />,
             <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => {})} />,
         ],
     };
@@ -282,7 +292,7 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
     switch (type) {
         case 'wall':           config = buildWallMenu(actions, wallSelectMode); break;
         case 'floor':
-        case 'area':           config = buildFloorMenu(actions, placementMode); break;
+        case 'area':           config = buildFloorMenu(actions, placementMode, entityId); break;
         case 'item':           config = buildItemMenu(actions); break;
         case 'hole':           config = buildHoleMenu(actions); break;
         case 'external_area':  config = buildExternalAreaMenu(actions); break;

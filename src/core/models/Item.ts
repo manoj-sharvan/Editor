@@ -11,9 +11,13 @@ export interface MaterialConfig {
     mapUrl?: string | null;
     normalUrl?: string | null;
     roughnessUrl?: string | null;
-    textureId?: string | null;
+    metalnessUrl?: string | null;
+    aoUrl?: string | null;
+    emissionUrl?: string | null;
+    displacementUrl?: string | null;
+    code?: string | null;
 
-    repeat: [number, number];
+    repeat?: [number, number];
     rotation: number;
     flipY: boolean;
 }
@@ -25,7 +29,12 @@ export interface Materials {
 export interface Item extends BaseElement {
     x: number;
     y: number;
+    /** Y-axis rotation in radians (negated convention: sceneStore = -threejsRotY) */
     rotation: number;
+    /** X-axis rotation (pitch) in radians — set by gizmo ROT_X handle */
+    rotationX?: number;
+    /** Z-axis rotation (roll) in radians — set by gizmo ROT_Z handle */
+    rotationZ?: number;
     mounting_type?: string;
     isLock?: boolean;
     flipX: boolean;  // ✅ Horizontal flip

@@ -3,6 +3,7 @@ import { Box, Tooltip, useTheme, Typography } from '@mui/material';
 import { Save, Loader2, CheckCircle2, RefreshCw } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
 import { useSceneStore } from '../../../store/sceneStore';
+import { useAuthStore } from '../../../store/authStore';
 import { ProjectService } from '../../../services/projectService';
 
 /**
@@ -24,11 +25,20 @@ export const SaveProject: React.FC = () => {
 
     const handleSave = useCallback(async () => {
         if (useUIStore.getState().saveStatus === 'SAVING') return;
-        
+
         setSaveStatus('SAVING');
         try {
             const currentProject = useSceneStore.getState().project;
-            await ProjectService.saveProject(currentProject);
+            const auth = useAuthStore.getState();
+
+            const payload = {
+                activity: "ManualSave",
+                buildingLayoutJson: JSON.stringify(currentProject),
+                moduleName: "FloorPlanModule",
+                projectId: auth.projectBasicDetails?.projectId
+            };
+
+            await ProjectService.saveProject(payload);
             setSaveStatus('SAVED');
             lastProjectRef.current = currentProject;
         } catch (error) {
@@ -124,7 +134,7 @@ export const SaveProject: React.FC = () => {
                     // Animations
                     '@keyframes spin': { from: { transform: 'rotate(0deg)' }, to: { transform: 'rotate(360deg)' } },
                     '@keyframes pulse': { '0%': { transform: 'scale(1)', opacity: 1 }, '50%': { transform: 'scale(1.4)', opacity: 0.4 }, '100%': { transform: 'scale(1)', opacity: 1 } },
-                    
+
                     '&:hover': (saveStatus !== 'SAVING' && saveStatus !== 'SAVED') ? {
                         bgcolor: theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)',
                         borderColor: config.color,
@@ -133,17 +143,7 @@ export const SaveProject: React.FC = () => {
                     '&:active': { transform: 'translateY(0)' }
                 }}
             >
-                {/* Status Dot */}
-                <Box
-                    sx={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: '50%',
-                        bgcolor: config.dotColor,
-                        transition: 'background-color 0.3s',
-                        animation: config.isPulsing ? 'pulse 2s infinite ease-in-out' : 'none'
-                    }}
-                />
+               
 
                 {/* Content */}
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px' }}>

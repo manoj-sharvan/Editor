@@ -3,6 +3,7 @@ import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import { pushAction } from '../../../store/actionStack';
 import { areaEngine } from '../../../core/engine/areaEngine';
+import { resolveWallIntersections } from '../../../core/geometry/wallGeometry';
 import type { DomEventPayload, PatchFloorPayload, PatchUIPayload, DimensionEditRequestPayload, DrawingDimensionUpdatePayload, HoleDimensionEditRequestPayload } from '../worker/types';
 import { v4 as uuid } from 'uuid';
 import type { Layer } from '../../../core/models/Scene';
@@ -219,6 +220,7 @@ export const Editor2D: React.FC = () => {
                 defaultWallColor: initUIObj.defaultWallColor,
                 defaultWallAlignment: initUIObj.defaultWallAlignment,
                 editor2DMode: initUIObj.editor2DMode,
+                placementMode: initUIObj.placementMode,
             }
         });
 
@@ -258,6 +260,8 @@ export const Editor2D: React.FC = () => {
                                 alignment: st.defaultWallAlignment || 'center',
                             },
                         });
+                        // Ensure areas update after topology change (T-junctions, splits)
+                        useSceneStore.getState().recomputeAreas();
                     }
 
                     // ✅ Critical: tell the worker the new draw-chain start vertex.
@@ -310,11 +314,12 @@ export const Editor2D: React.FC = () => {
                         name: pi?.name || data.payload.name || 'Item',
                         assetId: pi?.assetId || st.selectedId || data.payload.assetId || 'default-furniture',
                         asset_urls: pi?.asset_urls || data.payload.asset_urls,
+                        mounting_type: pi?.mounting_type || data.payload.mounting_type || 'general',
                         properties: {
                             width: { length: pi?.width || data.payload.width || 1000 },
                             depth: { length: pi?.depth || data.payload.depth || 600 },
                             height: { length: pi?.height || 800 },
-                            altitude: { length: pi?.altitude || 0 },
+                            altitude: { length: data.payload.altitude ?? pi?.altitude ?? 0 },
                         }
                     });
                     st.clearSelection();
@@ -328,7 +333,7 @@ export const Editor2D: React.FC = () => {
                     // Optimistic update of the local store state for smooth 3D syncing
                     useSceneStore.getState().mutate(state => {
                         const item = state.items[id];
-                        if (item) {
+                        if (item && !item.isLock) {
                             item.x = x;
                             item.y = y;
                             item.rotation = rotation;
@@ -471,6 +476,9 @@ export const Editor2D: React.FC = () => {
 
                 case 'COMMIT_EXTERNAL_AREA_MOVE': {
                     const { id, dx, dy, done } = data.payload;
+                    const eaLayer = useSceneStore.getState().activeLayer;
+                    const eaEntity = eaLayer.externalAreas[id];
+                    if (eaEntity?.isLock) break;
                     if (done) {
                         moveExternalArea(id, dx, dy);
                     } else {
@@ -560,13 +568,59 @@ export const Editor2D: React.FC = () => {
                     useUIStore.getState().hideFloatingToolbar();
                     break;
 
-                case 'COMMIT_VERTEX_MOVE':
-                    moveVertex(data.payload.id, data.payload.x, data.payload.y, !data.payload.done);
+                case 'COMMIT_VERTEX_MOVE': {
+                    const { id: vmId, x: vmX, y: vmY, done: vmDone, snappedVertexId: vmSnapId } = data.payload;
+                    if (vmDone) {
+                        useSceneStore.getState().mutate((layer) => {
+                            if (layer.vertices[vmId]) {
+                                layer.vertices[vmId] = { ...layer.vertices[vmId], x: vmX, y: vmY };
+                            }
+                            if (vmSnapId && vmSnapId !== vmId && layer.vertices[vmSnapId]) {
+                                // Merge dragged vertex into snapped vertex
+                                for (const w of Object.values(layer.lines)) {
+                                    if (w.vertices[0] === vmId) w.vertices[0] = vmSnapId;
+                                    if (w.vertices[1] === vmId) w.vertices[1] = vmSnapId;
+                                }
+                                delete layer.vertices[vmId];
+                                // Remove duplicate walls (same vertex pair)
+                                const seen = new Set<string>();
+                                for (const [wid, w] of Object.entries(layer.lines)) {
+                                    const key = [w.vertices[0], w.vertices[1]].sort().join('|');
+                                    if (seen.has(key)) { delete layer.lines[wid]; } else { seen.add(key); }
+                                }
+                                // Remove degenerate walls (same start and end)
+                                for (const [wid, w] of Object.entries(layer.lines)) {
+                                    if (w.vertices[0] === w.vertices[1]) delete layer.lines[wid];
+                                }
+                                resolveWallIntersections(layer, [vmSnapId]);
+                            } else if (layer.vertices[vmId]) {
+                                resolveWallIntersections(layer, [vmId]);
+                            }
+                            // Recompute areas in the same mutation so detectRooms sees updated topology
+                            areaEngine.recomputeAreas(layer);
+                        });
+                    } else {
+                        moveVertex(vmId, vmX, vmY, true);
+                    }
                     break;
+                }
 
                 case 'COMMIT_LINE_MOVE': {
-                    const { vertexMoves, done } = data.payload;
-                    moveVertices(vertexMoves, !done);
+                    const { vertexMoves, done: lmDone } = data.payload;
+                    if (lmDone) {
+                        useSceneStore.getState().mutate((layer) => {
+                            for (const m of vertexMoves) {
+                                if (layer.vertices[m.id]) {
+                                    layer.vertices[m.id] = { ...layer.vertices[m.id], x: m.x, y: m.y };
+                                }
+                            }
+                            resolveWallIntersections(layer, vertexMoves.map((m: any) => m.id));
+                            // Recompute areas in the same mutation
+                            areaEngine.recomputeAreas(layer);
+                        });
+                    } else {
+                        moveVertices(vertexMoves, true);
+                    }
                     break;
                 }
 
@@ -586,8 +640,11 @@ export const Editor2D: React.FC = () => {
                 case 'DRAWING_DIMENSION_UPDATE':
                     setDrawingDimension(prev => {
                         const p = data.payload as DrawingDimensionUpdatePayload;
-                        // Preserve initialDigit if user already started typing on this segment
-                        return { ...p, initialDigit: prev?.initialDigit };
+                        // Preserve initialDigit only if still on the same segment
+                        const sameSegment = prev
+                            && prev.drawStartX === p.drawStartX
+                            && prev.drawStartY === p.drawStartY;
+                        return { ...p, initialDigit: sameSegment ? prev?.initialDigit : undefined };
                     });
                     break;
 
@@ -635,21 +692,66 @@ export const Editor2D: React.FC = () => {
 
                 case 'LOAD_IMAGE_URL': {
                     const { id, url } = data.payload;
-                    const img = new Image();
-                    img.crossOrigin = 'anonymous';
-                    img.onload = () => {
-                        createImageBitmap(img).then(bmp => {
+                    // Fetch → fix MIME → createImageBitmap pipeline.
+                    // Azure Blob Storage often serves assets as application/octet-stream
+                    // when Content-Type wasn't set during upload, causing both
+                    // createImageBitmap and Image to fail decoding.
+                    fetch(url)
+                        .then(res => {
+                            if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+                            return res.blob();
+                        })
+                        .then(blob => {
+                            // Fix MIME type: Azure may serve files as application/octet-stream
+                            let typedBlob = blob;
+                            if (!blob.type || blob.type === 'application/octet-stream' || blob.type === 'application/xml') {
+                                const lower = url.split('?')[0].toLowerCase();
+                                let mime = '';
+                                if (lower.endsWith('.svg')) mime = 'image/svg+xml';
+                                else if (lower.endsWith('.png')) mime = 'image/png';
+                                else if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) mime = 'image/jpeg';
+                                else if (lower.endsWith('.webp')) mime = 'image/webp';
+                                else if (lower.endsWith('.gif')) mime = 'image/gif';
+                                if (mime) typedBlob = new Blob([blob], { type: mime });
+                            }
+
+                            // For SVGs, always use Image + canvas path (createImageBitmap
+                            // regularly fails on SVGs without intrinsic width/height)
+                            const isSvg = url.split('?')[0].toLowerCase().endsWith('.svg');
+                            if (isSvg) {
+                                const svgBlobUrl = URL.createObjectURL(typedBlob);
+                                return new Promise<ImageBitmap>((resolve, reject) => {
+                                    const img = new Image();
+                                    img.onload = () => {
+                                        URL.revokeObjectURL(svgBlobUrl);
+                                        const w = img.naturalWidth || 1024;
+                                        const h = img.naturalHeight || 1024;
+                                        const cvs = document.createElement('canvas');
+                                        cvs.width = w;
+                                        cvs.height = h;
+                                        const ctx = cvs.getContext('2d');
+                                        if (!ctx) { reject(new Error('no 2d context')); return; }
+                                        ctx.drawImage(img, 0, 0, w, h);
+                                        createImageBitmap(cvs).then(resolve, reject);
+                                    };
+                                    img.onerror = () => {
+                                        URL.revokeObjectURL(svgBlobUrl);
+                                        reject(new Error('SVG Image element failed'));
+                                    };
+                                    img.src = svgBlobUrl;
+                                });
+                            }
+
+                            // Raster images: direct createImageBitmap (fast path)
+                            return createImageBitmap(typedBlob);
+                        })
+                        .then(bmp => {
                             worker.postMessage({ type: 'IMAGE_LOADED', payload: { id, bitmap: bmp } }, [bmp]);
-                        }).catch((e) => {
-                            console.error('[Main] createImageBitmap failed', e);
+                        })
+                        .catch((e) => {
+                            console.error('[Main] Image load failed:', url, 'blob-type:', e.message || e);
                             worker.postMessage({ type: 'IMAGE_ERROR', payload: { id } });
                         });
-                    };
-                    img.onerror = () => {
-                        console.error('[Main] main thread Image() failed to load', url);
-                        worker.postMessage({ type: 'IMAGE_ERROR', payload: { id } });
-                    };
-                    img.src = url;
                     break;
                 }
             }
@@ -768,6 +870,7 @@ export const Editor2D: React.FC = () => {
                 defaultWallColor: state.defaultWallColor,
                 defaultWallAlignment: state.defaultWallAlignment,
                 editor2DMode: state.editor2DMode,
+                placementMode: state.placementMode,
                 previewItem: state.previewItem ? {
                     ...state.previewItem,
                     name: state.previewItem.name || 'UNKNOWN_NAME_CACHE_BUSTED'

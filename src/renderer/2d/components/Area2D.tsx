@@ -1,7 +1,7 @@
 import { Graphics, Text, TextStyle, Container } from 'pixi.js';
 import type { Area, Vertex, Line } from '../../../core/models/Scene';
 import { findPolygonVisualCenter } from '../../../utils/geometry';
-import { formatArea, type Unit } from '../../../core/utils/units';
+import { formatArea, formatDimension, type Unit } from '../../../core/utils/units';
 
 interface Area2DParams {
     area: Area;
@@ -9,6 +9,7 @@ interface Area2DParams {
     lines: Record<string, Line>;
     isSelected: boolean;
     zoom: number;
+    editor2DMode?: 'draw' | 'presentation';
     textureApplied?: boolean;
 }
 
@@ -22,7 +23,7 @@ interface Area2DParams {
  * and acute angles.
  */
 export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
-    const { area, vertices, isSelected, zoom, textureApplied } = params;
+    const { area, vertices, isSelected, zoom, editor2DMode, textureApplied } = params;
 
     const pts = area.vertices
         .map((vid) => vertices[vid])
@@ -35,7 +36,9 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
 
     gfx.clear();
 
-    const baseColorStr = area.properties?.areaColor || area.floor_properties?.material?.color || '#1a2a4a';
+    const baseColorStr = editor2DMode === 'presentation'
+        ? (area.floor_properties?.material?.color || area.properties?.areaColor || '#1a2a4a')
+        : (area.properties?.areaColor || area.floor_properties?.material?.color || '#1a2a4a');
     const fillColor = parseInt(baseColorStr.replace('#', ''), 16);
     const strokeColor = isSelected ? 0x00d4ff : 0x2a4a6a;
     const sw = (isSelected ? 3 : 1) / zoom;
@@ -133,9 +136,9 @@ export function updateAreaLabel(
             if (v.x > maxX) maxX = v.x;
             if (v.y > maxY) maxY = v.y;
         });
-        const w = (maxX - minX) / 10; // mm -> cm
-        const h = (maxY - minY) / 10;
-        textStr += `${w.toFixed(1)}cm x ${h.toFixed(1)}cm`;
+        const wMm = maxX - minX;
+        const hMm = maxY - minY;
+        textStr += `${formatDimension(wMm, unit)} x ${formatDimension(hMm, unit)}`;
     }
 
     nameLabel.text = textStr;

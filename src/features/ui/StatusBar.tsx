@@ -7,6 +7,7 @@ import { TotalAreaDisplay } from "./canvascontrols/CanvasControls";
 import { useCameraStore } from "../../store/cameraStore";
 
 export const StatusBar: React.FC = () => {
+  const EDITORAPPVERSION = import.meta.env.VITE_APP_VERSION || '2.0.0';
   const { viewMode, unit, selectedId, interactionMode3D, editor2DMode } =
     useUIStore();
   const activeLayer = useSceneStore((s) => s.activeLayer);
@@ -78,18 +79,18 @@ export const StatusBar: React.FC = () => {
       <div className="status-sep">|</div>
       <div className="status-item">
         <div>
-          Camera Pos: {Math.round(camPos[0] * 1000)},{" "}
-          {Math.round(camPos[1] * 1000)}, {Math.round(camPos[2] * 1000)}
+          Camera Pos: {formatDimension(Math.round(camPos[0] * 1000), unit)},{" "}
+          {formatDimension(Math.round(camPos[1] * 1000), unit)}, {formatDimension(Math.round(camPos[2] * 1000), unit)}
         </div>
         ,{" "}
         <div>
-          Camera Trg: {Math.round(camTarget[0] * 1000)},{" "}
-          {Math.round(camTarget[1] * 1000)}, {Math.round(camTarget[2] * 1000)}
+          Camera Trg: {formatDimension(Math.round(camTarget[0] * 1000), unit)},{" "}
+          {formatDimension(Math.round(camTarget[1] * 1000), unit)}, {formatDimension(Math.round(camTarget[2] * 1000), unit)}
         </div>
       </div>
 
       <div style={{ marginLeft: "auto" }} className="status-item">
-        <span>API: v1.0.4-stable</span>
+        <span>V : {EDITORAPPVERSION}</span>
       </div>
     </footer>
   );

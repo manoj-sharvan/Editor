@@ -213,20 +213,18 @@ export function drawHolePreview2D(gfx: Graphics, params: HolePreview2DParams): v
             const leafPy = doorNx;
 
             const leafHalf = leafThickness / 2;
-            const tSign = (!flipX && !flipZ) || (flipX && flipZ) ? 1 : -1;
 
             const leafP1 = {
-                x: actualHinge.x - leafPx * leafHalf * tSign,
-                y: actualHinge.y - leafPy * leafHalf * tSign
+                x: actualHinge.x - leafPx * leafHalf,
+                y: actualHinge.y - leafPy * leafHalf
             };
             const leafP2 = {
-                x: actualHinge.x + leafPx * leafHalf * tSign,
-                y: actualHinge.y + leafPy * leafHalf * tSign
+                x: actualHinge.x + leafPx * leafHalf,
+                y: actualHinge.y + leafPy * leafHalf
             };
 
-            const extSign = flipX ? -1 : 1;
-            const leafP3 = { x: leafP2.x + doorNx * width * extSign, y: leafP2.y + doorNy * width * extSign };
-            const leafP4 = { x: leafP1.x + doorNx * width * extSign, y: leafP1.y + doorNy * width * extSign };
+            const leafP3 = { x: leafP2.x + doorNx * width, y: leafP2.y + doorNy * width };
+            const leafP4 = { x: leafP1.x + doorNx * width, y: leafP1.y + doorNy * width };
 
             gfx.beginPath();
             gfx.moveTo(leafP1.x, leafP1.y);
