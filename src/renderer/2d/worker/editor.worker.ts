@@ -2420,8 +2420,9 @@ class EditorWorker {
             });
         }
 
-        // ── Grid line hover detection (skip during drawing/dragging) ──
-        if (!this.isDrawingOrDragging && this.gridLines.length > 0 && !(this.ui.tool === 'gridLine' && this.gridLineDrawOrigin)) {
+        // ── Grid line hover detection (skip when a non-gridLine draw tool is active) ──
+        const isOtherDrawTool = this.ui.tool !== 'select' && this.ui.tool !== 'pan' && this.ui.tool !== 'gridLine';
+        if (!isOtherDrawTool && !this.isDrawingOrDragging && this.gridLines.length > 0 && !(this.ui.tool === 'gridLine' && this.gridLineDrawOrigin)) {
             this.gridLineHoveredId = this.gridLineHitTest(unsnapped.x, unsnapped.y);
         } else if (this.gridLineHoveredId) {
             this.gridLineHoveredId = null;
@@ -3218,10 +3219,11 @@ class EditorWorker {
             return;
         }
 
-        // ── Universal grid line click (skip during drawing/dragging) ────────────────
+        // ── Grid line click (skip when a non-gridLine draw tool is active) ────────────────
         // If user clicks on a placed grid line, select it and start drag for moving.
         // Offset duplication only activates in gridLine mode.
-        if (!this.isDrawingOrDragging && this.gridLines.length > 0 && e.button === 0) {
+        const isOtherDrawToolClick = this.ui.tool !== 'select' && this.ui.tool !== 'pan' && this.ui.tool !== 'gridLine';
+        if (!isOtherDrawToolClick && !this.isDrawingOrDragging && this.gridLines.length > 0 && e.button === 0) {
             const isGridDrawing = this.ui.tool === 'gridLine' && (this.gridLineDrawOrigin || this.gridLineOffsetState);
             if (!isGridDrawing) {
                 const hitId = this.gridLineHitTest(unsnapped.x, unsnapped.y);
