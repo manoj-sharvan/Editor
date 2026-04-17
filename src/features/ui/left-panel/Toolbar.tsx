@@ -21,6 +21,8 @@ import { FloorPlanManager } from '../floor-panel';
 import { FloorPlanGeneratorDialog } from '../../export/ExportPlanDialog';
 import { AIChatbot } from '../../chatbot/AIChatbot';
 import { RenderOptionsContent } from './RenderOptionsContent';
+import LiveCostEstimator from '../../cost_estimation/LiveCostEstimator';
+import { VastuPreview } from '../../vastu/VastuViews';
 import { GuideSystem } from '../../guide-tour/GuideSystem';
 
 // ============================================
@@ -98,7 +100,7 @@ export const Toolbar: React.FC = () => {
         {
             id: 'cost',
             icon: <RupeeIcon />,
-            title: "Cost",
+            title: "Cost Estimation",
             handleFunction: () => handleToolClick('cost'),
             isActive: activePopoverId === 'cost',
         },
@@ -357,10 +359,12 @@ export const Toolbar: React.FC = () => {
                 {activePopoverId === 'layer-plan' && <FloorPlanManager variant="full" />}
                 {activePopoverId === 'ai-inspiration' && <InspirationPanel />}
                 {activePopoverId === 'render' && <RenderOptionsContent onClose={() => setActivePopoverId(null)} />}
-                {activePopoverId === 'vastu' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Vastu analysis module.</Typography></Box>}
-                {activePopoverId === 'cost' && <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Real-time cost estimation.</Typography></Box>}
+                {activePopoverId === 'vastu' && <VastuPreview />}
+                {activePopoverId === 'cost' && <LiveCostEstimator open={true} onClose={() => setActivePopoverId(null)} inline={true} />}
                 {activePopoverId === 'export-plan' && <FloorPlanGeneratorDialog open={true} onClose={() => setActivePopoverId(null)} />}
+
             </ToolbarPopover>
+
         </>
     );
 };
