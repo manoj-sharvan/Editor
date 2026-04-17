@@ -77,6 +77,7 @@ function wallToWire(
     holes: Record<string, Hole>,
     joins: Map<string, any>,
     transparent: boolean,
+    layerAltitude: number,
 ): WireWall | null {
     const v0 = vertices[wall.vertices[0]];
     const v1 = vertices[wall.vertices[1]];
@@ -117,12 +118,13 @@ function wallToWire(
         holes: wireHoles,
         visible: wall.visible !== false && wall.properties?.visible !== false,
         transparent,
+        layerAltitude,
         materialInner: wall.inner_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
         materialOuter: wall.outer_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
     };
 }
 
-function itemToWire(id: string, item: Item): WireItem {
+function itemToWire(id: string, item: Item, layerAltitude: number): WireItem {
     const glbUrl = toAbsoluteUrl(item.asset_urls?.GLB_File_URL);
 
     const posX = (item.x ?? 0) * MMTOM;
@@ -149,10 +151,11 @@ function itemToWire(id: string, item: Item): WireItem {
         itemDepth: item.properties?.depth?.length ?? 600,
         itemHeight: item.properties?.height?.length ?? 800,
         materials: item.materials as any ?? undefined,
+        layerAltitude,
     };
 }
 
-function areaToWire(id: string, area: Area, layer: Layer): WireArea | null {
+function areaToWire(id: string, area: Area, layer: Layer, layerAltitude: number): WireArea | null {
     // Area.vertices is the enclosing vertex id array
     const vids = area.vertices;
     if (!vids || vids.length < 3) return null;
@@ -176,10 +179,11 @@ function areaToWire(id: string, area: Area, layer: Layer): WireArea | null {
         ceilVisible: area.ceiling_properties?.isvisible !== false,
         floorMaterial: area.floor_properties?.material,
         ceilMaterial: area.ceiling_properties?.material,
+        layerAltitude,
     };
 }
 
-function externalAreaToWire(id: string, ea: any, layer: Layer): WireArea | null {
+function externalAreaToWire(id: string, ea: any, layer: Layer, layerAltitude: number): WireArea | null {
     const vids = ea.vertices;
     if (!vids || vids.length < 3) return null;
 
@@ -202,6 +206,7 @@ function externalAreaToWire(id: string, ea: any, layer: Layer): WireArea | null 
         ceilVisible: false,
         floorMaterial: ea.material,
         ceilMaterial: null,
+        layerAltitude,
     };
 }
 
@@ -257,10 +262,13 @@ export class SceneBridge {
     private prevAreas: Record<string, Area> = {};
     private prevExternalAreas: Record<string, any> = {};
     private prevStructures: Record<string, any> = {};
+    private prevWallTransparency: boolean = false;
+    private prevActiveLayerId: string = '';
+    private prevShowAllFloors: boolean = false;
+    private prevLayerAltitudes: Record<string, number> = {};
 
     private prevLightingMode = 'day';
     private prevInteractionMode = 'EDIT';
-    private prevWallTransparency = false;
     private prevPerformanceMode = 'BALANCED';
     private prevLayerId: string | null = null;
     private prevTheme = 'light';
@@ -289,18 +297,20 @@ export class SceneBridge {
 
     private _subscribeToStores(): void {
         // Scene store — wall/vertex/hole/item/area diffs
-        const sceneSub = useSceneStore.subscribe((state, _prev) => {
-            const layer = state.activeLayer;
-            if (!layer) return;
+        const sceneSub = useSceneStore.subscribe((state, prev) => {
+            if (!state.activeLayer) return;
 
-            if (layer.id !== this.prevLayerId) {
-                this.prevLayerId = layer.id;
-                console.log('[SceneBridge] Active layer changed to:', layer.id, '- triggering full sync');
+            const isShowAllChanged = state.project.showAllFloors !== prev.project.showAllFloors;
+            const isLayerChanged = state.activeLayer.id !== this.prevLayerId;
+
+            if (isLayerChanged || isShowAllChanged) {
+                this.prevLayerId = state.activeLayer.id;
+                console.log('[SceneBridge] Active layer or showAll changed - triggering full sync');
                 this._fullSceneSync();
                 return;
             }
 
-            this._diffAndSend(layer);
+            this._diffAndSend(state.project);
         });
         this.unsubscribers.push(sceneSub);
 
@@ -407,7 +417,9 @@ export class SceneBridge {
         // PLACEMENT_MODE to the worker which creates the ghost mesh.
         // When all three become null (Escape / tool-switch) we cancel.
         const placementSub = useUIStore.subscribe((state, prev) => {
-            const layerAlt = useSceneStore.getState().activeLayer?.altitude ?? 0;
+            const sceneState = useSceneStore.getState();
+            const showAll = sceneState.project.showAllFloors;
+            const layerAlt = showAll ? (sceneState.activeLayer?.altitude ?? 0) : 0;
 
             // ─ previewItem ─────────────────────────────────────────────────────────
             if (state.previewItem !== prev.previewItem) {
@@ -471,12 +483,53 @@ export class SceneBridge {
 
     // ── Scene diff ────────────────────────────────────────────────────────────
 
-    private _diffAndSend(layer: Layer, clearAll = false): void {
-        const walls = layer.lines ?? {};
-        const vertices = layer.vertices ?? {};
-        const holes = layer.holes ?? {};
-        const items = layer.items ?? {};
-        const areas = layer.areas ?? {};
+    private _diffAndSend(project: ReturnType<typeof useSceneStore.getState>['project'], clearAll = false): void {
+        const showAll = project.showAllFloors;
+        const activeLayerId = project.selectedLayer;
+
+        const walls: Record<string, Line> = {};
+        const vertices: Record<string, Vertex> = {};
+        const holes: Record<string, Hole> = {};
+        const items: Record<string, Item> = {};
+        const areas: Record<string, Area> = {};
+        const externalAreas: Record<string, any> = {};
+        const structures: Record<string, any> = {};
+        
+        const layerByEntity: Record<string, Layer> = {};
+
+        for (const layerId in project.layers) {
+            if (!showAll && layerId !== activeLayerId) continue;
+            const layer = project.layers[layerId];
+
+            if (layer.lines) {
+                Object.assign(walls, layer.lines);
+                for (const id in layer.lines) layerByEntity[id] = layer;
+            }
+            if (layer.vertices) {
+                Object.assign(vertices, layer.vertices);
+                for (const id in layer.vertices) layerByEntity[id] = layer;
+            }
+            if (layer.holes) {
+                Object.assign(holes, layer.holes);
+                for (const id in layer.holes) layerByEntity[id] = layer;
+            }
+            if (layer.items) {
+                Object.assign(items, layer.items);
+                for (const id in layer.items) layerByEntity[id] = layer;
+            }
+            if (layer.areas) {
+                Object.assign(areas, layer.areas);
+                for (const id in layer.areas) layerByEntity[id] = layer;
+            }
+            if (layer.externalAreas) {
+                Object.assign(externalAreas, layer.externalAreas);
+                for (const id in layer.externalAreas) layerByEntity[id] = layer;
+            }
+            if (layer.structures) {
+                Object.assign(structures, layer.structures);
+                for (const id in layer.structures) layerByEntity[id] = layer;
+            }
+        }
 
         const transparent = useUIStore.getState().wallTransparency;
         const joins = computeJoins(walls, vertices);
@@ -484,6 +537,32 @@ export class SceneBridge {
         const adds: Exclude<SceneUpdatePayload['adds'], undefined> = [];
         const updates: Exclude<SceneUpdatePayload['updates'], undefined> = [];
         const removes: string[] = [];
+
+        // ── Layer altitude change detection ──────────────────────────────────
+        // When a layer's altitude changes, all entities on it need re-positioning
+        // even though their own data hasn't changed.
+        const altitudeChangedLayers = new Set<string>();
+        if (showAll) {
+            for (const layerId in project.layers) {
+                const alt = project.layers[layerId].altitude ?? 0;
+                if (this.prevLayerAltitudes[layerId] !== alt) {
+                    altitudeChangedLayers.add(layerId);
+                }
+            }
+        }
+        // Build set of entity IDs forced by altitude change
+        const altForced = new Set<string>();
+        if (altitudeChangedLayers.size > 0) {
+            for (const layerId of altitudeChangedLayers) {
+                const layer = project.layers[layerId];
+                if (layer.lines) for (const id in layer.lines) altForced.add(id);
+                if (layer.holes) for (const id in layer.holes) altForced.add(id);
+                if (layer.items) for (const id in layer.items) altForced.add(id);
+                if (layer.areas) for (const id in layer.areas) altForced.add(id);
+                if (layer.externalAreas) for (const id in layer.externalAreas) altForced.add(id);
+                if (layer.structures) for (const id in layer.structures) altForced.add(id);
+            }
+        }
 
         // ── Discovery ────────────────────────────────────────────────────────
         const prevWallIds = new Set(Object.keys(this.prevWalls));
@@ -531,13 +610,16 @@ export class SceneBridge {
             const changed =
                 !prevWallIds.has(id) ||
                 forcedWallIds.has(id) ||
+                altForced.has(id) ||
                 wall !== this.prevWalls[id] ||
                 v0 !== this.prevVertices[wall.vertices[0]] ||
                 v1 !== this.prevVertices[wall.vertices[1]] ||
                 (wall.holes ?? []).some((hid: string) => holes[hid] !== this.prevHoles[hid]);
 
             if (changed) {
-                const wire = wallToWire(id, wall, vertices, holes, joins, transparent);
+                const layer = layerByEntity[id];
+                const layerAlt = showAll ? (layer.altitude ?? 0) : 0;
+                const wire = wallToWire(id, wall, vertices, holes, joins, transparent, layerAlt);
                 if (!wire) return;
                 if (prevWallIds.has(id)) updates.push({ id, changes: wire });
                 else adds.push(wire);
@@ -549,9 +631,11 @@ export class SceneBridge {
 
         let isItemChanged = false;
         nextItemIds.forEach(id => {
-            if (items[id] !== this.prevItems[id]) {
+            if (items[id] !== this.prevItems[id] || altForced.has(id)) {
                 isItemChanged = true;
-                const wire = itemToWire(id, items[id]);
+                const layer = layerByEntity[id];
+                const layerAlt = showAll ? (layer.altitude ?? 0) : 0;
+                const wire = itemToWire(id, items[id], layerAlt);
                 if (prevItemIds.has(id)) updates.push({ id, changes: wire });
                 else adds.push(wire);
             }
@@ -603,8 +687,10 @@ export class SceneBridge {
                 (vid: string) => vertices[vid] !== this.prevVertices[vid],
             ) === true;
 
-            if (areaChanged || vertexChanged) {
-                const wire = areaToWire(id, area, layer);
+            if (areaChanged || vertexChanged || altForced.has(id)) {
+                const layer = layerByEntity[id];
+                const layerAlt = showAll ? (layer.altitude ?? 0) : 0;
+                const wire = areaToWire(id, area, layer, layerAlt);
                 if (!wire) return;
                 if (prevAreaIds.has(id)) updates.push({ id, changes: wire });
                 else adds.push(wire);
@@ -612,7 +698,6 @@ export class SceneBridge {
         });
 
         // ── External Areas ───────────────────────────────────────────────────
-        const externalAreas = layer.externalAreas || {};
         const prevExtAreaIds = new Set(Object.keys(this.prevExternalAreas));
         const nextExtAreaIds = new Set(Object.keys(externalAreas));
 
@@ -625,8 +710,10 @@ export class SceneBridge {
                 (vid: string) => vertices[vid] !== this.prevVertices[vid],
             ) === true;
 
-            if (eaChanged || vertexChanged) {
-                const wire = externalAreaToWire(id, ea, layer);
+            if (eaChanged || vertexChanged || altForced.has(id)) {
+                const layer = layerByEntity[id];
+                const layerAlt = showAll ? (layer.altitude ?? 0) : 0;
+                const wire = externalAreaToWire(id, ea, layer, layerAlt);
                 if (!wire) return;
                 if (prevExtAreaIds.has(id)) updates.push({ id, changes: wire });
                 else adds.push(wire);
@@ -634,7 +721,6 @@ export class SceneBridge {
         });
 
         // ── Structures ───────────────────────────────────────────────────────
-        const structures = layer.structures ?? {};
         const prevStructureIds = new Set(Object.keys(this.prevStructures));
         const nextStructureIds = new Set(Object.keys(structures));
 
@@ -642,21 +728,42 @@ export class SceneBridge {
 
         nextStructureIds.forEach(id => {
             const s = structures[id];
-            if (s !== this.prevStructures[id]) {
-                const wire = structureToWire(id, s, layer.altitude ?? 0);
+            if (s !== this.prevStructures[id] || altForced.has(id)) {
+                const layer = layerByEntity[id];
+                const layerAlt = showAll ? (layer.altitude ?? 0) : 0;
+                const wire = structureToWire(id, s, layerAlt);
                 console.log('[SceneBridge] structure', prevStructureIds.has(id) ? 'update' : 'add', id, wire.structure_type, { x: wire.x, y: wire.y, w: wire.width, h: wire.height });
                 if (prevStructureIds.has(id)) updates.push({ id, changes: wire });
                 else adds.push(wire);
             }
         });
 
-        if (adds.length > 0 || updates.length > 0 || removes.length > 0 || clearAll) {
+        let activeEntityIds: string[] | null = null;
+        if (showAll) {
+            activeEntityIds = [];
+            const actL = project.layers[activeLayerId];
+            if (actL) {
+                if (actL.lines) activeEntityIds.push(...Object.keys(actL.lines));
+                if (actL.holes) activeEntityIds.push(...Object.keys(actL.holes));
+                if (actL.items) activeEntityIds.push(...Object.keys(actL.items));
+                if (actL.areas) activeEntityIds.push(...Object.keys(actL.areas));
+                if (actL.externalAreas) activeEntityIds.push(...Object.keys(actL.externalAreas));
+                if (actL.structures) activeEntityIds.push(...Object.keys(actL.structures));
+            }
+        }
+
+        const forceUpdate = (this.prevActiveLayerId !== activeLayerId) || (this.prevShowAllFloors !== showAll);
+        this.prevActiveLayerId = activeLayerId;
+        this.prevShowAllFloors = showAll ?? false;
+
+        if (adds.length > 0 || updates.length > 0 || removes.length > 0 || clearAll || forceUpdate) {
             const sAdds = adds.filter(e => e.type === 'structure').length;
             if (sAdds > 0) console.log('[SceneBridge] SCENE_UPDATE sending', sAdds, 'structure add(s)');
             RenderWorkerManager.send('SCENE_UPDATE', {
                 adds, updates, removes,
                 wallTransparency: this.prevWallTransparency,
-                clearAll
+                clearAll,
+                activeEntityIds
             });
         }
 
@@ -668,6 +775,13 @@ export class SceneBridge {
         this.prevAreas = areas;
         this.prevExternalAreas = externalAreas;
         this.prevStructures = structures;
+
+        // Save layer altitudes
+        const newAlts: Record<string, number> = {};
+        for (const layerId in project.layers) {
+            newAlts[layerId] = project.layers[layerId].altitude ?? 0;
+        }
+        this.prevLayerAltitudes = newAlts;
     }
 
     // ── Full initial syncs ────────────────────────────────────────────────────
@@ -713,7 +827,7 @@ export class SceneBridge {
         this.prevAreas = {};
         this.prevExternalAreas = {};
         this.prevStructures = {};
-        this._diffAndSend(useSceneStore.getState().activeLayer, true);
+        this._diffAndSend(useSceneStore.getState().project, true);
     }
 
     private _fullLightingSync(): void {
@@ -764,23 +878,33 @@ export class SceneBridge {
     private _subscribeToWorkerMessages(): void {
         const unsubHit = RenderWorkerManager.onMessage('RAYCAST_HIT', (payload: RaycastHitPayload) => {
             const ui = useUIStore.getState();
+            const state = useSceneStore.getState();
+            const activeLayer = state.activeLayer;
 
-            if (payload.wallId) {
-                ui.select('wall', payload.wallId);
-            } else if (payload.holeId) {
-                ui.select('hole', payload.holeId);
-            } else if (payload.itemId) {
-                ui.select('item', payload.itemId);
-            } else if (payload.structureId) {
-                ui.select('structure', payload.structureId);
-            } else if (payload.areaId) {
-                if (useSceneStore.getState().activeLayer?.externalAreas?.[payload.areaId]) {
-                    ui.select('external_area', payload.areaId);
+            let { wallId, holeId, itemId, structureId, areaId } = payload;
+
+            if (ui.interactionMode3D === 'EDIT' && state.project.showAllFloors) {
+                if (wallId && !activeLayer?.lines?.[wallId]) wallId = null;
+                if (holeId && !activeLayer?.holes?.[holeId]) holeId = null;
+                if (itemId && !activeLayer?.items?.[itemId]) itemId = null;
+                if (structureId && !activeLayer?.structures?.[structureId]) structureId = undefined;
+                if (areaId && !activeLayer?.areas?.[areaId] && !activeLayer?.externalAreas?.[areaId]) areaId = undefined;
+            }
+
+            if (wallId) {
+                ui.select('wall', wallId);
+            } else if (holeId) {
+                ui.select('hole', holeId);
+            } else if (itemId) {
+                ui.select('item', itemId);
+            } else if (structureId) {
+                ui.select('structure', structureId);
+            } else if (areaId) {
+                if (activeLayer?.externalAreas?.[areaId]) {
+                    ui.select('external_area', areaId);
                 } else {
-                    // Set placementMode so the toolbar shows "Floor Editor" vs "Ceiling Editor"
                     ui.setPlacementMode(payload.isFloor ? 'FLOOR' : 'CEILING');
-                    // Select the area — SelectionContextMenu (3D) maps selectedType='area' → EntityType 'floor'
-                    ui.select('area', payload.areaId);
+                    ui.select('area', areaId);
                 }
             } else {
                 ui.clearSelection();
@@ -820,6 +944,11 @@ export class SceneBridge {
             const storeRotX = payload.rotation?.[0] ?? 0;
             const storeRotZ = payload.rotation?.[2] ?? 0;
 
+            const sceneState = useSceneStore.getState();
+            const showAll = sceneState.project.showAllFloors;
+            const layerAltitude = showAll ? (sceneState.activeLayer?.altitude ?? 0) : 0;
+            const localAlt = alt - layerAltitude;
+
             useSceneStore.getState().updateItem(itemId, {
                 x,
                 y,
@@ -827,9 +956,8 @@ export class SceneBridge {
                 rotationX: storeRotX !== 0 ? storeRotX : undefined,
                 rotationZ: storeRotZ !== 0 ? storeRotZ : undefined,
                 properties: {
-                    // Merge altitude — keep existing props intact by spreading
-                    ...(useSceneStore.getState().activeLayer?.items?.[itemId]?.properties ?? {}),
-                    altitude: { length: alt },
+                    ...(sceneState.activeLayer?.items?.[itemId]?.properties ?? {}),
+                    altitude: { length: localAlt },
                 },
             });
         });
@@ -841,6 +969,11 @@ export class SceneBridge {
             const storeRotX = rotation_full?.[0] ?? 0;
             const storeRotZ = rotation_full?.[2] ?? 0;
 
+            const sceneState = useSceneStore.getState();
+            const showAll = sceneState.project.showAllFloors;
+            const layerAltitude = showAll ? (sceneState.activeLayer?.altitude ?? 0) : 0;
+            const localAlt = altitude - layerAltitude;
+
             useSceneStore.getState().updateStructure(structureId, {
                 x,
                 y,
@@ -848,8 +981,8 @@ export class SceneBridge {
                 rotationX: storeRotX !== 0 ? storeRotX : undefined,
                 rotationZ: storeRotZ !== 0 ? storeRotZ : undefined,
                 properties: {
-                    ...(useSceneStore.getState().activeLayer?.structures?.[structureId]?.properties ?? {}),
-                    altitude: { length: altitude },
+                    ...(sceneState.activeLayer?.structures?.[structureId]?.properties ?? {}),
+                    altitude: { length: localAlt },
                 },
             });
         });

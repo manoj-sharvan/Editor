@@ -78,6 +78,7 @@ export interface WireWall {
     materialInner?: WireMatConfig;
     visible: boolean;
     transparent?: boolean;
+    layerAltitude?: number;
 }
 
 /** Item (furniture / fixture) entity */
@@ -95,6 +96,7 @@ export interface WireItem {
     itemDepth: number; // mm (z)
     itemHeight: number; // mm (y)
     materials?: Record<string, WireItemMaterialOverride>;
+    layerAltitude?: number;
 }
 
 /** Area (floor/ceiling slab) entity */
@@ -111,6 +113,7 @@ export interface WireArea {
     ceilVisible?: boolean;
     floorMaterial?: any;
     ceilMaterial?: any;
+    layerAltitude?: number;
 }
 
 /** Structure material config */
@@ -230,6 +233,8 @@ export interface SceneUpdatePayload {
     wallTransparency?: boolean;
     /** Whether to clear all existing entities before applying adds */
     clearAll?: boolean;
+    /** List of entity IDs that belong to the active layer (for filtering interactions) */
+    activeEntityIds?: string[];
 }
 
 // ── CAMERA UPDATE ─────────────────────────────────────────────────────────────

@@ -112,6 +112,7 @@ export class RenderSceneManager {
         canvasLeft: number, canvasTop: number,
         canvasWidth: number, canvasHeight: number,
         camera: THREE.Camera,
+        activeFilter: Set<string> | null = null
     ): { wallId: string | null; itemId: string | null; structureId: string | null; point: THREE.Vector3; faceNormal: THREE.Vector3 | null; faceGroup: number | null; holeId: string | null; areaId: string | null; isFloor: boolean | null } {
         this._ndcVec.set(
             ((clientX - canvasLeft) / canvasWidth) * 2 - 1,
@@ -160,44 +161,59 @@ export class RenderSceneManager {
         // Find first valid hit
         for (const hit of allHits) {
             let obj: THREE.Object3D | null = hit.object;
+            let hitItemId: string | null = null;
+            let hitStructureId: string | null = null;
+            let hitHoleId: string | null = null;
+            
             while (obj) {
                 // Check Item
                 if (obj.name.startsWith('item-')) {
-                    const itemId = obj.name.slice('item-'.length);
+                    hitItemId = obj.name.slice('item-'.length);
+                    if (activeFilter && !activeFilter.has(hitItemId)) { hitItemId = null; obj = obj.parent; continue; }
                     const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
-                    return { wallId: null, itemId, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+                    return { wallId: null, itemId: hitItemId, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: null, isFloor: null };
                 }
                 // Check Structure
                 if (obj.name.startsWith('structure-')) {
-                    const structureId = obj.name.slice('structure-'.length);
+                    hitStructureId = obj.name.slice('structure-'.length);
+                    if (activeFilter && !activeFilter.has(hitStructureId)) { hitStructureId = null; obj = obj.parent; continue; }
                     const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
-                    return { wallId: null, itemId: null, structureId, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+                    return { wallId: null, itemId: null, structureId: hitStructureId, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: null, isFloor: null };
                 }
                 // Check Hole
                 if (obj.name.startsWith('hole-')) {
-                    const holeId = obj.name.slice('hole-'.length);
+                    hitHoleId = obj.name.slice('hole-'.length);
+                    if (activeFilter && !activeFilter.has(hitHoleId)) { hitHoleId = null; obj = obj.parent; continue; }
                     const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
-                    return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId, areaId: null, isFloor: null };
+                    return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: hitHoleId, areaId: null, isFloor: null };
                 }
                 obj = obj.parent;
             }
 
             // Check Areas
             if (hit.object.userData.areaId !== undefined) {
-                const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
-                return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: hit.object.userData.areaId, isFloor: hit.object.userData.isFloor };
+                const areaId = hit.object.userData.areaId;
+                if (!activeFilter || activeFilter.has(areaId)) {
+                    const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                    return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId, isFloor: hit.object.userData.isFloor };
+                }
             }
             if (hit.object.userData.externalAreaId !== undefined) {
-                const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
-                return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: hit.object.userData.externalAreaId, isFloor: true };
+                const areaId = hit.object.userData.externalAreaId;
+                if (!activeFilter || activeFilter.has(areaId)) {
+                    const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                    return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId, isFloor: true };
+                }
             }
 
             // Check Walls
             const wallId = this._findWallIdFromMesh(hit.object as THREE.Mesh);
             if (wallId) {
-                const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
-                const faceGroup = hit.face ? (hit.face.materialIndex < 2 ? hit.face.materialIndex : null) : null;
-                return { wallId, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup, holeId: null, areaId: null, isFloor: null };
+                if (!activeFilter || activeFilter.has(wallId)) {
+                    const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                    const faceGroup = hit.face ? (hit.face.materialIndex < 2 ? hit.face.materialIndex : null) : null;
+                    return { wallId, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup, holeId: null, areaId: null, isFloor: null };
+                }
             }
         }
 

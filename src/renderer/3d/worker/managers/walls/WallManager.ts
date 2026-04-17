@@ -94,6 +94,7 @@ export class WallManager {
         mesh.receiveShadow = true;
         mesh.frustumCulled = false;
         mesh.userData = { ...data };
+        mesh.position.y = sc(data.layerAltitude ?? 0);
 
         this.scene.add(mesh);
         this.walls.set(data.id, mesh);
@@ -104,7 +105,7 @@ export class WallManager {
             applyTexture(mesh, data.materialInner ?? {}, 1).catch(() => { });
         }
 
-        this.holeManager.loadHoleModels(data.id, data.footprint, data.holes ?? [], (id: string) => this.walls.has(id));
+        this.holeManager.loadHoleModels(data.id, data.footprint, data.holes ?? [], (id: string) => this.walls.has(id), data.layerAltitude ?? 0);
     }
 
     updateWall(update: WireEntityUpdate): void {
@@ -137,13 +138,17 @@ export class WallManager {
             }
         }
 
+        if (ch.layerAltitude !== undefined) {
+            mesh.position.y = sc(ch.layerAltitude);
+        }
+
         Object.assign(mesh.userData, ch);
 
         if (ch.holes !== undefined || ch.footprint !== undefined) {
             this.holeManager.removeHoleModels(update.id);
             const footprint = (ch.footprint ?? prev.footprint) ?? [];
             const holes = (ch.holes ?? prev.holes) ?? [];
-            this.holeManager.loadHoleModels(update.id, footprint, holes, (id: string) => this.walls.has(id));
+            this.holeManager.loadHoleModels(update.id, footprint, holes, (id: string) => this.walls.has(id), ch.layerAltitude ?? prev.layerAltitude ?? 0);
         }
     }
 

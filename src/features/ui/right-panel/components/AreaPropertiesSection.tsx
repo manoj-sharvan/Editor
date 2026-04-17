@@ -55,12 +55,12 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                 <div style={inputWrapperStyle}>
                     <input
                         type="range" min="1000" max="6000" step="50"
-                        value={selection.properties.height.length}
+                        value={selection.properties.height?.length || 0}
                         onChange={(e) => updateArea(selectedId, { properties: { height: { length: Number(e.target.value) } } } as any)}
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.properties.height.length, unit)}</span>
+                <span style={valStyle}>{formatDimension(selection.properties.height?.length || 0, unit)}</span>
             </div>
 
             <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />

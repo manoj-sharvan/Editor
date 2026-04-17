@@ -272,6 +272,7 @@ export class AreaManager {
 
         const floorCfg: MatCfg = data.floorMaterial ?? {};
         const ceilCfg: MatCfg = data.ceilMaterial ?? {};
+        const layerAlt = sc(data.layerAltitude ?? 0);
 
         // ── Floor ─────────────────────────────────────────────────────────
         let floorMesh: THREE.Mesh | null = null;
@@ -282,7 +283,7 @@ export class AreaManager {
                 _sideMat,                      // group 1 — side edges
             ];
             floorMesh = new THREE.Mesh(geo, mats);
-            floorMesh.position.y = 0;
+            floorMesh.position.y = layerAlt;
             floorMesh.receiveShadow = true;
             floorMesh.castShadow = false;
             floorMesh.name = `area-floor-${data.id}`;
@@ -302,7 +303,7 @@ export class AreaManager {
                 _sideMat,                     // group 1 — side edges
             ];
             ceilMesh = new THREE.Mesh(geo, mats);
-            ceilMesh.position.y = ceilY;
+            ceilMesh.position.y = ceilY + layerAlt;
             ceilMesh.castShadow = true;
             ceilMesh.receiveShadow = true;
             // Force shadow casting from the culled top-down perspective to ensure rooms are perfectly shaded indoors
@@ -369,6 +370,10 @@ export class AreaManager {
             _applyTexture(entry.ceil, merged.ceilMaterial ?? {}, true).catch(() => { });
         }
 
+        const layerAlt = sc(merged.layerAltitude ?? 0);
+        if (entry.floor) entry.floor.position.y = layerAlt;
+        if (entry.ceil) entry.ceil.position.y = entry.ceilBottomY + layerAlt;
+
         // Visibility toggle
         if (ch.visible !== undefined) {
             if (entry.floor) entry.floor.visible = visible && (merged.floorVisible !== false);
@@ -419,15 +424,16 @@ export class AreaManager {
         this.areas.forEach((entry) => {
             const { floor, ceil, data, ceilBottomY, ceilThickness } = entry;
             const baseVisible = data.visible !== false;
+            const layerAlt = sc(data.layerAltitude ?? 0);
 
             if (floor) {
                 // Floor faces up — hide when camera is below ground level
-                floor.visible = baseVisible && data.floorVisible !== false && camY > -0.3;
+                floor.visible = baseVisible && data.floorVisible !== false && camY > layerAlt - 0.3;
             }
 
             if (ceil) {
                 // Ceiling faces down — hide when camera is above the ceiling-top plane
-                const ceilTopY = ceilBottomY + ceilThickness;
+                const ceilTopY = ceilBottomY + ceilThickness + layerAlt;
                 ceil.visible = baseVisible && data.ceilVisible !== false && camY < ceilTopY + 0.1;
             }
         });

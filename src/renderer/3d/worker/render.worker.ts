@@ -84,6 +84,7 @@ let selectItemId: string | null = null;
 let hoverStructureId: string | null = null;
 let selectStructureId: string | null = null;
 let lastHoverMs = 0;
+let activeEntityIds: Set<string> | null = null;
 
 // ── Placement state ───────────────────────────────────────────────────────────
 
@@ -279,6 +280,41 @@ function _loop(now: number): void {
 
 function handleSceneUpdate(payload: SceneUpdatePayload): void {
     if (!sceneManager) return;
+
+    if ('activeEntityIds' in payload) {
+        const nextIds = payload.activeEntityIds ? new Set(payload.activeEntityIds) : null;
+        activeEntityIds = nextIds;
+        
+        // Strip out hover highlights that no longer belong to the active layer
+        if (nextIds) {
+            if (hoverItemId && !nextIds.has(hoverItemId)) { hoverItemId = null; sceneManager.setItemHover(null); }
+            if (hoverStructureId && !nextIds.has(hoverStructureId)) { hoverStructureId = null; sceneManager.setStructureHover(null); }
+            
+            let changedHL = false;
+            if (hoverHL.wallId && !nextIds.has(hoverHL.wallId)) { hoverHL.wallId = null; changedHL = true; }
+            if (hoverHL.holeId && !nextIds.has(hoverHL.holeId)) { hoverHL.holeId = null; changedHL = true; }
+            if (hoverHL.areaId && !nextIds.has(hoverHL.areaId)) { hoverHL.areaId = null; changedHL = true; }
+            if (changedHL) sceneManager.setHover(hoverHL.wallId, hoverHL.face, hoverHL.holeId, hoverHL.areaId, hoverHL.isFloor);
+
+            // Strip out selection highlights that no longer belong to the active layer
+            if (selectItemId && !nextIds.has(selectItemId)) {
+                sceneManager.setItemSelected(null); selectItemId = null;
+                send({ type: 'CLEAR_SELECTION', payload: {} });
+            }
+            if (selectStructureId && !nextIds.has(selectStructureId)) {
+                sceneManager.setStructureSelected(null); selectStructureId = null;
+                send({ type: 'CLEAR_SELECTION', payload: {} });
+            }
+            let changedSel = false;
+            if (selectHL.wallId && !nextIds.has(selectHL.wallId)) { selectHL.wallId = null; selectHL.face = null; selectHL.full = false; changedSel = true; }
+            if (selectHL.holeId && !nextIds.has(selectHL.holeId)) { selectHL.holeId = null; changedSel = true; }
+            if (selectHL.areaId && !nextIds.has(selectHL.areaId)) { selectHL.areaId = null; selectHL.isFloor = null; changedSel = true; }
+            if (changedSel) {
+                sceneManager.setSelected(selectHL.wallId, selectHL.face, selectHL.holeId, selectHL.full, selectHL.areaId, selectHL.isFloor);
+                send({ type: 'CLEAR_SELECTION', payload: {} });
+            }
+        }
+    }
 
     if (payload.clearAll) {
         sceneManager.clearAllEntities();
@@ -562,7 +598,7 @@ function handleInput(payload: InputEventPayload): void {
                 // Gizmo drag — EDIT mode only. If an item or structure is selected... (Note: currently gizmo only applies to items, but we keep the logic)
                 // ── Item gizmo drag start ─────────────────────────────────────────
                 if (mode === 'EDIT' && btn === 0 && selectItemId) {
-                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
+                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
                     if (hit.itemId === selectItemId) {
                         const itemLOD = sceneManager!.getItems().get(selectItemId);
                         if (itemLOD && !itemLOD.userData.isLock) {
@@ -592,7 +628,7 @@ function handleInput(payload: InputEventPayload): void {
                 }
                 // ── Structure gizmo drag start ────────────────────────────────────
                 if (mode === 'EDIT' && btn === 0 && selectStructureId) {
-                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
+                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
                     if (hit.structureId === selectStructureId) {
                         gizmoDrag.active = true;
                         gizmoDrag.structureId = selectStructureId;
@@ -986,7 +1022,7 @@ function handleInput(payload: InputEventPayload): void {
                 const now = performance.now();
                 if (now - lastHoverMs > 50) {
                     lastHoverMs = now;
-                    const hit = sceneManager?.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
+                    const hit = sceneManager?.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, activeEntityIds);
                     if (hit !== undefined) {
                         const newItemHover = hit.itemId ?? null;
                         if (newItemHover !== hoverItemId) {
@@ -1059,7 +1095,7 @@ function handleInput(payload: InputEventPayload): void {
                     break;
                 }
 
-                const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
+                const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
                 const ctrlKey = payload.ctrlKey ?? false;
 
                 if (!hit.itemId && !hit.structureId && !hit.areaId && !hit.wallId && !hit.holeId) {
