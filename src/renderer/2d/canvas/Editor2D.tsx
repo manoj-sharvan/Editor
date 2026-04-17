@@ -966,6 +966,7 @@ export const Editor2D: React.FC = () => {
                 let cameraPosition: { x: number; y: number } | undefined;
                 let cameraRotation: number | undefined;
                 let cameraFov: number | undefined;
+                let cameraHeight: number | undefined;
 
                 // During playback, use the interpolated camera state
                 // so the 2D camera indicator animates along the path.
@@ -984,6 +985,7 @@ export const Editor2D: React.FC = () => {
                         const dz3d = camState.lookAt.z - camState.position.z;
                         cameraRotation = Math.atan2(dz3d, dx3d);
                         cameraFov = camState.fov;
+                        cameraHeight = camState.position.y;
                     }
                 }
 
@@ -996,6 +998,9 @@ export const Editor2D: React.FC = () => {
                             ? (selectedLens.rotation * Math.PI) / 180
                             : 0;
                         cameraFov = selectedLens.fov ?? 50;
+                        cameraHeight = selectedLens.type === 'VERTICAL'
+                            ? ((selectedLens.path as any).startHeight ?? 0.80)
+                            : ((selectedLens as any).startHeight ?? 0.80);
                     }
                 }
 
@@ -1006,6 +1011,7 @@ export const Editor2D: React.FC = () => {
                         cameraPosition,
                         cameraRotation,
                         cameraFov,
+                        cameraHeight,
                         // Draft path being drawn
                         draftPoints: studio.draftPoints.length > 0 ? studio.draftPoints : undefined,
                         draftMode: studio.draftMode || undefined,

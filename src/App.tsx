@@ -7,14 +7,12 @@ import plannerTheme from './theme/plannerTheme';
 import plannerDarkTheme from './theme/plannerDarkTheme';
 
 const Scene3D = lazy(() => import('./renderer/3d/scene/Scene3D').then(m => ({ default: m.Scene3D })));
-const CameraStudioOverlay = lazy(() => import('./features/video-render/CameraStudioOverlay').then(m => ({ default: m.CameraStudioOverlay })));
 
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
-import { Toolbar } from './features/ui/left-panel/Toolbar';
-import { RenderWalkSidebar } from './features/ui/left-panel/RenderWalkSidebar';
+import { LeftPanel } from './features/ui/left-panel/LeftPanel';
 import { TopPanel } from './features/ui/top-panel/TopPanel';
 import { RightPanel } from './features/ui/right-panel/RightPanel';
-import { CanvasControls } from './features/ui/canvascontrols/CanvasControls';
+import { BottomPanel } from './features/ui/canvascontrols/BottomPanel';
 import { RenderAspectOverlay } from './features/ui/canvascontrols/RenderAspectOverlay';
 import { StatusBar } from './features/ui/StatusBar';
 import { RenderActions } from './features/ui/components/RenderActions';
@@ -25,13 +23,18 @@ import { EditorDialogPlaceholder } from './features/ui/EditorDialogPlaceholder';
 import { CommonToaster } from './features/ui/components/CommonToaster';
 import RenderLoader from './features/ui/components/RenderLoader';
 import { NetworkStatus } from './features/ui/components/NetworkStatus';
+
+// Camera Studio
+import { VideoStudioManager } from './features/video-render/VideoStudioManager';
+import { VideoViewportLayer } from './features/video-render/components/VideoViewportLayer';
 import { DirectionIndicatorOverlay } from './features/ui/components/DirectionIndicatorOverlay';
+
 import './styles/global.css';
 import './styles/editor.css';
 
 import { Maximize2, Minimize2, ChevronLeft, ChevronRight } from 'lucide-react';
 
-const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => void; hidden?: boolean; children: React.ReactNode }> = ({ active, label, onExpand, hidden, children }) => {
+const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => void; hidden?: boolean; studioPreview?: boolean; children: React.ReactNode }> = ({ active, label, onExpand, hidden, studioPreview, children }) => {
     const previewExpanded = useUIStore(s => s.previewExpanded);
     const togglePreviewExpanded = useUIStore(s => s.togglePreviewExpanded);
     const previewHeight = useUIStore(s => s.previewHeight);
@@ -40,6 +43,8 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
     const setPreviewWidth = useUIStore(s => s.setPreviewWidth);
     const appTheme = useUIStore(s => s.theme);
     const theme = useTheme();
+    const studioRightPanelOpen = useUIStore(s => s.cameraStudio.rightPanelOpen);
+    const studioPreviewOpen = useUIStore(s => s.cameraStudio.previewOpen);
 
     const isResizing = React.useRef(false);
     const resizeStart = React.useRef({ x: 0, y: 0, w: 0, h: 0 });
@@ -47,6 +52,10 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
     const HEADER_HEIGHT = 56;
     const PANEL_WIDTH = previewExpanded ? previewWidth : 290;
     const dynamicHeight = previewExpanded ? previewHeight : 44;
+
+    const STUDIO_PANEL_W = 340;
+    const STUDIO_PREVIEW_H = Math.round(STUDIO_PANEL_W * 9 / 16); // 191px for 16:9
+    const STUDIO_SECTION_HEADER_H = 36; // "Live Preview" collapsible header height
 
     const activeStyle: React.CSSProperties = {
         position: 'absolute', inset: 0,
@@ -72,6 +81,37 @@ const DockedPreview: React.FC<{ active: boolean; label: string; onExpand: () => 
         flexDirection: 'column',
         transition: isResizing.current ? 'none' : 'right 0.3s cubic-bezier(0.4, 0, 0.2, 1), height 0.3s cubic-bezier(0.4, 0, 0.2, 1), width 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
     };
+
+    // Studio preview: show the 3D canvas positioned over the right inspector panel
+    if (studioPreview) {
+        // When preview section is collapsed, hide the 3D canvas
+        if (!studioPreviewOpen) {
+            return (
+                <div style={{ position: 'fixed', top: -9999, left: -9999, width: STUDIO_PANEL_W, height: STUDIO_PREVIEW_H, visibility: 'hidden', pointerEvents: 'none' }}>
+                    {children}
+                </div>
+            );
+        }
+        const studioStyle: React.CSSProperties = {
+            position: 'fixed',
+            top: HEADER_HEIGHT + STUDIO_SECTION_HEADER_H,
+            right: 0,
+            width: STUDIO_PANEL_W,
+            height: STUDIO_PREVIEW_H,
+            zIndex: 1150,
+            pointerEvents: 'none',
+            overflow: 'hidden',
+            borderBottom: appTheme === 'dark' ? '1px solid rgba(0,229,255,0.15)' : '1px solid rgba(0,0,0,0.08)',
+            // Slide with the right panel
+            transform: studioRightPanelOpen ? 'translateX(0)' : `translateX(${STUDIO_PANEL_W}px)`,
+            transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        };
+        return (
+            <div style={studioStyle}>
+                {children}
+            </div>
+        );
+    }
 
     // When hidden, keep at full size (so canvas doesn't need to resize on restore) but invisible
     if (hidden) {
@@ -308,7 +348,6 @@ const App: React.FC = () => {
     const appTheme = useUIStore(s => s.theme);
     const isDark = appTheme === 'dark';
     const muiTheme = isDark ? plannerDarkTheme : plannerTheme;
-    const interactionMode3D = useUIStore((s) => s.interactionMode3D);
     const renderLoader = useUIStore((s) => s.renderLoader);
     const isMaterialEditorOpen = useUIStore(s => s.editorDialog.type) === 'material_editor';
     const isCameraStudioOpen = useUIStore(s => s.isCameraStudioOpen);
@@ -400,81 +439,83 @@ const App: React.FC = () => {
         <ThemeProvider theme={muiTheme}>
             <CssBaseline />
             <div className="app-shell" data-theme={appTheme}>
+                {isCameraStudioOpen && <VideoStudioManager />}
                 {!isMaterialEditorOpen && <TopPanel />}
 
                 <main className="main-layout">
-                    {!isMaterialEditorOpen && (viewMode === '2d' || (viewMode === '3d' && interactionMode3D === "EDIT")) && <Toolbar />}
-                    {!isMaterialEditorOpen && viewMode === '3d' && (interactionMode3D === 'WALK' || interactionMode3D === 'RENDER') && <RenderWalkSidebar />}
+                    {!isMaterialEditorOpen && <LeftPanel />}
 
-                    <div className="viewport">
-                        {/* 2D Canvas Layer - ALWAYS MOUNTED */}
-                        <DockedPreview
-                            active={viewMode === '2d' && !isMaterialEditorOpen}
-                            label="2D Preview"
-                            onExpand={() => setViewMode('2d')}
-                            hidden={isMaterialEditorOpen}
-                        >
-                            <Editor2D />
-                        </DockedPreview>
+                    {/* Column wrapper: viewport on top, bottom panel below */}
+                    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', position: 'relative' }}>
+                        <div className="viewport">
+                            {/* 2D Canvas Layer - ALWAYS MOUNTED */}
+                            <DockedPreview
+                                active={(viewMode === '2d' || isCameraStudioOpen) && !isMaterialEditorOpen}
+                                label="2D Preview"
+                                onExpand={() => setViewMode('2d')}
+                                hidden={isMaterialEditorOpen}
+                            >
+                                <Editor2D />
+                            </DockedPreview>
 
-                        {/* 3D Canvas Layer - ALWAYS MOUNTED */}
-                        <DockedPreview
-                            active={viewMode === '3d' || isMaterialEditorOpen}
-                            label="3D Preview"
-                            onExpand={() => setViewMode('3d')}
-                        >
-                            <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', background: 'var(--bg-deep)', color: 'var(--accent)', fontFamily: 'Inter, sans-serif' }}>Initializing 3D Engine...</div>}>
-                                <SceneErrorBoundary
-                                    name="Root3D"
-                                    fallback={
-                                        <div style={{ position: 'absolute', zIndex: 9999, background: 'red', color: 'white', padding: '20px', margin: '20px', borderRadius: '8px', maxWidth: '80%' }}>
-                                            <h2>3D Engine Crashed</h2>
-                                            <p>Please take a screenshot of this error and the browser console (F12).</p>
-                                        </div>
-                                    }
-                                >
-                                    <Scene3D />
-                                </SceneErrorBoundary>
-                            </Suspense>
-                        </DockedPreview>
+                            {/* 3D Canvas Layer - ALWAYS MOUNTED */}
+                            <DockedPreview
+                                active={(viewMode === '3d' && !isCameraStudioOpen) || isMaterialEditorOpen}
+                                label="3D Preview"
+                                onExpand={() => setViewMode('3d')}
+                                studioPreview={isCameraStudioOpen}
+                            >
+                                <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', background: 'var(--bg-deep)', color: 'var(--accent)', fontFamily: 'Inter, sans-serif' }}>Initializing 3D Engine...</div>}>
+                                    <SceneErrorBoundary
+                                        name="Root3D"
+                                        fallback={
+                                            <div style={{ position: 'absolute', zIndex: 9999, background: 'red', color: 'white', padding: '20px', margin: '20px', borderRadius: '8px', maxWidth: '80%' }}>
+                                                <h2>3D Engine Crashed</h2>
+                                                <p>Please take a screenshot of this error and the browser console (F12).</p>
+                                            </div>
+                                        }
+                                    >
+                                        <Scene3D />
+                                    </SceneErrorBoundary>
+                                </Suspense>
+                            </DockedPreview>
 
-                        {/* Aspect Ratio Render Overlay */}
-                        {!isMaterialEditorOpen && <RenderAspectOverlay />}
+                            {isCameraStudioOpen && <VideoViewportLayer />}
+                            {/* Aspect Ratio Render Overlay */}
+                            {!isMaterialEditorOpen && <RenderAspectOverlay />}
 
-                        {/* Direction Overlay (Top Left) */}
-                        {!isMaterialEditorOpen && viewMode === '2d' && (
-                            <div style={{
-                                position: 'absolute',
-                                top: '80px',
-                                left: '80px',
-                                width: '40px',
-                                height: '40px',
-                                padding: '4px',
-                                borderRadius: '50%',
-                                background: isDark ? 'rgba(14, 22, 33, 0.96)' : '#ffffff',
-                                boxShadow: isDark ? '0 4px 16px rgba(0,0,0,0.5)' : '0px 2px 8px rgba(0, 0, 0, 0.1)',
-                                border: isDark ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
-                                zIndex: 1000,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                pointerEvents: 'auto',
-                                backdropFilter: 'blur(16px)',
-                                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                            }}>
-                                <DirectionIndicatorOverlay />
-                            </div>
-                        )}
+                            {/* Direction Overlay (Top Left) */}
+                            {!isMaterialEditorOpen && !isCameraStudioOpen && viewMode === '2d' && (
+                                <div style={{
+                                    position: 'absolute',
+                                    top: '80px',
+                                    left: '80px',
+                                    width: '40px',
+                                    height: '40px',
+                                    padding: '4px',
+                                    borderRadius: '50%',
+                                    background: isDark ? 'rgba(14, 22, 33, 0.96)' : '#ffffff',
+                                    boxShadow: isDark ? '0 4px 16px rgba(0,0,0,0.5)' : '0px 2px 8px rgba(0, 0, 0, 0.1)',
+                                    border: isDark ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
+                                    zIndex: 1000,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    pointerEvents: 'auto',
+                                    backdropFilter: 'blur(16px)',
+                                    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                                }}>
+                                    <DirectionIndicatorOverlay />
+                                </div>
+                            )}
+                        </div>
+
+                        {!isMaterialEditorOpen && <BottomPanel />}
                     </div>
-                  {/* Bottom canvas cobtrol */}
-                    {!isMaterialEditorOpen && <CanvasControls />}
-                    {/* item , hole , area, wall select popover tools section */}
 
-                    {!isMaterialEditorOpen && <FloatingToolbar />}
-
+                    {!isMaterialEditorOpen && !isCameraStudioOpen && <FloatingToolbar />}
                     <EditorDialogPlaceholder />
-
-                    {!isMaterialEditorOpen && (viewMode === '2d' || viewMode === '3d') && <RightPanel />}
+                    {!isMaterialEditorOpen && <RightPanel />}
                 </main>
 
                 {!isMaterialEditorOpen && <RenderActions />}
@@ -492,15 +533,8 @@ const App: React.FC = () => {
                     showOfflineStatus={isOffline}
                     showOnlineStatus={showBackOnline}
                 />
-                
-                <GalleryModal />
 
-                {/* Camera Studio (Video Render) Overlay */}
-                {isCameraStudioOpen && (
-                    <Suspense fallback={null}>
-                        <CameraStudioOverlay />
-                    </Suspense>
-                )}
+                <GalleryModal />
             </div>
         </ThemeProvider>
     );

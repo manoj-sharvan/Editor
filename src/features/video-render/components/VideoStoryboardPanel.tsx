@@ -25,7 +25,7 @@ function getLensColor(type: Lens['type']): string {
   }
 }
 
-export const StoryboardPanel: React.FC = () => {
+export const VideoStoryboardPanel: React.FC = () => {
   const theme = useTheme();
   const lenses = useUIStore((s) => s.cameraStudio.lenses);
   const selectedLensId = useUIStore((s) => s.cameraStudio.selectedLensId);
@@ -275,4 +275,4 @@ export const StoryboardPanel: React.FC = () => {
   );
 };
 
-export default StoryboardPanel;
+export default VideoStoryboardPanel;
