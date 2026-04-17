@@ -1162,6 +1162,40 @@ export const Editor2D: React.FC = () => {
         };
     }, []);
 
+    // ── 5b. WSAD / Arrow key panning ─────────────────────────────────────────
+    useEffect(() => {
+        const handlePanKey = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement;
+            if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
+                return;
+            }
+
+            const step = 30;
+            let dx = 0;
+            let dy = 0;
+
+            switch (e.key) {
+                case 'w': case 'W': case 'ArrowUp':
+                    dy = step; break;
+                case 's': case 'S': case 'ArrowDown':
+                    dy = -step; break;
+                case 'a': case 'A': case 'ArrowLeft':
+                    dx = step; break;
+                case 'd': case 'D': case 'ArrowRight':
+                    dx = -step; break;
+                default:
+                    return;
+            }
+
+            e.preventDefault();
+            const ui = useUIStore.getState();
+            ui.setPan(ui.panX + dx, ui.panY + dy);
+        };
+
+        window.addEventListener('keydown', handlePanKey);
+        return () => window.removeEventListener('keydown', handlePanKey);
+    }, []);
+
     // ── 6. ESC key — cancel drawing; digit keys → drawing dimension input ──
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {

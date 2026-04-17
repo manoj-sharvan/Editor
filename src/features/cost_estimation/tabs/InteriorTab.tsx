@@ -1,0 +1,234 @@
+import React, { useMemo } from 'react';
+import { Box, LinearProgress } from '@mui/material';
+import Label from '../../../components/CommonLabel';
+import SubLabel from '../../../components/CommonSubLabel';
+import SubTitle from '../../../components/CommonSubTitle';
+import StarIcon from '@mui/icons-material/Star';
+import CostLayout from '../CostLayout';
+import CommonGalleryCard from '../../../components/CommonGalleryCard';
+// import materialIndoorIcon removed as file is missing from assets
+const materialIndoorIcon = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='%23f1f5f9'/><text x='50%' y='50%' font-family='sans-serif' font-size='10' fill='%2394a3b8' text-anchor='middle' dy='.3em'>No Image</text></svg>";
+import { isPointInPolygon } from '../FullCostEditUtils';
+import CommonSelect from '../../../components/CommonSelect';
+
+interface InteriorTabProps {
+  selectedObject: string;
+  setSelectedObject: (id: string) => void;
+  objectTypes: any[];
+  setSelectedMaterial: (id: string | null) => void;
+  selectedMaterial: string | null;
+  itemsInSelectedArea: any[];
+  EstimatedData: any;
+  selectedRoomName: string;
+  floorPlanData: any;
+  itemsGroupedByRoom: any[];
+  itemsWithCosts: any[];
+  allRoomsWithCosts: any[];
+  maxValue: number;
+  thumbnailBlobUrls?: Record<string, string>;
+}
+
+const InteriorTab: React.FC<InteriorTabProps> = ({
+  selectedObject,
+  setSelectedObject,
+  objectTypes,
+  setSelectedMaterial,
+  selectedMaterial,
+  itemsInSelectedArea,
+  EstimatedData,
+  selectedRoomName,
+  floorPlanData,
+  itemsGroupedByRoom,
+  itemsWithCosts,
+  allRoomsWithCosts,
+  maxValue,
+  thumbnailBlobUrls = {},
+}) => {
+  // ── 1. Room Selection Logic (Calculations handled in useCostValues) ──
+  const roomTotal = useMemo(() => {
+    return selectedObject === 'all'
+      ? itemsGroupedByRoom.reduce((t: number, r: any) => t + r.items.reduce((s: number, i: any) => s + (i.cost || 0), 0), 0)
+      : itemsWithCosts.reduce((s: number, i: any) => s + (i.cost || 0), 0);
+  }, [selectedObject, itemsGroupedByRoom, itemsWithCosts]);
+
+  const budgetPercentage = maxValue > 0 ? (roomTotal / maxValue) * 100 : 0;
+  const isExceeded = budgetPercentage > 100;
+
+  // ── 4. Right Side: Price Summary & Budget ──
+  const priceSummaryRows = useMemo(() => {
+    if (allRoomsWithCosts.length === 0) return [];
+    const rows = allRoomsWithCosts.map((room: any) => ({
+      label: room.name,
+      value: `₹${Math.round(room.totalCost).toLocaleString('en-IN')}`,
+    }));
+    rows.push({
+      label: 'Total',
+      value: `₹${Math.round(allRoomsWithCosts.reduce((s: number, r: any) => s + (r.totalCost || 0), 0)).toLocaleString('en-IN')}`,
+      highlightValue: true,
+      boldLabel: true,
+      dividerBefore: true,
+    } as any);
+    return rows;
+  }, [allRoomsWithCosts]);
+
+  // ── Coordinate-based Room Matching Utility ──
+  const getItemRoomName = (item: any) => {
+    if (selectedObject !== 'all' || !floorPlanData || item.x === undefined) return selectedRoomName;
+    try {
+      const layer1 = floorPlanData; // activeLayer passed as floorPlanData
+      if (!layer1?.areas || !layer1?.vertices) return selectedRoomName;
+      for (const [, area] of Object.entries(layer1.areas)) {
+        const areaData = area as any;
+        const areaVertices = (areaData.vertices || []).map((vId: string) => layer1.vertices[vId]).filter((v: any) => v).map((v: any) => ({ x: v.x, y: v.y }));
+        if (areaVertices.length >= 3 && isPointInPolygon({ x: item.x, y: item.y }, areaVertices)) {
+          const roomObj = objectTypes.find((obj: any) => obj.id === areaData.id);
+          if (roomObj) return roomObj.displayName || roomObj.name;
+        }
+      }
+    } catch (e) { console.error(e); }
+    return "Outdoor";
+  };
+
+  // ── 3. Center UI: Product Detail & Grouped Price ──
+  const renderProductDetail = () => {
+    if (itemsInSelectedArea.length === 0) {
+      return (
+        <CostLayout title="Product Detail" sections={[]} sharp sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 200 }}>
+          <SubLabel sublabel="No items found" sx={{ color: 'text.secondary' }} />
+        </CostLayout>
+      );
+    }
+
+    const selectedItem = selectedMaterial ? itemsInSelectedArea.find((item: any) => item.id === selectedMaterial) : itemsInSelectedArea[0];
+    if (!selectedItem) return null;
+
+    const assets = EstimatedData?.structural_estimation?.detailed_floor_plan?.asset_results?.assets || [];
+    const assetObj = assets.find((a: any) => a?.asset?.id === selectedItem.id);
+    const itemCost = assetObj?.asset?.properties?.cost || 0;
+    const asset3DName = assetObj?.asset?.asset3D_Name || selectedItem.name;
+    const thumbnailUrl = thumbnailBlobUrls[selectedItem.id] || null;
+
+    return (
+      <CostLayout title="Product Detail" sections={[]} sharp sx={{ position: 'sticky', top: 0, height: 'max-content', maxHeight: 'calc(100vh - 200px)', overflowY: 'auto' }}>
+        {/* Detail Card */}
+        <Box sx={{ display: 'flex', gap: 3, pb: 4, mb: 2, borderBottom: '1px solid #eee' }}>
+          <Box sx={{ width: '40%' }}>
+            <CommonGalleryCard title="" time="" imageUrl={thumbnailUrl || materialIndoorIcon} isMoreIcon={false} sx={{ width: '100%', height: '180px', borderRadius: 0, border: '1px solid #eee' }} />
+          </Box>
+          <Box sx={{ width: '60%', pt: 1 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+              <SubTitle subtitle={asset3DName} sx={{ fontWeight: 800, color: '#1a1a1a', lineHeight: 1.2 }} />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                {[...Array(4)].map((_, i) => <StarIcon key={i} sx={{ fontSize: 16, color: '#FFD700' }} />)}
+                <SubLabel sublabel="25 reviews" sx={{ color: 'text.secondary', fontWeight: 600 }} />
+              </Box>
+            </Box>
+            {itemCost > 0 && <Label label={`₹${itemCost.toLocaleString('en-IN')}`} sx={{ fontSize: '1.3rem', fontWeight: 900, color: '#29B0A1' }} />}
+          </Box>
+        </Box>
+
+        {/* 3. Aggregation Logic: Grouped Price Summary */}
+        <SubTitle subtitle="Price Summary" sx={{ mb: 2, fontWeight: 800, color: '#1a1a1a' }} />
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+          {(selectedObject === 'all' ? itemsGroupedByRoom : [{ roomName: selectedRoomName, items: itemsWithCosts }]).map((group: any, idx: number) => {
+            const grouped: any = {};
+            group.items.forEach((it: any) => {
+              const name = it.asset3DName || it.name;
+              if (!grouped[name]) grouped[name] = { name, qty: 0, total: 0 };
+              grouped[name].qty++;
+              grouped[name].total += it.cost || 0;
+            });
+            if (Object.keys(grouped).length === 0) return null;
+            return (
+              <Box key={idx}>
+                <Label label={group.roomName} sx={{ fontWeight: 800, color: '#29B0A1', borderBottom: '1px solid #29B0A1', pb: 0.5, display: 'inline-block', mb: 1.5 }} />
+                {Object.values(grouped).map((it: any, i: number) => (
+                  <Box key={i} sx={{ display: 'flex', justifyContent: 'space-between', py: 0.8 }}>
+                    <SubLabel sublabel={it.name} sx={{ color: 'text.secondary', fontWeight: 500 }} />
+                    <Box sx={{ display: 'flex', gap: 4 }}>
+                      <SubLabel sublabel={`x${it.qty}`} sx={{ color: 'text.secondary', fontWeight: 600 }} />
+                      <Label label={`₹${it.total.toLocaleString('en-IN')}`} sx={{ fontWeight: 700, minWidth: 80, textAlign: 'right' }} />
+                    </Box>
+                  </Box>
+                ))}
+              </Box>
+            );
+          })}
+        </Box>
+      </CostLayout>
+    );
+  };
+
+  return (
+    <Box sx={{ width: '100%', p: 1, display: 'flex', gap: 2 }}>
+      {/* ── 1. Room Selection Logic (Left Panel) ── */}
+      <Box sx={{ width: '30%', display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <CommonSelect
+          label="Select Room"
+          value={selectedObject}
+          onChange={(e: any) => setSelectedObject(e.target.value)}
+          options={objectTypes.map(t => ({ value: t.id, label: t.displayName || t.name, key: t.id }))}
+          sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0 } }}
+        />
+
+        <CostLayout
+          title="List of Assets"
+          sections={[]}
+          sharp
+          sx={{ flexGrow: 1, maxHeight: 'calc(100vh - 240px)', overflowY: 'auto', backgroundColor: '#fafafa' }}
+        >
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1.5 }}>
+            {itemsInSelectedArea.map((item: any) => (
+              <CommonGalleryCard
+                key={item.id}
+                title={item.name || 'Item'}
+                isTitleShown={true}
+                imageUrl={thumbnailBlobUrls[item.id] || materialIndoorIcon}
+                time={getItemRoomName(item)}
+                isMoreIcon={false}
+                onClick={() => setSelectedMaterial(item.id)}
+                sx={{
+                  cursor: 'pointer',
+                  width: '100%',
+                  maxWidth: 'none',
+                  border: selectedMaterial === item.id ? '2px solid #26a69a' : '1px solid #eef2f6',
+                  transform: selectedMaterial === item.id ? 'translateY(-4px)' : 'none',
+                  boxShadow: selectedMaterial === item.id ? '0 10px 15px -3px rgba(38, 166, 154, 0.2)' : 'none',
+                }}
+              />
+            ))}
+            {itemsInSelectedArea.length === 0 && (
+              <SubLabel sublabel="No items found" sx={{ color: 'text.secondary', gridColumn: '1 / -1', textAlign: 'center', py: 4, display: 'block' }} />
+            )}
+          </Box>
+        </CostLayout>
+      </Box>
+
+      {/* ── Center UI: Product Detail & Grouped Price ── */}
+      <Box sx={{ width: '40%', p: 1 }}>
+        {renderProductDetail()}
+      </Box>
+
+      {/* ── 4. Right Side: Price Summary & Budget ── */}
+      <Box sx={{ width: '30%', p: 1 }}>
+        <CostLayout title="Project Budget" sections={[]} sharp sx={{ mb: 1 }}>
+          <SubLabel sublabel={`${budgetPercentage.toFixed(0)}% Used`} sx={{ mb: 1, color: isExceeded ? '#e53935' : 'text.secondary', display: 'block' }} />
+          <LinearProgress
+            variant="determinate"
+            value={Math.min(budgetPercentage, 100)}
+            sx={{ height: 4, borderRadius: 0, 
+                  backgroundColor: '#eef2f6',
+                  '& .MuiLinearProgress-bar': { backgroundColor: isExceeded ? '#e53935' : '#29B0A1' } 
+            }}
+          />
+        </CostLayout>
+
+        <CostLayout title="Price Summary" sections={priceSummaryRows.length > 0 ? [{ rows: priceSummaryRows }] : []} sharp>
+          {priceSummaryRows.length === 0 && <SubLabel sublabel="No costs found" sx={{ color: 'text.secondary' }} />}
+        </CostLayout>
+      </Box>
+    </Box>
+  );
+};
+
+export default InteriorTab;
