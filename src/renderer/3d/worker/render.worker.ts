@@ -40,6 +40,7 @@ import { setKTX2Loader } from '../../../core/engine/TextureManager';
 import { CameraManager } from './CameraManager';
 import { PlacementManager } from './managers/placement/PlacementManager';
 import { MaterialEditorManager, type MaterialEditorTarget } from './managers/assets/MaterialEditorManager';
+import { applyItemMaterialOverrides } from './managers/common/MaterialUtils';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -51,6 +52,10 @@ let matEditor: MaterialEditorManager | null = null;
 let running = false;
 let previewMode = false;   // throttled 10fps preview (docked panel in 2D view)
 let cameraStudioMode = false;  // true when camera studio is driving the camera
+// Cached camera studio state — re-applied every frame to prevent orbit overrides
+let _csPos: [number, number, number] | null = null;
+let _csLookAt: [number, number, number] | null = null;
+let _csFov: number | null = null;
 let loopRunning = false;   // prevents duplicate rAF chains
 let lastTime = 0;
 let _lastPreviewFrame = 0;
@@ -79,6 +84,7 @@ let selectItemId: string | null = null;
 let hoverStructureId: string | null = null;
 let selectStructureId: string | null = null;
 let lastHoverMs = 0;
+let activeEntityIds: Set<string> | null = null;
 
 // ── Placement state ───────────────────────────────────────────────────────────
 
@@ -230,9 +236,21 @@ function _loop(now: number): void {
         // Preview mode (docked panel): only orbit update
         if (camMgr.orbitEnabled) camMgr.update(delta);
     }
-    // When cameraStudioMode: do NOT call camMgr.update() at all
 
     const cam = camMgr.activeCamera;
+
+    // When cameraStudioMode: re-apply the cached camera state every frame.
+    // This guarantees position/orientation stay correct even if any other
+    // code path (orbit, input, viewMode effect) touches the camera.
+    if (cameraStudioMode && _csPos && _csLookAt) {
+        const pcam = cam as THREE.PerspectiveCamera;
+        pcam.position.set(_csPos[0], _csPos[1], _csPos[2]);
+        pcam.lookAt(_csLookAt[0], _csLookAt[1], _csLookAt[2]);
+        if (_csFov != null && pcam.fov !== _csFov) {
+            pcam.fov = _csFov;
+        }
+        pcam.updateProjectionMatrix();
+    }
 
     sceneManager.updateLOD(cam as any);
     sceneManager.updateVisibility(cam as any);
@@ -262,6 +280,41 @@ function _loop(now: number): void {
 
 function handleSceneUpdate(payload: SceneUpdatePayload): void {
     if (!sceneManager) return;
+
+    if ('activeEntityIds' in payload) {
+        const nextIds = payload.activeEntityIds ? new Set(payload.activeEntityIds) : null;
+        activeEntityIds = nextIds;
+        
+        // Strip out hover highlights that no longer belong to the active layer
+        if (nextIds) {
+            if (hoverItemId && !nextIds.has(hoverItemId)) { hoverItemId = null; sceneManager.setItemHover(null); }
+            if (hoverStructureId && !nextIds.has(hoverStructureId)) { hoverStructureId = null; sceneManager.setStructureHover(null); }
+            
+            let changedHL = false;
+            if (hoverHL.wallId && !nextIds.has(hoverHL.wallId)) { hoverHL.wallId = null; changedHL = true; }
+            if (hoverHL.holeId && !nextIds.has(hoverHL.holeId)) { hoverHL.holeId = null; changedHL = true; }
+            if (hoverHL.areaId && !nextIds.has(hoverHL.areaId)) { hoverHL.areaId = null; changedHL = true; }
+            if (changedHL) sceneManager.setHover(hoverHL.wallId, hoverHL.face, hoverHL.holeId, hoverHL.areaId, hoverHL.isFloor);
+
+            // Strip out selection highlights that no longer belong to the active layer
+            if (selectItemId && !nextIds.has(selectItemId)) {
+                sceneManager.setItemSelected(null); selectItemId = null;
+                send({ type: 'CLEAR_SELECTION', payload: {} });
+            }
+            if (selectStructureId && !nextIds.has(selectStructureId)) {
+                sceneManager.setStructureSelected(null); selectStructureId = null;
+                send({ type: 'CLEAR_SELECTION', payload: {} });
+            }
+            let changedSel = false;
+            if (selectHL.wallId && !nextIds.has(selectHL.wallId)) { selectHL.wallId = null; selectHL.face = null; selectHL.full = false; changedSel = true; }
+            if (selectHL.holeId && !nextIds.has(selectHL.holeId)) { selectHL.holeId = null; changedSel = true; }
+            if (selectHL.areaId && !nextIds.has(selectHL.areaId)) { selectHL.areaId = null; selectHL.isFloor = null; changedSel = true; }
+            if (changedSel) {
+                sceneManager.setSelected(selectHL.wallId, selectHL.face, selectHL.holeId, selectHL.full, selectHL.areaId, selectHL.isFloor);
+                send({ type: 'CLEAR_SELECTION', payload: {} });
+            }
+        }
+    }
 
     if (payload.clearAll) {
         sceneManager.clearAllEntities();
@@ -545,7 +598,7 @@ function handleInput(payload: InputEventPayload): void {
                 // Gizmo drag — EDIT mode only. If an item or structure is selected... (Note: currently gizmo only applies to items, but we keep the logic)
                 // ── Item gizmo drag start ─────────────────────────────────────────
                 if (mode === 'EDIT' && btn === 0 && selectItemId) {
-                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
+                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
                     if (hit.itemId === selectItemId) {
                         const itemLOD = sceneManager!.getItems().get(selectItemId);
                         if (itemLOD && !itemLOD.userData.isLock) {
@@ -575,7 +628,7 @@ function handleInput(payload: InputEventPayload): void {
                 }
                 // ── Structure gizmo drag start ────────────────────────────────────
                 if (mode === 'EDIT' && btn === 0 && selectStructureId) {
-                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
+                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
                     if (hit.structureId === selectStructureId) {
                         gizmoDrag.active = true;
                         gizmoDrag.structureId = selectStructureId;
@@ -969,7 +1022,7 @@ function handleInput(payload: InputEventPayload): void {
                 const now = performance.now();
                 if (now - lastHoverMs > 50) {
                     lastHoverMs = now;
-                    const hit = sceneManager?.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
+                    const hit = sceneManager?.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, activeEntityIds);
                     if (hit !== undefined) {
                         const newItemHover = hit.itemId ?? null;
                         if (newItemHover !== hoverItemId) {
@@ -1042,7 +1095,7 @@ function handleInput(payload: InputEventPayload): void {
                     break;
                 }
 
-                const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!);
+                const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
                 const ctrlKey = payload.ctrlKey ?? false;
 
                 if (!hit.itemId && !hit.structureId && !hit.areaId && !hit.wallId && !hit.holeId) {
@@ -1202,6 +1255,18 @@ async function handleEnterMaterialEditor(payload: EnterMaterialEditorPayload): P
                 height: ud.holeHeight,
                 depth: ud.holeThickness,
             };
+        } else if (payload.entityType === 'structure') {
+            const group = sceneManager.getStructures().get(payload.entityId);
+            if (!group) throw new Error(`Structure ${payload.entityId} not found`);
+            target = {
+                entityId: payload.entityId,
+                entityType: 'structure',
+                glbUrl: '',
+                structureGroup: group,
+                width: 0,
+                height: 0,
+                depth: 0,
+            };
         } else {
             const lod = sceneManager.getItems().get(payload.entityId);
             if (!lod) throw new Error(`Item ${payload.entityId} not found`);
@@ -1220,6 +1285,20 @@ async function handleEnterMaterialEditor(payload: EnterMaterialEditorPayload): P
         const masterMaterials = await matEditor.enter(target, sceneManager.scene, camMgr);
         // If another ENTER or EXIT bumped the sequence, drop this stale result
         if (seq !== _matEditorSeq) return;
+
+        // Apply previously-saved material overrides to the edit clone so that
+        // the user sees their existing textures/colors when re-opening the editor.
+        // For structures this is already handled (clone is from the live scene group
+        // which has textures applied). For items/holes the clone comes from the bare
+        // GLB cache, so we need to apply the stored overrides explicitly.
+        if (payload.entityType !== 'structure') {
+            const savedMaterials = (payload.entityType === 'hole')
+                ? sceneManager.findHoleGroup(payload.entityId)?.userData?.materials
+                : sceneManager.getItems().get(payload.entityId)?.userData?.materials;
+            if (savedMaterials && Object.keys(savedMaterials).length > 0 && matEditor.editClone) {
+                await applyItemMaterialOverrides(matEditor.editClone, savedMaterials);
+            }
+        }
 
         // Scene is now set up (old objects hidden, clone visible) — resume rendering.
         running = true;
@@ -1243,10 +1322,16 @@ async function handleMaterialOverride(payload: MaterialOverridePayload): Promise
 async function handleCommitMaterialEdit(payload: CommitMaterialEditPayload): Promise<void> {
     if (!matEditor?.isActive || !sceneManager || !camMgr) return;
 
+    console.log('[render.worker] COMMIT_MATERIAL_EDIT', payload.entityId, payload.entityType,
+        'override keys:', Object.keys(payload.overrides),
+        'sample:', JSON.stringify(Object.values(payload.overrides)[0])?.slice(0, 200));
+
     try {
         let realModel: THREE.Object3D | null = null;
         if (payload.entityType === 'hole') {
             realModel = sceneManager.findHoleGroup(payload.entityId);
+        } else if (payload.entityType === 'structure') {
+            realModel = sceneManager.getStructures().get(payload.entityId) ?? null;
         } else {
             const lod = sceneManager.getItems().get(payload.entityId);
             if (lod && lod.levels.length > 0) realModel = lod.levels[0].object;
@@ -1297,6 +1382,9 @@ function handleEnterCameraStudio(): void {
 function handleExitCameraStudio2(): void {
     if (!camMgr) return;
     cameraStudioMode = false;
+    _csPos = null;
+    _csLookAt = null;
+    _csFov = null;
 
     // Restore lighting to EDIT mode
     if (lightingManager) {
@@ -1307,20 +1395,21 @@ function handleExitCameraStudio2(): void {
 function handleCameraStudioUpdate(payload: CameraStudioUpdatePayload): void {
     if (!camMgr || !renderer || !sceneManager || !lightingManager) return;
 
-    const cam = camMgr.activeCamera as THREE.PerspectiveCamera;
+    // Cache state so the render loop can re-apply it every frame
+    _csPos = payload.position;
+    _csLookAt = payload.lookAt;
+    _csFov = payload.fov;
 
-    // Drive camera position, target, and FOV
+    // Ensure cameraStudioMode is active (safety net if ENTER message was missed)
+    cameraStudioMode = true;
+
+    const cam = camMgr.activeCamera as THREE.PerspectiveCamera;
     cam.position.set(payload.position[0], payload.position[1], payload.position[2]);
     cam.lookAt(payload.lookAt[0], payload.lookAt[1], payload.lookAt[2]);
     if (cam.fov !== payload.fov) {
         cam.fov = payload.fov;
-        cam.updateProjectionMatrix();
     }
-
-    // No explicit render() or screenshot here — the RAF loop (_loop) runs
-    // continuously at 60fps and handles both rendering and preview capture.
-    // This avoids double-rendering and keeps the same instant-sync pattern
-    // used by the main editor's 2D→3D item drag pipeline.
+    cam.updateProjectionMatrix();
 }
 
 // ── Message router ─────────────────────────────────────────────────────────────
@@ -1361,6 +1450,7 @@ self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
         case 'MATERIAL_OVERRIDE': handleMaterialOverride(msg.payload as MaterialOverridePayload); break;
         case 'COMMIT_MATERIAL_EDIT': handleCommitMaterialEdit(msg.payload as CommitMaterialEditPayload); break;
         case 'EXIT_MATERIAL_EDITOR': handleExitMaterialEditor(); break;
+        case 'HIGHLIGHT_MESH': if (matEditor?.isActive) matEditor.highlightMesh((msg.payload as any).meshName); break;
         // ── Camera Studio (Video Render) ─────────────────────────────────
         case 'ENTER_CAMERA_STUDIO': handleEnterCameraStudio(); break;
         case 'EXIT_CAMERA_STUDIO': handleExitCameraStudio2(); break;

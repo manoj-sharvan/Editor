@@ -14,6 +14,7 @@ const dialogTitles: Record<string, string> = {
     floor_editor: 'Floor Editor',
     ceiling_editor: 'Ceiling Editor',
     material_editor: 'Material Editor',
+    structure_editor: 'Structure Editor',
     replace_model: 'Replace Model',
 };
 
@@ -35,6 +36,8 @@ export const EditorDialogPlaceholder: React.FC = React.memo(() => {
         content = <MaterialEditor elementId={entityId} side={null} onClose={close} editorMode="ceiling" />;
     } else if (dialogType === 'material_editor' && entityId) {
         content = <ItemMaterialEditor entityId={entityId} onClose={close} />;
+    } else if (dialogType === 'structure_editor' && entityId) {
+        content = <ItemMaterialEditor entityId={entityId} onClose={close} entityType="structure" />;
     }
 
     if (content) {

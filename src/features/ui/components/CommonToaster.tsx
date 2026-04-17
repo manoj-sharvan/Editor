@@ -18,7 +18,12 @@ export const CommonToaster: React.FC = () => {
         <Snackbar
             open={open}
             autoHideDuration={duration}
-            onClose={hideNotification}
+            onClose={(_event, reason) => {
+                // Don't dismiss on clickaway — the same click that triggers
+                // an error notification would immediately close it.
+                if (reason === 'clickaway') return;
+                hideNotification();
+            }}
             anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
             TransitionComponent={TransitionLeft}
             sx={{ mt: 7 }} // Below the top bar

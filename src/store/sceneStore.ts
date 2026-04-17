@@ -11,6 +11,7 @@ import { historyStore } from './historyStore';
 import { v4 as uuid } from 'uuid';
 import { generateStressTestFloor } from '../core/utils/stressTest';
 import { UnitConverter } from '../core/utils/unitConversion';
+import { useUIStore } from './uiStore';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // NOTE: computeJoins has been EVICTED from the main thread.
@@ -207,11 +208,12 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     addLayer: (name) => {
         const id = uuid();
         const layerCount = Object.keys(get().project.layers).length;
+        const defaultWallHeight = useUIStore.getState().defaultWallHeight;
 
         const newFloor: Layer = {
             id,
             name: name ?? `Floor ${layerCount + 1}`,
-            altitude: layerCount * 300,
+            altitude: layerCount * defaultWallHeight,
             visible: true,
             locked: false,
             color: layerCount === 1 ? '#ffd93d' : layerCount === 2 ? '#ff6b6b' : '#a78bfa',
@@ -247,9 +249,10 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             delete nextLayers[id];
 
             // Reorder remaining layers sequentially and recalc altitudes
+            const defaultWallHeight = useUIStore.getState().defaultWallHeight;
             const sorted = Object.values(nextLayers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
             sorted.forEach((l, i) => {
-                nextLayers[l.id] = { ...l, order: i, altitude: i * 300 };
+                nextLayers[l.id] = { ...l, order: i, altitude: i * defaultWallHeight };
             });
 
             const nextSelected = id === state.project.selectedLayer
@@ -278,8 +281,9 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             cloned.name = `${source.name} Copy`;
 
             const maxOrder = Math.max(...Object.values(state.project.layers).map(l => l.order ?? 0));
+            const defaultWallHeight = useUIStore.getState().defaultWallHeight;
             cloned.order = maxOrder + 1;
-            cloned.altitude = cloned.order * 300;
+            cloned.altitude = cloned.order * defaultWallHeight;
 
             // Generate new IDs for all sub-entities to prevent collisions
             const remapRecord = <T extends { id: string }>(rec: Record<string, T>): Record<string, T> => {

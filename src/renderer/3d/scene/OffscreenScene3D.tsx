@@ -38,7 +38,7 @@ export const OffscreenScene3D: React.FC = () => {
     const [workerReady, setWorkerReady] = React.useState(() => RenderWorkerManager.isReady());
     const workerReadyRef = useRef(RenderWorkerManager.isReady());
     // Debounced overlay visibility — only show after 400ms of continuous loading to avoid flicker
-    const [showOverlay, setShowOverlay] = React.useState(false);
+    const [_showOverlay, setShowOverlay] = React.useState(false);
     const overlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const syncingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -48,11 +48,11 @@ export const OffscreenScene3D: React.FC = () => {
     const selectedId = useUIStore(s => s.selectedId);
     const is3DSyncing = useUIStore(s => s.is3DSyncing);
     const editorDialogType = useUIStore(s => s.editorDialog.type);
-    const isMaterialEditorOpen = editorDialogType === 'material_editor';
+    const isMaterialEditorOpen = editorDialogType === 'material_editor' || editorDialogType === 'structure_editor';
     const isCameraStudioOpen = useUIStore(s => s.isCameraStudioOpen);
     // ── Debounce overlay: only show after 400ms of continuous loading ─────────
     React.useEffect(() => {
-        const shouldShow = (is3DSyncing || !workerReady) && !isMaterialEditorOpen && !isCameraStudioOpen;
+        const shouldShow = (is3DSyncing || !workerReady) && !isMaterialEditorOpen;
         if (shouldShow) {
             overlayTimerRef.current = setTimeout(() => setShowOverlay(true), 400);
         } else {
@@ -68,7 +68,7 @@ export const OffscreenScene3D: React.FC = () => {
                 overlayTimerRef.current = null;
             }
         };
-    }, [is3DSyncing, workerReady, isMaterialEditorOpen , isCameraStudioOpen]);
+    }, [is3DSyncing, workerReady, isMaterialEditorOpen]);
 
     // ── Safety timeout: force-clear is3DSyncing after 10s to prevent permanent stuck state ─
     React.useEffect(() => {
@@ -529,7 +529,7 @@ export const OffscreenScene3D: React.FC = () => {
     return (
         <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
             {/* Dedicated 3D-Sync Overlay (Shaders/Compilation/Initial Boot) */}
-            {(showOverlay) && (
+            {!isMaterialEditorOpen && !isCameraStudioOpen && (is3DSyncing || !workerReady) && (
                 <div style={{
                     position: 'absolute',
                     top: 0,
@@ -560,7 +560,7 @@ export const OffscreenScene3D: React.FC = () => {
             )}
 
             {/* DOM overlay — position/rotation gizmo */}
-            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && !isCameraStudioOpen && <GizmoHUD />}
+            {!isMaterialEditorOpen && !isCameraStudioOpen && <GizmoHUD />}
 
             {/* DOM overlay — 3D Viewport Controls */}
             {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && !isCameraStudioOpen && <ViewportGizmoHUD />}

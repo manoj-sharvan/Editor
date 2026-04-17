@@ -313,20 +313,26 @@ export function useInteractionHandlers(
       const draft = draftRef.current;
 
       // ── Room boundary check for authoring modes ──
+      // Skip the check for CURVED stage 2 (control point placement) — the
+      // control point only shapes the curve and doesn't represent a camera
+      // position, so it's fine outside rooms.
       if (authoringMode) {
-        const activeLayer = useSceneStore.getState().activeLayer;
-        if (activeLayer) {
-          const isInside = isPointInsideAnyRoom(
-            point,
-            activeLayer.areas as any,
-            activeLayer.vertices as any,
-          );
-          if (!isInside) {
-            useNotificationStore.getState().showNotification(
-              'You cannot draw outside the room area. Please click within the floor plan.',
-              'error',
+        const isCurvedControlStage = authoringMode === 'CURVED' && draft.stage === 2;
+        if (!isCurvedControlStage) {
+          const activeLayer = useSceneStore.getState().activeLayer;
+          if (activeLayer) {
+            const isInside = isPointInsideAnyRoom(
+              point,
+              activeLayer.areas as any,
+              activeLayer.vertices as any,
             );
-            return;
+            if (!isInside) {
+              useNotificationStore.getState().showNotification(
+                'You cannot draw outside the room area. Please click within the floor plan.',
+                'error',
+              );
+              return;
+            }
           }
         }
       }

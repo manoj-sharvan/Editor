@@ -213,13 +213,15 @@ SliderRow.displayName = 'SliderRow';
 interface ItemMaterialEditorOverlayProps {
     entityId: string;
     onClose: () => void;
+    entityType?: 'item' | 'hole' | 'structure';
 }
 
-export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps> = React.memo(({ entityId, onClose }) => {
+export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps> = React.memo(({ entityId, onClose, entityType: entityTypeProp }) => {
     // ── Store selectors ──
     const itemData = useSceneStore(useCallback((s) => s.activeLayer.items[entityId], [entityId]));
     const holeData = useSceneStore(useCallback((s) => s.activeLayer.holes[entityId], [entityId]));
-    const entityType: 'item' | 'hole' = holeData ? 'hole' : 'item';
+    const structureData = useSceneStore(useCallback((s) => s.activeLayer.structures?.[entityId], [entityId]));
+    const entityType: 'item' | 'hole' | 'structure' = entityTypeProp ?? (holeData ? 'hole' : 'item');
 
     // ── Worker bridge ──
     const bridge = useMaterialEditorBridge(entityId, entityType);
@@ -229,8 +231,9 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
     const isDark = useUIStore((s) => s.theme) === 'dark';
     const t = isDark ? dk : lt;
 
-    const entity: (Item | Hole) | null = itemData || holeData || null;
+    const entity: (Item | Hole) | null = itemData || holeData || structureData as any || null;
     const isHole = entityType === 'hole';
+    const isStructure = entityType === 'structure';
 
     // ── State ──
     const [overrides, setOverrides] = useState<Record<string, any>>({});
@@ -271,13 +274,21 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
                 { label: 'THICKNESS', icon: '■', value: props?.thickness?.length },
             ];
         }
+        if (isStructure) {
+            return [
+                { label: 'WIDTH', icon: '──', value: props?.width?.length },
+                { label: 'DEPTH', icon: '●', value: props?.depth?.length },
+                { label: 'HEIGHT', icon: '↕', value: props?.height?.length },
+                { label: 'ALTITUDE', icon: '↥', value: props?.altitude?.length },
+            ];
+        }
         return [
             { label: 'WIDTH', icon: '──', value: props?.width?.length },
             { label: 'DEPTH', icon: '●', value: props?.depth?.length },
             { label: 'HEIGHT', icon: '↕', value: props?.height?.length },
             { label: 'ALTITUDE', icon: '↥', value: props?.altitude?.length },
         ];
-    }, [entity, isHole]);
+    }, [entity, isHole, isStructure]);
 
     useEffect(() => { fetchCategories(); }, [fetchCategories]);
 
@@ -318,7 +329,10 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
     // ── Auto-select first material ──
     useEffect(() => {
         if (materialOptions.length > 0 && !selectedMaterial) {
-            setSelectedMaterial(materialOptions[0].label);
+            const firstName = materialOptions[0].label;
+            setSelectedMaterial(firstName);
+            // Highlight the first material mesh in 3D preview
+            RenderWorkerManager.send('HIGHLIGHT_MESH', { meshName: firstName });
         }
     }, [materialOptions, selectedMaterial]);
 
@@ -383,6 +397,9 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
 
         const scaleMultiplier = 32 / 50;
 
+        // Clear highlight once user applies a change
+        RenderWorkerManager.send('HIGHLIGHT_MESH', { meshName: null });
+
         flushSync(() => {
             setSelectedTexture(texture.textureLibraryName);
             setTextureScale(32);
@@ -417,6 +434,7 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
     // ── Color change in Texture tab ──
     const handleColorChangeInTextureTab = useCallback((color: string) => {
         if (!selectedMaterial) return;
+        RenderWorkerManager.send('HIGHLIGHT_MESH', { meshName: null });
         flushSync(() => {
             setOverrides((prev) => {
                 const prevOverride = prev[selectedMaterial] || {};
@@ -443,6 +461,7 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
     // ── Color change in Color tab ──
     const handleColorChangeInColorTab = useCallback((color: string) => {
         if (!selectedMaterial) return;
+        RenderWorkerManager.send('HIGHLIGHT_MESH', { meshName: null });
         flushSync(() => {
             setOverrides((prev) => {
                 const prevOverride = prev[selectedMaterial] || {};
@@ -468,6 +487,7 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
     // ── Clear color ──
     const handleNoColor = useCallback(() => {
         if (!selectedMaterial) return;
+        RenderWorkerManager.send('HIGHLIGHT_MESH', { meshName: null });
         flushSync(() => {
             setOverrides((prev) => {
                 const prevOverride = prev[selectedMaterial] || {};
@@ -543,7 +563,11 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
                 Object.keys(overrides).forEach((name) => {
                     mergedMaterials[name] = { ...(mergedMaterials[name] || {}), ...overrides[name] };
                 });
+                console.log('[MaterialEditor] Save — overrides keys:', Object.keys(overrides));
+                console.log('[MaterialEditor] Save — merged materials:', JSON.stringify(mergedMaterials, null, 2));
                 bridge.commit(mergedMaterials);
+            } else {
+                console.warn('[MaterialEditor] Save — entity is null, nothing committed!');
             }
         } catch (err) {
             console.error('[MaterialEditor] commit failed:', err);
@@ -580,6 +604,8 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
     const handleMaterialSelect = useCallback((name: string) => {
         setSelectedMaterial(name);
         setSelectedTexture(null);
+        // Highlight the selected mesh in the 3D preview so user can see which part will be affected
+        RenderWorkerManager.send('HIGHLIGHT_MESH', { meshName: name });
     }, []);
 
     const formatDim = useCallback((valueMm: number | undefined): string => {
@@ -912,7 +938,7 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
                                     <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, bgcolor: isHole ? (isDark ? 'rgba(99,102,241,0.15)' : 'rgba(99,102,241,0.1)') : `${t.accent}15`, color: isHole ? '#6366F1' : t.accent, borderRadius: '8px', px: 1.2, py: 0.4, fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', border: isHole ? (isDark ? '1px solid rgba(99,102,241,0.3)' : '1px solid rgba(99,102,241,0.2)') : `1px solid ${t.accent}30` }}>
                                         <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: isHole ? '#6366F1' : t.accent, flexShrink: 0 }} />
-                                        {isHole ? 'Door / Window' : 'Item'}
+                                        {isHole ? 'Door / Window' : isStructure ? 'Structure' : 'Item'}
                                     </Box>
                                 </Box>
                                 <Typography variant="overline" sx={{ color: t.accent, fontWeight: 800, letterSpacing: '0.08em', display: 'block', mb: 0.5, fontSize: '0.65rem', fontFamily: "'Nunito', sans-serif" }}>

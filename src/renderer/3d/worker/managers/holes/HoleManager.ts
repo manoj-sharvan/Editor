@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { workerAssetCache } from '../common/WorkerAssetCache';
 import type { WireHole } from '../../protocol';
 import { sc, disposeObject } from '../common/Utils';
-import { applyWireMaterialOverrides } from '../common/MaterialUtils';
+import { applyItemMaterialOverrides } from '../common/MaterialUtils';
 
 export class HoleManager {
     private wallHoleModels = new Map<string, THREE.Object3D[]>();
@@ -18,7 +18,7 @@ export class HoleManager {
         return this.wallHoleModels;
     }
 
-    loadHoleModels(wallId: string, footprint: number[], holes: WireHole[], hasWall: (id: string) => boolean): void {
+    loadHoleModels(wallId: string, footprint: number[], holes: WireHole[], hasWall: (id: string) => boolean, layerAltitude: number = 0): void {
         for (const hole of holes) {
             if (!hole.glbUrl) continue;
             const url = hole.glbUrl;
@@ -26,7 +26,7 @@ export class HoleManager {
 
             workerAssetCache.load(url).then((model: THREE.Object3D) => {
                 if (hasWall(wallId)) {
-                    this._placeHoleModel(wallId, model, hole, pose);
+                    this._placeHoleModel(wallId, model, hole, pose, layerAltitude);
                 }
             }).catch((err: any) => {
                 console.error('[HoleManager] Hole GLB failed:', url, err);
@@ -35,11 +35,11 @@ export class HoleManager {
     }
 
     /** Re-apply material overrides to an already-placed hole model */
-    applyHoleMaterials(holeId: string, materials: Record<string, import('../../protocol').WireStructureMaterial>): void {
+    applyHoleMaterials(holeId: string, materials: Record<string, any>): void {
         this.wallHoleModels.forEach(list => {
             for (const group of list) {
                 if (group.name !== `hole-${holeId}`) continue;
-                applyWireMaterialOverrides(group, materials);
+                applyItemMaterialOverrides(group, materials);
             }
         });
     }
@@ -98,6 +98,7 @@ export class HoleManager {
         obj: THREE.Object3D,
         hole: WireHole,
         pose: { x: number; z: number; rotationY: number },
+        layerAltitude: number,
     ): void {
         const w = sc(hole.width);
         const h = sc(hole.height);
@@ -134,7 +135,7 @@ export class HoleManager {
 
 
         const group = new THREE.Group();
-        group.position.set(pose.x, alt + h / 2, pose.z);
+        group.position.set(pose.x, alt + h / 2 + sc(layerAltitude), pose.z);
         group.rotation.y = pose.rotationY;
         group.name = `hole-${hole.id}`;
         group.userData = {
@@ -174,7 +175,7 @@ export class HoleManager {
 
         // Apply material overrides from the material editor
         if (hole.materials && Object.keys(hole.materials).length > 0) {
-            applyWireMaterialOverrides(group, hole.materials);
+            applyItemMaterialOverrides(group, hole.materials);
         }
     }
 

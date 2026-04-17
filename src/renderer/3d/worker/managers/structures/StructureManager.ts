@@ -31,45 +31,102 @@ function structMat(cfg?: WireStructureMaterial, defaultColor = '#808080'): THREE
     });
 }
 
+/**
+ * Apply a material override to a single mesh.
+ * Supports BOTH formats:
+ *   - WireStructureMaterial  (repeatX/repeatY in mm)
+ *   - WireItemMaterialOverride (repeat: [x,y] as UV multiplier, normalUrl, roughnessUrl, etc.)
+ */
 async function applyStructTexture(
     mesh: THREE.Mesh,
-    cfg: WireStructureMaterial,
+    cfg: any,
     matIndex = 0,
 ): Promise<void> {
-    if (!cfg?.mapUrl) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const mat = mats[matIndex] as THREE.MeshStandardMaterial;
+    if (!(mat instanceof THREE.MeshStandardMaterial)) return;
+
+    // Apply scalar properties
+    if (cfg.color) mat.color.set(`#${(cfg.color as string).replace('#', '')}`);
+    if (cfg.roughness !== undefined) mat.roughness = cfg.roughness;
+    if (cfg.metalness !== undefined) mat.metalness = cfg.metalness;
+    if (cfg.opacity !== undefined) {
+        mat.opacity = cfg.opacity;
+        mat.transparent = cfg.opacity < 1;
+    }
+
+    // isColorEdited means color-only, clear all texture maps
+    if (cfg.isColorEdited) {
+        mat.map = null;
+        mat.normalMap = null;
+        mat.roughnessMap = null;
+        mat.metalnessMap = null;
+        mat.needsUpdate = true;
+        return;
+    }
+
+    if (!cfg.mapUrl) return;
+
     try {
-        const rx = 1000 / (cfg.repeatX || 1000);
-        const ry = 1000 / (cfg.repeatY || 1000);
+        // Support both repeat formats:
+        //   WireStructureMaterial:      repeatX/repeatY in mm → UV = 1000/mm
+        //   WireItemMaterialOverride:   repeat: [x, y] as direct UV multiplier
+        let rx: number, ry: number;
+        if (Array.isArray(cfg.repeat)) {
+            rx = cfg.repeat[0] ?? 1;
+            ry = cfg.repeat[1] ?? 1;
+        } else {
+            rx = 1000 / (cfg.repeatX || 1000);
+            ry = 1000 / (cfg.repeatY || 1000);
+        }
         const rot = ((cfg.rotation ?? 0) * Math.PI) / 180;
         const flipY = cfg.flipY ?? true;
 
         const tex = await workerTextureCache.load(cfg.mapUrl, { repeatX: rx, repeatY: ry, rotation: rot, flipY });
         if (!mesh.parent && !mesh.name) return; // disposed
 
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        const mat = mats[matIndex] as THREE.MeshStandardMaterial;
-        if (mat instanceof THREE.MeshStandardMaterial) {
-            mat.map = tex;
-            if (cfg.color) mat.color.set(`#${cfg.color.replace('#', '')}`);
-            else mat.color.set(0xffffff);
-            mat.needsUpdate = true;
+        mat.map = tex;
+        if (!cfg.color) mat.color.set(0xffffff);
+        mat.needsUpdate = true;
+
+        // PBR maps (from material editor WireItemMaterialOverride format)
+        const pbrSlots: [string, string][] = [
+            ['normalUrl', 'normalMap'],
+            ['roughnessUrl', 'roughnessMap'],
+            ['metalnessUrl', 'metalnessMap'],
+        ];
+        for (const [urlKey, slotKey] of pbrSlots) {
+            const url = cfg[urlKey] as string | undefined;
+            if (!url) continue;
+            workerTextureCache.load(url, { repeatX: rx, repeatY: ry, rotation: rot, flipY })
+                .then(pbrTex => {
+                    pbrTex.colorSpace = THREE.NoColorSpace;
+                    (mat as any)[slotKey] = pbrTex;
+                    mat.needsUpdate = true;
+                })
+                .catch(() => {});
         }
     } catch {
         // texture load failed — keep solid color
     }
 }
 
-/** Apply textures to all named meshes inside a group */
+/** Apply material overrides to all named meshes inside a group */
 async function applyGroupTextures(
     group: THREE.Group,
-    materials: Record<string, WireStructureMaterial>,
+    materials: Record<string, any>,
 ): Promise<void> {
     for (const [partName, cfg] of Object.entries(materials)) {
-        if (!cfg.mapUrl) continue;
+        // Skip entries with no visual changes
+        if (!cfg.mapUrl && !cfg.isColorEdited && !cfg.color &&
+            cfg.roughness === undefined && cfg.metalness === undefined && cfg.opacity === undefined) continue;
+
         group.traverse(child => {
             if (!(child instanceof THREE.Mesh)) return;
-            if (child.name !== partName) return;
-            // material index 0 unless multi-material
+            // Match by mesh name or material name (material editor uses std.name || mesh.name)
+            const childMats = Array.isArray(child.material) ? child.material : [child.material];
+            const matName = (childMats[0] as THREE.MeshStandardMaterial)?.name;
+            if (child.name !== partName && matName !== partName) return;
             applyStructTexture(child, cfg, 0).catch(() => {});
         });
     }

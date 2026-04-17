@@ -4726,6 +4726,18 @@ class EditorWorker {
         this.app.render();
     }
 
+    /** Fast-path indicator update during playback — only updates camera
+     *  position/rotation/fov without rebuilding the full path overlay. */
+    updateCameraIndicator(payload: { cameraPosition: { x: number; y: number }; cameraRotation: number; cameraFov: number; cameraHeight: number }): void {
+        if (!this._cameraPathData) return;
+        this._cameraPathData.cameraPosition = payload.cameraPosition;
+        this._cameraPathData.cameraRotation = payload.cameraRotation;
+        this._cameraPathData.cameraFov = payload.cameraFov;
+        this._cameraPathData.cameraHeight = payload.cameraHeight;
+        this.renderCameraStudioOverlay();
+        this.app.render();
+    }
+
     private renderCameraStudioOverlay(): void {
         if (!this._cameraStudioGfx || !this._cameraStudioActive) return;
         this._cameraStudioGfx.clear();
@@ -4753,9 +4765,14 @@ class EditorWorker {
                 this._cameraStudioGfx.lineTo(pts[1].x, pts[1].y);
                 this._cameraStudioGfx.stroke({ color, width: lineW, alpha: 0.9 });
             } else if (lens.type === 'CURVED' && pts.length >= 3) {
-                // pts: [start, control, end]
+                // pts[1] is the curve midpoint, not the bezier control point.
+                // Apply the same transform as interpolateLensSegment so the
+                // visual path matches the interpolated camera position:
+                //   realCP = 2 * midpoint - 0.5 * start - 0.5 * end
+                const rcpX = 2 * pts[1].x - 0.5 * pts[0].x - 0.5 * pts[2].x;
+                const rcpY = 2 * pts[1].y - 0.5 * pts[0].y - 0.5 * pts[2].y;
                 this._cameraStudioGfx.moveTo(pts[0].x, pts[0].y);
-                this._cameraStudioGfx.quadraticCurveTo(pts[1].x, pts[1].y, pts[2].x, pts[2].y);
+                this._cameraStudioGfx.quadraticCurveTo(rcpX, rcpY, pts[2].x, pts[2].y);
                 this._cameraStudioGfx.stroke({ color, width: lineW, alpha: 0.9 });
                 // Draw control point handle line
                 this._cameraStudioGfx.moveTo(pts[0].x, pts[0].y);
@@ -4885,7 +4902,6 @@ class EditorWorker {
             // Look-at target is the last point (or same as camera if only 1 point)
             const lookAt = dPts.length >= 2 ? dPts[dPts.length - 1] : null;
             const rot = lookAt ? Math.atan2(lookAt.y - camPos.y, lookAt.x - camPos.x) : 0;
-            // const angleDeg = Math.round(((rot * 180 / Math.PI) + 360) % 360);
 
             // ── 1. FOV cone with arc (matching walkthrough SVG) ──────
             const halfFov = (DEFAULT_FOV * Math.PI / 180) / 2;
@@ -4906,7 +4922,10 @@ class EditorWorker {
                 // White shadow
                 g.moveTo(dPts[0].x, dPts[0].y);
                 if (data.draftMode === 'CURVED' && dPts.length >= 3) {
-                    g.quadraticCurveTo(dPts[2].x, dPts[2].y, dPts[1].x, dPts[1].y);
+                    // dPts: [start, end, midpoint] — transform midpoint to real bezier CP
+                    const drcpX = 2 * dPts[2].x - 0.5 * dPts[0].x - 0.5 * dPts[1].x;
+                    const drcpY = 2 * dPts[2].y - 0.5 * dPts[0].y - 0.5 * dPts[1].y;
+                    g.quadraticCurveTo(drcpX, drcpY, dPts[1].x, dPts[1].y);
                 } else {
                     g.lineTo(dPts[1].x, dPts[1].y);
                 }
@@ -4914,15 +4933,18 @@ class EditorWorker {
 
                 // Dashed colored guide line
                 if (data.draftMode === 'CURVED' && dPts.length >= 3) {
+                    // Use same realControl transform for dashed bezier segments
+                    const drcpX = 2 * dPts[2].x - 0.5 * dPts[0].x - 0.5 * dPts[1].x;
+                    const drcpY = 2 * dPts[2].y - 0.5 * dPts[0].y - 0.5 * dPts[1].y;
                     const steps = 30;
                     for (let i = 0; i < steps; i++) {
                         if (i % 2 !== 0) continue;
                         const t1 = i / steps;
                         const t2 = (i + 1) / steps;
-                        const x1 = (1-t1)*(1-t1)*dPts[0].x + 2*(1-t1)*t1*dPts[2].x + t1*t1*dPts[1].x;
-                        const y1 = (1-t1)*(1-t1)*dPts[0].y + 2*(1-t1)*t1*dPts[2].y + t1*t1*dPts[1].y;
-                        const x2 = (1-t2)*(1-t2)*dPts[0].x + 2*(1-t2)*t2*dPts[2].x + t2*t2*dPts[1].x;
-                        const y2 = (1-t2)*(1-t2)*dPts[0].y + 2*(1-t2)*t2*dPts[2].y + t2*t2*dPts[1].y;
+                        const x1 = (1-t1)*(1-t1)*dPts[0].x + 2*(1-t1)*t1*drcpX + t1*t1*dPts[1].x;
+                        const y1 = (1-t1)*(1-t1)*dPts[0].y + 2*(1-t1)*t1*drcpY + t1*t1*dPts[1].y;
+                        const x2 = (1-t2)*(1-t2)*dPts[0].x + 2*(1-t2)*t2*drcpX + t2*t2*dPts[1].x;
+                        const y2 = (1-t2)*(1-t2)*dPts[0].y + 2*(1-t2)*t2*drcpY + t2*t2*dPts[1].y;
                         g.moveTo(x1, y1);
                         g.lineTo(x2, y2);
                         g.stroke({ color: draftColor, width: 2 / z, alpha: 0.9 });
@@ -5070,7 +5092,6 @@ class EditorWorker {
             const halfFov = (fovVal * Math.PI / 180) / 2;
             const coneLen = 70 / z;
             const fovL = { x: camP.x + Math.cos(rot - halfFov) * coneLen, y: camP.y + Math.sin(rot - halfFov) * coneLen };
-            // const fovR = { x: camP.x + Math.cos(rot + halfFov) * coneLen, y: camP.y + Math.sin(rot + halfFov) * coneLen };
             // Draw cone: camera → left edge → arc along radius → right edge → close
             g.moveTo(camP.x, camP.y);
             g.lineTo(fovL.x, fovL.y);
@@ -8542,6 +8563,9 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
                 break;
             case 'CAMERA_PATH_UPDATE':
                 editor.updateCameraPath(e.data.payload);
+                break;
+            case 'CAMERA_INDICATOR_UPDATE':
+                editor.updateCameraIndicator(e.data.payload);
                 break;
         }
     } catch (err) {

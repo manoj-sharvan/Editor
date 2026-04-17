@@ -193,7 +193,7 @@ class _RenderWorkerManager {
      */
     private _matEditorEntryCleanup: (() => void) | null = null;
 
-    enterMaterialEditor(entityId: string, entityType: 'item' | 'hole' = 'item'): Promise<MaterialEditorReadyPayload> {
+    enterMaterialEditor(entityId: string, entityType: 'item' | 'hole' | 'structure' = 'item'): Promise<MaterialEditorReadyPayload> {
         // Cancel any previous pending entry (rapid open/close race)
         if (this._matEditorEntryCleanup) {
             this._matEditorEntryCleanup();

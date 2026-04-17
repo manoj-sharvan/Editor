@@ -194,7 +194,8 @@ function buildStructureMenu(actions: ReturnType<typeof useEntityActions>): MenuC
     const locked = actions.lock?.label === 'Unlock';
     return {
         title: 'Structure',
-        editorLabel: '',
+        editorLabel: 'Structure Editor',
+        editorAction: actions.structureEditor,
         buttons: [
             <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => {})} />,
             <MenuButton key="flipH" icon={<FlipHIcon />} label="Flip Horizontal" onClick={actions.flipH?.handler ?? (() => {})} disabled={actions.flipH?.disabled} />,
