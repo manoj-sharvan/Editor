@@ -37,8 +37,8 @@ export const inspirationService = {
             const response = await api.get<InspirationStyle[]>(API_ENDPOINTS.INSPIRATIONS.GET_STYLES, {
                 params: { page, pageSize }
             });
-            return Array.isArray(response) ? response : (response as any)?.data || [];
-            // return Array.isArray(response) ? response : (response as any)?.styleList || [];
+            // return Array.isArray(response) ? response : (response as any)?.data || [];
+            return Array.isArray(response) ? response : (response as any)?.styleList || [];
         } catch (error) {
             throw error;
         }
