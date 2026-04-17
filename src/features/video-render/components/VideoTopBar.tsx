@@ -1,9 +1,10 @@
 import React from 'react';
-import { Box, Typography, Button } from '@mui/material';
-import { Video, Sun, Moon, X } from 'lucide-react';
+import { Box, Typography, Button, Divider, Tooltip } from '@mui/material';
+import { Video, Sun, Moon, X, MousePointer, ArrowLeftRight, Spline, ArrowUpDown } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
+import type { AuthoringMode } from '../types/cameraTypes';
 
-interface TopBarProps {
+interface VideoTopBarProps {
   onExport: () => void;
   onExit: () => void;
   totalDuration: number;
@@ -12,9 +13,25 @@ interface TopBarProps {
 const TEAL = '#1E8F82';
 const TEAL_DARK = '#166F65';
 
-export const TopBar: React.FC<TopBarProps> = ({ onExport, onExit, totalDuration }) => {
+interface ToolDef {
+  mode: AuthoringMode;
+  icon: React.ReactNode;
+  label: string;
+  tooltip: string;
+}
+
+const tools: ToolDef[] = [
+  { mode: null, icon: <MousePointer size={16} />, label: 'Select', tooltip: 'Select & move lenses' },
+  { mode: 'STRAIGHT', icon: <ArrowLeftRight size={16} />, label: 'Straight', tooltip: 'Draw a straight camera path' },
+  { mode: 'CURVED', icon: <Spline size={16} />, label: 'Curve', tooltip: 'Draw a curved camera path' },
+  { mode: 'VERTICAL', icon: <ArrowUpDown size={16} />, label: 'Vertical', tooltip: 'Draw a vertical camera movement' },
+];
+
+export const VideoTopBar: React.FC<VideoTopBarProps> = ({ onExport, onExit, totalDuration }) => {
   const lightingMode = useUIStore((s) => s.lightingMode);
   const toggleLightingMode = useUIStore((s) => s.toggleLightingMode);
+  const authoringMode = useUIStore((s) => s.cameraStudio.authoringMode);
+  const setAuthoringMode = useUIStore((s) => s.setCameraStudioAuthoringMode);
 
   return (
     <Box
@@ -77,27 +94,51 @@ export const TopBar: React.FC<TopBarProps> = ({ onExport, onExit, totalDuration 
         </Box>
       </Box>
 
-      {/* ── Center-left: Status indicator ── */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, ml: 3 }}>
-        <Box
-          sx={{
-            width: 8,
-            height: 8,
-            borderRadius: '50%',
-            background: '#4CAF50',
-            boxShadow: '0 0 6px rgba(76,175,80,0.6)',
-          }}
-        />
-        <Typography
-          sx={{
-            fontSize: '12px',
-            color: 'rgba(255,255,255,0.85)',
-            fontWeight: 600,
-            fontFamily: 'Nunito, sans-serif',
-          }}
-        >
-          Ready
-        </Typography>
+      {/* ── Divider + Authoring Tools (inlined from LeftToolbar) ── */}
+      <Divider orientation="vertical" flexItem sx={{ borderColor: 'rgba(255,255,255,0.25)', mx: 0.5 }} />
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+        {tools.map((tool) => {
+          const isActive = authoringMode === tool.mode;
+          return (
+            <Tooltip key={tool.label} title={tool.tooltip} arrow placement="bottom">
+              <Box
+                onClick={() => setAuthoringMode(tool.mode)}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 0.5,
+                  px: 1.25,
+                  py: 0.6,
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease',
+                  background: isActive ? 'rgba(255,255,255,0.2)' : 'transparent',
+                  border: isActive ? '1px solid rgba(255,255,255,0.4)' : '1px solid transparent',
+                  color: '#fff',
+                  opacity: isActive ? 1 : 0.75,
+                  userSelect: 'none',
+                  '&:hover': {
+                    background: isActive ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.1)',
+                    opacity: 1,
+                  },
+                }}
+              >
+                {tool.icon}
+                <Typography
+                  sx={{
+                    fontSize: '11px',
+                    fontWeight: isActive ? 700 : 600,
+                    fontFamily: 'Nunito, sans-serif',
+                    lineHeight: 1.2,
+                    letterSpacing: '0.2px',
+                  }}
+                >
+                  {tool.label}
+                </Typography>
+              </Box>
+            </Tooltip>
+          );
+        })}
       </Box>
 
       {/* ── Center: Day/Night Toggle ── */}
@@ -223,4 +264,4 @@ export const TopBar: React.FC<TopBarProps> = ({ onExport, onExit, totalDuration 
   );
 };
 
-export default TopBar;
+export default VideoTopBar;

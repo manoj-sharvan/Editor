@@ -297,7 +297,7 @@ export const CanvasControls: React.FC = () => {
 
     const zoomContainerStyle: React.CSSProperties = {
         position: 'absolute',
-        bottom: '34px',
+        bottom: '10px',
         right: `${controlRightOffset}px`,
         transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         display: 'flex',
@@ -325,7 +325,7 @@ export const CanvasControls: React.FC = () => {
 
     const pillContainerStyle: React.CSSProperties = {
         position: 'absolute',
-        bottom: '34px',
+        bottom: '10px',
         left: `${controlLeftOffset}px`,
         display: 'flex',
         gap: '8px',

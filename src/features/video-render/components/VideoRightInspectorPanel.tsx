@@ -1,13 +1,17 @@
 import React from 'react';
 import { Box, Typography, Slider, TextField, useTheme } from '@mui/material';
-import { Image, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
 import { RenderWorkerManager } from '../../../renderer/3d/core/RenderWorkerManager';
+import { getEditor2DWorker } from '../../../renderer/2d/canvas/editor2dWorkerRef';
 import {
   MIN_FOV,
   MAX_FOV,
   CEILING_HEIGHT,
   MAX_VIDEO_DURATION,
+  CANVAS_TO_WORLD_SCALE,
+  EYE_HEIGHT,
+  DEFAULT_FOV,
 } from '../utils/cameraConstants';
 import { calculateBezierLength } from '../utils/cameraPathUtils';
 import type { Lens } from '../types/cameraTypes';
@@ -431,118 +435,88 @@ const LensSettings: React.FC<{
   );
 };
 
-export const RightInspectorPanel: React.FC = () => {
+export const VideoRightInspectorPanel: React.FC = () => {
   const theme = useTheme();
   const lenses = useUIStore((s) => s.cameraStudio.lenses);
   const selectedLensId = useUIStore((s) => s.cameraStudio.selectedLensId);
   const setLenses = useUIStore((s) => s.setCameraStudioLenses);
-
-  // Live preview from 3D worker — draws ImageBitmap frames directly to canvas
-  const previewCanvasRef = React.useRef<HTMLCanvasElement>(null);
-  const [hasPreview, setHasPreview] = React.useState(false);
-  // Frame-dropping: hold the latest bitmap and draw it in a rAF callback
-  // to avoid blocking the message handler with synchronous canvas draws.
-  const pendingBitmapRef = React.useRef<ImageBitmap | null>(null);
-  const rafDrawRef = React.useRef<number | null>(null);
-
-  React.useEffect(() => {
-    // rAF-based draw loop: only draws the latest bitmap, drops stale ones
-    const drawPending = () => {
-      rafDrawRef.current = null;
-      const bitmap = pendingBitmapRef.current;
-      if (!bitmap) return;
-      pendingBitmapRef.current = null;
-
-      const canvas = previewCanvasRef.current;
-      if (!canvas) { bitmap.close?.(); return; }
-
-      const ctx = canvas.getContext('2d');
-      if (!ctx) { bitmap.close?.(); return; }
-
-      if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
-      }
-
-      ctx.drawImage(bitmap, 0, 0);
-      bitmap.close();
-
-      if (!hasPreview) setHasPreview(true);
-    };
-
-    // Listen for the new ImageBitmap-based frame messages
-    const unsubFrame = RenderWorkerManager.onMessage('CAMERA_STUDIO_FRAME', (payload: any) => {
-      try {
-        const { bitmap } = payload;
-        if (!bitmap) return;
-
-        // Drop the previous pending bitmap if it hasn't been drawn yet
-        const prev = pendingBitmapRef.current;
-        if (prev) prev.close?.();
-        pendingBitmapRef.current = bitmap;
-
-        // Schedule a draw on the next animation frame (coalesce multiple messages)
-        if (rafDrawRef.current === null) {
-          rafDrawRef.current = requestAnimationFrame(drawPending);
-        }
-      } catch (err) {
-        console.error('[Preview] Frame draw error:', err);
-      }
-    });
-
-    // Also keep listening for old-style pixel data messages as fallback
-    const unsubScreenshot = RenderWorkerManager.onMessage('CAMERA_STUDIO_SCREENSHOT', (payload: any) => {
-      try {
-        const { imageData, width, height } = payload;
-        if (!imageData || !width || !height) return;
-
-        const canvas = previewCanvasRef.current;
-        if (!canvas) return;
-
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width;
-          canvas.height = height;
-        }
-
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        let pixels: Uint8ClampedArray;
-        if (imageData instanceof Uint8ClampedArray) pixels = imageData;
-        else if (imageData instanceof ArrayBuffer) pixels = new Uint8ClampedArray(imageData);
-        else if (imageData.buffer) pixels = new Uint8ClampedArray(imageData.buffer);
-        else return;
-
-        ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
-        if (!hasPreview) setHasPreview(true);
-      } catch (err) {
-        console.error('[Preview] Screenshot processing error:', err);
-      }
-    });
-
-    return () => {
-      unsubFrame();
-      unsubScreenshot();
-      if (rafDrawRef.current !== null) {
-        cancelAnimationFrame(rafDrawRef.current);
-        rafDrawRef.current = null;
-      }
-      const leftover = pendingBitmapRef.current;
-      if (leftover) { leftover.close?.(); pendingBitmapRef.current = null; }
-    };
-  }, [hasPreview]);
+  const previewOpen = useUIStore((s) => s.cameraStudio.previewOpen);
+  const setPreviewOpen = useUIStore((s) => s.setCameraStudioPreviewOpen);
 
   const selectedLens = lenses.find((l) => l.id === selectedLensId) ?? null;
 
-  /** Update a single field on the selected lens. */
+  /** Update a single field on the selected lens and sync to both workers immediately. */
   const updateSelectedLens = React.useCallback(
     (patch: Partial<Lens>) => {
       if (!selectedLensId) return;
-      setLenses(
-        lenses.map((l) =>
-          l.id === selectedLensId ? ({ ...l, ...patch } as Lens) : l,
-        ),
+      const updated = lenses.map((l) =>
+        l.id === selectedLensId ? ({ ...l, ...patch } as Lens) : l,
       );
+      setLenses(updated);
+
+      // Push camera state to 3D worker synchronously (bypass React render cycle)
+      const { isPlaying } = useUIStore.getState().cameraStudio;
+      if (isPlaying) return;
+
+      const lens = updated.find((l) => l.id === selectedLensId);
+      if (!lens) return;
+
+      const startPt = lens.path.start;
+      const camX = startPt.x * CANVAS_TO_WORLD_SCALE;
+      const camZ = startPt.y * CANVAS_TO_WORLD_SCALE;
+      const height = lens.type === 'VERTICAL'
+        ? (lens.path as any).startHeight ?? EYE_HEIGHT
+        : (lens as any).startHeight ?? EYE_HEIGHT;
+      const fov = lens.fov ?? DEFAULT_FOV;
+      const rotation = ('rotation' in lens && lens.rotation != null)
+        ? (lens.rotation as number) * Math.PI / 180
+        : 0;
+      const pitch = ('pitch' in lens && (lens as any).pitch != null)
+        ? ((lens as any).pitch as number) * Math.PI / 180
+        : 0;
+      const lookAhead = 2;
+      const horizontalDist = lookAhead * Math.cos(pitch);
+
+      RenderWorkerManager.updateCameraStudioState({
+        position: [camX, height, camZ],
+        lookAt: [
+          camX + Math.cos(rotation) * horizontalDist,
+          height + Math.sin(pitch) * lookAhead,
+          camZ + Math.sin(rotation) * horizontalDist,
+        ],
+        fov,
+      });
+
+      // Push updated lens data directly to 2D worker for instant overlay redraw
+      const editor2D = getEditor2DWorker();
+      if (editor2D) {
+        const colors: Record<string, string> = {
+          STRAIGHT: '#2196F3', CURVED: '#14b8a6', VERTICAL: '#E91E63',
+        };
+        const pathLenses = updated.map((l) => {
+          const pts: Array<{ x: number; y: number }> = [];
+          if (l.type === 'STRAIGHT') { pts.push(l.path.start, l.path.end); }
+          else if (l.type === 'CURVED') { pts.push(l.path.start, (l.path as any).control, l.path.end); }
+          else if (l.type === 'VERTICAL') { pts.push(l.path.start); }
+          return {
+            id: l.id, type: l.type, points: pts,
+            color: colors[l.type] || '#1E8F82',
+            selected: l.id === selectedLensId,
+            startHeight: (l as any).startHeight ?? 0.80,
+            endHeight: (l as any).endHeight ?? 0.80,
+          };
+        });
+        editor2D.postMessage({
+          type: 'CAMERA_PATH_UPDATE',
+          payload: {
+            lenses: pathLenses,
+            cameraPosition: startPt,
+            cameraRotation: rotation,
+            cameraFov: fov,
+            cameraHeight: height,
+          },
+        });
+      }
     },
     [lenses, selectedLensId, setLenses],
   );
@@ -562,50 +536,53 @@ export const RightInspectorPanel: React.FC = () => {
         pointerEvents: 'auto',
       }}
     >
-      {/* ── Section 1: Live Preview ── */}
-      <InspectorSection title="Live Preview" defaultOpen>
+      {/* ── Live Preview (collapsible) ── */}
+      <Box sx={{ borderBottom: `1px solid ${theme.palette.divider}` }}>
         <Box
+          onClick={() => setPreviewOpen(!previewOpen)}
           sx={{
-            width: '100%',
-            aspectRatio: '16/9',
-            borderRadius: '8px',
-            border: `1.5px ${hasPreview ? 'solid' : 'dashed'} ${theme.palette.divider}`,
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'center',
-            background:
-              theme.palette.mode === 'dark'
-                ? 'rgba(255,255,255,0.03)'
-                : 'rgba(0,0,0,0.02)',
-            overflow: 'hidden',
+            justifyContent: 'space-between',
+            px: 2,
+            py: 1.25,
+            cursor: 'pointer',
+            userSelect: 'none',
+            '&:hover': { background: theme.palette.action.hover },
           }}
         >
-          <canvas
-            ref={previewCanvasRef}
+          <Typography
+            sx={{
+              fontSize: '11px',
+              fontWeight: 700,
+              fontFamily: 'Nunito, sans-serif',
+              textTransform: 'uppercase',
+              letterSpacing: '0.6px',
+              color: theme.palette.text.secondary,
+            }}
+          >
+            Live Preview
+          </Typography>
+          <ChevronDown
+            size={14}
             style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              display: hasPreview ? 'block' : 'none',
+              color: theme.palette.text.disabled,
+              transform: previewOpen ? 'rotate(0deg)' : 'rotate(-90deg)',
+              transition: 'transform 0.25s ease',
             }}
           />
-          {!hasPreview && (
-            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5 }}>
-              <Image size={28} color={theme.palette.text.disabled} />
-              <Typography
-                sx={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  fontFamily: 'Nunito, sans-serif',
-                  color: theme.palette.text.disabled,
-                }}
-              >
-                Live Preview
-              </Typography>
-            </Box>
-          )}
         </Box>
-      </InspectorSection>
+        {/* Spacer for the 3D canvas overlay (positioned via CSS fixed in App.tsx) */}
+        {previewOpen && (
+          <Box
+            sx={{
+              width: '100%',
+              aspectRatio: '16/9',
+              flexShrink: 0,
+            }}
+          />
+        )}
+      </Box>
 
       {/* ── Section 2: Selected Lens Settings ── */}
       {selectedLens && (
@@ -619,4 +596,4 @@ export const RightInspectorPanel: React.FC = () => {
   );
 };
 
-export default RightInspectorPanel;
+export default VideoRightInspectorPanel;
