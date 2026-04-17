@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { workerAssetCache } from '../common/WorkerAssetCache';
 import { applyItemMaterialOverrides, applyWireMaterialOverrides } from '../common/MaterialUtils';
+import { sc } from '../common/Utils';
 import type { WireItem, WireEntityUpdate } from '../../protocol';
 
 const LOD_PROXY_DIST = 12;  // metres
@@ -124,7 +125,7 @@ export class ItemManager {
 
         const lod = new THREE.LOD();
         lod.name = `item-${data.id}`;
-        lod.position.set(data.position[0], data.position[1], data.position[2]);
+        lod.position.set(data.position[0], data.position[1] + sc(data.layerAltitude ?? 0), data.position[2]);
         lod.rotation.set(data.rotation[0], data.rotation[1], data.rotation[2]);
         lod.scale.set(data.scale[0], data.scale[1], data.scale[2]);
         lod.userData = { ...data };
@@ -244,7 +245,8 @@ export class ItemManager {
         if (!lod) return;
         const ch = update.changes as Partial<WireItem>;
 
-        if (ch.position) lod.position.set(ch.position[0], ch.position[1], ch.position[2]);
+        if (ch.position) lod.position.set(ch.position[0], ch.position[1] + sc(ch.layerAltitude ?? (lod.userData.layerAltitude as number ?? 0)), ch.position[2]);
+        else if (ch.layerAltitude !== undefined) lod.position.y = (lod.userData.position as number[])[1] + sc(ch.layerAltitude);
         if (ch.rotation) lod.rotation.set(ch.rotation[0], ch.rotation[1], ch.rotation[2]);
         if (ch.scale) lod.scale.set(ch.scale[0], ch.scale[1], ch.scale[2]);
         if (ch.visible !== undefined) lod.visible = ch.visible;

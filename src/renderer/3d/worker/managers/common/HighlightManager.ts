@@ -177,13 +177,7 @@ export class HighlightManager {
 
     private _getOrBuildAreaOutline(areaId: string, isFloor: boolean, isSelect: boolean): LineSegments2 | null {
         const key = `area-${areaId}-${isFloor}`;
-        if (this._outlines.has(key)) {
-            const existing = this._outlines.get(key)!;
-            const mat = existing.material as LineMaterial;
-            mat.color.set(isSelect ? 0x00cc44 : 0x6dff6d);
-            return existing;
-        }
-
+        
         // Use getAreaMesh() so we can build the outline even when the mesh is
         // temporarily hidden by updateVisibility() (e.g. floor when cam is below ground).
         let mesh = this.areaManager.getAreaMesh(areaId, isFloor);
@@ -192,6 +186,14 @@ export class HighlightManager {
             if (ext && ext.mesh) mesh = ext.mesh;
         }
         if (!mesh) return null;
+
+        if (this._outlines.has(key)) {
+            const existing = this._outlines.get(key)!;
+            const mat = existing.material as LineMaterial;
+            mat.color.set(isSelect ? 0x00cc44 : 0x6dff6d);
+            existing.position.y = mesh.position.y;
+            return existing;
+        }
         
         const geo = mesh.geometry as THREE.BufferGeometry;
         const pos = geo.getAttribute('position') as THREE.BufferAttribute;
@@ -261,15 +263,17 @@ export class HighlightManager {
 
     private _getOrBuildOutline(wallId: string, faceGroup: number, isSelect: boolean): LineSegments2 | null {
         const key = `${wallId}:${faceGroup}`;
+        const mesh = this.wallManager.getWalls().get(wallId);
+        if (!mesh) return null;
+
         if (this._outlines.has(key)) {
             const existing = this._outlines.get(key)!;
             const mat = existing.material as LineMaterial;
             mat.color.set(isSelect ? 0x00cc44 : 0x6dff6d);
+            existing.position.y = mesh.position.y;
             return existing;
         }
 
-        const mesh = this.wallManager.getWalls().get(wallId);
-        if (!mesh) return null;
         const geo = mesh.geometry as THREE.BufferGeometry;
 
         const pos = geo.getAttribute('position') as THREE.BufferAttribute;
@@ -362,6 +366,7 @@ export class HighlightManager {
         ls.visible = false;
         ls.name = `outline-${key}`;
         ls.frustumCulled = false;
+        ls.position.y = mesh.position.y;
         this.scene.add(ls);
         this._outlines.set(key, ls);
         return ls;

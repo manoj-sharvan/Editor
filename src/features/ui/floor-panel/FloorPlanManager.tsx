@@ -4,8 +4,10 @@ import {
     ChevronDown, GripVertical,
 } from 'lucide-react';
 import { useSceneStore } from '../../../store/sceneStore';
+import { useUIStore } from '../../../store/uiStore';
 import { FloorPlanPreview } from './FloorPlanPreview';
 import type { Layer } from '../../../core/models/Scene';
+import { toDisplay, toInternal } from '../../../core/utils/units';
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -69,6 +71,7 @@ function useFloorPlanData() {
     const duplicateLayer = useSceneStore(s => s.duplicateLayer);
     const updateLayer = useSceneStore(s => s.updateLayer);
     const toggleShowAllFloors = useSceneStore(s => s.toggleShowAllFloors);
+    const unit = useUIStore(s => s.unit);
 
     const sortedLayers = useMemo(() =>
         Object.values(layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
@@ -86,6 +89,7 @@ function useFloorPlanData() {
         duplicateLayer,
         updateLayer,
         toggleShowAllFloors,
+        unit,
     };
 }
 
@@ -94,7 +98,7 @@ function useFloorPlanData() {
 const BottomVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
-    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer } = useFloorPlanData();
+    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer, showAllFloors, toggleShowAllFloors } = useFloorPlanData();
 
     const activeLayer = layers[selectedLayer];
     const floorLabel = activeLayer ? getFloorDisplayName(activeLayer.name) : 'GF';
@@ -123,10 +127,11 @@ const BottomVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
         <div ref={ref} style={{ position: 'relative' }}>
             <div
                 style={{
-                    display: 'flex', alignItems: 'center', padding: '6px 12px',
+                    display: 'flex', alignItems: 'center',
+                     padding: '2px 4px',
                     gap: '6px', background: open ? 'rgba(41,176,161,0.08)' : '#fff',
                     borderRadius: '24px', cursor: 'pointer',
-                    boxShadow: '0 2px 10px rgba(0,0,0,0.08)',
+                    // boxShadow: '0 2px 10px rgba(0,0,0,0.08)',
                     border: '1px solid #f3f4f6',
                     pointerEvents: 'auto',
                 }}
@@ -142,8 +147,19 @@ const BottomVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
                     boxShadow: '0 8px 32px rgba(0,0,0,0.12)', border: '1px solid rgba(0,0,0,0.06)',
                     zIndex: 2000, padding: '12px',
                 }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                        Floors
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                            Floors
+                        </div>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '10px', fontWeight: 600, color: '#6B7280', cursor: 'pointer' }}>
+                            <input 
+                                type="checkbox"
+                                checked={showAllFloors}
+                                onChange={toggleShowAllFloors}
+                                style={{ accentColor: ACCENT, margin: 0, width: 12, height: 12 }}
+                            />
+                            Show All
+                        </label>
                     </div>
                     {sortedLayers.map(layer => (
                         <div
@@ -188,7 +204,7 @@ BottomVariant.displayName = 'BottomVariant';
 // ─── Compact Variant (Right Panel) ──────────────────────────────────────────────
 
 const CompactVariant: React.FC<{ theme: any; maxFloors: number }> = memo(({ theme: t, maxFloors }) => {
-    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer } = useFloorPlanData();
+    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer, unit } = useFloorPlanData();
 
     const handleAdd = useCallback(() => {
         if (Object.keys(layers).length >= maxFloors) return;
@@ -231,7 +247,7 @@ const CompactVariant: React.FC<{ theme: any; maxFloors: number }> = memo(({ them
                         }} />
                         <span style={{ fontSize: '13px', fontWeight: 600, color: t.floorItemText }}>{f.name}</span>
                     </div>
-                    <span style={{ fontSize: '11px', color: t.floorItemSub }}>Elev {f.altitude}cm</span>
+                    <span style={{ fontSize: '11px', color: t.floorItemSub }}>Elev {parseFloat(toDisplay(f.altitude ?? 0, unit).toFixed(2))} {unit === 'inch' ? 'in' : unit}</span>
                 </div>
             ))}
         </div>
@@ -322,13 +338,18 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
     // onCopyRoom, 
     onAltitudeChange, canDelete,
 }) => {
-    const [altDraft, setAltDraft] = useState(String(floor.altitude ?? 0));
+    const unit = useUIStore(s => s.unit);
+    const getFormattedDraft = useCallback((val: number) => {
+        return String(parseFloat(toDisplay(val, unit).toFixed(2)));
+    }, [unit]);
+
+    const [altDraft, setAltDraft] = useState(getFormattedDraft(floor.altitude ?? 0));
     const [altFocused, setAltFocused] = useState(false);
 
     // Sync external altitude changes when not focused
     useEffect(() => {
-        if (!altFocused) setAltDraft(String(floor.altitude ?? 0));
-    }, [floor.altitude, altFocused]);
+        if (!altFocused) setAltDraft(getFormattedDraft(floor.altitude ?? 0));
+    }, [floor.altitude, altFocused, getFormattedDraft]);
     const areas = useMemo(() => Object.values(floor.areas || {}), [floor.areas]);
 
     return (
@@ -430,11 +451,14 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                                 onFocus={() => setAltFocused(true)}
                                 onBlur={() => {
                                     setAltFocused(false);
-                                    const parsed = parseFloat(altDraft);
-                                    if (!isNaN(parsed) && parsed !== floor.altitude) {
-                                        onAltitudeChange(parsed);
+                                    const parsedNum = parseFloat(altDraft);
+                                    if (!isNaN(parsedNum)) {
+                                        const parsedMm = toInternal(parsedNum, unit);
+                                        if (Math.abs(parsedMm - (floor.altitude ?? 0)) > 0.01) {
+                                            onAltitudeChange(parsedMm);
+                                        }
                                     } else {
-                                        setAltDraft(String(floor.altitude ?? 0));
+                                        setAltDraft(getFormattedDraft(floor.altitude ?? 0));
                                     }
                                 }}
                                 onChange={(e) => {
@@ -448,7 +472,7 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                                         (e.target as HTMLInputElement).blur();
                                     }
                                     if (e.key === 'Escape') {
-                                        setAltDraft(String(floor.altitude ?? 0));
+                                        setAltDraft(getFormattedDraft(floor.altitude ?? 0));
                                         setAltFocused(false);
                                     }
                                 }}
@@ -462,7 +486,9 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                                     transition: 'all 0.15s',
                                 }}
                             />
-                            <span style={{ fontSize: 11, fontWeight: 600, color: '#6B7280' }}>cm</span>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: '#6B7280' }}>
+                                {unit === 'inch' ? 'in' : unit}
+                            </span>
                         </div>
                     </div>
 

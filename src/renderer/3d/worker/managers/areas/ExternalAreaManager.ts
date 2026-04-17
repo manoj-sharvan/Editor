@@ -206,7 +206,7 @@ export class ExternalAreaManager {
         if (!data.visible || data.perimeter.length < 6) return;
 
         const floorThk = sc(data.floorThickness);
-        const yOffset = sc(data.roomHeight); // Represents base elevation altitude
+        const yOffset = sc(data.roomHeight) + sc(data.layerAltitude ?? 0); // Represents base elevation altitude
 
         const floorCfg: MatCfg = data.floorMaterial ?? {};
 
