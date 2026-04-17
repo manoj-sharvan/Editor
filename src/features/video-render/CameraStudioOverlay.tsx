@@ -12,11 +12,6 @@ import { useNotificationStore } from '../../store/notificationStore';
 import { RenderWorkerManager } from '../../renderer/3d/core/RenderWorkerManager';
 import { RenderService } from '../../services/renderService';
 import { getEditor2DWorker } from '../../renderer/2d/canvas/editor2dWorkerRef';
-import { TopBar } from './components/TopBar';
-import { LeftToolbar } from './components/LeftToolbar';
-import { StoryboardPanel } from './components/StoryboardPanel';
-import { TimelineScrubber } from './components/TimelineScrubber';
-import { RightInspectorPanel } from './components/RightInspectorPanel';
 import { useCameraPlayback } from './hooks/useCameraPlayback';
 import { useLensManagement } from './hooks/useLensManagement';
 import { useInteractionHandlers } from './hooks/useInteractionHandlers';
@@ -27,6 +22,10 @@ import { useSceneStore } from '../../store/sceneStore';
 import { useUserFeatureStore } from '../../store/userFeatureStore';
 import * as FEATURE from '../../core/constants/featureConstants';
 import type { Lens, Point2D } from './types/cameraTypes';
+import VideoTopBar from './components/VideoTopBar';
+import VideoStoryboardPanel from './components/VideoStoryboardPanel';
+import VideoTimelineScrubber from './components/VideoTimelineScrubber';
+import VideoRightInspectorPanel from './components/VideoRightInspectorPanel';
 
 const TEAL = '#1E8F82';
 
@@ -757,18 +756,18 @@ export const CameraStudioOverlay: React.FC = () => {
             }}
         >
             {/* Top Bar */}
-            <TopBar
+            <VideoTopBar
                 onExport={handleExport}
                 onExit={handleExit}
                 totalDuration={totalDuration}
             />
 
-            <LeftToolbar orientation="horizontal" />
+            {/* <LeftToolbar orientation="horizontal" /> */}
 
             {/* Main Content Area */}
             <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
                 {/* Left Storyboard Panel */}
-                <StoryboardPanel />
+                <VideoStoryboardPanel />
 
                 {/* Center: 2D Canvas Area — Events are captured here and either
                     handled (indicator drag, lens selection) or forwarded to the
@@ -788,6 +787,7 @@ export const CameraStudioOverlay: React.FC = () => {
                             position: 'relative',
                             overflow: 'hidden',
                             pointerEvents: 'none', // events fall through to the Editor2D canvas for pan/zoom
+                             padding : 0
                         }}
                     >
                     {/* Authoring status badge + hint text */}
@@ -930,7 +930,7 @@ export const CameraStudioOverlay: React.FC = () => {
                     </Box>
 
                     {/* Timeline Scrubber — nested inside center column, below canvas */}
-                    <TimelineScrubber
+                    <VideoTimelineScrubber
                         onPlay={playback.play}
                         onPause={playback.pause}
                         onReset={playback.reset}
@@ -940,7 +940,7 @@ export const CameraStudioOverlay: React.FC = () => {
                 </Box>
 
                 {/* Right Inspector Panel */}
-                <RightInspectorPanel />
+                <VideoRightInspectorPanel />
             </Box>
         </Box>
     );

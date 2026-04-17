@@ -51,6 +51,7 @@ export const VideoTimelineScrubber: React.FC<TimelineScrubberProps> = ({
         height: TIMELINE_HEIGHT,
         width: '100%',
         display: 'flex',
+        justifyContent : "center",
         flexDirection: 'column',
         background: theme.palette.background.paper,
         borderTop: `1px solid ${theme.palette.divider}`,

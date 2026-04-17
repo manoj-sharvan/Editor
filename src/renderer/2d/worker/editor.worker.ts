@@ -4885,7 +4885,7 @@ class EditorWorker {
             // Look-at target is the last point (or same as camera if only 1 point)
             const lookAt = dPts.length >= 2 ? dPts[dPts.length - 1] : null;
             const rot = lookAt ? Math.atan2(lookAt.y - camPos.y, lookAt.x - camPos.x) : 0;
-            const angleDeg = Math.round(((rot * 180 / Math.PI) + 360) % 360);
+            // const angleDeg = Math.round(((rot * 180 / Math.PI) + 360) % 360);
 
             // ── 1. FOV cone with arc (matching walkthrough SVG) ──────
             const halfFov = (DEFAULT_FOV * Math.PI / 180) / 2;
@@ -5070,7 +5070,7 @@ class EditorWorker {
             const halfFov = (fovVal * Math.PI / 180) / 2;
             const coneLen = 70 / z;
             const fovL = { x: camP.x + Math.cos(rot - halfFov) * coneLen, y: camP.y + Math.sin(rot - halfFov) * coneLen };
-            const fovR = { x: camP.x + Math.cos(rot + halfFov) * coneLen, y: camP.y + Math.sin(rot + halfFov) * coneLen };
+            // const fovR = { x: camP.x + Math.cos(rot + halfFov) * coneLen, y: camP.y + Math.sin(rot + halfFov) * coneLen };
             // Draw cone: camera → left edge → arc along radius → right edge → close
             g.moveTo(camP.x, camP.y);
             g.lineTo(fovL.x, fovL.y);
