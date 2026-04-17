@@ -688,6 +688,12 @@ export class SceneBridge {
             this._fullSceneSync();
             this._fullLightingSync();
             this._fullCameraSync();
+
+            // If the worker was recreated while Camera Studio is open (e.g., due to React 
+            // component remounting without StrictMode), ensure it enters the correct mode.
+            if (useUIStore.getState().isCameraStudioOpen) {
+                RenderWorkerManager.enterCameraStudio();
+            }
         });
 
         // Fallback: if READY never arrives (worker blocked, old build, etc.)
@@ -700,6 +706,10 @@ export class SceneBridge {
             this._fullSceneSync();
             this._fullLightingSync();
             this._fullCameraSync();
+
+            if (useUIStore.getState().isCameraStudioOpen) {
+                RenderWorkerManager.enterCameraStudio();
+            }
         }, 1000);
 
         // Cancel the timer if the bridge is disposed before the timeout fires
