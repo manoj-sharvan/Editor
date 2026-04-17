@@ -40,7 +40,7 @@ function cancelPendingExit(): void {
     }
 }
 
-export function useMaterialEditorBridge(entityId: string, entityType: 'item' | 'hole' = 'item'): MaterialEditorBridge {
+export function useMaterialEditorBridge(entityId: string, entityType: 'item' | 'hole' | 'structure' = 'item'): MaterialEditorBridge {
     const [masterMaterials, setMasterMaterials] = useState<WireMasterMaterialsMap | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -90,6 +90,8 @@ export function useMaterialEditorBridge(entityId: string, entityType: 'item' | '
         // Write to sceneStore so materials persist across sessions
         if (entityType === 'hole') {
             useSceneStore.getState().updateHole(entityId, { materials: overrides as any });
+        } else if (entityType === 'structure') {
+            useSceneStore.getState().updateStructure(entityId, { materials: overrides as any });
         } else {
             useSceneStore.getState().updateItem(entityId, { materials: overrides as any });
         }

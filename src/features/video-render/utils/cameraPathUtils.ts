@@ -272,16 +272,16 @@ export function interpolateLensSegment(
       const c = lens as CurvedLens;
       pitch = c.pitch || 0;
       const { start, control, end } = c.path;
+      const realControl = {
+        x: 2 * control.x - 0.5 * start.x - 0.5 * end.x,
+        y: 2 * control.y - 0.5 * start.y - 0.5 * end.y,
+      };
+      position = quadraticBezier(start, realControl, end, t);
 
       if ((c.lookAt?.mode === 'FIXED_POINT' || c.lookAt?.mode === 'FOCUS_SWITCH') && c.lookAt.point) {
+        // Fixed target point — compute rotation to look at it
         const target = c.lookAt.point;
         const targetHeight = c.lookAt.height || 0;
-        const realControl = {
-          x: 2 * control.x - 0.5 * start.x - 0.5 * end.x,
-          y: 2 * control.y - 0.5 * start.y - 0.5 * end.y,
-        };
-        position = quadraticBezier(start, realControl, end, t);
-
         const camPos3D = convert2DTo3D(position, c, t);
         const targetPos3D = {
           x: target.x * CANVAS_TO_WORLD_SCALE,
@@ -294,19 +294,11 @@ export function interpolateLensSegment(
         rotation = Math.atan2(dz, dx);
         const hDist = Math.sqrt(dx * dx + dz * dz);
         pitch = (Math.atan2(dy, hDist) * 180) / Math.PI;
-      } else if (c.lookAt?.mode === 'FREE' && c.rotation !== undefined) {
-        const realControl = {
-          x: 2 * control.x - 0.5 * start.x - 0.5 * end.x,
-          y: 2 * control.y - 0.5 * start.y - 0.5 * end.y,
-        };
-        position = quadraticBezier(start, realControl, end, t);
+      } else if (c.rotation != null) {
+        // User-set rotation — honour it during playback
         rotation = (c.rotation * Math.PI) / 180;
       } else {
-        const realControl = {
-          x: 2 * control.x - 0.5 * start.x - 0.5 * end.x,
-          y: 2 * control.y - 0.5 * start.y - 0.5 * end.y,
-        };
-        position = quadraticBezier(start, realControl, end, t);
+        // No explicit rotation — follow the curve tangent
         const tangent = quadraticBezierTangent(start, realControl, end, t);
         rotation = Math.atan2(tangent.y, tangent.x);
       }

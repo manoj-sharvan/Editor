@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { workerAssetCache } from '../common/WorkerAssetCache';
 import type { WireHole } from '../../protocol';
 import { sc, disposeObject } from '../common/Utils';
-import { applyWireMaterialOverrides } from '../common/MaterialUtils';
+import { applyItemMaterialOverrides } from '../common/MaterialUtils';
 
 export class HoleManager {
     private wallHoleModels = new Map<string, THREE.Object3D[]>();
@@ -35,11 +35,11 @@ export class HoleManager {
     }
 
     /** Re-apply material overrides to an already-placed hole model */
-    applyHoleMaterials(holeId: string, materials: Record<string, import('../../protocol').WireStructureMaterial>): void {
+    applyHoleMaterials(holeId: string, materials: Record<string, any>): void {
         this.wallHoleModels.forEach(list => {
             for (const group of list) {
                 if (group.name !== `hole-${holeId}`) continue;
-                applyWireMaterialOverrides(group, materials);
+                applyItemMaterialOverrides(group, materials);
             }
         });
     }
@@ -174,7 +174,7 @@ export class HoleManager {
 
         // Apply material overrides from the material editor
         if (hole.materials && Object.keys(hole.materials).length > 0) {
-            applyWireMaterialOverrides(group, hole.materials);
+            applyItemMaterialOverrides(group, hole.materials);
         }
     }
 

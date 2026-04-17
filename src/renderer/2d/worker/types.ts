@@ -27,7 +27,8 @@ export type WorkerMessageType =
     // Camera Studio (Video Render)
     | 'ENTER_CAMERA_STUDIO'     // main → worker: enable camera path overlay mode
     | 'EXIT_CAMERA_STUDIO'      // main → worker: disable camera path overlay mode
-    | 'CAMERA_PATH_UPDATE';     // main → worker: update lens paths to draw
+    | 'CAMERA_PATH_UPDATE'          // main → worker: update lens paths to draw
+    | 'CAMERA_INDICATOR_UPDATE';   // main → worker: fast camera indicator position update
 
 // ─── Outbound (Worker → Main) ─────────────────────────────────────────────────
 export type WorkerOutboundType =

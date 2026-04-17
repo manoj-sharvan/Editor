@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { workerAssetCache } from '../common/WorkerAssetCache';
-import { applyItemMaterialOverrides, applyWireMaterialOverrides } from '../common/MaterialUtils';
+import { applyItemMaterialOverrides } from '../common/MaterialUtils';
 import type { WireItem, WireEntityUpdate } from '../../protocol';
 
 const LOD_PROXY_DIST = 12;  // metres
@@ -153,16 +153,10 @@ export class ItemManager {
             phGeo.dispose();
             phMat.dispose();
             this._attachLODLevels(lod, model, data);
-            // Apply initial material overrides if any
+            // Apply persisted material overrides to the VISIBLE clone (not the cache original)
             if (data.materials && Object.keys(data.materials).length > 0) {
                 const glbRoot = lod.levels[0]?.object;
-                if (glbRoot) applyWireMaterialOverrides(glbRoot, data.materials);
-            }
-
-
-            // Apply persisted material overrides from sceneStore
-            if (data.materials) {
-                applyItemMaterialOverrides(model, data.materials);
+                if (glbRoot) applyItemMaterialOverrides(glbRoot, data.materials);
             }
         }).catch((err: any) => {
             console.error('[ItemManager] Item GLB failed:', data.glbUrl, err);

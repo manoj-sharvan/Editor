@@ -349,7 +349,8 @@ const App: React.FC = () => {
     const isDark = appTheme === 'dark';
     const muiTheme = isDark ? plannerDarkTheme : plannerTheme;
     const renderLoader = useUIStore((s) => s.renderLoader);
-    const isMaterialEditorOpen = useUIStore(s => s.editorDialog.type) === 'material_editor';
+    const editorDialogType = useUIStore(s => s.editorDialog.type);
+    const isMaterialEditorOpen = editorDialogType === 'material_editor' || editorDialogType === 'structure_editor';
     const isCameraStudioOpen = useUIStore(s => s.isCameraStudioOpen);
 
     // Network Status State

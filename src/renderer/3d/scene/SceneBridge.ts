@@ -343,14 +343,13 @@ export class SceneBridge {
             );
 
             if (lightingOrModeChanged) {
-                const workerMode = state.isCameraStudioOpen ? 'RENDER' : state.interactionMode3D;
                 this.prevLightingMode = state.lightingMode;
                 this.prevInteractionMode = state.interactionMode3D;
                 this.prevPerformanceMode = state.performanceMode;
                 this.prevTheme = state.theme;
 
                 RenderWorkerManager.send('LIGHTING_UPDATE', {
-                    mode: workerMode,
+                    mode: state.interactionMode3D,
                     lightingMode: state.lightingMode,
                     theme: state.theme,
                     quality: state.performanceMode === 'LOW' ? 'LOW' : 'HIGH',
@@ -368,18 +367,17 @@ export class SceneBridge {
             }
 
             if (modeChanged || renderCamChanged || camPropsChanged) {
-                const workerMode = state.isCameraStudioOpen ? 'RENDER' : state.interactionMode3D;
 
                 // Derive cameraType from mode (Mode ≠ Camera principle)
                 // EDIT  → PERSPECTIVE (forced)
                 // WALK  → WALK (forced)
                 // RENDER → user-selected renderCameraType
                 let cameraType = state.renderCameraType;
-                if (workerMode === 'EDIT') cameraType = 'PERSPECTIVE';
-                if (workerMode === 'WALK') cameraType = 'WALK';
+                if (state.interactionMode3D === 'EDIT') cameraType = 'PERSPECTIVE';
+                if (state.interactionMode3D === 'WALK') cameraType = 'WALK';
 
                 RenderWorkerManager.send('CAMERA_UPDATE', {
-                    mode: workerMode,
+                    mode: state.interactionMode3D,
                     cameraType,
                     fov: state.cameraFOV,
                     clipping: state.cameraClipping,
@@ -688,12 +686,6 @@ export class SceneBridge {
             this._fullSceneSync();
             this._fullLightingSync();
             this._fullCameraSync();
-
-            // If the worker was recreated while Camera Studio is open (e.g., due to React 
-            // component remounting without StrictMode), ensure it enters the correct mode.
-            if (useUIStore.getState().isCameraStudioOpen) {
-                RenderWorkerManager.enterCameraStudio();
-            }
         });
 
         // Fallback: if READY never arrives (worker blocked, old build, etc.)
@@ -706,10 +698,6 @@ export class SceneBridge {
             this._fullSceneSync();
             this._fullLightingSync();
             this._fullCameraSync();
-
-            if (useUIStore.getState().isCameraStudioOpen) {
-                RenderWorkerManager.enterCameraStudio();
-            }
         }, 1000);
 
         // Cancel the timer if the bridge is disposed before the timeout fires
@@ -730,13 +718,12 @@ export class SceneBridge {
 
     private _fullLightingSync(): void {
         const ui = useUIStore.getState();
-        const workerMode = ui.isCameraStudioOpen ? 'RENDER' : ui.interactionMode3D;
         this.prevLightingMode = ui.lightingMode;
         this.prevInteractionMode = ui.interactionMode3D;
         this.prevPerformanceMode = ui.performanceMode;
         this.prevTheme = ui.theme;
         RenderWorkerManager.send('LIGHTING_UPDATE', {
-            mode: workerMode,
+            mode: ui.interactionMode3D,
             lightingMode: ui.lightingMode,
             theme: ui.theme,
             quality: ui.performanceMode === 'LOW' ? 'LOW' : 'HIGH',
@@ -755,15 +742,14 @@ export class SceneBridge {
 
     private _fullCameraSync(): void {
         const ui = useUIStore.getState();
-        const workerMode = ui.isCameraStudioOpen ? 'RENDER' : ui.interactionMode3D;
         // NOTE: We do NOT send position on startup — CameraManager defaults handle that.
         // We only tell the worker the mode so it enables the correct camera/controls.
         let cameraType = ui.renderCameraType;
-        if (workerMode === 'EDIT') cameraType = 'PERSPECTIVE';
-        if (workerMode === 'WALK') cameraType = 'WALK';
+        if (ui.interactionMode3D === 'EDIT') cameraType = 'PERSPECTIVE';
+        if (ui.interactionMode3D === 'WALK') cameraType = 'WALK';
 
         RenderWorkerManager.send('CAMERA_UPDATE', {
-            mode: workerMode,
+            mode: ui.interactionMode3D,
             cameraType,
             fov: ui.cameraFOV,
             clipping: ui.cameraClipping,
@@ -841,6 +827,7 @@ export class SceneBridge {
                 rotationX: storeRotX !== 0 ? storeRotX : undefined,
                 rotationZ: storeRotZ !== 0 ? storeRotZ : undefined,
                 properties: {
+                    // Merge altitude — keep existing props intact by spreading
                     ...(useSceneStore.getState().activeLayer?.items?.[itemId]?.properties ?? {}),
                     altitude: { length: alt },
                 },

@@ -419,6 +419,7 @@ export type WorkerInMessage =
     | { type: 'MATERIAL_OVERRIDE'; payload: MaterialOverridePayload }
     | { type: 'COMMIT_MATERIAL_EDIT'; payload: CommitMaterialEditPayload }
     | { type: 'EXIT_MATERIAL_EDITOR'; payload: ExitMaterialEditorPayload }
+    | { type: 'HIGHLIGHT_MESH'; payload: HighlightMeshPayload }
     | { type: 'ENTER_CAMERA_STUDIO'; payload: Record<string, never> }
     | { type: 'EXIT_CAMERA_STUDIO'; payload: Record<string, never> }
     | { type: 'CAMERA_STUDIO_UPDATE'; payload: CameraStudioUpdatePayload }
@@ -426,10 +427,11 @@ export type WorkerInMessage =
 
 // ── MATERIAL EDITOR INBOUND PAYLOADS ─────────────────────────────────────────
 
-export interface EnterMaterialEditorPayload { entityId: string; entityType: 'item' | 'hole' }
+export interface EnterMaterialEditorPayload { entityId: string; entityType: 'item' | 'hole' | 'structure' }
 export interface MaterialOverridePayload { meshName: string; override: WireItemMaterialOverride }
-export interface CommitMaterialEditPayload { entityId: string; entityType: 'item' | 'hole'; overrides: Record<string, WireItemMaterialOverride> }
+export interface CommitMaterialEditPayload { entityId: string; entityType: 'item' | 'hole' | 'structure'; overrides: Record<string, WireItemMaterialOverride> }
 export interface ExitMaterialEditorPayload { }
+export interface HighlightMeshPayload { meshName: string | null }
 
 // ═════════════════════════════════════════════════════════════════════════════
 // WORKER → MAIN  (outputs)

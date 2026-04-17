@@ -182,6 +182,11 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
             actions.flipV = { handler: () => flipStructureVertical(entityId), label: 'Flip Vertical', disabled: locked };
             actions.lock = { handler: () => lockStructure(entityId), label: locked ? 'Unlock' : 'Lock' };
             actions.delete = { handler: () => { deleteStructure(entityId); dismiss(); }, label: 'Delete', disabled: locked };
+            actions.structureEditor = {
+                handler: () => openEditorDialog('structure_editor', entityId),
+                label: 'Structure Editor',
+                disabled: locked,
+            };
         }
 
         return actions;

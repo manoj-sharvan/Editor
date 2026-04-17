@@ -21,6 +21,8 @@ import { useUIStore } from '../../../store/uiStore';
 import type { CameraState } from '../types/cameraTypes';
 import { getCameraStateAtT, getTotalDuration } from '../utils/cameraPathUtils';
 import { RenderWorkerManager } from '../../../renderer/3d/core/RenderWorkerManager';
+import { getEditor2DWorker } from '../../../renderer/2d/canvas/editor2dWorkerRef';
+import { CANVAS_TO_WORLD_SCALE } from '../utils/cameraConstants';
 
 export interface CameraPlaybackControls {
   play: () => void;
@@ -46,7 +48,7 @@ export function useCameraPlayback(): CameraPlaybackControls {
   /** Push interpolated camera state to 3D worker + store.
    *  During playback, zustand writes are throttled to ~5fps to avoid
    *  expensive React re-renders that starve the RAF loop.
-   *  The worker message is always sent at full speed. */
+   *  The worker messages (3D + 2D) are always sent at full speed. */
   const sendCameraState = useCallback((cameraState: CameraState, isPlayback = false) => {
     const payload = {
       position: [cameraState.position.x, cameraState.position.y, cameraState.position.z] as [number, number, number],
@@ -56,6 +58,26 @@ export function useCameraPlayback(): CameraPlaybackControls {
     };
     // Always send to 3D worker at full speed
     RenderWorkerManager.updateCameraStudioState(payload);
+
+    // Always send camera indicator position to 2D worker at full speed
+    // so the indicator animates smoothly along the path during playback.
+    const editor2D = getEditor2DWorker();
+    if (editor2D) {
+      const dx3d = cameraState.lookAt.x - cameraState.position.x;
+      const dz3d = cameraState.lookAt.z - cameraState.position.z;
+      editor2D.postMessage({
+        type: 'CAMERA_INDICATOR_UPDATE',
+        payload: {
+          cameraPosition: {
+            x: cameraState.position.x / CANVAS_TO_WORLD_SCALE,
+            y: cameraState.position.z / CANVAS_TO_WORLD_SCALE,
+          },
+          cameraRotation: Math.atan2(dz3d, dx3d),
+          cameraFov: cameraState.fov,
+          cameraHeight: cameraState.position.y,
+        },
+      });
+    }
 
     // Throttle zustand/React updates during playback (~5fps = 200ms)
     if (isPlayback) {
