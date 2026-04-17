@@ -167,19 +167,13 @@ const CostEstimationHeader: React.FC<CostEstimationHeaderProps> = ({
           />
         </Box>
         
-        <Box sx={{ display: 'flex', gap: 1 }}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
           <CommonButton
             name="CLOSE"
             variant="outlined"
             onClick={onClose}
             rounded={false}
             width="auto"
-            sx={{
-              borderColor: '#29B0A1', color: '#29B0A1', fontWeight: 800,
-              height: '40px', px: 3,
-              '&:hover': { borderColor: '#1a1a1a', bgcolor: 'rgba(41, 176, 161, 0.04)', color: '#1a1a1a' },
-              borderWidth: '1.5px', fontSize: '0.75rem', borderRadius: 0
-            }}
           />
           {isBusinessUser && (
             <CommonButton
@@ -188,12 +182,6 @@ const CostEstimationHeader: React.FC<CostEstimationHeaderProps> = ({
               onClick={onEdit}
               rounded={false}
               width="auto"
-              sx={{
-                bgcolor: '#29B0A1', color: 'white', fontWeight: 800,
-                height: '40px', px: 3,
-                '&:hover': { bgcolor: '#26a69a' },
-                fontSize: '0.75rem', borderRadius: 0
-              }}
             />
           )}
         </Box>

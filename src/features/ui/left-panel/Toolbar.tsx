@@ -100,7 +100,7 @@ export const Toolbar: React.FC = () => {
         {
             id: 'cost',
             icon: <RupeeIcon />,
-            title: "Cost",
+            title: "Cost Estimation",
             handleFunction: () => handleToolClick('cost'),
             isActive: activePopoverId === 'cost',
         },

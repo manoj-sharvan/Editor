@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { 
-    Box, Typography, Paper, alpha, Grid, 
+import {
+    Box, Typography, Paper, alpha,
     Drawer, useMediaQuery, useTheme, CircularProgress
 } from '@mui/material';
 import {
     Close as CloseIcon, AutoAwesome as AutoAwesomeIcon, Menu as MenuIcon,
     Refresh as RefreshIcon, Dashboard as DashboardIcon, Speed as SpeedIcon,
     MeetingRoom as MeetingRoomIcon, Chair as ChairIcon, GridView as GridViewIcon,
-    WaterDrop as WaterDropIcon, Recommend as RecommendIcon, Map as MapIcon,
+    WaterDrop as WaterDropIcon, Recommend as RecommendIcon,
     ArrowForward as ArrowForwardIcon, Warning as WarningIcon
 } from '@mui/icons-material';
+
 import * as htmlToImage from 'html-to-image';
 import { jsPDF } from 'jspdf';
 
@@ -17,19 +18,16 @@ import { useSceneStore } from '../../store/sceneStore';
 import { useAuthStore } from '../../store/authStore';
 import { useVastuStore } from '../../store/vastuStore';
 import { useNotificationStore } from '../../store/notificationStore';
-
-import vastuService, { type VastuCheckPayload } from '../../services/vastuService';
 import { VastuPDFReport } from './VastuPDFReport';
-import { 
-    type VastuReportData, type RoomData 
-} from './vastuUtils';
+import { type VastuReportData, type RoomData, getNormalizedLayer, useVastuAnalysis } from './vastuUtils';
 
 import {
-    ModernReportHeader, ExecutiveOverview, ModernScoreBreakdown, 
+    ModernReportHeader, ExecutiveOverview, ModernScoreBreakdown,
     MainEntranceAnalysis, ModernRoomsTable, ModernElementalBalance,
-    ModernRecommendations, ReportSection, BrahmasthanCard, RoomDetailModal,
-    VastuVisualEngine
-} from './VastuComponents';
+    ModernRecommendations, VastuSection, VastuCard
+} from './VastuReportComponents';
+import { BrahmasthanCard, RoomDetailModal } from './VastuRoomComponents';
+import { VastuVisualEngine } from './VastuVisualEngine';
 
 import CommonButton from '../../components/CommonButton';
 import CommonDialog from '../../components/CommonDialog';
@@ -38,9 +36,6 @@ import Label from '../../components/CommonLabel';
 import SubLabel from '../../components/CommonSubLabel';
 import SubTitle from '../../components/CommonSubTitle';
 
-// ============================================
-// 1. VASTU PREVIEW CARD (Sidebar)
-// ============================================
 export const VastuPreview: React.FC = () => {
     const theme = useTheme();
     const setVastuReportOpen = useVastuStore(s => s.setVastuReportOpen);
@@ -48,39 +43,27 @@ export const VastuPreview: React.FC = () => {
     const activeLayer = useSceneStore(s => s.activeLayer);
     const currentUser = useAuthStore(s => s.user);
     const storeProject = useAuthStore(s => s.projectBasicDetails);
-    
-    const { data: vastuResult, loading, setData, setLoading, setError } = useVastuStore();
-    const showNotification = useNotificationStore(s => s.showNotification);
+
+    const { data: vastuResult, loading, runAnalysis } = useVastuAnalysis();
 
     const hasMainDoor = useMemo(() => {
-        if (!activeLayer) return false;
-        const holes = Object.values(activeLayer.holes || {});
-        return holes.some((h: any) => h.is_maindoor === true || h.name?.toLowerCase().includes('main door'));
+        const layer = getNormalizedLayer(activeLayer);
+        if (!layer) return false;
+        const holes = Object.values(layer.holes || {});
+        return holes.some((h: any) =>
+            h.is_maindoor === true ||
+            h.properties?.label?.toLowerCase().includes('main door') ||
+            h.name?.toLowerCase().includes('main door')
+        );
     }, [activeLayer]);
 
     const handleCheckVastu = async () => {
         if (!activeLayer || !storeProject) return;
-        setLoading(true);
-        try {
-            const payload: VastuCheckPayload = {
-                userId: currentUser?.userId || 0,
-                latitude: Math.round(parseFloat((storeProject as any)?.latitude || (storeProject as any)?.Latitude) || 12),
-                longitude: Math.round(parseFloat((storeProject as any)?.longitude || (storeProject as any)?.Longitude) || 77),
-                projectBasicDetails: {
-                    ...storeProject,
-                    buildingLayoutJson: JSON.stringify(activeLayer),
-                } as any
-            };
-            const response = await vastuService.checkVastuService(payload);
-            // Handle various response wrappers (flat, data, Data, or response field)
-            const finalData = response?.data || response?.Data || response?.response || response;
-            setData(finalData);
-            setVastuReportOpen(true);
-            showNotification("Vastu analysis complete!", "success");
-        } catch (error: any) {
-            setError(error?.message || 'Failed to analyze floor plan');
-            showNotification(error?.message || 'Failed to analyze floor plan', 'error');
-        } finally { setLoading(false); }
+        const res = await runAnalysis(currentUser?.userId || 0, {
+            ...storeProject,
+            buildingLayoutJson: activeLayer
+        });
+        if (res) setVastuReportOpen(true);
     };
 
     return (
@@ -102,45 +85,57 @@ export const VastuPreview: React.FC = () => {
                             <WarningIcon sx={{ color: 'warning.main', fontSize: 18 }} /><Typography variant="caption" sx={{ fontWeight: 700 }}>No Main Door detected</Typography>
                         </Box>
                     )}
-                    <CommonButton name="Start Analysis" variant="contained" onClick={handleCheckVastu} width="100%" />
+                    <CommonButton name="Start Analysis" variant="contained" onClick={handleCheckVastu} fullWidth />
                 </Box>
             ) : (
                 <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <Paper elevation={0} sx={{ p: 3, textAlign: 'center', borderRadius: 2, bgcolor: alpha(theme.palette.primary.main, 0.03), border: '1.5px solid', borderColor: alpha(theme.palette.primary.main, 0.1) }}>
-                        <Typography variant="caption" sx={{ letterSpacing: '2px', fontWeight: 900, color: 'text.disabled' }}>VASTU SCORE</Typography>
-                        <Typography variant="h2" sx={{ fontWeight: 900, color: 'primary.main', lineHeight: 1, mt: 1 }}>{vastuResult.vastu_scores?.final_score || 0}</Typography>
-                    </Paper>
-                    <Grid container spacing={1.5}>
-                        <Grid size={{ xs: 6 }}><Box sx={{ p: 2, bgcolor: 'white', border: '1px solid divider', borderRadius: 2 }}><SubLabel sublabel="Compliance" /><Label label={vastuResult.vastu_scores?.rating || 'Fair'} sx={{ fontWeight: 900 }} /></Box></Grid>
-                        <Grid size={{ xs: 6 }}><Box sx={{ p: 2, bgcolor: 'white', border: '1px solid divider', borderRadius: 2 }}><SubLabel sublabel="Entrance" /><Label label={vastuResult.rooms_analysis?.[0]?.true_direction || 'Det.'} sx={{ fontWeight: 900 }} /></Box></Grid>
-                    </Grid>
+                    <VastuCard sx={{ textAlign: 'center', bgcolor: alpha(theme.palette.primary.main, 0.03), p: 4, mb: 1 }}>
+                        <Typography variant="caption" sx={{ letterSpacing: '2px', fontWeight: 900, color: 'text.disabled', display: 'block', mb: 1 }}>VASTU SCORE</Typography>
+                        <Typography variant="h2" sx={{ fontWeight: 900, color: 'primary.main', lineHeight: 1, mb: 4 }}>{vastuResult.vastu_scores?.final_score || 0}</Typography>
+                        
+                        <Box sx={{ display: 'flex', borderTop: '1px solid #e2e8f0', pt: 3, gap: 2 }}>
+                            <Box sx={{ flex: 1, textAlign: 'left' }}>
+                                <SubLabel sublabel="Compliance" sx={{ fontSize: '10px', mb: 0.5 }} />
+                                <Label label={vastuResult.vastu_scores?.rating || 'Fair'} sx={{ fontWeight: 900, fontSize: '13px' }} />
+                            </Box>
+                            <Box sx={{ width: '1px', bgcolor: '#e2e8f0' }} />
+                            <Box sx={{ flex: 1, textAlign: 'left' }}>
+                                <SubLabel sublabel="Entrance" sx={{ fontSize: '10px', mb: 0.5 }} />
+                                <Label label={vastuResult.rooms_analysis?.[0]?.true_direction || 'Detecting'} sx={{ fontWeight: 900, fontSize: '13px' }} />
+                            </Box>
+                        </Box>
+                    </VastuCard>
                     <Box sx={{ mt: 'auto', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-                        <CommonButton name="View Full Report" variant="contained" endIcon={<ArrowForwardIcon />} onClick={() => setVastuReportOpen(true)} width="100%" />
-                        <CommonButton name="Re-Analyze" variant="text" startIcon={<RefreshIcon />} onClick={handleCheckVastu} width="100%" color="inherit" />
+                        <CommonButton name="View Full Report" variant="contained" endIcon={<ArrowForwardIcon />} onClick={() => setVastuReportOpen(true)} />
+                        <CommonButton name="Re-Analyze" variant="text" startIcon={<RefreshIcon />} onClick={handleCheckVastu} />
                     </Box>
                 </Box>
             )}
-            <VastuCheckDialog 
-                open={vastuReportOpen} 
-                onClose={() => setVastuReportOpen(false)} 
+            <VastuCheckDialog
+                open={vastuReportOpen}
+                onClose={() => setVastuReportOpen(false)}
             />
         </Box>
     );
 };
 
-// ============================================
-// 2. VASTU REPORT VIEW (Content)
-// ============================================
-const NavItem = ({ label, id, icon: Icon, active, onClick }: any) => {
+const NavItem = ({ label, id, icon, active, onClick }: { label: string, id: string, icon: any, active: string, onClick: (id: string) => void }) => {
     const isActive = active === id;
     return (
-        <Box sx={{ position: 'relative', width: '100%' }}>
-            {isActive && <Box sx={{ position: 'absolute', left: -24, top: '20%', bottom: '20%', width: 4, bgcolor: 'primary.main', borderRadius: '0 4px 4px 0' }} />}
-            <CommonButton onClick={() => { onClick(id); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }); }} fullWidth startIcon={<Icon sx={{ fontSize: 20 }} />}
-                name={label}
-                sx={{ justifyContent: 'flex-start', px: 3, py: 1.5, mb: 0.5, borderRadius: 3, textTransform: 'none', color: isActive ? 'primary.main' : '#64748b', bgcolor: isActive ? alpha('#3b82f6', 0.08) : 'transparent', fontWeight: isActive ? 900 : 700 }}
-             />
-        </Box>
+        <CommonButton
+            name={label}
+            variant="text"
+            startIcon={React.createElement(icon, { sx: { fontSize: 20, color: isActive ? '#00A99D' : '#94a3b8' } })}
+            onClick={() => { onClick(id); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }); }}
+            sx={{
+                justifyContent: 'flex-start', px: 3, py: 1.8, borderRadius: '0 40px 40px 0', mr: 3, mb: 0.5,
+                bgcolor: isActive ? alpha('#00A99D', 0.1) : 'transparent',
+                color: isActive ? '#00A99D' : '#64748b',
+                fontWeight: isActive ? 900 : 700,
+                fontSize: '14px',
+                '&:hover': { bgcolor: isActive ? alpha('#00A99D', 0.15) : alpha('#f1f5f9', 0.8) }
+            }}
+        />
     );
 };
 
@@ -155,7 +150,6 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
     const pdfReportRef = useRef<HTMLDivElement | null>(null);
     const pdfContainerRef = useRef<HTMLDivElement | null>(null);
 
-    // ADD THIS PROTECTION BLOCK
     if (!data || !data.vastu_scores) {
         return (
             <Box sx={{ p: 10, textAlign: 'center', height: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3 }}>
@@ -176,7 +170,6 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
         { id: 'brahmasthan', label: 'Brahmasthan', icon: GridViewIcon },
         { id: 'elements', label: 'Elements', icon: WaterDropIcon },
         { id: 'recommendations', label: 'Recommendations', icon: RecommendIcon },
-        { id: 'visual', label: 'Validation', icon: MapIcon },
     ], []);
 
     const handleDownloadPDF = async () => {
@@ -199,16 +192,30 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
     };
 
     const Sidebar = (
-        <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'white', borderRight: '1px solid #f1f5f9', p: 3 }}>
-            <Box sx={{ px: 2, pb: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                    <Box sx={{ width: 40, height: 40, borderRadius: '50%', bgcolor: 'primary.main', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900 }}>VI</Box>
-                    <Box><Typography variant="body2" fontWeight={800}>Vastu</Typography><Typography variant="caption" fontWeight={900} color="primary">INTELLIGENCE</Typography></Box>
+        <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'white', borderRight: '1px solid #f1f5f9' }}>
+            <Box sx={{ p: 4, pb: 2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1 }}>
+                    <Box sx={{ width: 40, height: 40, borderRadius: '50%', bgcolor: '#00A99D', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900 }}>VI</Box>
+                    <Box>
+                        <SubTitle subtitle="Vastu" sx={{ mb: 0, fontSize: '14px', lineHeight: 1.1 }} />
+                        <SubLabel sublabel="INTELLIGENCE" sx={{ color: '#00A99D', letterSpacing: '0.5px' }} />
+                    </Box>
                 </Box>
-                {isMobile && <CommonIconButton onClick={() => setIsSidebarOpen(false)}><CloseIcon /></CommonIconButton>}
+                <SubLabel sublabel="REPORT SECTIONS" sx={{ mt: 4, display: 'block', letterSpacing: '1px' }} />
             </Box>
-            <Box sx={{ flex: 1, px: 2, overflowY: 'auto' }}>
-                {sections.map(s => <NavItem key={s.id} {...s} active={activeSection} onClick={(id: string) => { setActiveSection(id); if (isMobile) setIsSidebarOpen(false); }} />)}
+
+            <Box sx={{ flex: 1, overflowY: 'auto', mt: 2 }}>
+                {sections.map(s => <NavItem key={s.id} {...s} active={activeSection} onClick={setActiveSection} />)}
+            </Box>
+
+            <Box sx={{ p: 3, borderTop: '1px solid #f1f5f9' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 3, py: 1.5, bgcolor: '#E7F9F0', borderRadius: '16px', width: '100%', border: '1px solid #D1F2E1' }}>
+                    <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: '#10b981', boxShadow: '0 0 0 3px rgba(16, 185, 129, 0.15)' }} />
+                    <Box>
+                        <SubLabel sublabel="STATUS" sx={{ color: '#14532d' }} />
+                        <Label label="Analysis Complete" sx={{ color: '#059669', fontSize: '13px' }} />
+                    </Box>
+                </Box>
             </Box>
         </Box>
     );
@@ -221,52 +228,57 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
                 <Paper elevation={0} sx={{ height: 100, px: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', bgcolor: 'white', zIndex: 10 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                         {isMobile && <CommonIconButton onClick={() => setIsSidebarOpen(true)}><MenuIcon /></CommonIconButton>}
-                        <Box><Typography variant="subtitle2" fontWeight={800}>Report Viewer</Typography><Typography variant="caption" fontWeight={600} color="text.secondary">{data?.input_summary?.project_name || 'Project Analysis'}</Typography></Box>
+                        <Box>
+                            <SubTitle subtitle="Vastu Intelligence Analysis" sx={{ mb: 0.2, fontSize: '1.1rem' }} />
+                            <SubLabel sublabel={data?.input_summary?.project_name || 'Project Details'} />
+                        </Box>
                     </Box>
-                    <Box sx={{ display: 'flex', gap: 2 }}>
-                        {onRetry && <CommonButton variant="outlined" startIcon={<RefreshIcon />} onClick={onRetry} name="Retry" sx={{ borderRadius: 2 }} />}
-                        <CommonIconButton onClick={onClose} sx={{ width: 48, height: 48, border: '1.5px solid #e2e8f0', borderRadius: '40px' }}><CloseIcon /></CommonIconButton>
+                    <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+                        {onRetry && <CommonButton variant="outlined" startIcon={<RefreshIcon />} onClick={onRetry} name="Retry" sx={{ borderRadius: '12px', border: '1.5px solid #e2e8f0', px: 3 }} />}
+                        <CommonIconButton onClick={onClose} sx={{ width: 44, height: 44, border: '1.5px solid #e2e8f0', borderRadius: '12px', color: '#64748b' }}>
+                            <CloseIcon />
+                        </CommonIconButton>
                     </Box>
                 </Paper>
                 <Box sx={{ flex: 1, overflowY: 'auto', p: { xs: 3, md: 8 } }}>
                     <Box sx={{ maxWidth: 1240, mx: 'auto' }}>
                         <ModernReportHeader data={data} />
-                        
-                        <ReportSection id="overview" title="Executive Overview" label="QUICK STATS">
+
+                        <VastuSection id="overview" title="Executive Overview" label="QUICK STATS">
                             <ExecutiveOverview data={data} />
                             <VastuVisualEngine data={data} _floorPlanData={floorPlanData} />
-                        </ReportSection>
+                        </VastuSection>
 
-                        <ReportSection id="scores" title="Energy Metrics" label="QUANTIFIED">
+                        <VastuSection id="scores" title="Energy Metrics" label="QUANTIFIED">
                             <ModernScoreBreakdown scores={data.vastu_scores} />
-                        </ReportSection>
+                        </VastuSection>
 
-                        <ReportSection id="entrance" title="Main Entrance" label="CRITICAL">
-                            <MainEntranceAnalysis 
-                                details={data?.summary?.main_entrance_details || {}} 
-                                score={data?.vastu_scores?.entrance_score || 0} 
+                        <VastuSection id="entrance" title="Main Entrance" label="CRITICAL">
+                            <MainEntranceAnalysis
+                                details={data?.summary?.main_entrance_details || {}}
+                                score={data?.vastu_scores?.entrance_score || 0}
                             />
-                        </ReportSection>
+                        </VastuSection>
 
-                        <ReportSection id="rooms" title="Rooms Analysis" label="BY CATEGORY">
+                        <VastuSection id="rooms" title="Rooms Analysis" label="BY CATEGORY">
                             <ModernRoomsTable rooms={data?.rooms_analysis || []} onSelectRoom={setSelectedRoom} />
-                        </ReportSection>
+                        </VastuSection>
 
-                        <ReportSection id="brahmasthan" title="Center Point" label="VITALITY">
+                        <VastuSection id="brahmasthan" title="Center Point" label="VITALITY">
                             {data?.summary?.energy_flow_analysis ? (
                                 <BrahmasthanCard data={data.summary.energy_flow_analysis.brahmasthan_empty} />
                             ) : <Typography sx={{ p: 4, bgcolor: '#f8fafc', borderRadius: 2, color: 'text.secondary', border: '1px dashed divider' }}>Brahmasthan analysis data unavailable in current report.</Typography>}
-                        </ReportSection>
+                        </VastuSection>
 
-                        <ReportSection id="elements" title="Elements" label="STATISTICAL">
+                        <VastuSection id="elements" title="Elements" label="STATISTICAL">
                             {data?.summary?.element_analysis ? (
                                 <ModernElementalBalance elements={data.summary.element_analysis} />
                             ) : <Typography sx={{ p: 4, bgcolor: '#f8fafc', borderRadius: 2, color: 'text.secondary', border: '1px dashed divider' }}>Elemental balance analysis unavailable.</Typography>}
-                        </ReportSection>
+                        </VastuSection>
 
-                        <ReportSection id="recommendations" title="Remediation" label="EXPERT ADVICE">
+                        <VastuSection id="recommendations" title="Remediation" label="EXPERT ADVICE">
                             <ModernRecommendations items={data?.recommendations || []} onDownload={handleDownloadPDF} isDownloading={isDownloading} />
-                        </ReportSection>
+                        </VastuSection>
                     </Box>
                 </Box>
             </Box>
@@ -276,15 +288,12 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
     );
 };
 
-// ============================================
-// 3. VASTU CHECK DIALOG (Wrapper)
-// ============================================
 export const VastuCheckDialog: React.FC<{ open: boolean, onClose: () => void }> = ({ open, onClose }) => {
     const activeLayer = useSceneStore(s => s.activeLayer);
     const currentUser = useAuthStore(s => s.user);
     const storeProject = useAuthStore(s => s.projectBasicDetails);
-    const { data: vastuResult, loading: isLoading, setData, setLoading, setError } = useVastuStore();
-    const showNotification = useNotificationStore(s => s.showNotification);
+    
+    const { data: vastuResult, loading: isLoading, runAnalysis } = useVastuAnalysis();
     const [hasAttempted, setHasAttempted] = useState(false);
 
     useEffect(() => {
@@ -296,32 +305,17 @@ export const VastuCheckDialog: React.FC<{ open: boolean, onClose: () => void }> 
 
     const handleCheckVastu = async () => {
         if (!activeLayer || !storeProject) return;
-        setLoading(true);
-        try {
-            const payload: VastuCheckPayload = {
-                userId: currentUser?.userId || 0,
-                latitude: Math.round(parseFloat((storeProject as any)?.latitude || (storeProject as any)?.Latitude) || 12.9716),
-                longitude: Math.round(parseFloat((storeProject as any)?.longitude || (storeProject as any)?.Longitude) || 77.5946),
-                projectBasicDetails: {
-                    ...storeProject,
-                    buildingLayoutJson: JSON.stringify(activeLayer),
-                } as any
-            };
-            const response = await vastuService.checkVastuService(payload);
-            const finalData = response?.data || response;
-            setData(finalData);
-            showNotification("Vastu analysis complete!", "success");
-        } catch (error: any) {
-            setError(error?.message || 'Failed to analyze floor plan');
-            showNotification(error?.message || 'Failed to analyze floor plan', 'error');
-        } finally { setLoading(false); }
+        await runAnalysis(currentUser?.userId || 0, {
+            ...storeProject,
+            buildingLayoutJson: activeLayer
+        });
     };
 
     return (
-        <CommonDialog 
-            show={open} 
-            onHide={onClose} 
-            header="Vastu Intelligence Analysis"
+        <CommonDialog
+            show={open}
+            onHide={onClose}
+            header=""
             fullScreen
             contentNode={
                 isLoading && !vastuResult ? (
@@ -332,7 +326,8 @@ export const VastuCheckDialog: React.FC<{ open: boolean, onClose: () => void }> 
                 ) : vastuResult ? (
                     <VastuReportContent data={vastuResult} onClose={onClose} onRetry={handleCheckVastu} floorPlanData={activeLayer} />
                 ) : (
-                    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', p: 4 }}>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', p: 4, position: 'relative' }}>
+                        <CommonIconButton onClick={onClose} sx={{ position: 'absolute', top: 20, right: 20 }}><CloseIcon /></CommonIconButton>
                         <Typography variant="h4" fontWeight={900}>Analysis Failed</Typography>
                         <Typography color="text.secondary" sx={{ mt: 2, mb: 4 }}>Please ensure your floor plan is valid and try again.</Typography>
                         <CommonButton name="Retry" variant="contained" onClick={handleCheckVastu} />

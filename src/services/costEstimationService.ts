@@ -378,6 +378,9 @@ export const getCostEstimationService = async (payload: CostEstimationRequest): 
   formData.append('Latitude', Latitude.toString());
   formData.append('Longitude', Longitude.toString());
   formData.append('UserId', UserId.toString());
+  if (updatedProjectDetails.projectId) {
+    formData.append('ProjectId', updatedProjectDetails.projectId.toString());
+  }
 
   // The backend expects ProjectJson to contain the full project metadata object
   formData.append('ProjectJson', JSON.stringify(updatedProjectDetails));

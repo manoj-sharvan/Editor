@@ -26,8 +26,7 @@ import {
     MdTimeline,
     MdTrendingUp,
     MdTrendingDown,
-    MdFileDownload,
-    MdRefresh,
+    
     MdErrorOutline,
     MdAttachMoney,
     MdInsights,
@@ -219,8 +218,8 @@ const HistoryDetailPanel: React.FC<{
                     <Box sx={{ p: 2, bgcolor: '#f8fafc', borderRadius: 3, border: '1px solid #e2e8f0' }}>
                         <SubLabel sublabel="AVAILABLE REPORT" sx={{ display: 'block', mb: 2, fontWeight: 900, color: '#64748b', fontSize: '10px' }} />
                         <Stack spacing={2}>
-                            <CommonButton name={isFetching ? 'Fetching...' : 'DOWNLOAD PDF'} variant="contained" startIcon={isFetching ? <CircularProgress size={20} color="inherit" /> : <MdFileDownload />} fullWidth onClick={onDownload} disabled={isFetching} rounded={false} sx={{ bgcolor: '#29B0A1', color: 'white', fontWeight: 900, py: 1.5, '&:hover': { bgcolor: '#1E8C7F' }, boxShadow: '0 4px 12px rgba(41,176,161,0.2)' }} />
-                            <CommonButton name="SHARE REPORT" variant="outlined" onClick={onShare} startIcon={isSharing ? <CircularProgress size={16} color="inherit" /> : <MdShare />} fullWidth disabled={isSharing} rounded={false} sx={{ fontWeight: 900, color: '#29B0A1', borderColor: '#29B0A1', py: 1.25, borderWidth: '2px', '&:hover': { borderWidth: '2px', bgcolor: '#29B0A108' } }} />
+                            <CommonButton name={isFetching ? 'Fetching...' : 'DOWNLOAD PDF'} variant="contained" onClick={onDownload} disabled={isFetching} fullWidth startIcon={<MdFileDownload />} />
+                            <CommonButton name="SHARE REPORT" variant="outlined" onClick={onShare} disabled={isSharing} fullWidth startIcon={<MdShare />} />
                         </Stack>
                     </Box>
                 ) : (
@@ -254,7 +253,7 @@ const ShareDialog: React.FC<{ open: boolean, onClose: () => void, url: string, t
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}><MdLink color="#29B0A1" size={18} /><Label label="Public Link" sx={{ fontWeight: 700, color: '#1e293b' }} /></Box>
                         <Paper elevation={0} sx={{ mb: 4, p: 0.75, pl: 2, border: '1px solid #e2e8f0', borderRadius: '12px', display: 'flex', alignItems: 'center', bgcolor: '#f8fafc' }}>
                             <Label label={url || "No link generated"} sx={{ flex: 1, fontSize: '13px', color: '#334155', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', mr: 2 }} />
-                            <CommonButton name="Copy" variant="contained" onClick={() => { if (url) { navigator.clipboard.writeText(url); showNotification("Link copied!", 'success'); } }} startIcon={<MdContentCopy />} disabled={!url} rounded={false} sx={{ bgcolor: '#29B0A1', fontWeight: 700, px: 2.5, '&:hover': { bgcolor: '#1E8C7F' } }} />
+                            <CommonButton name="Copy" variant="contained" onClick={() => { if (url) { navigator.clipboard.writeText(url); showNotification("Link copied!", 'success'); } }} disabled={!url} startIcon={<MdContentCopy />} />
                         </Paper>
                         <Divider sx={{ my: 3 }}><CommonChip label="SHARE VIA" size="small" sx={{ fontWeight: 700, color: '#94a3b8', bgcolor: '#f1f5f9', fontSize: '11px' }} /></Divider>
                         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 2 }}>
@@ -373,7 +372,7 @@ const ReportHistoryTab: React.FC<{ projectId?: string | number }> = ({ projectId
     if (error) return (
         <Box sx={{ p: 4, textAlign: 'center' }}>
             <MdErrorOutline size={48} color="#d32f2f" /><SubTitle subtitle="Failed to load history" sx={{ mt: 1, color: 'error.main' }} />
-            <SubLabel sublabel={error || ''} sx={{ mb: 2, color: 'text.secondary' }} /><CommonButton name="Retry" variant="contained" onClick={handleRetry} startIcon={<MdRefresh />} rounded={false} />
+            <SubLabel sublabel={error || ''} sx={{ mb: 2, color: 'text.secondary' }} /><CommonButton name="Retry" variant="contained" onClick={handleRetry} startIcon={<MdRefresh />} />
         </Box>
     );
 

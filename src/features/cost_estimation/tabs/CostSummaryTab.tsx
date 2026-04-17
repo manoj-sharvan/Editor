@@ -319,7 +319,6 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                             onClick={handleRecalculate} 
                             disabled={dynamicCostBusinessLoading}
                             loading={dynamicCostBusinessLoading}
-                            sx={{ bgcolor: '#29B0A1', textTransform: 'uppercase', fontWeight: 800, fontSize: '11px', px: 3, height: '36px', '&:hover': { bgcolor: '#219387' } }}
                         />
                     </Box>
                     <Divider />

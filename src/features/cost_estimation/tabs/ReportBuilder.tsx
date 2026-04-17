@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import {
     Box, Paper, Divider, CircularProgress,
-    Stack, Checkbox, TextField, Button
+    Stack, Checkbox, TextField
 } from '@mui/material';
 import CommonButton from '../../../components/CommonButton';
 import CommonTab from '../../../components/CommonTab';
@@ -491,15 +491,14 @@ const ReportBuilder: React.FC<any> = (props) => {
                                         </Box>
 
                                         <Box sx={{ display: 'flex', gap: 2, pt: 1 }}>
-                                            <CommonButton name="Cancel" fullWidth size="large" onClick={() => setEditingElement(null)} />
+                                            <CommonButton name="Cancel" fullWidth onClick={() => setEditingElement(null)} />
                                             <CommonButton
                                                 name="Save Changes"
-                                                fullWidth variant="contained" size="large"
+                                                fullWidth variant="contained"
                                                 onClick={() => {
                                                     props.handleSaveTextOverride(editingElement.pageId, editingElement.selector, { text: editorText, styles: editorStyles }, applyToAll);
                                                     setEditingElement(null);
                                                 }}
-                                                sx={{ bgcolor: '#29B0A1', color: 'white', fontWeight: 900 }}
                                             />
                                         </Box>
                                     </Stack>
@@ -764,47 +763,25 @@ const ReportBuilder: React.FC<any> = (props) => {
                         <Stack spacing={2}>
                             <CommonButton
                                 name={(isGenerating || props.isDownloadingPdf) ? 'BUILDING...' : props.reportMode === 'ppt' ? 'GENERATE & DOWNLOAD PPT' : 'GENERATE & DOWNLOAD PDF'}
-                                fullWidth variant="contained" size="large"
+                                fullWidth variant="contained"
                                 startIcon={(isGenerating || props.isDownloadingPdf) ? <CircularProgress size={20} color="inherit" /> : props.reportMode === 'ppt' ? <MdPresentToAll /> : <FaFilePdf />}
                                 onClick={() => props.handleTriggerGeneration()}
                                 disabled={!!(isGenerating || props.isDownloadingPdf)}
-                                rounded={false}
-                                width="100%"
-                                sx={{ 
-                                    py: 2, 
-                                    bgcolor: '#29B0A1', 
-                                    fontWeight: 900, 
-                                    color: 'white', 
-                                    '&:hover': { bgcolor: '#1E8C7F' },
-                                    boxShadow: '0 4px 12px rgba(41, 176, 161, 0.2)'
-                                }}
                             />
 
                             <CommonButton
                                 name="SHARE LINK"
-                                fullWidth variant="outlined" size="large"
+                                fullWidth variant="outlined"
                                 startIcon={<MdShare />}
                                 onClick={() => setShareModalOpen(true)}
-                                rounded={false}
-                                width="100%"
-                                sx={{ 
-                                    py: 1.5, 
-                                    color: '#29B0A1', 
-                                    borderColor: '#29B0A1', 
-                                    fontWeight: 900,
-                                    borderWidth: '2px',
-                                    '&:hover': { borderWidth: '2px', bgcolor: '#29B0A108' }
-                                }}
                             />
 
-                            <Button 
+                            <CommonButton 
+                                name="DEBUG: COPY PAYLOAD JSON"
                                 fullWidth 
-                                size="small" 
                                 onClick={props.handleCopyPayload}
-                                sx={{ color: '#64748b', fontSize: '10px', mt: 1, fontWeight: 700, letterSpacing: '0.5px' }}
-                            >
-                                DEBUG: COPY PAYLOAD JSON
-                            </Button>
+                                variant="text"
+                            />
                         </Stack>
                     </Box>
                 );
@@ -912,17 +889,10 @@ const ReportBuilder: React.FC<any> = (props) => {
                             <CommonButton
                                 name={currentStep === 1 && props.reportMode === 'single' && !props.singleReportConfig.template ? 'Select Template' : 'Continue'}
                                 variant="contained"
-                                fullWidth size="large"
+                                fullWidth
                                 onClick={() => setCurrentStep(v => Math.min(4, v + 1))}
                                 disabled={props.reportMode === 'single' && currentStep === 1 && !props.singleReportConfig.template}
                                 rounded={false}
-                                width="100%"
-                                sx={{
-                                    bgcolor: '#29B0A1',
-                                    py: 1.5,
-                                    fontWeight: 900,
-                                    '&.Mui-disabled': { bgcolor: '#e2e8f0', color: '#94a3b8' }
-                                }}
                             />
                         </Box>
                     )}
@@ -1007,7 +977,7 @@ const ReportBuilder: React.FC<any> = (props) => {
                 }
                 actionNode={
                     <Box sx={{ width: '100%', display: 'flex', justifyContent: 'center', pb: 2 }}>
-                        <CommonButton name="Done" variant="contained" onClick={() => setOpenFloorPlanDialog(false)} rounded={false} width="220px" sx={{ bgcolor: '#29B0A1', height: 48, fontWeight: 900, fontSize: '16px' }} />
+                        <CommonButton name="Done" variant="contained" onClick={() => setOpenFloorPlanDialog(false)} />
                     </Box>
                 }
             />
@@ -1072,7 +1042,7 @@ const ReportBuilder: React.FC<any> = (props) => {
                 }
                 actionNode={
                     <Box sx={{ width: '100%', display: 'flex', justifyContent: 'center', pb: 2 }}>
-                        <CommonButton name="Done" variant="contained" onClick={() => setOpenRendersDialog(false)} rounded={false} width="220px" sx={{ bgcolor: '#29B0A1', height: 48, fontWeight: 900, fontSize: '16px' }} />
+                        <CommonButton name="Done" variant="contained" onClick={() => setOpenRendersDialog(false)} />
                     </Box>
                 }
             />
@@ -1180,14 +1150,15 @@ const VisualSourceCard: React.FC<VisualSourceCardProps> = ({
         </Box>
 
         {onUpload && (
-            <Button
-                component="label"
-                variant="text"
-                size="small"
-                sx={{ fontSize: '10px', textTransform: 'none', mt: 0.5, color: '#29B0A1', p: 0 }}
-            >
-                + Upload New
+            <Box sx={{ mt: 0.5 }}>
+                <CommonButton
+                    name="+ Upload New"
+                    variant="text"
+                    onClick={() => {}} 
+                    sx={{ "& .MuiButton-root": { fontSize: '10px', textTransform: 'none', color: '#29B0A1', p: 0 } }}
+                />
                 <input
+                    id={`upload-new-${title}`}
                     type="file"
                     hidden
                     accept="image/*"
@@ -1196,7 +1167,7 @@ const VisualSourceCard: React.FC<VisualSourceCardProps> = ({
                         if (file) onUpload(file);
                     }}
                 />
-            </Button>
+            </Box>
         )}
     </Paper>
 );
@@ -1255,35 +1226,22 @@ const ImageSelector: React.FC<ImageSelectorProps> = ({
             ) : null}
 
             <Box sx={{ display: 'flex', gap: 1, width: '100%', justifyContent: 'center' }}>
-                <Button
-                    component="label"
+                <CommonButton
+                    name={value ? 'Change' : 'Upload Image'}
                     variant="contained"
-                    size="small"
-                    startIcon={<MdEdit />}
                     disabled={isUploading}
-                    sx={{
-                        width: '180px',
-                        height: '33px',
-                        bgcolor: '#29B0A1',
-                        color: 'white',
-                        fontWeight: 700,
-                        fontSize: '11px',
-                        textTransform: 'none',
-                        borderRadius: 1.5,
-                        '&:hover': { bgcolor: '#00897b' }
+                    onClick={() => { document.getElementById(`selector-upload-${label}`)?.click(); }}
+                />
+                <input
+                    id={`selector-upload-${label}`}
+                    type="file"
+                    hidden
+                    accept="image/*"
+                    onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) onUpload(file);
                     }}
-                >
-                    {value ? 'Change' : 'Upload Image'}
-                    <input
-                        type="file"
-                        hidden
-                        accept="image/*"
-                        onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) onUpload(file);
-                        }}
-                    />
-                </Button>
+                />
 
                 {value && (
                     <CommonTooltipWrapper title="Remove Image">

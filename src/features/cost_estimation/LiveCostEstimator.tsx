@@ -78,10 +78,10 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
 
       const lat = parseFloat((storeProject as any)?.latitude || (storeProject as any)?.Latitude) || 0;
       const lon = parseFloat((storeProject as any)?.longitude || (storeProject as any)?.Longitude) || 0;
-      
+
       // Trigger API call with live active layer and coordinates
       const resp = await dispatchCostEstimation(activeLayer, lat, lon);
-      
+
       if (resp) {
         const parsedData = costEstimationService.parseCostEstimationData(resp);
         if (typeof setEstimationData === 'function') setEstimationData(parsedData);
@@ -99,16 +99,16 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
   const handleCloseDetails = () => setOpenDetails(false);
 
   // --- Shared Calculation Source ---
-  const { 
-    totalEstimate: hookTotalEstimate, 
-    totalAreaSqft, 
-    furnitureTotal: furnitureCost, 
-    totalsummary_cost_List, 
-    getPaintingTotalCost, 
-    getTilesTotalCost, 
-    getPlumbingTotalCost, 
+  const {
+    totalEstimate: hookTotalEstimate,
+    totalAreaSqft,
+    furnitureTotal: furnitureCost,
+    totalsummary_cost_List,
+    getPaintingTotalCost,
+    getTilesTotalCost,
+    getPlumbingTotalCost,
     getElectricalTotalCost,
-    getCarpentryTotalCost, 
+    getCarpentryTotalCost,
     doorsAndWindows,
     selectedPaintingQuality,
     selectedTileQuality,
@@ -134,7 +134,7 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
 
   // Derived values for the Live Estimator UI
   const totalConstructionCost = hookTotalEstimate - furnitureCost;
-  
+
   // Breakdown Categories for UI
   const structuralShellCost = totalsummary_cost_List.reduce((s: number, i: any) => s + (i.cost || 0), 0);
   const finishesCost = getTilesTotalCost(selectedTileQuality) + getPaintingTotalCost(selectedPaintingQuality);
@@ -351,7 +351,7 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
                     </Box>
                   </Box>
                 ))}
-                
+
                 {!isOverBudget ? (
                   <Box sx={{ p: 1.5, bgcolor: '#e0f2f1', borderLeft: '4px solid #29B0A1', display: 'flex', alignItems: 'center', gap: 1.5, borderRadius: 1 }}>
                     <TrendingDownIcon sx={{ color: '#29B0A1', fontSize: 18 }} />
@@ -376,36 +376,27 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
       </Box>
 
       <Box sx={{ p: 2, bgcolor: 'white', borderTop: '1px solid #e0e0e0', display: 'flex', gap: 1.5, flexShrink: 0 }}>
-        <CommonButton
-          name="Full Details"
-          variant="outlined"
-          onClick={handleClickOpenDetails}
-          disabled={loading || totalCost === 0}
-          rounded={false}
-          width="auto"
-          sx={{
-            flex: 1, borderColor: '#29B0A1', color: '#29B0A1', textTransform: 'uppercase', fontWeight: 800,
-            '&:hover': { borderColor: '#1E8C7F', bgcolor: 'rgba(41,176,161,0.05)' }
-          }}
-        />
-        <CommonButton
-          name={loading ? 'Processing...' : (totalCost > 0 ? 'Update Estimate' : 'GET LATEST ESTIMATE')}
-          variant="contained"
-          disabled={loading}
-          onClick={handleGetCostEstimation}
-          startIcon={loading ? <CircularProgress size={16} color="inherit" sx={{ color: 'white' }} /> : <RefreshIcon />}
-          rounded={false}
-          width="auto"
-          sx={{
-            flex: 2,
-            bgcolor: '#29B0A1',
-            textTransform: 'uppercase',
-            fontWeight: 900,
-            boxShadow: 'none',
-            '&:hover': { bgcolor: '#1E8C7F' },
-            '&.Mui-disabled': { bgcolor: '#b2dfdb', color: 'white' }
-          }}
-        />
+        <Box sx={{ flex: 1 }}>
+          <CommonButton
+            name="Details"
+            variant="outlined"
+            onClick={handleClickOpenDetails}
+            disabled={loading || totalCost === 0}
+            rounded={false}
+            fullWidth
+          />
+        </Box>
+        <Box sx={{ flex: 2 }}>
+          <CommonButton
+            name={loading ? 'Processing...' : (totalCost > 0 ? 'Update Estimate' : 'Get Estimate')}
+            variant="contained"
+            disabled={loading}
+            onClick={handleGetCostEstimation}
+            startIcon={loading ? <CircularProgress size={16} color="inherit" sx={{ color: 'white' }} /> : <RefreshIcon />}
+            rounded={false}
+            fullWidth
+          />
+        </Box>
       </Box>
 
       {openDetails && (

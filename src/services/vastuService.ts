@@ -102,7 +102,7 @@ export const checkVastuService = async (payload: VastuCheckPayload): Promise<any
             },
         });
 
-        return response.data;
+        return response;
     } catch (error) {
         console.error('Error in checkVastuService:', error);
         throw error;

@@ -176,3 +176,179 @@ export const getBoundingBox = (rooms: any[]) => {
         cy: (minY + maxY) / 2 
     };
 };
+
+/**
+ * Normalizes a layer object, handling both standard and nested structures.
+ */
+export const getNormalizedLayer = (activeLayer: any): any => {
+    if (!activeLayer) return null;
+    if (activeLayer.layers && activeLayer.selectedLayer) {
+        return activeLayer.layers[activeLayer.selectedLayer] || activeLayer;
+    }
+    if (activeLayer.layers) {
+        const firstKey = Object.keys(activeLayer.layers)[0];
+        return activeLayer.layers[firstKey] || activeLayer;
+    }
+    return activeLayer;
+};
+
+/**
+ * Extracts VastuReportData from an API response, handling various nesting levels and stringified JSON.
+ */
+export const extractVastuData = (response: any): VastuReportData | null => {
+    if (!response) return null;
+    
+    // 1. Recursive check for 'json' field (often contains stringified payload)
+    const getDeepJson = (obj: any): any => {
+        if (!obj || typeof obj !== 'object') return null;
+        if (obj.json) {
+            const parsed = typeof obj.json === 'string' ? JSON.parse(obj.json) : obj.json;
+            return parsed;
+        }
+        for (const key in obj) {
+            const found = getDeepJson(obj[key]);
+            if (found) return found;
+        }
+        return null;
+    };
+
+    const payload = getDeepJson(response) || response;
+
+    // 2. Multi-level candidate search
+    const findInData = (obj: any, keys: string[]): any => {
+        let current = obj;
+        for (const key of keys) {
+            if (current && typeof current === 'object' && key in current) {
+                current = current[key];
+            } else {
+                return undefined;
+            }
+        }
+        return current;
+    };
+
+    const candidates = [
+        findInData(payload, ['data', 'data', 'data']),
+        findInData(payload, ['data', 'data']),
+        findInData(payload, ['data']),
+        payload
+    ];
+
+    for (const data of candidates) {
+        if (data && (data.vastu_scores || data.rooms_analysis || data.vastu_id || data['vastu id'])) {
+            // Normalize 'vastu id' to 'vastu_id' if needed
+            if (data['vastu id'] && !data.vastu_id) data.vastu_id = data['vastu id'];
+            return data as VastuReportData;
+        }
+    }
+
+    return null;
+};
+
+/**
+ * Hook for Vastu analysis logic.
+ */
+import { useVastuStore } from '../../store/vastuStore';
+import { useNotificationStore } from '../../store/notificationStore';
+import vastuService, { type VastuCheckPayload } from '../../services/vastuService';
+
+export const useVastuAnalysis = () => {
+    const { data, loading, setData, setLoading, setError } = useVastuStore();
+    const showNotification = useNotificationStore(s => s.showNotification);
+
+    const runAnalysis = async (userId: number, projectDetails: any) => {
+        if (!projectDetails) return;
+        setLoading(true);
+        try {
+            const payload: VastuCheckPayload = {
+                userId,
+                latitude: Math.round(parseFloat(projectDetails.latitude || projectDetails.Latitude) || 12.9716),
+                longitude: Math.round(parseFloat(projectDetails.longitude || projectDetails.Longitude) || 77.5946),
+                projectBasicDetails: {
+                    ...projectDetails,
+                    buildingLayoutJson: typeof projectDetails.buildingLayoutJson === 'string' 
+                        ? projectDetails.buildingLayoutJson 
+                        : JSON.stringify(projectDetails.buildingLayoutJson),
+                } as any
+            };
+            
+            const response = await vastuService.checkVastuService(payload);
+            const extracted = extractVastuData(response);
+
+            if (extracted) {
+                setData(extracted);
+                showNotification("Vastu analysis complete!", "success");
+                return extracted;
+            } else {
+                throw new Error("Analysis completed, but the report structure is unrecognized.");
+            }
+        } catch (error: any) {
+            const msg = error?.message || 'Failed to analyze floor plan';
+            setError(msg);
+            showNotification(msg, 'error');
+            return null;
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    return { data, loading, runAnalysis };
+};
+
+/**
+ * Enriches analytical room data with physical geometry from a scene layer.
+ */
+export const getEnrichedRooms = (analyticalRooms: any[], floorPlanData: any): RoomData[] => {
+    const layer = getNormalizedLayer(floorPlanData);
+    if (!layer || !layer.areas) return analyticalRooms;
+
+    const areas = Object.values(layer.areas) as any[];
+    return areas.map((area: any) => {
+        const analyticalRoom = analyticalRooms.find((r: any) => 
+            (r.id === area.id) || 
+            (r.name?.toLowerCase() === area.name?.toLowerCase()) ||
+            (r.type?.toLowerCase() === area.room_type?.toLowerCase())
+        );
+        
+        const vIds = area.vertices || [];
+        const points = vIds.map((vId: string) => {
+            const v = layer.vertices?.[vId];
+            return v ? `${v.x},${v.y}` : null;
+        }).filter(Boolean).join(' ');
+
+        let sumX = 0, sumY = 0, count = 0;
+        vIds.forEach((vId: string) => {
+            const v = layer.vertices?.[vId];
+            if (v) { sumX += v.x; sumY += v.y; count++; }
+        });
+
+        return {
+            ...analyticalRoom,
+            id: area.id,
+            name: area.name || area.room_type || analyticalRoom?.name || 'Space',
+            type: area.room_type || analyticalRoom?.type || 'Space',
+            area_sqm: area.area?.toFixed(2) || analyticalRoom?.area_sqm || '0',
+            true_direction: analyticalRoom?.true_direction || 'North',
+            placement_status: analyticalRoom?.placement_status || 'Neutral',
+            geometry: {
+                points,
+                cx: sumX / (count || 1),
+                cy: sumY / (count || 1)
+            }
+        };
+    });
+};
+
+/**
+ * Calculates counts of rooms per status.
+ */
+export const getStatusCounts = (rooms: RoomData[]) => {
+    return rooms.reduce((acc, r) => {
+        const s = r.placement_status;
+        if (s === 'Ideal') acc.ideal++;
+        else if (s === 'Good') acc.good++;
+        else if (s === 'Avoid') acc.avoid++;
+        else acc.neutral++;
+        return acc;
+    }, { ideal: 0, good: 0, avoid: 0, neutral: 0 });
+};

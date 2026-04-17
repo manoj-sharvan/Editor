@@ -382,15 +382,6 @@ const CostAnalysisTab: React.FC<CostAnalysisTabProps> = ({
                         variant="contained"
                         onClick={generateAnalysisReport}
                         startIcon={<MdDownload />}
-                        rounded={false}
-                        width="auto"
-                        sx={{
-                            bgcolor: '#29B0A1',
-                            boxShadow: 'none',
-                            textTransform: 'none',
-                            fontWeight: 700,
-                            px: 3
-                        }}
                     />
                 </Box>
             </Box>
@@ -704,14 +695,11 @@ const CostAnalysisTab: React.FC<CostAnalysisTabProps> = ({
                     </Paper>
                 </DialogContent>
                 <DialogActions sx={{ p: 3, pt: 0 }}>
-                    <CommonButton name="Cancel" onClick={() => setApplyModeOpen(false)} variant="text" sx={{ color: '#64748b', fontWeight: 600 }} />
+                    <CommonButton name="Cancel" onClick={() => setApplyModeOpen(false)} variant="text" />
                     <CommonButton
                         name="Apply Settings"
                         variant="contained"
                         onClick={handleConfirmAdd}
-                        rounded={false}
-                        width="auto"
-                        sx={{ bgcolor: '#29B0A1', px: 3, fontWeight: 700, '&:hover': { bgcolor: '#1E8C7F' } }}
                     />
                 </DialogActions>
             </Dialog>

@@ -61,7 +61,7 @@ const CommonButton = forwardRef<HTMLButtonElement, Buttonfield>((props, ref) => 
       {loading && <><CircularProgress size={24} color="inherit" />
         <span style={{ padding: "2px" }}>{`  `}</span>
       </>}
-      {<Typography sx={{ whiteSpace: "nowrap" }}>{name}</Typography>}
+      {<Typography sx={{ whiteSpace: "nowrap", textTransform: 'capitalize' }}>{name}</Typography>}
     </Button>
   );
 });
