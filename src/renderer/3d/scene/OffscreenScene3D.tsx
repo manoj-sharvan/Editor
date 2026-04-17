@@ -560,7 +560,7 @@ export const OffscreenScene3D: React.FC = () => {
             )}
 
             {/* DOM overlay — position/rotation gizmo */}
-            {!isMaterialEditorOpen && !isCameraStudioOpen && <GizmoHUD />}
+            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && !isCameraStudioOpen && <GizmoHUD />}
 
             {/* DOM overlay — 3D Viewport Controls */}
             {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && !isCameraStudioOpen && <ViewportGizmoHUD />}

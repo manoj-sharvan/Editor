@@ -498,7 +498,7 @@ const App: React.FC = () => {
                                     background: isDark ? 'rgba(14, 22, 33, 0.96)' : '#ffffff',
                                     boxShadow: isDark ? '0 4px 16px rgba(0,0,0,0.5)' : '0px 2px 8px rgba(0, 0, 0, 0.1)',
                                     border: isDark ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
-                                    zIndex: 1000,
+                                  
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
