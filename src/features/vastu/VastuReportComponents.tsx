@@ -27,7 +27,6 @@ import Label from '../../components/CommonLabel';
 import SubLabel from '../../components/CommonSubLabel';
 import SubTitle from '../../components/CommonSubTitle';
 import CommonButton from '../../components/CommonButton';
-import CommonCardComponent from '../../components/CommonCardComponent';
 
 /**
  * VastuRow: A reusable row for label-value pairs.
@@ -109,7 +108,37 @@ export const ModernReportHeader = ({ data }: { data: VastuReportData }) => (
 );
 
 /**
- * Executive Overview Cards (Image 1 overview row)
+ * VastuStatCard: A premium card for analytical metrics matching Image 4.
+ */
+const VastuStatCard = ({ label, value, status, color }: { label: string, value: string | number, status: string, color: string }) => (
+    <Box sx={{ 
+        bgcolor: 'white', border: '1px solid #f1f5f9', borderRadius: 4, px: 4, py: 3,
+        position: 'relative', overflow: 'hidden', minHeight: 140, display: 'flex', flexDirection: 'column', justifyContent: 'center',
+        boxShadow: '0 2px 8px rgba(0,0,0,0.02)', transition: '0.3s', '&:hover': { transform: 'translateY(-4px)', boxShadow: '0 8px 24px rgba(0,0,0,0.05)' }
+    }}>
+        <Box sx={{ position: 'absolute', top: 20, right: 20, width: 8, height: 8, borderRadius: '50%', bgcolor: color, boxShadow: `0 0 8px ${alpha(color, 0.4)}` }} />
+        <Typography sx={{ color: 'text.secondary', fontSize: '10px', fontWeight: 900, letterSpacing: '1px', mb: 1.5, textTransform: 'uppercase' }}>
+            {label}
+        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2 }}>
+            <Typography sx={{ fontSize: '2rem', fontWeight: 900, color: 'text.primary', lineHeight: 1 }}>
+                {value}
+            </Typography>
+            <Chip 
+                label={status} 
+                size="small" 
+                sx={{ 
+                    height: 20, fontSize: '9px', fontWeight: 900, 
+                    bgcolor: alpha(color, 0.08), color: color, 
+                    border: `1px solid ${alpha(color, 0.1)}`, borderRadius: 1 
+                }} 
+            />
+        </Box>
+    </Box>
+);
+
+/**
+ * Executive Overview Cards (Matching Image 4)
  */
 export const ExecutiveOverview = ({ data }: { data: VastuReportData }) => {
     const rooms = data?.rooms_analysis || [];
@@ -117,21 +146,14 @@ export const ExecutiveOverview = ({ data }: { data: VastuReportData }) => {
         { label: 'TOTAL ISSUES', value: rooms.filter(r => r.placement_status === 'Avoid').length, status: 'Requires Attention', color: '#ef4444' },
         { label: 'GOOD ROOMS', value: rooms.filter(r => r.placement_status === 'Ideal').length, status: 'Optimized', color: '#10b981' },
         { label: 'NEUTRAL', value: rooms.filter(r => r.placement_status === 'Neutral').length, status: 'Functional', color: '#64748b' },
-        { label: 'MAIN ENTRY', value: 75, status: 'Status', color: '#10b981' }, // Value is dummy for display
+        { label: 'MAIN ENTRY', value: data?.vastu_scores?.entrance_score || '85', status: 'Status', color: '#10b981' },
     ];
 
     return (
         <Grid container spacing={4} sx={{ mb: 6 }}>
             {stats.map(s => (
                 <Grid key={s.label} size={{ xs: 12, sm: 6, md: 3 }}>
-                    <CommonCardComponent 
-                        title={s.label}
-                        value={Number(s.value)}
-                        sideLineColor={s.color}
-                        showDivider={false}
-                        countryName={undefined}
-                        sx={{ minWidth: 'auto', p: 3, transition: '0.3s', '&:hover': { transform: 'translateY(-4px)', boxShadow: '0 8px 24px rgba(0,0,0,0.06)' } }}
-                    />
+                    <VastuStatCard {...s} />
                 </Grid>
             ))}
         </Grid>

@@ -1,15 +1,12 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Box, alpha, Grid, Chip } from '@mui/material';
+import { Box, alpha, Grid, Typography } from '@mui/material';
 import {
     getBoundingBox,
     getStatusStyle,
     getEnrichedRooms
 } from './vastuUtils';
-import Label from '../../components/CommonLabel';
-import SubLabel from '../../components/CommonSubLabel';
 import { VastuCard } from './VastuReportComponents';
-import CommonCardComponent from '../../components/CommonCardComponent';
 
 // --- TYPES & INTERFACES ---
 
@@ -47,7 +44,7 @@ const StatusLegendItem = ({ label, status }: { label: string, status: string }) 
     return (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
             <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: style.color }} />
-            <SubLabel sublabel={label} sx={{ fontSize: '11px' }} />
+            <Typography sx={{ fontSize: '11px', color: 'text.secondary', fontWeight: 600 }}>{label}</Typography>
         </Box>
     );
 };
@@ -306,52 +303,67 @@ export const VastuVisualEngine = ({ data, _floorPlanData, highlightedRoomNames =
 
                 <Grid size={{ xs: 12, md: 5 }}>
                     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 3 }}>
-                        <CommonCardComponent
-                            title={selectedRoom?.name || 'Orientation Analysis'}
-                            value={Number((selectedRoom as any)?.placement_score || 0)} 
-                            sideLineColor="#fb923c"
-                            showDivider={true}
-                            countryName={undefined}
-                            sx={{ bgcolor: alpha('#fb923c', 0.05), border: '1.5px solid #fed7aa', display: 'flex', flexDirection: 'column', gap: 4 }}
-                            items={[
-                                { label: 'DIRECTION', value: selectedRoom?.true_direction || 'Southwest' },
-                                { label: 'STATUS', value: getStatusStyle(selectedRoom?.placement_status || 'Neutral').label }
-                            ]}
-                        >
-                            <Box sx={{ p: 3, bgcolor: 'white', borderRadius: 4, border: '1px solid #e2e8f0', mt: 2 }}>
-                                <Label label="VASTU ADVICE" sx={{ display: 'block', mb: 1, letterSpacing: '1px', color: '#fb923c' }} />
-                                <SubLabel sublabel={selectedRoom ? (
-                                    selectedRoom.placement_status === 'Ideal'
-                                        ? `This ${selectedRoom.name} is in an ideal placement, ensuring positive energy and functional harmony.`
-                                        : (selectedRoom.recommendations?.[0] || 'Orientation analysis and remedies available soon.')
-                                ) : 'Select a room in the layout to view specific orientation analysis and remedies.'} sx={{ lineHeight: 1.6, fontWeight: 700 }} />
+                        
+                        {/* Orientation Analysis Card matching Image 2 */}
+                        <Box sx={{ 
+                            p: 4, borderRadius: 4, bgcolor: alpha('#fb923c', 0.04), border: '1px solid #fed7aa',
+                            position: 'relative', overflow: 'hidden', minHeight: 380, display: 'flex', flexDirection: 'column'
+                        }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 3, mb: 4 }}>
+                                <Box sx={{ 
+                                    width: 64, height: 64, borderRadius: '50%', bgcolor: 'white', 
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    boxShadow: '0 4px 12px rgba(0,0,0,0.05)', border: '1px solid #f1f5f9'
+                                }}>
+                                    <Box sx={{ color: '#fb923c', transform: `rotate(${selectedRoom ? data.input_summary?.directionangle || 0 : 45}deg)`, transition: '0.5s' }}>
+                                        <Typography sx={{ fontSize: '24px' }}>📍</Typography>
+                                    </Box>
+                                </Box>
+                                <Box>
+                                    <Typography sx={{ color: '#fb923c', fontWeight: 900, fontSize: '0.85rem', letterSpacing: '1px', textTransform: 'uppercase' }}>
+                                        Orientation
+                                    </Typography>
+                                    <Typography sx={{ fontWeight: 800, color: '#1e293b', fontSize: '1.2rem' }}>
+                                        {selectedRoom?.name || 'Select a room'}
+                                    </Typography>
+                                </Box>
+                                {selectedRoom && (
+                                    <Typography sx={{ ml: 'auto', fontWeight: 900, color: '#fb923c', fontSize: '2rem' }}>
+                                        {(selectedRoom as any).placement_score || '0'}
+                                    </Typography>
+                                )}
                             </Box>
-                        </CommonCardComponent>
 
-                        <CommonCardComponent
-                            title="Sun Analysis"
-                            value={rooms.filter((r: any) => r.placement_status === 'Ideal').length}
-                            sideLineColor="#fb923c"
-                            showDivider={false}
-                            countryName={undefined}
-                            sx={{ p: 3, flex: 1, overflow: 'hidden' }}
-                        >
-                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mt: 2 }}>
-                                {rooms.slice(0, 5).map((room: any) => {
-                                    const status = room.placement_status === 'Ideal' ? 'PARTIAL LIGHT' : 'NO LIGHT';
-                                    const color = status === 'PARTIAL LIGHT' ? '#fb923c' : '#ef4444';
-                                    return (
-                                        <Box key={room.id} sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', p: 1.2, px: 2, bgcolor: '#f8fafc', borderRadius: '12px' }}>
-                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                                <SubLabel sublabel="☀️" sx={{ fontSize: '14px' }} />
-                                                <SubLabel sublabel={room.name} sx={{ fontWeight: 900, color: '#1e293b' }} />
-                                            </Box>
-                                            <Chip label={status} size="small" sx={{ height: 18, fontSize: '0.6rem', fontWeight: 900, bgcolor: alpha(color, 0.1), color: color, border: `1px solid ${alpha(color, 0.2)}` }} />
-                                        </Box>
-                                    );
-                                })}
+                            <Box sx={{ display: 'flex', gap: 4, mb: 4, px: 1 }}>
+                                <Box>
+                                    <Typography sx={{ color: '#94a3b8', fontSize: '10px', fontWeight: 800, letterSpacing: '1px' }}>DIRECTION</Typography>
+                                    <Typography sx={{ fontWeight: 800, fontSize: '14px', color: '#1e293b' }}>{selectedRoom?.true_direction || '—'}</Typography>
+                                </Box>
+                                <Box>
+                                    <Typography sx={{ color: '#94a3b8', fontSize: '10px', fontWeight: 800, letterSpacing: '1px' }}>STATUS</Typography>
+                                    <Typography sx={{ fontWeight: 800, fontSize: '14px', color: selectedRoom ? getStatusStyle(selectedRoom.placement_status).color : '#94a3b8' }}>
+                                        {selectedRoom ? getStatusStyle(selectedRoom.placement_status).label : '—'}
+                                    </Typography>
+                                </Box>
                             </Box>
-                        </CommonCardComponent>
+
+                            <Box sx={{ 
+                                mt: 'auto', p: 4, bgcolor: 'white', borderRadius: '32px', border: '1px solid #f1f5f9',
+                                boxShadow: '0 4px 20px rgba(0,0,0,0.02)'
+                            }}>
+                                <Typography sx={{ color: '#fb923c', fontWeight: 900, fontSize: '11px', letterSpacing: '1px', mb: 2 }}>
+                                    VASTU ADVICE
+                                </Typography>
+                                <Typography sx={{ fontSize: '14px', color: '#475569', lineHeight: 1.7, fontWeight: 500 }}>
+                                    {selectedRoom ? (
+                                        selectedRoom.placement_status === 'Ideal'
+                                            ? `This ${selectedRoom.name} is in an ideal placement, ensuring positive energy and functional harmony according to solar principles.`
+                                            : (selectedRoom.recommendations?.[0] || 'Remedial measures suggested for this orientation.')
+                                    ) : 'Select a room in the layout to view specific orientation analysis and engineering remedies.'}
+                                </Typography>
+                            </Box>
+                        </Box>
+
                     </Box>
                 </Grid>
             </Grid>
