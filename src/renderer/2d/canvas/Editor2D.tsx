@@ -97,7 +97,6 @@ function collectCrossFloorVertices(project: { layers: Record<string, Layer>; sel
 // Editor2D Component
 // ─────────────────────────────────────────────────────────────────────────────
 // CACHE BUSTER EXTENSION: 99428591_REV2
-console.log('[Editor2D] HMR Reloaded 99428591_REV2');
 export const Editor2D: React.FC = () => {
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -224,6 +223,7 @@ export const Editor2D: React.FC = () => {
                 defaultWallAlignment: initUIObj.defaultWallAlignment,
                 editor2DMode: initUIObj.editor2DMode,
                 placementMode: initUIObj.placementMode,
+                viewMode: initUIObj.viewMode,
             }
         });
 
@@ -274,6 +274,7 @@ export const Editor2D: React.FC = () => {
                         type: 'DRAW_START',
                         payload: { startId: endId, x, y }
                     });
+                    workerRef.current?.postMessage({ type: 'FORCE_RENDER' });
                     break;
                 }
 
@@ -333,13 +334,11 @@ export const Editor2D: React.FC = () => {
 
                 case 'COMMIT_ITEM_MOVE': {
                     const { id, x, y, rotation, done } = data.payload;
-                    // Skip store mutation during drag (done=false) — the 2D worker
-                    // renders locally at full framerate so the canvas stays responsive.
-                    // Only commit to store on drop to avoid expensive 3D re-renders.
-                    if (!done) break;
+                    // Optimistic update of the local store state for smooth 3D syncing
                     useSceneStore.getState().mutate(state => {
                         const item = state.items[id];
                         if (item && !item.isLock) {
+                            // Replace the moved entity immutably so only this item changes.
                             state.items[id] = {
                                 ...item,
                                 x,
@@ -347,7 +346,7 @@ export const Editor2D: React.FC = () => {
                                 rotation,
                             };
                         }
-                    }, true); // saveHistory on drop
+                    }, done); // saveHistory = done
                     break;
                 }
 
@@ -878,6 +877,7 @@ export const Editor2D: React.FC = () => {
                 defaultWallAlignment: state.defaultWallAlignment,
                 editor2DMode: state.editor2DMode,
                 placementMode: state.placementMode,
+                viewMode: state.viewMode,
                 previewItem: state.previewItem ? {
                     ...state.previewItem,
                     name: state.previewItem.name || 'UNKNOWN_NAME_CACHE_BUSTED'
@@ -1066,8 +1066,6 @@ export const Editor2D: React.FC = () => {
                 requestAnimationFrame(() => { pendingMove = false; });
             }
 
-            if (useUIStore.getState().viewMode !== '2d' && !useUIStore.getState().isCameraStudioOpen) return;
-
             const rect = canvas.getBoundingClientRect();
             const payload: DomEventPayload = {
                 type: me.type,
@@ -1084,13 +1082,11 @@ export const Editor2D: React.FC = () => {
         };
 
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (useUIStore.getState().viewMode !== '2d' && !useUIStore.getState().isCameraStudioOpen) return;
             if (e.key === 'Shift') {
                 worker.postMessage({ type: 'DOM_EVENT', payload: { type: 'keydown', shiftKey: true, clientX: 0, clientY: 0 } });
             }
         };
         const handleKeyUp = (e: KeyboardEvent) => {
-            if (useUIStore.getState().viewMode !== '2d' && !useUIStore.getState().isCameraStudioOpen) return;
             if (e.key === 'Shift') {
                 worker.postMessage({ type: 'DOM_EVENT', payload: { type: 'keyup', shiftKey: false, clientX: 0, clientY: 0 } });
             }
@@ -1157,9 +1153,15 @@ export const Editor2D: React.FC = () => {
     // ── 5b. WSAD / Arrow key panning ─────────────────────────────────────────
     useEffect(() => {
         const handlePanKey = (e: KeyboardEvent) => {
-            if (useUIStore.getState().viewMode !== '2d' && !useUIStore.getState().isCameraStudioOpen) return; // Only pan when 2D is the primary view mode
+            // Do not pan the 2D minimap with WASD if we are in 3D View (where WASD navigates the 3D scene)
+            if (useUIStore.getState().viewMode !== '2d') return;
+
             const target = e.target as HTMLElement;
-            if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
+            // Allow WASD/Arrow through when the drawing dimension input is focused
+            // (it already called preventDefault to suppress the character).
+            // Block for all other input fields.
+            const isDrawingInput = target.hasAttribute('data-drawing-input');
+            if (!isDrawingInput && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
                 return;
             }
 
@@ -1181,8 +1183,10 @@ export const Editor2D: React.FC = () => {
             }
 
             e.preventDefault();
-            const ui = useUIStore.getState();
-            ui.setPan(ui.panX + dx, ui.panY + dy);
+            // Send to worker — it owns the pan values and will sync
+            // to the main-thread store via syncUIToMain (same path as
+            // mouse-drag panning, which renders correctly).
+            workerRef.current?.postMessage({ type: 'PAN_BY_KEY', payload: { dx, dy } });
         };
 
         window.addEventListener('keydown', handlePanKey);
@@ -1192,7 +1196,6 @@ export const Editor2D: React.FC = () => {
     // ── 6. ESC key — cancel drawing; digit keys → drawing dimension input ──
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (useUIStore.getState().viewMode !== '2d' && !useUIStore.getState().isCameraStudioOpen) return;
             // Don't intercept if typing in an input field
             const target = e.target as HTMLElement;
             if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
@@ -1300,7 +1303,10 @@ export const Editor2D: React.FC = () => {
             type: 'CONFIRM_DRAWING_LENGTH',
             payload: { lengthMm }
         });
-        setDrawingDimension(null);
+        // Do NOT clear drawingDimension here — let the worker's
+        // DRAWING_DIMENSION_CLEAR message handle it. The worker renders a
+        // fresh frame before sending that message, so Chrome's compositor
+        // won't show a stale/blank OffscreenCanvas texture.
     }, []);
 
     const handleHoleDimEditConfirm = useCallback((newLengthMm: number, segmentType: 'start' | 'width' | 'end', _mode: 'start' | 'end' | 'both') => {
