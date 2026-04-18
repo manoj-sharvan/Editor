@@ -344,6 +344,7 @@ import { GalleryModal } from './features/ui/gallery/GalleryModal';
 
 const App: React.FC = () => {
     const viewMode = useUIStore(s => s.viewMode);
+    const interactionMode3D = useUIStore(s => s.interactionMode3D);
     const setViewMode = useUIStore(s => s.setViewMode);
     const appTheme = useUIStore(s => s.theme);
     const isDark = appTheme === 'dark';
@@ -519,7 +520,9 @@ const App: React.FC = () => {
                     {!isMaterialEditorOpen && <RightPanel />}
                 </main>
 
-                {!isMaterialEditorOpen && <RenderActions />}
+                
+
+                {!isMaterialEditorOpen && (viewMode === "3d" && interactionMode3D === 'RENDER')  && <RenderActions />}
                 {!isMaterialEditorOpen && !isCameraStudioOpen && <StatusBar />}
 
                 {/* Global Toasters / Loaders */}
