@@ -1078,6 +1078,8 @@ export const Editor2D: React.FC = () => {
                 requestAnimationFrame(() => { pendingMove = false; });
             }
 
+            if (useUIStore.getState().viewMode !== '2d' && !useUIStore.getState().isCameraStudioOpen) return;
+
             const rect = canvas.getBoundingClientRect();
             const payload: DomEventPayload = {
                 type: me.type,
@@ -1094,11 +1096,13 @@ export const Editor2D: React.FC = () => {
         };
 
         const handleKeyDown = (e: KeyboardEvent) => {
+            if (useUIStore.getState().viewMode !== '2d' && !useUIStore.getState().isCameraStudioOpen) return;
             if (e.key === 'Shift') {
                 worker.postMessage({ type: 'DOM_EVENT', payload: { type: 'keydown', shiftKey: true, clientX: 0, clientY: 0 } });
             }
         };
         const handleKeyUp = (e: KeyboardEvent) => {
+            if (useUIStore.getState().viewMode !== '2d' && !useUIStore.getState().isCameraStudioOpen) return;
             if (e.key === 'Shift') {
                 worker.postMessage({ type: 'DOM_EVENT', payload: { type: 'keyup', shiftKey: false, clientX: 0, clientY: 0 } });
             }
@@ -1165,6 +1169,7 @@ export const Editor2D: React.FC = () => {
     // ── 5b. WSAD / Arrow key panning ─────────────────────────────────────────
     useEffect(() => {
         const handlePanKey = (e: KeyboardEvent) => {
+            if (useUIStore.getState().viewMode !== '2d' && !useUIStore.getState().isCameraStudioOpen) return; // Only pan when 2D is the primary view mode
             const target = e.target as HTMLElement;
             if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
                 return;
@@ -1199,6 +1204,7 @@ export const Editor2D: React.FC = () => {
     // ── 6. ESC key — cancel drawing; digit keys → drawing dimension input ──
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
+            if (useUIStore.getState().viewMode !== '2d' && !useUIStore.getState().isCameraStudioOpen) return;
             // Don't intercept if typing in an input field
             const target = e.target as HTMLElement;
             if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {

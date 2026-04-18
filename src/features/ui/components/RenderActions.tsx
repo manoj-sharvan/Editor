@@ -21,7 +21,6 @@ import * as FEATURE from '../../../core/constants/featureConstants.ts';
 export const RenderActions: React.FC = () => {
     const theme = useTheme();
     const {
-        interactionMode3D,
         renderResolution,
         renderAspectRatio
     } = useUIStore();
@@ -43,11 +42,7 @@ export const RenderActions: React.FC = () => {
         type: null
     });
 
-    // Only visible in specific 3D intensive modes
-    const isRenderMode = interactionMode3D === 'RENDER';
-    const isWalkMode = interactionMode3D === 'WALK';
-
-    if (!isRenderMode && !isWalkMode) return null;
+  
 
     const commonBtnStyle = {
         display: 'flex',
@@ -298,7 +293,7 @@ export const RenderActions: React.FC = () => {
                 </Tooltip>
 
                 {/* AI Render */}
-                {isRenderMode && (
+               
                     <Tooltip title={isAIEnabled ? "Enhance with AI" : FEATURE.UPGRADE_PLAN_MESSAGE} arrow placement="top">
                         <Box
                             sx={{
@@ -321,7 +316,7 @@ export const RenderActions: React.FC = () => {
                             </Typography>
                         </Box>
                     </Tooltip>
-                )}
+                
             </Box>
 
             {/* Confirmation Dialog */}
