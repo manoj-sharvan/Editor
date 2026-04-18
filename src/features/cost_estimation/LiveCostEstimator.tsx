@@ -136,10 +136,12 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
   const totalConstructionCost = hookTotalEstimate - furnitureCost;
 
   // Breakdown Categories for UI
-  const structuralShellCost = totalsummary_cost_List.reduce((s: number, i: any) => s + (i.cost || 0), 0);
-  const finishesCost = getTilesTotalCost(selectedTileQuality) + getPaintingTotalCost(selectedPaintingQuality);
-  const mepSystemsCost = getElectricalTotalCost() + getPlumbingTotalCost();
-  const interiorsOpeningsCost = getCarpentryTotalCost() + (doorsAndWindows?.totalCost || 0);
+  const structuralShellCost = (totalsummary_cost_List || []).reduce((s: number, i: any) => s + (Number(i?.cost) || 0), 0);
+  const finishesCost = (typeof getTilesTotalCost === 'function' ? getTilesTotalCost(selectedTileQuality || 'normal') : 0) +
+    (typeof getPaintingTotalCost === 'function' ? getPaintingTotalCost(selectedPaintingQuality || 'normal') : 0);
+  const mepSystemsCost = (typeof getElectricalTotalCost === 'function' ? getElectricalTotalCost() : 0) +
+    (typeof getPlumbingTotalCost === 'function' ? getPlumbingTotalCost() : 0);
+  const interiorsOpeningsCost = (typeof getCarpentryTotalCost === 'function' ? getCarpentryTotalCost() : 0) + (Number(doorsAndWindows?.totalCost) || 0);
 
   const currentPid = storeProject?.projectId || 0;
 
@@ -340,7 +342,7 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
                   { label: 'Finishes (Paint/Tiles)', cost: finishesCost, color: '#0288d1' },
                   { label: 'MEP Systems', cost: mepSystemsCost, color: '#f57c00' },
                   { label: 'Interiors & Openings', cost: interiorsOpeningsCost, color: '#7b1fa2' },
-                ].map((item, idx) => (
+                ].filter(item => (Number(item.cost) || 0) > 0 || item.label === 'Structural Shell').map((item, idx) => (
                   <Box key={idx} sx={{ mb: 1.5 }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
                       <SubLabel sublabel={`${item.label} (${getPercent(item.cost)}%)`} sx={{ color: 'text.secondary' }} />

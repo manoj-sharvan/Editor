@@ -49,18 +49,44 @@ const renderBrickMaterial = (data: any, type: 'red' | 'aac' | 'flyash') => {
   if (!data) return null;
   const bricks_Name = type === 'aac' ? COST_LABELS.BRICKS.AAC : type === 'flyash' ? COST_LABELS.BRICKS.FLYASH : COST_LABELS.BRICKS.DEFAULT;
   const mb = data.material_breakdown || {};
-  const b_mb = mb.bricks || mb.aac_blocks || mb.flyash_bricks || {};
+  const b_mb = type === 'aac' ? (mb.aac_blocks || {}) : type === 'flyash' ? (mb.flyash_bricks || {}) : (mb.bricks || {});
   const s_mb = mb.sand || {};
   const c_mb = mb.cement || {};
   const p_cost = data.plastering_total_cost || 0;
 
-  const b_cost = data[type === 'red' ? 'bricks_cost' : type === 'aac' ? 'aac_blocks_cost' : 'flyash_bricks_count'] || b_mb.value || 0;
-  const s_cost = data[type === 'red' ? 'sand_cost' : `${type === 'aac' ? 'aac' : 'flyash'}_sand_cost`] || s_mb.value || 0;
-  const c_cost = data[type === 'red' ? 'mortar_cement_cost' : `${type === 'aac' ? 'aac' : 'flyash'}_mortar_cement_cost`] || c_mb.value || 0;
+  let b_cost = 0;
+  let s_cost = 0;
+  let c_cost = 0;
+  let b_qty_val = 0;
+  let s_qty_val = 0;
+  let c_qty_val = 0;
 
-  const b_qty = `${formatToTwoDecimals(data[type === 'red' ? 'n_bricks' : type === 'aac' ? 'aac_blocks_count' : 'flyash_bricks_count'] || b_mb.quantity || 0)} ${b_mb.unit || COST_LABELS.UNIT.NO}`;
-  const s_qty = `${formatToTwoDecimals(data[`${type === 'red' ? '' : `${type === 'aac' ? 'aac' : 'flyash'}_`}sand_m3`] || s_mb.quantity || 0)} ${s_mb.unit || COST_LABELS.UNIT.M3}`;
-  const c_qty = `${formatToTwoDecimals(data[type === 'red' ? 'cement_bags_mortar' : type === 'aac' ? 'aac_cement_bags' : 'flyash_cement_bags'] || c_mb.quantity || 0)} ${c_mb.unit || COST_LABELS.UNIT.NO}`;
+  if (type === 'aac') {
+    b_cost = data.aac_blocks_cost || data.aac_total_cost || b_mb.value || b_mb.cost || 0;
+    s_cost = data.aac_sand_cost || s_mb.value || s_mb.cost || 0;
+    c_cost = data.aac_mortar_cement_cost || data.aac_cement_cost || c_mb.value || c_mb.cost || 0;
+    b_qty_val = data.aac_blocks_count || b_mb.quantity || 0;
+    s_qty_val = data.aac_sand_m3 || s_mb.quantity || 0;
+    c_qty_val = data.aac_cement_bags || c_mb.quantity || 0;
+  } else if (type === 'flyash') {
+    b_cost = data.flyash_bricks_cost || data.flyash_total_cost || b_mb.value || b_mb.cost || 0;
+    s_cost = data.flyash_sand_cost || s_mb.value || s_mb.cost || 0;
+    c_cost = data.flyash_mortar_cement_cost || data.flyash_cement_cost || c_mb.value || c_mb.cost || 0;
+    b_qty_val = data.flyash_bricks_count || b_mb.quantity || 0;
+    s_qty_val = data.flyash_sand_m3 || s_mb.quantity || 0;
+    c_qty_val = data.flyash_cement_bags || c_mb.quantity || 0;
+  } else {
+    b_cost = data.bricks_cost || data.red_bricks_total_cost || b_mb.value || b_mb.cost || 0;
+    s_cost = data.sand_cost || s_mb.value || s_mb.cost || 0;
+    c_cost = data.mortar_cement_cost || c_mb.value || c_mb.cost || 0;
+    b_qty_val = data.n_bricks || b_mb.quantity || 0;
+    s_qty_val = data.sand_m3 || s_mb.quantity || 0;
+    c_qty_val = data.cement_bags_mortar || c_mb.quantity || 0;
+  }
+
+  const b_qty = `${formatToTwoDecimals(b_qty_val)} ${b_mb.unit || COST_LABELS.UNIT.NO}`;
+  const s_qty = `${formatToTwoDecimals(s_qty_val)} ${s_mb.unit || COST_LABELS.UNIT.M3}`;
+  const c_qty = `${formatToTwoDecimals(c_qty_val)} ${c_mb.unit || COST_LABELS.UNIT.NO}`;
 
   const items = [
     { name: bricks_Name, quantity: b_qty, cost: b_cost },
@@ -82,13 +108,13 @@ const renderRccMaterial = (data: any) => {
   const cement = mb.cement || {};
 
   const items = [
-    { name: COST_LABELS.RCC.STEEL, quantity: `${formatToTwoDecimals(data.total_steel_kg || steel.quantity_kg || steel.quantity || 0)} ${COST_LABELS.UNIT.KG}`, cost: data.total_steel_cost || steel.total_cost || steel.value },
+    { name: COST_LABELS.RCC.STEEL, quantity: `${formatToTwoDecimals(data.total_steel_kg || steel.quantity_kg || steel.quantity || 0)} ${COST_LABELS.UNIT.KG}`, cost: data.steel_cost || data.total_steel_cost || steel.total_cost || steel.value || 0 },
     {
       name: COST_LABELS.RCC.CONCRETE,
       quantity: `${formatToTwoDecimals(data.total_concrete_m3 || concrete.quantity_m3 || concrete.quantity || mb.aggregate?.quantity || 0)} ${COST_LABELS.UNIT.M3}`,
-      cost: data.concrete_cost || data.total_concrete_cost || (mb.sand?.value || 0) + (mb.aggregate?.value || 0)
+      cost: data.concrete_cost || data.total_concrete_cost || (mb.sand?.value || 0) + (mb.aggregate?.value || 0) || 0
     },
-    { name: COST_LABELS.RCC.CEMENT, quantity: `${formatToTwoDecimals(data.total_cement_bags || cement.quantity_bags || cement.quantity || 0)} ${COST_LABELS.UNIT.NO}`, cost: data.total_cement_cost || cement.total_cost || cement.value || 0 },
+    { name: COST_LABELS.RCC.CEMENT, quantity: `${formatToTwoDecimals(data.total_cement_bags || cement.quantity_bags || cement.quantity || 0)} ${COST_LABELS.UNIT.NO}`, cost: data.cement_cost || data.total_cement_cost || cement.total_cost || cement.value || 0 },
   ];
 
   const currentTotal = items.reduce((sum, it) => sum + (it.cost || 0), 0);
@@ -116,15 +142,20 @@ const renderCategoryBreakdown = (
         quantity: mb[k].quantity ? `${formatToTwoDecimals(mb[k].quantity)} ${mb[k].unit || ''}` : undefined,
         cost: mb[k].value || mb[k].amount
       }));
+      // Add Labour Cost if present in dynamic breakdown, fallback to static if missing
+      const labCost = dd.labour_portion || dd.labour_cost || sc.labour_cost || sc.labour_portion || 0;
+      if (labCost > 0) {
+        items.push({ name: 'Labour Cost', cost: labCost });
+      }
     } else {
       items = [
-        { name: 'Material Cost', cost: dd.material_cost || dd.amount * 0.7 },
-        { name: 'Labour Cost', cost: dd.labour_cost || dd.amount * 0.3 },
+        { name: 'Material Cost', cost: dd.material_portion || dd.material_cost || sc.material_cost || dd.amount * 0.7 },
+        { name: 'Labour Cost', cost: dd.labour_portion || dd.labour_cost || sc.labour_cost || sc.labour_portion || dd.amount * 0.3 },
       ].filter(i => (i.cost || 0) > 0);
     }
   } else if (!customItems) {
-    const matCost = sc.material_cost || 0;
-    const labCost = sc.labour_cost || 0;
+    const matCost = sc.material_cost || sc.material_portion || 0;
+    const labCost = sc.labour_cost || sc.labour_portion || 0;
     const total = (matCost + labCost) || sc.total_cost || sc.amount || 0;
 
     items = total > 0 ? [
@@ -135,7 +166,7 @@ const renderCategoryBreakdown = (
 
   const total = dd?.dynamic_total || dd?.amount || sc?.total_cost || sc?.amount ||
     items.reduce((s, it) => s + (it.cost || 0), 0);
-  
+
   const highlight = isDynamic && dd ? '#29B0A1' : undefined;
 
   return <ReusableDataList items={items} activeTab="layoutPrice" totalCost={total} highlightColor={highlight} />;
@@ -276,6 +307,11 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
   otherStructural,
   costPerSqFt,
 }) => {
+  const se = EstimatedData?.structural_estimation || {};
+  const borewell = se.additional_construction_cost?.borewell || EstimatedData?.additional_construction_cost?.borewell || se.borewell || {};
+  const soilInfo = se.soil_info || se.sub_structure || EstimatedData?.sub_structure || se.location_analysis || {};
+  const inputSum = EstimatedData?.input_summary || se.input_analysis || {};
+
   const detailed = useMemo(() => parseDetailedFloorPlan(EstimatedData), [EstimatedData]);
   const { floorPlans, displayBuiltUpArea, displayPlotArea } = useMemo(() => calculateAreas(detailed, totalAreaSqft), [detailed, totalAreaSqft]);
 
@@ -311,6 +347,33 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
     floorCount, displayBuiltUpArea, displayPlotArea, floorPlans, propertyDirection, costPerSqFt: Number(costPerSqFt)
   }), [floorCount, displayBuiltUpArea, displayPlotArea, floorPlans, propertyDirection, costPerSqFt]);
 
+  const borewellRows = useMemo(() => {
+    if (!borewell.depth && !borewell.total_cost && !borewell.cost) return [];
+    const depth = borewell.depth || borewell.depth_m || 0;
+    const total_cost = borewell.total_cost || borewell.cost || 0;
+    const rate = borewell.cost_per_ft || (depth > 0 ? total_cost / depth : 0);
+
+    return [
+      { label: 'Borewell Depth', value: `${depth} ft`, dividerBefore: true },
+      { label: 'Cost per ft', value: `₹ ${Math.round(rate)}` },
+      //{ label: 'Total Cost', value: `₹ ${formatToTwoDecimalswithcomma(total_cost)}`, highlightValue: true }
+    ];
+  }, [borewell]);
+
+  const soilRows = useMemo(() => {
+    return [
+      //{ label: 'Soil Type', value: soilInfo.soil_type || 'Hard Soil', dividerBefore: true },
+      { label: 'Foundation', value: soilInfo.foundation_type || 'Isolated Footing' }
+    ];
+  }, [soilInfo]);
+
+  const constructionRows = useMemo(() => {
+    return [
+      { label: 'Project Type', value: inputSum.project_type || 'Residential', dividerBefore: true },
+      { label: 'Structure', value: inputSum.structure_type || 'RCC Frame' }
+    ];
+  }, [inputSum]);
+
   const priceSummaryRows: any[] = [
     ...(subTotal > 0 ? [{ label: 'Sub-Structure Construction', value: `₹ ${formatToTwoDecimalswithcomma(subTotal)}` }] : []),
     { label: 'Bricks & Mortar', value: `₹ ${formatToTwoDecimalswithcomma(bricksTotal)}` },
@@ -339,7 +402,16 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
 
       {/* ── Sidebar: Project Scope ── */}
       <Box sx={{ width: { xs: '100%', md: '20%' } }}>
-        <CostLayout title="Project Scope" sections={[{ rows: scopeRows }]} sx={{ height: '100%' }} />
+        <CostLayout 
+          title="Project Scope" 
+          sections={[
+            { rows: scopeRows },
+            ...(borewellRows.length > 0 ? [{ rows: borewellRows }] : []),
+            { rows: soilRows },
+            { rows: constructionRows }
+          ]} 
+          sx={{ height: '100%' }} 
+        />
       </Box>
 
       {/* ── Main Content: Material Costs & Section Cards ── */}
@@ -482,7 +554,7 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
             { label: "Structural", value: bricksTotal + rccTotal + totalsummary_cost_List.filter(it => it.name !== 'Bricks & Mortar' && it.name !== 'RCC Material').reduce((s, i) => s + (i.cost || 0), 0) + subTotal, isCurrency: true },
             { label: "Finishing (Tiles/Paint)", value: tilesTotal + paintingTotal, isCurrency: true },
             { label: "MEP (Plumb/Elec)", value: plumbingTotal + elecTotal, isCurrency: true },
-            ...( (doorsTotal + carpTotal) > 0 ? [{ label: "Fittings (Door/Carp)", value: doorsTotal + carpTotal, isCurrency: true }] : []),
+            ...((doorsTotal + carpTotal) > 0 ? [{ label: "Fittings (Door/Carp)", value: doorsTotal + carpTotal, isCurrency: true }] : []),
             { label: "Additional Site Works", value: sitesTotal, isCurrency: true },
           ]}
           sx={{ minWidth: '100%', mb: 2 }}

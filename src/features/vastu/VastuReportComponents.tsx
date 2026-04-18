@@ -19,7 +19,8 @@ import type {
 } from './vastuUtils';
 import {
     ELEMENT_COLORS,
-    getStatusStyle
+    getStatusStyle,
+    getDirectionRotation
 } from './vastuUtils';
 import CommonTable from '../../components/CommonTable';
 import type { ITableColumn } from '../../components/CommonTable';
@@ -144,15 +145,14 @@ export const ExecutiveOverview = ({ data }: { data: VastuReportData }) => {
     const rooms = data?.rooms_analysis || [];
     const stats = [
         { label: 'TOTAL ISSUES', value: rooms.filter(r => r.placement_status === 'Avoid').length, status: 'Requires Attention', color: '#ef4444' },
-        { label: 'GOOD ROOMS', value: rooms.filter(r => r.placement_status === 'Ideal').length, status: 'Optimized', color: '#10b981' },
+        { label: 'GOOD ROOMS', value: rooms.filter(r => r.placement_status === 'Ideal' || r.placement_status === 'Good').length, status: 'Optimized', color: '#10b981' },
         { label: 'NEUTRAL', value: rooms.filter(r => r.placement_status === 'Neutral').length, status: 'Functional', color: '#64748b' },
-        { label: 'MAIN ENTRY', value: data?.vastu_scores?.entrance_score || '85', status: 'Status', color: '#10b981' },
     ];
 
     return (
         <Grid container spacing={4} sx={{ mb: 6 }}>
             {stats.map(s => (
-                <Grid key={s.label} size={{ xs: 12, sm: 6, md: 3 }}>
+                <Grid key={s.label} size={{ xs: 12, sm: 4, md: 4 }}>
                     <VastuStatCard {...s} />
                 </Grid>
             ))}
@@ -194,40 +194,45 @@ export const ModernScoreBreakdown = ({ scores }: { scores: any }) => {
 /**
  * Main Entrance Analysis (Image 2 bottom)
  */
-export const MainEntranceAnalysis = ({ details, score }: { details: any, score: number }) => (
-    <VastuCard sx={{ overflow: 'hidden', p: 0, mb: 6 }}>
-        <Box sx={{ p: 4.5, bgcolor: '#fff1f2', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Box>
-                <SubTitle subtitle="Main Entrance Analysis" sx={{ mb: 0, fontSize: '14px', color: '#9f1239' }} />
-                <SubLabel sublabel={`Calculated Score: ${score}/100`} sx={{ color: '#f43f5e' }} />
+export const MainEntranceAnalysis = ({ details, score }: { details: any, score: number }) => {
+    const direction = details?.true_direction || details?.direction || 'North';
+    const rotation = getDirectionRotation(direction) - 90;
+
+    return (
+        <VastuCard sx={{ overflow: 'hidden', p: 0, mb: 6 }}>
+            <Box sx={{ p: 4.5, bgcolor: '#fff1f2', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Box>
+                    <SubTitle subtitle="Main Entrance Analysis" sx={{ mb: 0, fontSize: '14px', color: '#9f1239' }} />
+                    <SubLabel sublabel={`Calculated Score: ${score}/100`} sx={{ color: '#f43f5e' }} />
+                </Box>
+                <Typography variant="h5">⚠️</Typography>
             </Box>
-            <Typography variant="h5">⚠️</Typography>
-        </Box>
-        <Box sx={{ p: 5, pb: 2 }}>
-            <Grid container spacing={4}>
-                <Grid size={{ xs: 6 }}>
-                    <SubLabel sublabel="DIRECTION" sx={{ letterSpacing: '1px', display: 'block', mb: 2 }} />
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5 }}>
-                        <Box sx={{ width: 56, height: 56, borderRadius: '50%', border: '2px solid #22c55e', color: '#22c55e', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <ArrowForwardIcon sx={{ transform: 'rotate(90deg)', fontSize: 28 }} />
+            <Box sx={{ p: 5, pb: 2 }}>
+                <Grid container spacing={4}>
+                    <Grid size={{ xs: 6 }}>
+                        <SubLabel sublabel="DIRECTION" sx={{ letterSpacing: '1px', display: 'block', mb: 2 }} />
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5 }}>
+                            <Box sx={{ width: 56, height: 56, borderRadius: '50%', border: '2px solid #22c55e', color: '#22c55e', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <ArrowForwardIcon sx={{ transform: `rotate(${rotation}deg)`, fontSize: 28, transition: '0.3s' }} />
+                            </Box>
+                            <Label label={direction} sx={{ fontSize: '2rem' }} />
                         </Box>
-                        <Label label={details?.direction || 'South'} sx={{ fontSize: '2rem' }} />
-                    </Box>
+                    </Grid>
+                    <Grid size={{ xs: 6 }}>
+                        <SubLabel sublabel="STATUS" sx={{ letterSpacing: '1px', display: 'block', mb: 2 }} />
+                        <Chip label="Needs Remediation" sx={{ bgcolor: '#fb7185', color: 'white', fontWeight: 900, px: 2, height: 32 }} />
+                    </Grid>
                 </Grid>
-                <Grid size={{ xs: 6 }}>
-                    <SubLabel sublabel="STATUS" sx={{ letterSpacing: '1px', display: 'block', mb: 2 }} />
-                    <Chip label="Needs Remediation" sx={{ bgcolor: '#fb7185', color: 'white', fontWeight: 900, px: 2, height: 32 }} />
-                </Grid>
-            </Grid>
-        </Box>
-        <Box sx={{ p: 5, pt: 0 }}>
-             <Box sx={{ p: 4, borderRadius: 5, border: '2px dashed #fb7185', bgcolor: alpha('#fb7185', 0.05) }}>
-                 <SubLabel sublabel="Corrective Action Required" sx={{ color: '#f43f5e', mb: 1 }} />
-                 <Label label={details?.corrective_action || "The entrance placement is not optimal. Consider remediation cures or relocation if possible."} sx={{ color: '#9f1239', lineHeight: 1.6 }} />
-             </Box>
-        </Box>
-    </VastuCard>
-);
+            </Box>
+            <Box sx={{ p: 5, pt: 0 }}>
+                <Box sx={{ p: 4, borderRadius: 5, border: '2px dashed #fb7185', bgcolor: alpha('#fb7185', 0.05) }}>
+                    <SubLabel sublabel="Corrective Action Required" sx={{ color: '#f43f5e', mb: 1 }} />
+                    <Label label={details?.corrective_action || "The entrance placement is not optimal. Consider remediation cures or relocation if possible."} sx={{ color: '#9f1239', lineHeight: 1.6 }} />
+                </Box>
+            </Box>
+        </VastuCard>
+    );
+};
 
 /**
  * Modern Rooms Table with Tabs (Image 3)

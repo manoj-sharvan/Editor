@@ -133,7 +133,7 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
     setFullEditModeOpen(false);
   };
 
-  const isLoading = isDynamicLoading && fullEditModeOpen;
+  const isLoading = isDynamicLoading && !fullEditModeOpen;
 
   return (
     <>
@@ -186,9 +186,9 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
               floorCount={floorCount}
               totalAreaSqft={totalAreaSqft}
               getPlumbingTotalCost={getPlumbingTotalCost}
-              getElectricalTotalCost={getElectricalTotalCost}
               doorsAndWindows={doorsAndWindows}
               subStructure={subStructure}
+              additionalCosts={additionalCosts}
               costPerSqFt={costPerSqFt}
             />
           )}
