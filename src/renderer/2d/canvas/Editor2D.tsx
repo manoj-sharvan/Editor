@@ -333,11 +333,13 @@ export const Editor2D: React.FC = () => {
 
                 case 'COMMIT_ITEM_MOVE': {
                     const { id, x, y, rotation, done } = data.payload;
-                    // Optimistic update of the local store state for smooth 3D syncing
+                    // Skip store mutation during drag (done=false) — the 2D worker
+                    // renders locally at full framerate so the canvas stays responsive.
+                    // Only commit to store on drop to avoid expensive 3D re-renders.
+                    if (!done) break;
                     useSceneStore.getState().mutate(state => {
                         const item = state.items[id];
                         if (item && !item.isLock) {
-                            // Replace the moved entity immutably so only this item changes.
                             state.items[id] = {
                                 ...item,
                                 x,
@@ -345,7 +347,7 @@ export const Editor2D: React.FC = () => {
                                 rotation,
                             };
                         }
-                    }, done); // saveHistory = done
+                    }, true); // saveHistory on drop
                     break;
                 }
 
@@ -444,6 +446,8 @@ export const Editor2D: React.FC = () => {
 
                 case 'COMMIT_STRUCTURE_MOVE': {
                     const { id, x, y, rotation, width, depth, done } = data.payload;
+                    // Skip store mutation during drag — only commit on drop
+                    if (!done) break;
                     useSceneStore.getState().mutate(state => {
                         const s = state.structures[id];
                         if (s) {
@@ -465,10 +469,9 @@ export const Editor2D: React.FC = () => {
                                     depth: { length: depth },
                                 };
                             }
-                            // Replace the moved entity immutably so only this structure changes.
                             state.structures[id] = nextStructure;
                         }
-                    }, done);
+                    }, true); // saveHistory on drop
                     break;
                 }
 
@@ -497,43 +500,28 @@ export const Editor2D: React.FC = () => {
                     const eaLayer = useSceneStore.getState().activeLayer;
                     const eaEntity = eaLayer.externalAreas[id];
                     if (eaEntity?.isLock) break;
-                    if (done) {
-                        moveExternalArea(id, dx, dy);
-                    } else {
-                        // Optimistic update for smooth drag
-                        useSceneStore.getState().mutate(state => {
-                            areaEngine.moveExternalArea(state, id, dx, dy);
-                        }, false);
-                    }
+                    // Skip store mutation during drag — only commit on drop
+                    if (!done) break;
+                    moveExternalArea(id, dx, dy);
                     break;
                 }
 
                 case 'COMMIT_HOLE_MOVE': {
                     const { id, offset, width, done } = data.payload;
-                    if (done) {
-                        const updates: any = { offset };
-                        if (width !== undefined) {
-                            updates.properties = { width: { length: width } };
-                        }
-                        useSceneStore.getState().updateHole(id, updates);
-                    } else {
-                        // Optimistic update for smooth drag preview
-                        useSceneStore.getState().mutate(state => {
-                            const hole = state.holes[id];
-                            if (hole) {
-                                const updated = { ...hole, offset };
-                                if (width !== undefined) {
-                                    updated.properties = { ...hole.properties, width: { ...hole.properties.width, length: width } };
-                                }
-                                state.holes[id] = updated;
-                            }
-                        }, false);
+                    // Skip store mutation during drag — only commit on drop
+                    if (!done) break;
+                    const updates: any = { offset };
+                    if (width !== undefined) {
+                        updates.properties = { width: { length: width } };
                     }
+                    useSceneStore.getState().updateHole(id, updates);
                     break;
                 }
 
                 case 'COMMIT_HOLE_WALL_TRANSFER': {
                     const { id, fromWallId, toWallId, offset, done } = data.payload;
+                    // Skip store mutation during drag — only commit on drop
+                    if (!done) break;
                     useSceneStore.getState().mutate(state => {
                         // Remove hole from old wall
                         const oldWall = state.lines[fromWallId];
@@ -556,7 +544,7 @@ export const Editor2D: React.FC = () => {
                         if (hole) {
                             state.holes[id] = { ...hole, line: toWallId, offset };
                         }
-                    }, done);
+                    }, true); // saveHistory on drop
                     break;
                 }
 
