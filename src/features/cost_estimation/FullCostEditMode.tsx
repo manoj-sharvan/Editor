@@ -33,7 +33,7 @@ interface TopBarProps {
     projectTitle?: string;
 }
 
-const TopBar: React.FC<TopBarProps> = ({ 
+const TopBar: React.FC<TopBarProps> = ({
     location, projectType, totalAreaSqft, totals, formatCurrency, setCustomPerSqft
 }) => {
     // ✅ Add safety check to prevent crash if props are missing
@@ -43,68 +43,68 @@ const TopBar: React.FC<TopBarProps> = ({
     }
 
     return (
-    <Box sx={{
-        px: 4,
-        py: 0.5,
-        bgcolor: '#29B0A1', // Standardized theme color
-        color: 'black',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'stretch',
-        borderBottom: '1px solid rgba(0,0,0,0.1)',
-    }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, gap: 5 }}>
-        <Box>
-            <SubLabel sublabel="LOCATION" sx={{ color: 'rgba(0,0,0,0.7)', display: 'block', mb: 0.25, fontWeight: 900, fontSize: '11px' }} />
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                <MdRoom size={16} style={{ color: '#000000' }} />
-                <Label label={location || 'Unknown'} sx={{ fontWeight: 900, color: 'black', fontSize: '16px' }} />
-            </Box>
-        </Box>
-        <Box>
-            <SubLabel sublabel="PROJECT TYPE" sx={{ color: 'rgba(0,0,0,0.7)', display: 'block', mb: 0.25, fontWeight: 900, fontSize: '11px' }} />
-            <Label label={projectType || 'Residential / G+1'} sx={{ fontWeight: 900, color: 'black', fontSize: '16px' }} />
-        </Box>
-        <Box>
-            <SubLabel sublabel="BUILT-UP AREA" sx={{ color: 'rgba(0,0,0,0.7)', display: 'block', mb: 0.25, fontWeight: 900, fontSize: '11px' }} />
-            <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
-                <Label label={(totalAreaSqft || 0).toLocaleString()} sx={{ fontWeight: 900, color: 'black', fontSize: '16px' }} />
-                <span style={{ fontSize: '11px', fontWeight: 900, color: 'black' }}>SQFT</span>
-            </Box>
-        </Box>
-        <Box>
-            <SubLabel sublabel="COST / SQFT" sx={{ color: 'rgba(0,0,0,0.7)', display: 'block', mb: 0.25, fontWeight: 900, fontSize: '11px' }} />
-                <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
-                    <TextField
-                        variant="standard"
-                        sx={{ width: 70 }}
-                        type="number"
-                        value={totals?.costPerSqft || 0}
-                        onChange={(e) => setCustomPerSqft(Number(e.target.value.replace(/,/g, '')))}
-                        InputProps={{
-                            disableUnderline: true,
-                            sx: { color: 'black', fontWeight: 900, fontSize: '16px', borderBottom: '2px solid rgba(0,0,0,0.3)' }
-                        }}
-                    />
-                    <span style={{ fontSize: '11px', fontWeight: 900, color: 'black' }}>/SQFT</span>
+        <Box sx={{
+            px: 4,
+            py: 0.5,
+            bgcolor: '#29B0A1', // Standardized theme color
+            color: 'black',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'stretch',
+            borderBottom: '1px solid rgba(0,0,0,0.1)',
+        }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, gap: 5 }}>
+                <Box>
+                    <SubLabel sublabel="LOCATION" sx={{ color: 'rgba(0,0,0,0.7)', display: 'block', mb: 0.25, fontWeight: 900, fontSize: '11px' }} />
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <MdRoom size={16} style={{ color: '#000000' }} />
+                        <Label label={location || 'Unknown'} sx={{ fontWeight: 900, color: 'black', fontSize: '16px' }} />
+                    </Box>
+                </Box>
+                <Box>
+                    <SubLabel sublabel="PROJECT TYPE" sx={{ color: 'rgba(0,0,0,0.7)', display: 'block', mb: 0.25, fontWeight: 900, fontSize: '11px' }} />
+                    <Label label={projectType || 'Residential / G+1'} sx={{ fontWeight: 900, color: 'black', fontSize: '16px' }} />
+                </Box>
+                <Box>
+                    <SubLabel sublabel="BUILT-UP AREA" sx={{ color: 'rgba(0,0,0,0.7)', display: 'block', mb: 0.25, fontWeight: 900, fontSize: '11px' }} />
+                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
+                        <Label label={(totalAreaSqft || 0).toLocaleString()} sx={{ fontWeight: 900, color: 'black', fontSize: '16px' }} />
+                        <span style={{ fontSize: '11px', fontWeight: 900, color: 'black' }}>SQFT</span>
+                    </Box>
+                </Box>
+                <Box>
+                    <SubLabel sublabel="COST / SQFT" sx={{ color: 'rgba(0,0,0,0.7)', display: 'block', mb: 0.25, fontWeight: 900, fontSize: '11px' }} />
+                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
+                        <TextField
+                            variant="standard"
+                            sx={{ width: 70 }}
+                            type="number"
+                            value={totals?.costPerSqft || 0}
+                            onChange={(e) => setCustomPerSqft(Number(e.target.value.replace(/,/g, '')))}
+                            InputProps={{
+                                disableUnderline: true,
+                                sx: { color: 'black', fontWeight: 900, fontSize: '16px', borderBottom: '2px solid rgba(0,0,0,0.3)' }
+                            }}
+                        />
+                        <span style={{ fontSize: '11px', fontWeight: 900, color: 'black' }}>/SQFT</span>
+                    </Box>
+                </Box>
+                <Box>
+                    <SubLabel sublabel="BUDGET CAP" sx={{ color: 'rgba(0,0,0,0.7)', display: 'block', mb: 0.25, fontWeight: 900, fontSize: '11px' }} />
+                    <Label label={totals?.maxBudget ? formatCurrency(totals.maxBudget) : 'N/A'} sx={{ fontWeight: 900, color: 'black', fontSize: '16px' }} />
                 </Box>
             </Box>
-        <Box>
-            <SubLabel sublabel="BUDGET CAP" sx={{ color: 'rgba(0,0,0,0.7)', display: 'block', mb: 0.25, fontWeight: 900, fontSize: '11px' }} />
-            <Label label={totals?.maxBudget ? formatCurrency(totals.maxBudget) : 'N/A'} sx={{ fontWeight: 900, color: 'black', fontSize: '16px' }} />
-        </Box>
-        </Box>
 
-        <Box sx={{ py: 1, px: 3, bgcolor: 'rgba(0,0,0,0.08)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'flex-end', minWidth: 200 }}>
-            <SubLabel sublabel="CURRENT ESTIMATE" sx={{ color: 'rgba(0,0,0,0.7)', mb: 0.25 }} />
-            <Label label={formatCurrency(totals?.grandTotal || 0)} sx={{ fontWeight: 900, letterSpacing: '-0.5px', fontSize: '1.5rem', mb: 0.5, color: '#000000' }} />
-            <CommonChip
-                label={totals?.isOverBudget ? "OVER BUDGET" : "WITHIN BUDGET"}
-                size="small"
-                sx={{ mt: 0.5, borderRadius: '4px', fontWeight: 800, fontSize: '9px', height: '18px', bgcolor: totals?.isOverBudget ? '#ef5350' : '#43a047', color: 'white' }}
-            />
+            <Box sx={{ py: 1, px: 3, bgcolor: 'rgba(0,0,0,0.08)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'flex-end', minWidth: 200 }}>
+                <SubLabel sublabel="CURRENT ESTIMATE" sx={{ color: 'rgba(0,0,0,0.7)', mb: 0.25 }} />
+                <Label label={formatCurrency(totals?.grandTotal || 0)} sx={{ fontWeight: 900, letterSpacing: '-0.5px', fontSize: '1.5rem', mb: 0.5, color: '#000000' }} />
+                <CommonChip
+                    label={totals?.isOverBudget ? "OVER BUDGET" : "WITHIN BUDGET"}
+                    size="small"
+                    sx={{ mt: 0.5, borderRadius: '4px', fontWeight: 800, fontSize: '9px', height: '18px', bgcolor: totals?.isOverBudget ? '#ef5350' : '#43a047', color: 'white' }}
+                />
+            </Box>
         </Box>
-    </Box>
     );
 };
 
@@ -136,7 +136,7 @@ const FullCostEditMode: React.FC<FullCostEditModeProps> = ({ open, onClose, init
             values.handleFetchPreview();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [values.activeTab, values?.branding?.theme, values?.branding?.language, values?.selectedReports, values?.reportMode, values?.singleReportConfig, values?.pptReportType]);
+    }, [values.activeTab, values?.branding?.theme, values?.branding?.language]);
 
     // ✅ Create safe totals object with fallbacks
     const safeTotals = values.totals || {
@@ -167,15 +167,15 @@ const FullCostEditMode: React.FC<FullCostEditModeProps> = ({ open, onClose, init
                     </Box>
 
                     <Box sx={{ display: 'flex', gap: 2 }}>
-                        <CommonButton 
+                        <CommonButton
                             name="RESET ALL"
-                            variant="outlined" 
+                            variant="outlined"
                             onClick={values.handleFullReset}
                             sx={{ color: '#ef4444', borderColor: '#ef4444', fontSize: '12px', height: '36px', px: 3, '&:hover': { bgcolor: 'rgba(239, 68, 68, 0.04)', borderColor: '#dc2626' } }}
                         />
-                        <CommonButton 
+                        <CommonButton
                             name="SAVE & EXIT"
-                            variant="contained" 
+                            variant="contained"
                             onClick={values.handleSave}
                             sx={{ bgcolor: '#29B0A1', color: 'white', fontWeight: 800, fontSize: '12px', height: '36px', px: 3, '&:hover': { bgcolor: '#219387' } }}
                         />
@@ -183,24 +183,24 @@ const FullCostEditMode: React.FC<FullCostEditModeProps> = ({ open, onClose, init
                 </Toolbar>
             </AppBar>
 
-            <TopBar 
-                location={values.location || 'Unknown'} 
-                projectType={values.projectType || 'Residential'} 
-                totalAreaSqft={values.totalAreaSqft || 0} 
+            <TopBar
+                location={values.location || 'Unknown'}
+                projectType={values.projectType || 'Residential'}
+                totalAreaSqft={values.totalAreaSqft || 0}
                 totals={safeTotals}
                 formatCurrency={values.formatCurrency || ((val: number) => `₹${val.toLocaleString()}`)}
-                setCustomPerSqft={values.setCustomPerSqft || (() => {})}
+                setCustomPerSqft={values.setCustomPerSqft || (() => { })}
                 projectTitle={initialProps?.projectTitle}
             />
 
-            <Box sx={{ 
-                bgcolor: '#f8fafc', 
+            <Box sx={{
+                bgcolor: '#f8fafc',
                 borderBottom: '1px solid #e2e8f0',
                 display: 'flex',
                 justifyContent: 'center',
                 px: 2
             }}>
-                <CommonTab 
+                <CommonTab
                     tabs={[
                         { value: 0, label: 'COST SUMMARY' },
                         { value: 1, label: 'COST ANALYSIS' },

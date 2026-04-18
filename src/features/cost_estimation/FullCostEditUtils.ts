@@ -216,14 +216,26 @@ export const calculateProjectTotals = (params: {
   const currentRate = (rawSub + furnitureTotal) / area;
   const sf = (customPerSqft && hasEdited) ? (customPerSqft / currentRate) : 1;
   const s = (v: number) => Math.round(v * sf);
-  
-  const itemizedSum = s(matTotal) + s(rccTotal) + s(labourTotal) + s(tilesTotal) + s(paintTotal) + s(plumbingTotal) + s(electricalTotal) + s(borewellTotal) + s(openingsTotal) + s(carpentryTotal) + subStructureTotal + additionalTotal;
-  
-  const discountAmount = Math.round(discount.type === 'percent' ? (itemizedSum * (val(discount.value) || 0) / 100) : (val(discount.value) || 0));
-  const grandTotal = (itemizedSum - discountAmount) + furnitureTotal;
+
+  const subTotalConstruction = 
+    subStructureTotal + 
+    s(matTotal) + 
+    s(rccTotal) + 
+    s(labourTotal) + 
+    s(tilesTotal) + 
+    s(paintTotal) + 
+    s(electricalTotal) + 
+    s(plumbingTotal) + 
+    s(openingsTotal) + 
+    s(carpentryTotal) + 
+    additionalTotal + 
+    s(borewellTotal);
+
+  const discountAmount = Math.round(discount.type === 'percent' ? (subTotalConstruction * (val(discount.value) || 0) / 100) : (val(discount.value) || 0));
+  const grandTotal = (subTotalConstruction - discountAmount) + furnitureTotal;
 
   const headerGrandTotal = !hasEdited && initialProps?.totalEstimate > 0 ? initialProps?.totalEstimate : grandTotal;
-  const headerCostPerSqft = !hasEdited && initialProps?.costPerSqft > 0 ? initialProps?.costPerSqft : (customPerSqft || Math.round(itemizedSum / area));
+  const headerCostPerSqft = !hasEdited && initialProps?.costPerSqft > 0 ? initialProps?.costPerSqft : (customPerSqft || Math.round(subTotalConstruction / area));
 
   return {
     grandTotal: headerGrandTotal,
@@ -241,7 +253,7 @@ export const calculateProjectTotals = (params: {
     additionalTotal: additionalTotal,
     furnitureTotal,
     assetsTotal: furnitureTotal,
-    subTotalExclFurniture: itemizedSum,
+    subTotalExclFurniture: subTotalConstruction,
     discountAmount,
     markupAmount: 0,
     costPerSqft: headerCostPerSqft,
@@ -286,9 +298,8 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   const [modifiedSections, setModifiedSections] = useState<Set<string>>(new Set());
 
   // Mode & Preview State
-  const [reportMode, setReportMode] = useState<'full' | 'single' | 'ppt'>('full');
-  const [pptReportType, setPptReportType] = useState('client_full_ppt');
-  const previewMode = reportMode === 'ppt' ? 'ppt' : 'a4';
+  const [reportMode, setReportMode] = useState<'full' | 'single'>('full');
+  const previewMode = 'a4';
 
   // Cost Data State
   const [materials, setMaterials] = useState<any>({ brick: { type: 'red_bricks', qty: 0, rate: 0 }, sand: { vol: 0, rate: 0 }, cement: { bags: 0, rate: 0 } });
@@ -307,13 +318,19 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   const [additionalCosts, setAdditionalCosts] = useState<any>({ items: [], total: 0 });
 
   const [selectedReports, setSelectedReports] = useState<any>({
-    specifications: true,
-    cost_summary: true,
-    area_analysis: true,
+    cover: true,
+    executiveSummary: true,
+    quotation: true,
+    milestones: true,
+    boq: true,
+    budgetAnalysis: true,
+    managementSummary: true,
+    safety: true,
+    final: true,
     floorPlans: true,
     renderGallery: true
   });
-  const [singleReportConfig, setSingleReportConfig] = useState<any>({ type: 'specifications', name: 'Specifications', template: 1, theme: 'Professional Classic', showFooter: true });
+  const [singleReportConfig, setSingleReportConfig] = useState<any>({ type: 'boq', name: 'BOQ', template: 1, theme: 'Professional Classic', showFooter: true });
   const [branding, setBranding] = useState<any>({ theme: 'standard', language: 'english', coverImage: '', renderUrl: '', planUrl: '' });
   const [companyDetails, setCompanyDetails] = useState<any>({ name: 'ZLENDEO REALTY', address: '', phone: '', email: '', logo: '', website: '', projectName: '' });
   const [clientDetails, setClientDetails] = useState<any>({ name: 'URBAN VILLA PROJECT', location: 'BANGALORE', date: new Date().toLocaleDateString() });
@@ -844,22 +861,6 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   }, [customNotes, discount, renderTitles, renderAlignments, selectedRenders, imageBlobs, layoutTitles, layoutAlignments, selected2DLayouts, totals, totalAreaSqft, selectedReports, milestones, companyDetails, currentUser]);
 
 
-  const pptProjectData = useMemo(() => {
-    return {
-      project_total: totals.grandTotal,
-      built_up_area_sqft: totalAreaSqft || 0,
-      cost_breakdown: {
-        structural: (totals.matTotal || 0) + (totals.rccTotal || 0),
-        finishing: (totals.paintTotal || 0) + (totals.tilesTotal || 0),
-        mep: (totals.plumbingTotal || 0) + (totals.electricalTotal || 0) + (totals.borewellTotal || 0),
-        labour: totals.labourTotal || 0
-      },
-      location_info: {
-        project_name: companyDetails.projectName || "New Project"
-      },
-      management_summary: (customNotes as any).management_summary || "The project is financially viable with high ROI potential."
-    };
-  }, [totals, totalAreaSqft, companyDetails, customNotes]);
 
   const handleTriggerGeneration = useCallback(() => {
     const estimateId = EstimatedData?.estimate_id || EstimatedData?.id || (EstimatedData as any)?.EstimateId;
@@ -912,26 +913,13 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       finalPayload.theme = singleReportConfig.theme;
       finalPayload.show_footer = singleReportConfig.showFooter;
       finalPayload.preview_format = 'a4';
-    } else if (reportMode === 'ppt') {
-      finalPayload.report_type = pptReportType;
-      finalPayload.theme = "PPT HighEnd";
-      finalPayload.template = 1;
-      finalPayload.output_format = 'ppt';
-      finalPayload.details = pptProjectData; // Use streamlined PPT data
-      finalPayload.branding = {
-        company_details: {
-          name: companyDetails.name || "Zlendo Realty Engineering",
-          address: companyDetails.address || "Headquarters, Bangalore"
-        },
-        report_theme: 'PPT HighEnd'
-      };
     } else {
       finalPayload.report_types = reportTypes;
       finalPayload.theme = getThemeDisplay(branding.theme || 'client_presentation');
     }
 
     generateAdvancedReport(finalPayload);
-  }, [clearGenerateReportState, reportTypesOrder, selectedReports, selected2DLayouts, EstimatedData, projectIdForGallery, currentUser, userOverridesMapping, reportMode, companyDetails, clientDetails, branding, projectData, pptReportType, pptProjectData, generateAdvancedReport, singleReportConfig]);
+  }, [clearGenerateReportState, reportTypesOrder, selectedReports, selected2DLayouts, EstimatedData, projectId || 0, userId || 0, userOverridesMapping, reportMode, companyDetails, clientDetails, branding, projectData, generateAdvancedReport, singleReportConfig]);
 
   const handleFetchPreview = useCallback(async () => {
     const estimateId = EstimatedData?.estimate_id;
@@ -964,20 +952,6 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       payload.table_style = singleReportConfig.tableStyle;
       payload.show_header = singleReportConfig.showHeader;
       payload.show_footer = singleReportConfig.showFooter;
-    } else if (reportMode === 'ppt') {
-      payload.report_type = pptReportType;
-      payload.theme = 'PPT HighEnd';
-      payload.template = 1;
-      payload.output_format = 'ppt';
-      payload.preview_format = 'ppt';
-      payload.details = pptProjectData; // Optimized for size
-      payload.branding = {
-        company_details: {
-          name: companyDetails.name || "Zlendo Realty Engineering",
-          address: companyDetails.address || "Headquarters, Bangalore"
-        },
-        report_theme: 'PPT HighEnd'
-      };
     } else {
       payload.theme = getThemeDisplay(branding.theme || 'client_presentation');
     }
@@ -1003,8 +977,8 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
 
   }, [
     EstimatedData, branding, reportMode, singleReportConfig,
-    projectData, previewMode, pptReportType, pptProjectData,
-    companyDetails, currentUser
+    projectData, previewMode,
+    companyDetails, currentUser, open
   ]);
 
   const handleDownloadPdf = useCallback(async () => {
@@ -1181,14 +1155,14 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       branding: branding,
       details: projectData,
       report_types: reportMode === 'full' ? reportTypes : undefined,
-      report_type: reportMode === 'single' ? singleReportConfig.type : (reportMode === 'ppt' ? pptReportType : undefined),
+      report_type: reportMode === 'single' ? singleReportConfig.type : undefined,
       theme: branding.theme
     };
 
     navigator.clipboard.writeText(JSON.stringify(payload, null, 2)).then(() => {
       showNotification("Payload JSON copied!", 'success');
     });
-  }, [reportTypesOrder, selectedReports, EstimatedData, projectIdForGallery, currentUser, userOverridesMapping, reportMode, companyDetails, clientDetails, branding, projectData, singleReportConfig.type, pptReportType, showNotification]);
+  }, [reportTypesOrder, selectedReports, EstimatedData, projectIdForGallery, currentUser, userOverridesMapping, reportMode, companyDetails, clientDetails, branding, projectData, singleReportConfig.type, showNotification]);
 
   // Effects
   // PRIMARY: Detect synchronous completion — API returns report.url directly (no job_id polling needed)
@@ -1300,7 +1274,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     isPollingRef, isUserInitiatedRef, savedReduxEdits,
     handleResetSection, projectType, previewHtml, setPreviewHtml,
     isPreviewLoading, setIsPreviewLoading, handleFetchPreview, handleSaveTextOverride,
-    reportMode, setReportMode, pptReportType, setPptReportType,
+    reportMode, setReportMode,
     singleReportConfig, setSingleReportConfig, floorPlanBluePrints: emptyArray, displayImages: emptyArray,
     userOverridesMapping, setUserOverridesMapping, handleImageUrlInput, handleCopyPayload
   }), [
@@ -1317,7 +1291,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     shareModalOpen, isSharing, shareUrl, previewImage, isDownloadingPdf,
     EstimatedData, validEstimatedData, location, totalAreaSqft,
     projectIdForGallery, currentUser, previewMode, savedReduxEdits,
-    projectType, previewHtml, isPreviewLoading, reportMode, pptReportType,
+    projectType, previewHtml, isPreviewLoading, reportMode,
     singleReportConfig, userOverridesMapping, onInputChange, handleRecalculate,
     handleSave, handleFullReset, handleTriggerGeneration, handleDownloadPdf,
     handleShare, handleResetSection, handleFetchPreview, handleSaveTextOverride,
@@ -1776,19 +1750,18 @@ export const useCostValues = () => {
       data?.structural_estimation?.rcc?.additional_construction_cost || {};
 
     const staircaseCost = raw.staircase_cost || raw.staircase?.cost || raw.staircase?.amount || raw.details?.staircase_cost || 0;
+    const compoundWallCost = raw.compound_wall_cost || raw.details?.compound_wall_cost || 0;
     const tankCost = raw.overhead_tank_and_pump_cost || raw.overhead_tank_pump_cost || raw.overhead_tank_pump?.cost || raw.overhead_tank?.cost || raw.details?.overhead_tank_and_pump_cost || 0;
     const septicCost = raw.septic_tank_and_drainage_cost || raw.septic_tank_and_drainage?.cost || raw.septic_tank_drainage_cost || raw.septic_tank_drainage?.cost || raw.septic_tank?.cost || raw.details?.septic_tank_and_drainage_cost || 0;
 
     const items = [
-      { name: 'Overhead Tank & Pump', cost: tankCost },
-      { name: 'Septic Tank & Drainage', cost: septicCost }
+      ...(tankCost > 0 ? [{ name: 'Overhead Tank & Pump', cost: tankCost }] : []),
+      ...(septicCost > 0 ? [{ name: 'Septic Tank & Drainage', cost: septicCost }] : []),
+      ...(staircaseCost > 0 ? [{ name: 'Staircase Work', cost: staircaseCost }] : []),
+      ...(compoundWallCost > 0 ? [{ name: 'Compound Wall', cost: compoundWallCost }] : []),
     ];
 
-    if (staircaseCost > 0) {
-      items.unshift({ name: 'Staircase Work', cost: staircaseCost });
-    }
-
-    const total = (raw as any).dynamic_total || (raw as any).total_additional_cost || raw.total || raw.amount || (staircaseCost + tankCost + septicCost);
+    const total = (raw as any).dynamic_total || (raw as any).total_additional_cost || raw.total || raw.amount || (staircaseCost + compoundWallCost + tankCost + septicCost);
 
     return { total, items };
   }, [EstimatedData, dynamicEstimatedData, isDynamicDataActive]);

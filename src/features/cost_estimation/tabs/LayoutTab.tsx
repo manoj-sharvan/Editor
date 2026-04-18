@@ -69,8 +69,8 @@ const renderRccMaterial = (data: any, selectedRccGrade: string) => {
 
   const items = [
     { name: COST_LABELS.RCC.STEEL, quantity: `${formatToTwoDecimals(steel_qty)} ${COST_LABELS.UNIT.KG}` },
-    { 
-      name: COST_LABELS.RCC.CONCRETE, 
+    {
+      name: COST_LABELS.RCC.CONCRETE,
       quantity: `${formatToTwoDecimals(concrete_qty)} ${COST_LABELS.UNIT.M3}`
     },
     { name: COST_LABELS.RCC.CEMENT, quantity: `${formatToTwoDecimals(cement_qty)} ${COST_LABELS.UNIT.NO}` },
@@ -80,9 +80,9 @@ const renderRccMaterial = (data: any, selectedRccGrade: string) => {
 };
 
 const renderPaintingMaterial = (quality: string, EstimatedData: any) => {
-  const staticPd = EstimatedData?.cost_breakdown?.painting_cost?.quality_options?.[quality] || 
-                   EstimatedData?.painting_estimation?.painting_estimation?.quality_options?.[quality] ||
-                   EstimatedData?.painting_estimation?.quality_options?.[quality];
+  const staticPd = EstimatedData?.cost_breakdown?.painting_cost?.quality_options?.[quality] ||
+    EstimatedData?.painting_estimation?.painting_estimation?.quality_options?.[quality] ||
+    EstimatedData?.painting_estimation?.quality_options?.[quality];
 
   const qt = staticPd?.quantities || {};
   const putty = qt.putty_kg || staticPd?.putty_kg || 0;
@@ -114,15 +114,15 @@ const renderTilesMaterial = (quality: string, EstimatedData: any) => {
 
 const renderDoorsWindowsMaterial = (doorsAndWindows: any) => {
   const items = [
-    ...(doorsAndWindows.doors.count > 0 ? [{ 
-      name: 'Doors', 
+    ...(doorsAndWindows.doors.count > 0 ? [{
+      name: 'Doors',
       quantity: `${doorsAndWindows.doors.count} No`,
-      cost: doorsAndWindows.doors.cost 
+      cost: doorsAndWindows.doors.cost
     }] : []),
-    ...(doorsAndWindows.windows.count > 0 ? [{ 
-      name: 'Windows', 
+    ...(doorsAndWindows.windows.count > 0 ? [{
+      name: 'Windows',
       quantity: `${doorsAndWindows.windows.count} No`,
-      cost: doorsAndWindows.windows.cost 
+      cost: doorsAndWindows.windows.cost
     }] : []),
   ];
   if (items.length === 0) return null;
@@ -232,15 +232,15 @@ const LayoutTab: React.FC<LayoutTabProps> = ({
     <Box sx={{ width: '100%', display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 3, mt: 1 }}>
       {/* ── Sidebar: Project Scope ── */}
       <Box sx={{ width: { xs: '100%', md: '20%' } }}>
-        <CostLayout 
-          title="Project Scope" 
+        <CostLayout
+          title="Project Scope"
           sections={[
             { rows: scopeRows },
             ...(borewellRows.length > 0 ? [{ rows: borewellRows }] : []),
             { rows: soilRows },
             { rows: constructionRows }
-          ]} 
-          sx={{ height: '100%' }} 
+          ]}
+          sx={{ height: '100%' }}
         />
       </Box>
 
@@ -248,7 +248,7 @@ const LayoutTab: React.FC<LayoutTabProps> = ({
       <Box sx={{ flex: 1 }}>
         <CostLayout title="Material Quantity" sections={[]}>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, pt: 1 }}>
-            
+
             <Box sx={{ flex: '1 1 45%', minWidth: '280px', pr: 3, borderRight: '1px solid #f0f0f0' }}>
               <Box sx={{ mb: 3 }}>
                 <Label label={brickLabel} sx={{ fontWeight: 700, mb: 1, color: '#3D3D3D', display: 'block' }} />
@@ -280,7 +280,7 @@ const LayoutTab: React.FC<LayoutTabProps> = ({
                 {renderTilesMaterial(selectedTileQuality, EstimatedData)}
               </Box>
 
-              { (doorsAndWindows.doors.count > 0 || doorsAndWindows.windows.count > 0) && (
+              {(doorsAndWindows.doors.count > 0 || doorsAndWindows.windows.count > 0) && (
                 <Box sx={{ mb: 3 }}>
                   <Label label="Doors & Windows" sx={{ fontWeight: 700, mb: 1, color: '#3D3D3D', display: 'block' }} />
                   {renderDoorsWindowsMaterial(doorsAndWindows)}

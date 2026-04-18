@@ -378,7 +378,9 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
     ...(subTotal > 0 ? [{ label: 'Sub-Structure Construction', value: `₹ ${formatToTwoDecimalswithcomma(subTotal)}` }] : []),
     { label: 'Bricks & Mortar', value: `₹ ${formatToTwoDecimalswithcomma(bricksTotal)}` },
     { label: 'RCC Material', value: `₹ ${formatToTwoDecimalswithcomma(rccTotal)}` },
-    ...totalsummary_cost_List.filter(it => it.name !== 'Bricks & Mortar' && it.name !== 'RCC Material').map((item: any) => ({
+    ...totalsummary_cost_List.filter(it => 
+      !['Bricks & Mortar', 'RCC Material', 'Structural'].includes(it.name)
+    ).map((item: any) => ({
       label: item?.name,
       value: `₹ ${formatToTwoDecimalswithcomma(item?.cost)}`,
     })),
@@ -396,175 +398,213 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
 
 
 
+  // Helper CSS to hide scrollbars on any element
+  const hideScrollbar = {
+    msOverflowStyle: 'none',
+    scrollbarWidth: 'none',
+    '&::-webkit-scrollbar': { display: 'none' },
+  };
 
   return (
-    <Box sx={{ width: '100%', display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 3, mt: 1 }}>
-
-      {/* ── Sidebar: Project Scope ── */}
-      <Box sx={{ width: { xs: '100%', md: '20%' } }}>
-        <CostLayout 
-          title="Project Scope" 
+    <Box sx={{ 
+      width: '100%', 
+      height: 'calc(100vh - 180px)', // Locks the page height
+      display: 'flex', 
+      flexDirection: { xs: 'column', md: 'row' }, 
+      gap: 2, 
+      p: 2, 
+      overflow: 'hidden' // Prevents the main window from scrolling
+    }}>
+      
+      {/* ── 1ST GRID: Left Sidebar (NO SCROLLBAR) ── */}
+      <Box sx={{ 
+        width: { xs: '100%', md: '22%' }, 
+        height: '100%',
+        overflowY: 'auto', // Still allows scrolling if content is long
+        ...hideScrollbar,  // But hides the bar
+        pr: 1,
+        pb: 5
+      }}>
+        <CostLayout
+          title="Project Scope"
           sections={[
             { rows: scopeRows },
             ...(borewellRows.length > 0 ? [{ rows: borewellRows }] : []),
             { rows: soilRows },
             { rows: constructionRows }
-          ]} 
-          sx={{ height: '100%' }} 
-        />
-      </Box>
-
-      {/* ── Main Content: Material Costs & Section Cards ── */}
-      <Box sx={{ width: '50%', display: 'flex', flexDirection: 'column', gap: 3 }}>
-
-        {/* Bricks & Mortar Card */}
-        <CostLayout
-          title="Bricks & Mortar"
-          badge={!showChanges && (
-            <CommonSelect
-              label=""
-              value={selectedBrickType}
-              onChange={(e: any) => setSelectedBrickType(e.target.value)}
-              options={[
-                { value: 'red_bricks', label: 'Red Bricks', key: 'red' },
-                { value: 'aac_blocks', label: 'AAC Blocks', key: 'aac' },
-                { value: 'flyash_bricks', label: 'Flyash Bricks', key: 'flyash' }
-              ]}
-              sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0, height: 32, minWidth: 140 } }}
-            />
-          )}
-        >
-          {renderBrickMaterial(brickData, brickType)}
-        </CostLayout>
-
-        {/* RCC Materials Card */}
-        <CostLayout
-          title="RCC Materials"
-          badge={!showChanges && (
-            <CommonSelect
-              label=""
-              value={selectedRccGrade}
-              onChange={(e: any) => setSelectedRccGrade(e.target.value)}
-              options={[
-                { value: 'm20', label: 'M20', key: 'm20' },
-                { value: 'm25', label: 'M25', key: 'm25' },
-                { value: 'm30', label: 'M30', key: 'm30' }
-              ]}
-              sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0, height: 32, minWidth: 100 } }}
-            />
-          )}
-        >
-          {renderRccMaterial(rccData)}
-        </CostLayout>
-
-        {/* Sub Structure Section */}
-        {subStructure?.total > 0 && (
-          <CostLayout title="Sub-Structure Construction" sections={[]}>
-            {renderSubStructure(subStructure, isDynamicDataActive)}
-          </CostLayout>
-        )}
-
-        {/* External Works Section */}
-        {additionalCosts?.total >= 0 && (
-          <CostLayout title="External Works" sections={[]}>
-            {renderAdditionalCosts(additionalCosts, isDynamicDataActive)}
-          </CostLayout>
-        )}
-
-        {/* Painting Card */}
-        <CostLayout
-          title="Painting"
-          badge={!showChanges && (
-            <CommonSelect
-              label=""
-              value={selectedPaintingQuality}
-              onChange={(e: any) => setSelectedPaintingQuality(e.target.value)}
-              options={[
-                { value: 'budget', label: 'Economical', key: 'budget' },
-                { value: 'normal', label: 'Premium', key: 'normal' },
-                { value: 'premium', label: 'Luxury', key: 'premium' }
-              ]}
-              sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0, height: 32, minWidth: 130 } }}
-            />
-          )}
-        >
-          {renderPaintingMaterial(selectedPaintingQuality, isDynamicDataActive, dynamicEstimatedData, EstimatedData)}
-        </CostLayout>
-
-        {/* Tiles Card */}
-        <CostLayout
-          title="Tiles"
-          badge={!showChanges && (
-            <CommonSelect
-              label=""
-              value={selectedTileQuality}
-              onChange={(e: any) => setSelectedTileQuality(e.target.value)}
-              options={[
-                { value: 'budget', label: 'Economical', key: 'budget' },
-                { value: 'normal', label: 'Premium', key: 'normal' },
-                { value: 'premium', label: 'Luxury', key: 'premium' }
-              ]}
-              sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0, height: 32, minWidth: 130 } }}
-            />
-          )}
-        >
-          {renderTilesMaterial(selectedTileQuality, isDynamicDataActive, dynamicEstimatedData, EstimatedData)}
-        </CostLayout>
-
-
-        {/* Doors & Windows Section */}
-        {doorsAndWindows.totalCost >= 0 && (doorsAndWindows.doors.count > 0 || doorsAndWindows.windows.count > 0) && (
-          <CostLayout title="Doors & Windows" sections={[]}>
-            {renderDoorsWindowsMaterial(doorsAndWindows, EstimatedData)}
-          </CostLayout>
-        )}
-
-        {/* Plumbing & Electrical Section */}
-        {(getPlumbingTotalCost() > 0 || getElectricalTotalCost() > 0) && (
-          <CostLayout title="Plumbing & Electrical (MEP)" sections={[]}>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-              {getPlumbingTotalCost() > 0 && (
-                <Box>
-                  <Label label="Plumbing" sx={{ fontWeight: 700, mb: 1, color: '#3D3D3D', display: 'block' }} />
-                  {renderPlumbingCost(isDynamicDataActive, dynamicEstimatedData, EstimatedData)}
-                </Box>
-              )}
-              {getElectricalTotalCost() > 0 && (
-                <Box>
-                  <Label label="Electrical" sx={{ fontWeight: 700, mb: 1, color: '#3D3D3D', display: 'block' }} />
-                  {renderElectricalCost(isDynamicDataActive, dynamicEstimatedData, EstimatedData)}
-                </Box>
-              )}
-            </Box>
-          </CostLayout>
-        )}
-
-      </Box>
-
-      {/* ── Price Summary Sidebar ── */}
-      <Box sx={{ width: '30%' }}>
-        <BudgetProgress max={maxValue} value={total || 0} isDynamicLoading={isDynamicLoading} />
-        <Box sx={{ mt: 2 }} />
-
-        <CommonComponentCard
-          title="TOTAL LAYOUT ESTIMATE"
-          value={calculatedLayoutTotal}
-          countryName="India"
-          items={[
-            { label: "Structural", value: bricksTotal + rccTotal + totalsummary_cost_List.filter(it => it.name !== 'Bricks & Mortar' && it.name !== 'RCC Material').reduce((s, i) => s + (i.cost || 0), 0) + subTotal, isCurrency: true },
-            { label: "Finishing (Tiles/Paint)", value: tilesTotal + paintingTotal, isCurrency: true },
-            { label: "MEP (Plumb/Elec)", value: plumbingTotal + elecTotal, isCurrency: true },
-            ...((doorsTotal + carpTotal) > 0 ? [{ label: "Fittings (Door/Carp)", value: doorsTotal + carpTotal, isCurrency: true }] : []),
-            { label: "Additional Site Works", value: sitesTotal, isCurrency: true },
           ]}
-          sx={{ minWidth: '100%', mb: 2 }}
+          sx={{ height: 'fit-content' }}
         />
+      </Box>
 
-        <CostLayout
-          title="Detailed Pricing"
-          sections={[{ rows: priceSummaryRows.filter(r => !r.highlightValue || r.isGrandTotal) }]}
-          sharp
-        />
+      {/* ── 2ND GRID: Middle Content (CENTERED & SCROLLING & NO SCROLLBAR) ── */}
+      <Box sx={{ 
+        flex: 1, 
+        height: '100%',
+        display: 'flex', 
+        flexDirection: 'column', 
+        alignItems: 'center', // Centers cards horizontally
+        overflowY: 'auto',    // The only active scroll area
+        ...hideScrollbar,     // Hides the bar
+        px: 2,
+      }}>
+        {/* Card Wrapper - adjust maxWidth to control card width */}
+        <Box sx={{ width: '100%', maxWidth: 720, display: 'flex', flexDirection: 'column', gap: 3, pb: 10 }}>
+          {/* Bricks & Mortar Card */}
+          <CostLayout
+            title="Bricks & Mortar"
+            badge={!showChanges && (
+              <CommonSelect
+                label=""
+                value={selectedBrickType}
+                onChange={(e: any) => setSelectedBrickType(e.target.value)}
+                options={[
+                  { value: 'red_bricks', label: 'Red Bricks', key: 'red' },
+                  { value: 'aac_blocks', label: 'AAC Blocks', key: 'aac' },
+                  { value: 'flyash_bricks', label: 'Flyash Bricks', key: 'flyash' }
+                ]}
+                sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0, height: 32, minWidth: 140 } }}
+              />
+            )}
+          >
+            {renderBrickMaterial(brickData, brickType)}
+          </CostLayout>
+
+          {/* RCC Materials Card */}
+          <CostLayout
+            title="RCC Materials"
+            badge={!showChanges && (
+              <CommonSelect
+                label=""
+                value={selectedRccGrade}
+                onChange={(e: any) => setSelectedRccGrade(e.target.value)}
+                options={[
+                  { value: 'm20', label: 'M20', key: 'm20' },
+                  { value: 'm25', label: 'M25', key: 'm25' },
+                  { value: 'm30', label: 'M30', key: 'm30' }
+                ]}
+                sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0, height: 32, minWidth: 100 } }}
+              />
+            )}
+          >
+            {renderRccMaterial(rccData)}
+          </CostLayout>
+
+          {/* Sub Structure Section */}
+          {subStructure?.total > 0 && (
+            <CostLayout title="Sub-Structure Construction" sections={[]}>
+              {renderSubStructure(subStructure, isDynamicDataActive)}
+            </CostLayout>
+          )}
+
+          {/* External Works Section */}
+          {additionalCosts?.total >= 0 && (
+            <CostLayout title="External Works" sections={[]}>
+              {renderAdditionalCosts(additionalCosts, isDynamicDataActive)}
+            </CostLayout>
+          )}
+
+          {/* Painting Card */}
+          <CostLayout
+            title="Painting"
+            badge={!showChanges && (
+              <CommonSelect
+                label=""
+                value={selectedPaintingQuality}
+                onChange={(e: any) => setSelectedPaintingQuality(e.target.value)}
+                options={[
+                  { value: 'budget', label: 'Economical', key: 'budget' },
+                  { value: 'normal', label: 'Premium', key: 'normal' },
+                  { value: 'premium', label: 'Luxury', key: 'premium' }
+                ]}
+                sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0, height: 32, minWidth: 130 } }}
+              />
+            )}
+          >
+            {renderPaintingMaterial(selectedPaintingQuality, isDynamicDataActive, dynamicEstimatedData, EstimatedData)}
+          </CostLayout>
+
+          {/* Tiles Card */}
+          <CostLayout
+            title="Tiles"
+            badge={!showChanges && (
+              <CommonSelect
+                label=""
+                value={selectedTileQuality}
+                onChange={(e: any) => setSelectedTileQuality(e.target.value)}
+                options={[
+                  { value: 'budget', label: 'Economical', key: 'budget' },
+                  { value: 'normal', label: 'Premium', key: 'normal' },
+                  { value: 'premium', label: 'Luxury', key: 'premium' }
+                ]}
+                sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0, height: 32, minWidth: 130 } }}
+              />
+            )}
+          >
+            {renderTilesMaterial(selectedTileQuality, isDynamicDataActive, dynamicEstimatedData, EstimatedData)}
+          </CostLayout>
+
+
+          {/* Doors & Windows Section */}
+          {doorsAndWindows.totalCost >= 0 && (doorsAndWindows.doors.count > 0 || doorsAndWindows.windows.count > 0) && (
+            <CostLayout title="Doors & Windows" sections={[]}>
+              {renderDoorsWindowsMaterial(doorsAndWindows, EstimatedData)}
+            </CostLayout>
+          )}
+
+          {/* Plumbing & Electrical Section */}
+          {(getPlumbingTotalCost() > 0 || getElectricalTotalCost() > 0) && (
+            <CostLayout title="Plumbing & Electrical (MEP)" sections={[]}>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                {getPlumbingTotalCost() > 0 && (
+                  <Box>
+                    <Label label="Plumbing" sx={{ fontWeight: 700, mb: 1, color: '#3D3D3D', display: 'block' }} />
+                    {renderPlumbingCost(isDynamicDataActive, dynamicEstimatedData, EstimatedData)}
+                  </Box>
+                )}
+                {getElectricalTotalCost() > 0 && (
+                  <Box>
+                    <Label label="Electrical" sx={{ fontWeight: 700, mb: 1, color: '#3D3D3D', display: 'block' }} />
+                    {renderElectricalCost(isDynamicDataActive, dynamicEstimatedData, EstimatedData)}
+                  </Box>
+                )}
+              </Box>
+            </CostLayout>
+          )}
+        </Box>
+      </Box>
+      {/* ── 3RD GRID: Right Sidebar (FIXED HEIGHT / NO SCROLLBAR) ── */}
+      <Box sx={{ 
+        width: { xs: '100%', md: '28%' },
+        height: '100%',
+        overflowY: 'auto',
+        ...hideScrollbar, // Hides the bar on the right sidebar
+        pl: 1,
+      }}>
+        <Box sx={{ pb: 10 }}> {/* Content wrapper with padding for scrolling clearance */}
+          <BudgetProgress max={maxValue} value={total || 0} isDynamicLoading={isDynamicLoading} />
+          <Box sx={{ mt: 2 }} />
+
+          <CommonComponentCard
+            title="TOTAL LAYOUT ESTIMATE"
+            value={calculatedLayoutTotal}
+            countryName="India"
+            items={[
+              { label: "Structural", value: bricksTotal + rccTotal + subTotal, isCurrency: true },
+              { label: "Finishing", value: tilesTotal + paintingTotal, isCurrency: true },
+              { label: "MEP", value: plumbingTotal + elecTotal, isCurrency: true },
+              { label: "Fittings", value: doorsTotal + carpTotal, isCurrency: true },
+              { label: "Additional", value: sitesTotal, isCurrency: true },
+            ]}
+            sx={{ minWidth: '100%', mb: 2 }}
+          />
+
+          <CostLayout
+            title="Detailed Pricing"
+            sections={[{ rows: priceSummaryRows }]}
+            sharp
+          />
+        </Box>
       </Box>
     </Box>
   );

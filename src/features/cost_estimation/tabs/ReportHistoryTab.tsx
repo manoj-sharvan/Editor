@@ -26,7 +26,7 @@ import {
     MdTimeline,
     MdTrendingUp,
     MdTrendingDown,
-    
+
     MdErrorOutline,
     MdAttachMoney,
     MdInsights,

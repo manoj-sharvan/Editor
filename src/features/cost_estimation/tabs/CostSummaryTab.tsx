@@ -316,51 +316,6 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                     </Box>
                 </CommonAccordion>
 
-                {/* 6. Discount & Adjustments */}
-                <CommonAccordion
-                    title="DISCOUNT & ADJUSTMENTS"
-                    secondaryText={discount.value > 0 ? "APPLIED" : ""}
-                    showDot
-                    dotColor={discount.value > 0 ? '#29B0A1' : '#ccc'}
-                    sx={{ mb: 2 }}
-                    defaultExpanded={false}
-                >
-                    <Box sx={{ p: 2 }}>
-                        <RadioGroup
-                            row
-                            value={discount.type || 'flat'}
-                            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                                setHasEdited(true);
-                                onInputChange('discount', 'type', null, e.target.value);
-                            }}
-                            sx={{ mb: 1 }}
-                        >
-                            <FormControlLabel value="flat" control={<Radio size="small" color="primary" />} label={<SubLabel sublabel="Flat Amount (₹)" sx={{ fontWeight: 700, fontSize: '10px' }} />} />
-                            <FormControlLabel value="percent" control={<Radio size="small" color="primary" />} label={<SubLabel sublabel="Percentage (%)" sx={{ fontWeight: 700, fontSize: '10px' }} />} />
-                        </RadioGroup>
-
-                        <CommonNumberField
-                            label={discount.type === 'percent' ? "Discount Percentage (%)" : "Discount Amount (₹)"}
-                            withIcon={discount.type === 'percent' ? "%" : "₹"}
-                            fullWidth
-                            value={discount.value || 0}
-                            onChange={(e) => {
-                                setHasEdited(true);
-                                onInputChange('discount', 'value', null, e.target.value);
-                            }}
-                        />
-
-                        {discount.value > 0 && (
-                            <Box sx={{ mt: 1.5, p: 1, bgcolor: 'rgba(41, 176, 161, 0.05)', borderRadius: 1, border: '1px dashed #29B0A1' }}>
-                                <SubLabel
-                                    sublabel={`Total Savings: ${formatCurrency(totals.discountAmount)}`}
-                                    sx={{ color: '#29B0A1', fontWeight: 800, fontSize: '11px', textAlign: 'center', display: 'block' }}
-                                />
-                            </Box>
-                        )}
-                    </Box>
-                </CommonAccordion>
-
             </Box>
 
             {/* B. Cost Breakdown Table - Right Column */}
@@ -396,28 +351,134 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                             columns={[
                                 {
                                     Field: 'name', DisplayName: 'Category', width: '70%', type: 'string',
-                                    render: (row: any) => <Label label={row.name} sx={{ fontWeight: 700, color: 'text.primary' } as any} />
+                                    render: (row: any) => (
+                                        <Box sx={{ 
+                                            backgroundColor: row.isSubtotal ? '#f5f5f5' : row.isFurniture ? '#e8f5e9' : 'transparent',
+                                            p: row.isSubtotal || row.isFurniture ? 1.5 : 0.5,
+                                            borderRadius: '4px 0 0 4px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            width: '100%'
+                                        }}>
+                                            <Label 
+                                                label={row.name} 
+                                                sx={{ 
+                                                    fontWeight: row.isSubtotal || row.isDiscount || row.isFurniture ? 800 : 700, 
+                                                    color: row.isDiscount ? '#d32f2f' : row.isFurniture ? '#2e7d32' : 'text.primary',
+                                                } as any} 
+                                            />
+                                            {row.isDiscount && (
+                                                <RadioGroup
+                                                    row
+                                                    value={discount.type || 'flat'}
+                                                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                                                        setHasEdited(true);
+                                                        onInputChange('discount', 'type', null, e.target.value);
+                                                    }}
+                                                    sx={{ ml: 2 }}
+                                                >
+                                                    <Box sx={{ display: 'flex', bgcolor: '#f0f0f0', borderRadius: '4px', p: 0.2 }}>
+                                                        <FormControlLabel 
+                                                            value="flat" 
+                                                            control={<Radio size="small" sx={{ display: 'none' }} />} 
+                                                            label={
+                                                                <Box sx={{ 
+                                                                    px: 1, py: 0.2, borderRadius: '3px',
+                                                                    bgcolor: discount.type === 'flat' ? '#29B0A1' : 'transparent',
+                                                                    color: discount.type === 'flat' ? 'white' : '#666',
+                                                                    cursor: 'pointer', fontWeight: 800, fontSize: '10px'
+                                                                }}>₹</Box>
+                                                            } 
+                                                            sx={{ m: 0 }}
+                                                        />
+                                                        <FormControlLabel 
+                                                            value="percent" 
+                                                            control={<Radio size="small" sx={{ display: 'none' }} />} 
+                                                            label={
+                                                                <Box sx={{ 
+                                                                    px: 1, py: 0.2, borderRadius: '3px',
+                                                                    bgcolor: discount.type === 'percent' ? '#29B0A1' : 'transparent',
+                                                                    color: discount.type === 'percent' ? 'white' : '#666',
+                                                                    cursor: 'pointer', fontWeight: 800, fontSize: '10px'
+                                                                }}>%</Box>
+                                                            } 
+                                                            sx={{ m: 0 }}
+                                                        />
+                                                    </Box>
+                                                </RadioGroup>
+                                            )}
+                                        </Box>
+                                    )
                                 },
                                 {
                                     Field: 'formattedCost', DisplayName: 'Cost', align: 'right', width: '30%', type: 'string',
-                                    render: (row: any) => <Label label={row.formattedCost} sx={{ fontWeight: 800, color: 'text.primary', component: 'span' } as any} />
+                                    render: (row: any) => (
+                                        <Box sx={{ 
+                                            backgroundColor: row.isSubtotal ? '#f5f5f5' : row.isFurniture ? '#e8f5e9' : 'transparent',
+                                            p: row.isSubtotal || row.isFurniture ? 1.5 : 0.5,
+                                            borderRadius: '0 4px 4px 0',
+                                            display: 'flex',
+                                            justifyContent: 'flex-end',
+                                            alignItems: 'center',
+                                            width: '100%',
+                                            minHeight: '40px'
+                                        }}>
+                                            {row.isDiscount ? (
+                                                <CommonNumberField
+                                                    value={discount.value || 0}
+                                                    onChange={(e) => {
+                                                        setHasEdited(true);
+                                                        onInputChange('discount', 'value', null, e.target.value);
+                                                    }}
+                                                    size="small"
+                                                    sx={{ 
+                                                        width: '100px', 
+                                                        '& .MuiInputBase-input': { 
+                                                            textAlign: 'center', 
+                                                            fontWeight: 800, 
+                                                            color: '#666',
+                                                            fontSize: '12px',
+                                                            py: 0.5
+                                                        },
+                                                        '& .MuiOutlinedInput-root': {
+                                                            height: '28px',
+                                                            bgcolor: '#fff',
+                                                            '& fieldset': { borderColor: '#ddd' }
+                                                        }
+                                                    }}
+                                                />
+                                            ) : (
+                                                <Label 
+                                                    label={row.formattedCost} 
+                                                    sx={{ 
+                                                        fontWeight: 800, 
+                                                        color: row.isFurniture ? '#2e7d32' : 'text.primary',
+                                                        textAlign: 'right',
+                                                        component: 'span' 
+                                                    } as any} 
+                                                />
+                                            )}
+                                        </Box>
+                                    )
                                 }
                             ]}
                             rowData={[
-                                { name: 'Sub-Structure Construction', formattedCost: formatCurrency(totals.subStructureTotal), value: totals.subStructureTotal },
-                                { name: 'Bricks & Mortar', formattedCost: formatCurrency(totals.matTotal), value: totals.matTotal },
-                                { name: 'RCC Material', formattedCost: formatCurrency(totals.rccTotal), value: totals.rccTotal },
+                                { name: 'Material Costs (Brick, Sand, Cement)', formattedCost: formatCurrency(totals.matTotal), value: totals.matTotal },
+                                { name: 'RCC (Steel, Concrete)', formattedCost: formatCurrency(totals.rccTotal), value: totals.rccTotal },
                                 { name: 'Bore Well', formattedCost: formatCurrency(totals.borewellTotal), value: totals.borewellTotal },
-                                { name: 'Structural Labour', formattedCost: formatCurrency(totals.labourTotal), value: totals.labourTotal },
-                                { name: 'Tiles', formattedCost: formatCurrency(totals.tilesTotal), value: totals.tilesTotal },
-                                { name: 'Painting', formattedCost: formatCurrency(totals.paintTotal), value: totals.paintTotal },
+                                { name: 'Structural Labour Charges', formattedCost: formatCurrency(totals.labourTotal), value: totals.labourTotal },
+                                { name: 'Tiles & Flooring', formattedCost: formatCurrency(totals.tilesTotal), value: totals.tilesTotal },
+                                { name: 'Painting & Finishing', formattedCost: formatCurrency(totals.paintTotal), value: totals.paintTotal },
+                                { name: 'Plumbing & Sanitary', formattedCost: formatCurrency(totals.plumbingTotal), value: totals.plumbingTotal },
                                 { name: 'Electrical', formattedCost: formatCurrency(totals.electricalTotal), value: totals.electricalTotal },
-                                { name: 'Plumbing', formattedCost: formatCurrency(totals.plumbingTotal), value: totals.plumbingTotal },
+                                { name: 'Doors & Windows', formattedCost: formatCurrency(totals.openingsTotal), value: totals.openingsTotal },
+                                { name: 'Carpentry (Other)', formattedCost: formatCurrency(totals.carpentryTotal), value: totals.carpentryTotal },
                                 { name: 'Additional Site Works', formattedCost: formatCurrency(totals.additionalTotal), value: totals.additionalTotal },
-                                { name: 'Construction Sub-Total', formattedCost: formatCurrency(totals.subTotalExclFurniture), value: totals.subTotalExclFurniture, isSubtotal: true },
-                                { name: 'Discount Applied', formattedCost: `-${formatCurrency(totals.discountAmount)}`, value: totals.discountAmount, isDiscount: true },
-                                { name: 'Furniture & Interiors', formattedCost: formatCurrency(totals.furnitureTotal), value: totals.furnitureTotal },
-                            ].filter(row => row.value > 0 || row.isDiscount && row.value > 0 || row.isSubtotal)}
+                                { name: 'Apply Discount (Excl. Furniture):', formattedCost: `-${formatCurrency(totals.discountAmount)}`, value: totals.discountAmount, isDiscount: true },
+                                { name: 'Subtotal (Construction)', formattedCost: formatCurrency(totals.subTotalExclFurniture), value: totals.subTotalExclFurniture, isSubtotal: true },
+                                { name: 'Furniture & Interiors', formattedCost: formatCurrency(totals.furnitureTotal), value: totals.furnitureTotal, isFurniture: true },
+                            ].filter(row => row.value > 0 || row.isDiscount || row.isSubtotal || row.isFurniture)}
                             headerSx={{ bgcolor: '#29B0A1', '& th': { color: 'white', fontWeight: 800 } }}
                             height="100%"
                         />
