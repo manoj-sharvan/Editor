@@ -118,8 +118,8 @@ export const useAuthStore = create<AuthState>()((set) => ({
     setViewModeToken: (accessToken) => set({ accessToken, isAuthenticated: true, isViewMode: true }),
 
     logout: () => {
-        deleteCookie('accessToken');
-        deleteCookie('refreshToken');
+        // deleteCookie('accessToken');
+        // deleteCookie('refreshToken');
         set({ user: null, accessToken: null, refreshToken: null, isAuthenticated: false, isViewMode: false });
     },
 }));

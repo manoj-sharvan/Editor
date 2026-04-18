@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => ({
   server: {
     // dev=4200, staging dev server=4201
     port: mode === 'staging' ? 4201 : 4200,
+    host: true,
   },
   worker: {
     format: 'es',
