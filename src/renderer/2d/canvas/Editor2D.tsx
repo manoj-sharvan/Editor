@@ -334,13 +334,11 @@ export const Editor2D: React.FC = () => {
 
                 case 'COMMIT_ITEM_MOVE': {
                     const { id, x, y, rotation, done } = data.payload;
-                    // Skip store mutation during drag (done=false) — the 2D worker
-                    // renders locally at full framerate so the canvas stays responsive.
-                    // Only commit to store on drop to avoid expensive 3D re-renders.
-                    if (!done) break;
+                    // Optimistic update of the local store state for smooth 3D syncing
                     useSceneStore.getState().mutate(state => {
                         const item = state.items[id];
                         if (item && !item.isLock) {
+                            // Replace the moved entity immutably so only this item changes.
                             state.items[id] = {
                                 ...item,
                                 x,
@@ -348,7 +346,7 @@ export const Editor2D: React.FC = () => {
                                 rotation,
                             };
                         }
-                    }, true); // saveHistory on drop
+                    }, done); // saveHistory = done
                     break;
                 }
 
