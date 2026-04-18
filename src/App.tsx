@@ -344,6 +344,7 @@ import { GalleryModal } from './features/ui/gallery/GalleryModal';
 
 const App: React.FC = () => {
     const viewMode = useUIStore(s => s.viewMode);
+    const interactionMode3D = useUIStore(s => s.interactionMode3D);
     const setViewMode = useUIStore(s => s.setViewMode);
     const appTheme = useUIStore(s => s.theme);
     const isDark = appTheme === 'dark';
@@ -495,10 +496,10 @@ const App: React.FC = () => {
                                     height: '40px',
                                     padding: '4px',
                                     borderRadius: '50%',
-                                    background: isDark ? 'rgba(14, 22, 33, 0.96)' : '#ffffff',
-                                    boxShadow: isDark ? '0 4px 16px rgba(0,0,0,0.5)' : '0px 2px 8px rgba(0, 0, 0, 0.1)',
-                                    border: isDark ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
-                                    zIndex: 1000,
+                                    // background: isDark ? 'rgba(14, 22, 33, 0.96)' : '#ffffff',
+                                    // boxShadow: isDark ? '0 4px 16px rgba(0,0,0,0.5)' : '0px 2px 8px rgba(0, 0, 0, 0.1)',
+                                    // border: isDark ? '1px solid rgba(0,229,255,0.1)' : '1px solid #E5E7EB',
+                                    zIndex: 1,
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
@@ -519,7 +520,9 @@ const App: React.FC = () => {
                     {!isMaterialEditorOpen && <RightPanel />}
                 </main>
 
-                {!isMaterialEditorOpen && <RenderActions />}
+                
+
+                {!isMaterialEditorOpen && (viewMode === "3d" && interactionMode3D === 'RENDER')  && <RenderActions />}
                 {!isMaterialEditorOpen && !isCameraStudioOpen && <StatusBar />}
 
                 {/* Global Toasters / Loaders */}

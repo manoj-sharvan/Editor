@@ -74,6 +74,7 @@ export const modelService = {
     fetchModels: async (): Promise<ModelItem[]> => {
         try {
             const response = await api.get<any, any>(API_ENDPOINTS.MODELS.GET_MODELS);
+            // return response.data || response || [];
             return response.data?.assetMappingList || response?.assetMappingList || [];
         } catch (error) {
             throw error;

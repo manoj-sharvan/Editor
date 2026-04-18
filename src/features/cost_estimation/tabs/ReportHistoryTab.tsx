@@ -36,7 +36,9 @@ import {
     MdEmail,
     MdClose,
     MdLink,
-    MdHistory
+    MdHistory,
+    MdFileDownload,
+    MdRefresh
 } from 'react-icons/md';
 import { FaWhatsapp, FaLinkedin, FaFacebook, FaTelegram, FaTwitter, FaMicrosoft } from 'react-icons/fa';
 import {
@@ -402,7 +404,7 @@ const ReportHistoryTab: React.FC<{ projectId?: string | number }> = ({ projectId
                             <ResponsiveContainer width="100%" height="100%">
                                 <LineChart data={analyzedHistory} margin={{ top: 20, right: 30, left: 20, bottom: 20 }}>
                                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e0e0e0" /><XAxis dataKey="version_label" tick={{ fill: '#757575', fontSize: 12 }} axisLine={false} tickLine={false} />
-                                    <YAxis tickFormatter={(val) => `₹${(val / 100000).toFixed(1)}L`} tick={{ fill: '#757575', fontSize: 12 }} axisLine={false} tickLine={false} />
+                                    <YAxis tickFormatter={(val: number) => `₹${(val / 100000).toFixed(1)}L`} tick={{ fill: '#757575', fontSize: 12 }} axisLine={false} tickLine={false} />
                                     <RechartsTooltip contentStyle={{ borderRadius: 8, boxShadow: '0 4px 12px rgba(0,0,0,0.1)', border: 'none' }} formatter={(value: any) => [formatCurrency(value), 'Total Cost']} labelStyle={{ fontWeight: 'bold', color: '#1976d2' }} />
                                     <Line type="monotone" dataKey="total_cost" stroke="#1976d2" strokeWidth={3} dot={{ r: 4, fill: '#1976d2', strokeWidth: 2, stroke: '#fff' }} activeDot={{ r: 6 }} animationDuration={1500} />
                                     {analyzedHistory.map((pt, i) => Math.abs(pt.delta_percent) > 5 ? <ReferenceDot key={i} x={pt.version_label} y={pt.total_cost} r={6} fill={pt.delta_cost > 0 ? '#d32f2f' : '#2e7d32'} stroke="none" /> : null)}

@@ -23,7 +23,7 @@ import {
     MdAdd, MdAssignment, MdLayers, MdBuild
 } from 'react-icons/md';
 import { FaFilePdf, FaWhatsapp } from 'react-icons/fa';
-import { DndContext, closestCenter, useSensor, useSensors, PointerSensor, KeyboardSensor } from '@dnd-kit/core';
+import { DndContext, closestCenter, useSensor, useSensors, PointerSensor, KeyboardSensor, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
@@ -286,7 +286,7 @@ const ReportBuilder: React.FC<any> = (props) => {
                                         );
                                     })()}
 
-                                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e) => {
+                                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e: DragEndEvent) => {
                                         const { active, over } = e;
                                         if (over && active.id !== over.id) {
                                             const oldIdx = props.reportTypesOrder.indexOf(active.id);
@@ -581,7 +581,7 @@ const ReportBuilder: React.FC<any> = (props) => {
                                         onChange={() => setExpandedSection(expandedSection === 'milestones' ? null : 'milestones')}
                                     >
                                         <Box sx={{ p: 2 }}>
-                                            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e) => {
+                                            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e: DragEndEvent) => {
                                                 const { active, over } = e;
                                                 if (over && active.id !== over.id) {
                                                     const ids = props.milestones.map((m: any) => m.id);
