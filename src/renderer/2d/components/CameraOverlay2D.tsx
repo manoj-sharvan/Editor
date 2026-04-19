@@ -120,8 +120,9 @@ export const CameraOverlay2D: React.FC = () => {
                 {isWalkMode && (
                     <path
                         d={`M ${screenX} ${screenY} L ${screenX + ax1} ${screenY + ay1} A ${radius} ${radius} 0 0 1 ${screenX + ax2} ${screenY + ay2} Z`}
-                        fill="rgba(0, 0, 0, 0.4)"
-                        stroke="none"
+                        fill={theme.palette.mode === 'dark' ? 'rgba(0, 229, 255, 0.15)' : 'rgba(30, 143, 130, 0.15)'}
+                        stroke={theme.palette.mode === 'dark' ? 'rgba(0, 229, 255, 0.4)' : 'rgba(30, 143, 130, 0.4)'}
+                        strokeWidth="1"
                     />
                 )}
 
@@ -129,7 +130,7 @@ export const CameraOverlay2D: React.FC = () => {
                     <line
                         x1={screenX} y1={screenY}
                         x2={targetScreenX} y2={targetScreenY}
-                        stroke="rgba(0, 0, 0, 0.6)"
+                        stroke={theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.5)' : 'rgba(0, 0, 0, 0.6)'}
                         strokeWidth="1.5"
                         strokeDasharray="4 2"
                     />
@@ -214,11 +215,11 @@ export const CameraOverlay2D: React.FC = () => {
                 }}
             >
                 <svg width="24" height="20" viewBox="0 0 24 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <rect y="4" width="24" height="16" rx="3" fill="#4B5563" />
-                    <path d="M6 4V2C6 0.89543 6.89543 0 8 0H16C17.1046 0 18 0.89543 18 2V4H6Z" fill="#4B5563" />
-                    <rect x="8" y="4" width="8" height="6" fill="#374151" />
-                    <circle cx="12" cy="12" r="4" fill="#1F2937" />
-                    <circle cx="12" cy="12" r="2" fill="#9CA3AF" />
+                    <rect y="4" width="24" height="16" rx="3" fill={theme.palette.text.primary} />
+                    <path d="M6 4V2C6 0.89543 6.89543 0 8 0H16C17.1046 0 18 0.89543 18 2V4H6Z" fill={theme.palette.text.primary} />
+                    <rect x="8" y="4" width="8" height="6" fill={theme.palette.background.paper} />
+                    <circle cx="12" cy="12" r="4" fill={theme.palette.primary.main} />
+                    <circle cx="12" cy="12" r="2" fill="#FFFFFF" />
                 </svg>
             </Box>
         </div>

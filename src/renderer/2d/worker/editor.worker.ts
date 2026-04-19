@@ -512,7 +512,8 @@ class EditorWorker {
         previewHole: null,
         previewStructure: null,
         editor2DMode: 'draw',
-        placementMode: 'FLOOR'
+        placementMode: 'FLOOR',
+        viewMode: '2d'
     };
 
     private pixiReady = false;
@@ -552,6 +553,22 @@ class EditorWorker {
     }
 
     // ─────────────────────────────────────────────────────────────────────
+    // WASD / Arrow key panning — worker owns the pan so grid redraws
+    // correctly (same as mouse/wheel pan).
+    // ─────────────────────────────────────────────────────────────────────
+    public handlePanByKey(dx: number, dy: number) {
+        if (!this.pixiReady) return;
+        this.ui.panX += dx;
+        this.ui.panY += dy;
+        this.lastKeyPanTime = Date.now();
+        this.updateTransform();
+        this.dirtyGrid = true;
+        this.renderFrame();
+        // Sync pan to main thread store via the same throttled path mouse-drag uses.
+        this.syncUIToMain();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
     // Handlers
     // ─────────────────────────────────────────────────────────────────────
 
@@ -571,6 +588,7 @@ class EditorWorker {
     private isPanning = false;
     private dragState: any = null;
     private lastWheelTime = 0;
+    private lastKeyPanTime = 0;
 
     // Line draw — worker owns this state entirely (no round-trip to main during drag)
     private drawStartId?: string;
@@ -800,7 +818,6 @@ class EditorWorker {
     // INIT
     // ─────────────────────────────────────────────────────────────────────
     public async init(payload: InitPayload) {
-        console.log('[EditorWorker] INIT', payload.width, 'x', payload.height);
         this.app = new Application();
         await this.app.init({
             canvas: payload.canvas as any,
@@ -1186,7 +1203,8 @@ class EditorWorker {
         // (prevents rubber-banding during scroll/drag)
         const isInteracting =
             this.isPanning || this._isPanning || !!this.dragState ||
-            Date.now() - this.lastWheelTime < 200;
+            Date.now() - this.lastWheelTime < 200 ||
+            Date.now() - this.lastKeyPanTime < 200;
 
         if (panZoomChanged && !isInteracting) {
             this.updateTransform();
@@ -1250,7 +1268,7 @@ class EditorWorker {
 
         // During active pan/zoom/drag the worker already rendered the correct frame directly.
         // The PATCH_UI from syncUIToMain is just a store sync — no need to schedule another render.
-        const isInteractingNow = this.isPanning || this._isPanning || !!this.dragState || Date.now() - this.lastWheelTime < 200;
+        const isInteractingNow = this.isPanning || this._isPanning || !!this.dragState || Date.now() - this.lastWheelTime < 200 || Date.now() - this.lastKeyPanTime < 200;
         if (isInteractingNow) return;
 
         this.scheduleRender(
@@ -1339,25 +1357,20 @@ class EditorWorker {
         if (!this.pixiReady) return;
         if (this.dirtyGrid) {
             this.drawGrid();
-            this.drawReferenceFloor(); // Redraw reference outlines (stroke width is zoom-dependent)
+            this.drawReferenceFloor();
             this.dirtyGrid = false;
         }
-        // Re-render dimension labels when zoom changes, but DEBOUNCED:
-        // During active scrolling, labels are hidden (cheap). They are fully
-        // recomputed 150 ms after the last wheel tick — O(N) runs once, not 60×/sec.
         if (this.ui.zoom !== this.lastLabelZoom) {
             this.lastLabelZoom = this.ui.zoom;
             this.applyLabelVisibilityThresholds();
             this.scheduleLabelsRefreshAfterZoom();
         }
-        // Redraw structures when zoom changes so stroke widths stay constant screen-size
         if (this.ui.zoom !== this.lastStructZoom) {
             this.lastStructZoom = this.ui.zoom;
             this.scheduleStructureRefreshAfterZoom();
         }
         this.renderGridLinesLayer();
         this.renderOverlay();
-        this.app.render();
     }
 
     private applyLabelVisibilityThresholds() {
@@ -2440,11 +2453,22 @@ class EditorWorker {
         }
 
         this.renderOverlay();
-        this.app.render();
+        // renderOverlay() now includes flushRenderQueue + app.render()
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // Grid Line hit-test — checks if a click point is near any existing grid line
+    /** Synchronously process all pending render queue items. */
+    private flushRenderQueue() {
+        if (this.renderQueue.size === 0) return;
+        if (this.renderRaf !== null) {
+            cancelAnimationFrame(this.renderRaf);
+            this.renderRaf = null;
+        }
+        for (const taskId of this.renderQueue) {
+            this.renderQueue.delete(taskId);
+            if (taskId.startsWith('wall:')) this.redrawWall(taskId.slice(5));
+            else if (taskId.startsWith('area:')) this.redrawArea(taskId.slice(5));
+        }
+    }
     // Uses perpendicular distance from point to the infinite line.
     // Returns the id of the closest line within threshold, or null.
     // ─────────────────────────────────────────────────────────────────────
@@ -2988,6 +3012,7 @@ class EditorWorker {
             // Clear drawing dimension since the segment is committed
             self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
             this.renderOverlay();
+            this.app.render();
             return;
         }
 
@@ -3028,14 +3053,26 @@ class EditorWorker {
             }
         });
 
-        // Update local draw state
+        // Continue draw chain from the new endpoint
         this.drawStartX = endX;
         this.drawStartY = endY;
+
+        // Auto-pan viewport to center on the new endpoint so the draw chain
+        // continues from a visible position. Without this, far-away endpoints
+        // (e.g. 750 ft) leave the draw start off-screen which blanks the canvas.
+        const rw = this.app.renderer.width || 1920;
+        const rh = this.app.renderer.height || 1080;
+        this.ui.panX = rw / 2 - endX * this.ui.zoom;
+        this.ui.panY = rh / 2 - endY * this.ui.zoom;
+        this.updateTransform();
+        this.dirtyGrid = true;
+        this.syncUIToMain(true);
 
         // Clear drawing dimension since the segment is committed
         self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
 
         this.renderOverlay();
+        this.app.render();
     }
 
     public handleEscape() {
@@ -3210,7 +3247,10 @@ class EditorWorker {
             return;
         }
 
-        if (this.ui.tool === 'pan') {
+        // In 3D minimap mode, default to panning for all pointer interactions. 
+        // We do not want users drawing walls or selecting 2D elements via the minimap.
+        // Interactive overlays (like CameraOverlay2D) stop propagation before it reaches here.
+        if (this.ui.viewMode === '3d' || this.ui.tool === 'pan') {
             this.isPanning = true;
             this.dragState = {
                 startX: e.clientX, startY: e.clientY,
@@ -4697,8 +4737,16 @@ class EditorWorker {
         Object.keys(patch.structures ?? {}).forEach((id: string) => this.redrawStructure(id));
         patch.removed?.structures?.forEach((id: string) => this.destroyStructure(id));
 
-        this.renderOverlay();
-        this.app.render();
+        // ── CRITICAL FIX: Do NOT call renderOverlay() + app.render() here. ──
+        // applyPatch is called multiple times in rapid succession (vertex add,
+        // wall add/split, area recompute) within the same event-loop tick.
+        // Each call was triggering renderOverlay → flushRenderQueue → app.render(),
+        // causing 3-5 rapid render() calls on the OffscreenCanvas. This overwhelms
+        // Chrome's compositor and causes the canvas to go permanently blank.
+        //
+        // Instead, just queue the redraws and schedule a single rAF render.
+        // FORCE_RENDER (sent after COMMIT_WALL) provides immediate rendering
+        // for the wall-commit flow specifically.
         this.scheduleProcessQueue();
     }
 
@@ -4893,7 +4941,7 @@ class EditorWorker {
         if (data.draftPoints && data.draftPoints.length > 0 && data.draftMode) {
             const draftColor = data.draftMode === 'STRAIGHT' ? 0x3b82f6
                 : data.draftMode === 'CURVED' ? 0x14b8a6
-                : 0xE91E63;
+                    : 0xE91E63;
             const dPts = data.draftPoints;
             const g = this._cameraStudioGfx;
             const EYE_HEIGHT = 0.80;
@@ -4943,10 +4991,10 @@ class EditorWorker {
                         if (i % 2 !== 0) continue;
                         const t1 = i / steps;
                         const t2 = (i + 1) / steps;
-                        const x1 = (1-t1)*(1-t1)*dPts[0].x + 2*(1-t1)*t1*drcpX + t1*t1*dPts[1].x;
-                        const y1 = (1-t1)*(1-t1)*dPts[0].y + 2*(1-t1)*t1*drcpY + t1*t1*dPts[1].y;
-                        const x2 = (1-t2)*(1-t2)*dPts[0].x + 2*(1-t2)*t2*drcpX + t2*t2*dPts[1].x;
-                        const y2 = (1-t2)*(1-t2)*dPts[0].y + 2*(1-t2)*t2*drcpY + t2*t2*dPts[1].y;
+                        const x1 = (1 - t1) * (1 - t1) * dPts[0].x + 2 * (1 - t1) * t1 * drcpX + t1 * t1 * dPts[1].x;
+                        const y1 = (1 - t1) * (1 - t1) * dPts[0].y + 2 * (1 - t1) * t1 * drcpY + t1 * t1 * dPts[1].y;
+                        const x2 = (1 - t2) * (1 - t2) * dPts[0].x + 2 * (1 - t2) * t2 * drcpX + t2 * t2 * dPts[1].x;
+                        const y2 = (1 - t2) * (1 - t2) * dPts[0].y + 2 * (1 - t2) * t2 * drcpY + t2 * t2 * dPts[1].y;
                         g.moveTo(x1, y1);
                         g.lineTo(x2, y2);
                         g.stroke({ color: draftColor, width: 2 / z, alpha: 0.9 });
@@ -5237,8 +5285,15 @@ class EditorWorker {
         this.gridLinesDirty = true; // force redraw on full renderAll
         this.renderGridLinesLayer();
         this.renderOverlay();
-        this.app.render();
-        this.scheduleProcessQueue();
+    }
+
+    /** Safety render — called from main thread after COMMIT_WALL to ensure
+     *  the canvas is not left blank due to render-queue scheduling gaps. */
+    public forceRender() {
+        if (!this.pixiReady) return;
+        this.flushRenderQueue();
+        this.dirtyGrid = true;
+        this.renderFrame();
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -5330,13 +5385,13 @@ class EditorWorker {
             }
         }
 
-        // Only upload to GPU (app.render) when the triangulation queue is completely finished!
-        // This avoids uploading highly complex 5,000-wall buffers repeatedly while only halfway done.
+        // Always render after processing — even if some items failed above.
         if (this.renderQueue.size > 0) {
             this.scheduleProcessQueue();
-        } else {
-            this.app.render();
         }
+        // Call renderOverlay() which also calls flushRenderQueue + app.render()
+        // This keeps the overlay (snap guides, preview line, etc.) in sync.
+        this.renderOverlay();
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -5749,7 +5804,7 @@ class EditorWorker {
         if (isPresentationMode && isFloorVisible && area.floor_properties?.customShapes && area.floor_properties.customShapes.length > 0) {
             // Generate a hash of custom shapes to detect changes
             const shapesHash = area.floor_properties.customShapes.map((s: CustomShape) => `${s.id}:${s.points.length}:${s.material?.color}`).join('|');
-            
+
             if (entry.__customShapesHash !== shapesHash) {
                 // Clean up previous custom shapes container
                 if (entry.customShapesContainer) {
@@ -5762,7 +5817,7 @@ class EditorWorker {
                 const customShapesC = new Container();
                 for (const shape of area.floor_properties.customShapes) {
                     const shapeGfx = new Graphics();
-                    
+
                     // Draw the shape polygon
                     if (shape.points.length >= 3) {
                         shapeGfx.moveTo(shape.points[0].x, shape.points[0].y);
@@ -5774,7 +5829,7 @@ class EditorWorker {
                         // Apply color fill
                         const shapeColor = shape.material?.color ? parseInt(shape.material.color.replace('#', ''), 16) : 0x1a2a4a;
                         shapeGfx.fill({ color: shapeColor, alpha: 0.65 });
-                        
+
                         // Draw border
                         shapeGfx.stroke({ color: 0x00d4ff, width: 0.5 });
                     }
@@ -5790,7 +5845,7 @@ class EditorWorker {
                     const gfxIndex = this.areasC.getChildIndex(entry.gfx);
                     this.areasC.addChildAt(customShapesC, gfxIndex + 1);
                 }
-                
+
                 entry.customShapesContainer = customShapesC;
                 this.scheduleRender(true);
             }
@@ -6675,9 +6730,9 @@ class EditorWorker {
 
         // Viewport bounds in scene-space (with generous padding)
         const pad = 200 / z; // extra padding so lines don't pop in at edges
-        const viewLeft   = -this.ui.panX / z - pad;
-        const viewTop    = -this.ui.panY / z - pad;
-        const viewRight  = viewLeft + this.app.renderer.width / z + pad * 2;
+        const viewLeft = -this.ui.panX / z - pad;
+        const viewTop = -this.ui.panY / z - pad;
+        const viewRight = viewLeft + this.app.renderer.width / z + pad * 2;
         const viewBottom = viewTop + this.app.renderer.height / z + pad * 2;
 
         for (const gl of this.gridLines) {
@@ -8480,7 +8535,10 @@ class EditorWorker {
             lbl.rotation = 0;
         }
 
-        if (this.app?.renderer) this.app.render();
+        if (this.app?.renderer) {
+            this.flushRenderQueue();
+            this.app.render();
+        }
     }
 }
 
@@ -8520,11 +8578,17 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
             case 'CANCEL_DRAW':
                 editor.setDrawStart(undefined);
                 break;
+            case 'FORCE_RENDER':
+                editor.forceRender();
+                break;
             case 'ESCAPE_KEY':
                 editor.handleEscape();
                 break;
             case 'DELETE_KEY':
                 editor.handleDelete();
+                break;
+            case 'PAN_BY_KEY':
+                editor.handlePanByKey(e.data.payload.dx, e.data.payload.dy);
                 break;
             case 'CONFIRM_DIMENSION_EDIT':
                 editor.handleConfirmDimensionEdit(e.data.payload);
