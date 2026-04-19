@@ -144,7 +144,13 @@ const renderPlumbingMaterial = (EstimatedData: any) => {
 
 
 const renderSubStructureMaterial = (subStructure: any) => {
-  const items = subStructure?.items?.map((it: any) => ({ name: it.name, quantity: it.quantity })) || [];
+  const allItems = subStructure?.items || [];
+  const allowed = ['excavation', 'formwork', 'pcc'];
+  
+  const items = allItems
+    .filter((it: any) => allowed.some(a => it.name.toLowerCase().includes(a)))
+    .map((it: any) => ({ name: it.name, quantity: it.quantity, subItems: undefined }));
+
   if (items.length === 0) return null;
   return <ReusableDataList items={items} activeTab="layout" />;
 };

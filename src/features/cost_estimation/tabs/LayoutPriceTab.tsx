@@ -249,7 +249,13 @@ const renderDoorsWindowsMaterial = (doorsAndWindows: any, EstimatedData: any) =>
 };
 
 const renderSubStructure = (subStructure: any, isDynamic: boolean) => {
-  const items = subStructure?.items || [];
+  const allItems = subStructure?.items || [];
+  const allowed = ['excavation', 'formwork', 'pcc'];
+  
+  const items = allItems
+    .filter((it: any) => allowed.some(a => it.name.toLowerCase().includes(a)))
+    .map((it: any) => ({ ...it, subItems: undefined }));
+
   if (items.length === 0) return null;
   const highlight = isDynamic && subStructure?.source === 'dynamic' ? '#29B0A1' : undefined;
   return (
@@ -378,7 +384,7 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
     ...(subTotal > 0 ? [{ label: 'Sub-Structure Construction', value: `₹ ${formatToTwoDecimalswithcomma(subTotal)}` }] : []),
     { label: 'Bricks & Mortar', value: `₹ ${formatToTwoDecimalswithcomma(bricksTotal)}` },
     { label: 'RCC Material', value: `₹ ${formatToTwoDecimalswithcomma(rccTotal)}` },
-    ...totalsummary_cost_List.filter(it => 
+    ...totalsummary_cost_List.filter(it =>
       !['Bricks & Mortar', 'RCC Material', 'Structural'].includes(it.name)
     ).map((item: any) => ({
       label: item?.name,
@@ -406,19 +412,19 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
   };
 
   return (
-    <Box sx={{ 
-      width: '100%', 
+    <Box sx={{
+      width: '100%',
       height: 'calc(100vh - 180px)', // Locks the page height
-      display: 'flex', 
-      flexDirection: { xs: 'column', md: 'row' }, 
-      gap: 2, 
-      p: 2, 
+      display: 'flex',
+      flexDirection: { xs: 'column', md: 'row' },
+      gap: 2,
+      p: 2,
       overflow: 'hidden' // Prevents the main window from scrolling
     }}>
-      
+
       {/* ── 1ST GRID: Left Sidebar (NO SCROLLBAR) ── */}
-      <Box sx={{ 
-        width: { xs: '100%', md: '22%' }, 
+      <Box sx={{
+        width: { xs: '100%', md: '22%' },
         height: '100%',
         overflowY: 'auto', // Still allows scrolling if content is long
         ...hideScrollbar,  // But hides the bar
@@ -438,11 +444,11 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
       </Box>
 
       {/* ── 2ND GRID: Middle Content (CENTERED & SCROLLING & NO SCROLLBAR) ── */}
-      <Box sx={{ 
-        flex: 1, 
+      <Box sx={{
+        flex: 1,
         height: '100%',
-        display: 'flex', 
-        flexDirection: 'column', 
+        display: 'flex',
+        flexDirection: 'column',
         alignItems: 'center', // Centers cards horizontally
         overflowY: 'auto',    // The only active scroll area
         ...hideScrollbar,     // Hides the bar
@@ -574,7 +580,7 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
         </Box>
       </Box>
       {/* ── 3RD GRID: Right Sidebar (FIXED HEIGHT / NO SCROLLBAR) ── */}
-      <Box sx={{ 
+      <Box sx={{
         width: { xs: '100%', md: '28%' },
         height: '100%',
         overflowY: 'auto',
