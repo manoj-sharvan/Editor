@@ -432,7 +432,17 @@ export const generateAdvancedReportService = async (payload: GenerateReportReque
 };
 
 export const getProjectHistoryService = async (projectId: string | number): Promise<ProjectHistoryResponse> => {
-  const rawData: any = await api.get(`${ENDPOINTS_COST_ESTIMATION.GET_PROJECT_HISTORY}${projectId}`);
+  const payload = {
+    project_id: projectId.toString(),
+    estimation_id: "",
+    files: {
+      include_pdf: true,
+      include_ppt: false,
+      include_excel: false
+    },
+    usage: "history_view"
+  };
+  const rawData: any = await api.post(ENDPOINTS_COST_ESTIMATION.GET_PROJECT_HISTORY, payload);
   let parsedData = rawData;
   if (parsedData && typeof parsedData.json === 'string') {
     try { parsedData = JSON.parse(parsedData.json); } catch (e) { console.error(e); }
@@ -441,7 +451,7 @@ export const getProjectHistoryService = async (projectId: string | number): Prom
   const historyItems: ProjectHistoryItem[] = (parsedData.report_history || []).map((report: any) => {
     const costItem = (parsedData.cost_history || []).find((c: any) => c.created_at === report.created_at);
     return {
-      version: report.version,
+      version: Number(report.version),
       version_label: report.version_report || `R${report.version}`,
       created_at: report.created_at,
       total_cost: report.total_cost,

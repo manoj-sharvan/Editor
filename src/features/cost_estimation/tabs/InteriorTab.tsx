@@ -168,7 +168,20 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
           value={selectedObject}
           onChange={(e: any) => setSelectedObject(e.target.value)}
           options={objectTypes.map(t => ({ value: t.id, label: t.displayName || t.name, key: t.id }))}
-          sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0 } }}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              borderRadius: '8px',
+              bgcolor: '#f8fafc',
+              '& fieldset': { borderColor: '#e2e8f0' },
+              '&:hover fieldset': { borderColor: '#29B0A1' },
+              '&.Mui-focused fieldset': { borderColor: '#29B0A1' },
+            },
+            '& .MuiSelect-select': {
+              fontSize: '14px',
+              fontWeight: 700,
+              color: '#0f172a'
+            }
+          }}
         />
 
         <CostLayout
@@ -216,9 +229,10 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
           <LinearProgress
             variant="determinate"
             value={Math.min(budgetPercentage, 100)}
-            sx={{ height: 4, borderRadius: 0, 
-                  backgroundColor: '#eef2f6',
-                  '& .MuiLinearProgress-bar': { backgroundColor: isExceeded ? '#e53935' : '#29B0A1' } 
+            sx={{
+              height: 4, borderRadius: 0,
+              backgroundColor: '#eef2f6',
+              '& .MuiLinearProgress-bar': { backgroundColor: isExceeded ? '#e53935' : '#29B0A1' }
             }}
           />
         </CostLayout>

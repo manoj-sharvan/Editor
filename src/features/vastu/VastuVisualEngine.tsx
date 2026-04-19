@@ -286,7 +286,6 @@ export const VastuVisualEngine = ({ data, _floorPlanData, highlightedRoomNames =
                             mode={viewMode} 
                             selectedRoomId={selectedRoomId}
                             onRoomClick={(id: string) => setSelectedRoomId(id === selectedRoomId ? null : id)}
-                            onRoomHover={(id: string | null) => setSelectedRoomId(id)}
                             northAngle={data.input_summary?.directionangle || 0}
                             highlightedRoomNames={highlightedRoomNames}
                             layoutTransform={layoutTransform}
@@ -306,32 +305,18 @@ export const VastuVisualEngine = ({ data, _floorPlanData, highlightedRoomNames =
                         
                         {/* Orientation Analysis Card matching Image 2 */}
                         <Box sx={{ 
-                            p: 4, borderRadius: 4, bgcolor: alpha('#fb923c', 0.04), border: '1px solid #fed7aa',
+                            p: 4, borderRadius: 4, bgcolor: alpha('#00A99D', 0.04), border: '1px solid #CCFBF1',
                             position: 'relative', overflow: 'hidden', minHeight: 380, display: 'flex', flexDirection: 'column'
                         }}>
                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 3, mb: 4 }}>
-                                <Box sx={{ 
-                                    width: 64, height: 64, borderRadius: '50%', bgcolor: 'white', 
-                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    boxShadow: '0 4px 12px rgba(0,0,0,0.05)', border: '1px solid #f1f5f9'
-                                }}>
-                                    <Box sx={{ color: '#fb923c', transform: `rotate(${selectedRoom ? data.input_summary?.directionangle || 0 : 45}deg)`, transition: '0.5s' }}>
-                                        <Typography sx={{ fontSize: '24px' }}>📍</Typography>
-                                    </Box>
-                                </Box>
                                 <Box>
-                                    <Typography sx={{ color: '#fb923c', fontWeight: 900, fontSize: '0.85rem', letterSpacing: '1px', textTransform: 'uppercase' }}>
+                                    <Typography sx={{ color: '#00A99D', fontWeight: 900, fontSize: '0.85rem', letterSpacing: '1px', textTransform: 'uppercase' }}>
                                         Orientation
                                     </Typography>
                                     <Typography sx={{ fontWeight: 800, color: '#1e293b', fontSize: '1.2rem' }}>
                                         {selectedRoom?.name || 'Select a room'}
                                     </Typography>
                                 </Box>
-                                {selectedRoom && (
-                                    <Typography sx={{ ml: 'auto', fontWeight: 900, color: '#fb923c', fontSize: '2rem' }}>
-                                        {(selectedRoom as any).placement_score || '0'}
-                                    </Typography>
-                                )}
                             </Box>
 
                             <Box sx={{ display: 'flex', gap: 4, mb: 4, px: 1 }}>
@@ -351,7 +336,7 @@ export const VastuVisualEngine = ({ data, _floorPlanData, highlightedRoomNames =
                                 mt: 'auto', p: 4, bgcolor: 'white', borderRadius: '32px', border: '1px solid #f1f5f9',
                                 boxShadow: '0 4px 20px rgba(0,0,0,0.02)'
                             }}>
-                                <Typography sx={{ color: '#fb923c', fontWeight: 900, fontSize: '11px', letterSpacing: '1px', mb: 2 }}>
+                                <Typography sx={{ color: '#00A99D', fontWeight: 900, fontSize: '11px', letterSpacing: '1px', mb: 2 }}>
                                     VASTU ADVICE
                                 </Typography>
                                 <Typography sx={{ fontSize: '14px', color: '#475569', lineHeight: 1.7, fontWeight: 500 }}>

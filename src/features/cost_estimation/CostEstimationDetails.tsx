@@ -133,7 +133,7 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
     setFullEditModeOpen(false);
   };
 
-  const isLoading = isDynamicLoading && fullEditModeOpen;
+  const isLoading = isDynamicLoading && !fullEditModeOpen;
 
   return (
     <>
@@ -142,7 +142,15 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
         open={open && !fullEditModeOpen}
         onClose={onClose}
         TransitionComponent={Transition}
-        sx={{ "& .MuiDialog-paper": { backgroundColor: "#ffffff" } }}
+        sx={{ 
+          "& .MuiDialog-paper": { 
+            backgroundColor: "#ffffff",
+            height: '100vh',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden'
+          } 
+        }}
       >
         {/* HEADER - Always shows synchronized totalEstimate (Layout + Furniture) */}
         <CostEstimationHeader
@@ -171,7 +179,7 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
           />
         </Box>
 
-        <Box sx={{ px: 3, pb: 4, mt: 2 }}>
+        <Box sx={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           {activeTab === "layout" && (
             <LayoutTab
               showChanges={showChanges}
@@ -186,9 +194,9 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
               floorCount={floorCount}
               totalAreaSqft={totalAreaSqft}
               getPlumbingTotalCost={getPlumbingTotalCost}
-              getElectricalTotalCost={getElectricalTotalCost}
               doorsAndWindows={doorsAndWindows}
               subStructure={subStructure}
+              additionalCosts={additionalCosts}
               costPerSqFt={costPerSqFt}
             />
           )}
@@ -284,10 +292,10 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
         <ErrorBoundary>
           {isLoading ? (
             <Dialog open={true} fullScreen>
-               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', flexDirection: 'column', gap: 2 }}>
-                  <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#29B0A1]"></div>
-                  <Label label="Recalculating costs..." sx={{ color: '#64748b' }} />
-               </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', flexDirection: 'column', gap: 2 }}>
+                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#29B0A1]"></div>
+                <Label label="Recalculating costs..." sx={{ color: '#64748b' }} />
+              </Box>
             </Dialog>
           ) : (
             <FullCostEditMode

@@ -117,9 +117,12 @@ export const calculateProjectTotals = (params: {
     const pCosts = pe.quality_options?.['normal'] || pe.painting_estimation?.quality_options?.['normal'] || {};
     const pCostVals = pCosts.costs || pCosts;
 
-    sTile = (val(finishes.tiles?.rate) + val(finishes.tiles?.labour)) * (totalAreaSqft || 0);
-    if (sTile < 10000 && !modifiedSections.has('finishes')) {
+    sTile = (val(finishes.tiles?.floorQty) * val(finishes.tiles?.floorRate)) + (val(finishes.tiles?.wallQty) * val(finishes.tiles?.wallRate));
+    if (sTile < 1000 && !modifiedSections.has('finishes')) {
       sTile = val(tCosts.costs?.total_cost || tCosts.total_cost || tCosts.amount);
+    }
+    if (sTile === 0) {
+       sTile = (val(finishes.tiles?.rate) + val(finishes.tiles?.labour)) * (totalAreaSqft || 0);
     }
 
     sPai = (val(finishes.painting?.labour) * (totalAreaSqft || 0)) +
@@ -184,32 +187,55 @@ export const calculateProjectTotals = (params: {
   }
 
   const getFinal = (s: number, d: number) => useDynamic ? d : s;
-  const matTotal = getFinal(sMat, dMat);
-  const rccTotal = getFinal(sRcc, dRcc);
-  const labourTotal = getFinal(sLab, dLab);
-  const tilesTotal = getFinal(sTile, dTile);
-  const paintTotal = getFinal(sPai, dPai);
-  const plumbingTotal = getFinal(sPlu, dPlu);
-  const electricalTotal = getFinal(sEle, dEle);
-  const borewellTotal = getFinal(sBor, dBor);
-  const carpentryTotal = getFinal(sCar, dCar);
-  const subStructureTotal = sSubVal || subStructure.total || 0;
-  const additionalTotal = sAddVal || additionalCosts.total || 0;
-  const openingsTotal = sOpen, furnitureTotal = sFurn;
+
+  const getFinalVal = (calculated: number, initialKey: string, sectionKey: string) => {
+    if (modifiedSections.has(sectionKey)) return calculated;
+    if (initialProps?.totals && initialProps.totals[initialKey] !== undefined) {
+      return initialProps.totals[initialKey];
+    }
+    return calculated;
+  };
+
+  const matTotal = getFinalVal(getFinal(sMat, dMat), 'bricksTotal', 'materials');
+  const rccTotal = getFinalVal(getFinal(sRcc, dRcc), 'rccTotal', 'rcc');
+  const labourTotal = getFinalVal(getFinal(sLab, dLab), 'labourTotal', 'labour');
+  const tilesTotal = getFinalVal(getFinal(sTile, dTile), 'tilesTotal', 'finishes');
+  const paintTotal = getFinalVal(getFinal(sPai, dPai), 'paintTotal', 'finishes');
+  const plumbingTotal = getFinalVal(getFinal(sPlu, dPlu), 'plumbingTotal', 'plumbing');
+  const electricalTotal = getFinalVal(getFinal(sEle, dEle), 'electricalTotal', 'electrical');
+  const borewellTotal = getFinalVal(getFinal(sBor, dBor), 'borewellTotal', 'materials');
+  const carpentryTotal = getFinalVal(getFinal(sCar, dCar), 'carpentryTotal', 'carpentry');
+  const openingsTotal = getFinalVal(sOpen, 'openingsTotal', 'openings');
+  const subStructureTotal = getFinalVal(sSubVal || subStructure.total, 'subStructureTotal', 'subStructure');
+  const additionalTotal = getFinalVal(sAddVal || additionalCosts.total, 'additionalTotal', 'additionalCosts');
+  
+  const furnitureTotal = sFurn;
+  
   const rawSub = matTotal + rccTotal + labourTotal + tilesTotal + paintTotal + plumbingTotal + electricalTotal + borewellTotal + carpentryTotal + openingsTotal + subStructureTotal + additionalTotal;
   const area = totalAreaSqft || 1;
   const currentRate = (rawSub + furnitureTotal) / area;
   const sf = (customPerSqft && hasEdited) ? (customPerSqft / currentRate) : 1;
   const s = (v: number) => Math.round(v * sf);
-  const subTotalExclFurniture = s(rawSub);
-  const discountAmount = discount.type === 'percent' ? (subTotalExclFurniture * discount.value / 100) : discount.value;
 
-  // Requirement: Grand Total MUST match the sum of itemized rows
-  const itemizedSum = s(matTotal) + s(rccTotal) + s(labourTotal) + s(tilesTotal) + s(paintTotal) + s(plumbingTotal) + s(electricalTotal) + s(borewellTotal) + s(openingsTotal) + subStructureTotal + additionalTotal;
-  const grandTotal = (itemizedSum - discountAmount) + furnitureTotal;
+  const subTotalConstruction = 
+    subStructureTotal + 
+    s(matTotal) + 
+    s(rccTotal) + 
+    s(labourTotal) + 
+    s(tilesTotal) + 
+    s(paintTotal) + 
+    s(electricalTotal) + 
+    s(plumbingTotal) + 
+    s(openingsTotal) + 
+    s(carpentryTotal) + 
+    additionalTotal + 
+    s(borewellTotal);
+
+  const discountAmount = Math.round(discount.type === 'percent' ? (subTotalConstruction * (val(discount.value) || 0) / 100) : (val(discount.value) || 0));
+  const grandTotal = (subTotalConstruction - discountAmount) + furnitureTotal;
 
   const headerGrandTotal = !hasEdited && initialProps?.totalEstimate > 0 ? initialProps?.totalEstimate : grandTotal;
-  const headerCostPerSqft = !hasEdited && initialProps?.costPerSqft > 0 ? initialProps?.costPerSqft : (customPerSqft || Math.round(subTotalExclFurniture / area));
+  const headerCostPerSqft = !hasEdited && initialProps?.costPerSqft > 0 ? initialProps?.costPerSqft : (customPerSqft || Math.round(subTotalConstruction / area));
 
   return {
     grandTotal: headerGrandTotal,
@@ -227,7 +253,7 @@ export const calculateProjectTotals = (params: {
     additionalTotal: additionalTotal,
     furnitureTotal,
     assetsTotal: furnitureTotal,
-    subTotalExclFurniture,
+    subTotalExclFurniture: subTotalConstruction,
     discountAmount,
     markupAmount: 0,
     costPerSqft: headerCostPerSqft,
@@ -272,16 +298,18 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   const [modifiedSections, setModifiedSections] = useState<Set<string>>(new Set());
 
   // Mode & Preview State
-  const [reportMode, setReportMode] = useState<'full' | 'single' | 'ppt'>('full');
-  const [pptReportType, setPptReportType] = useState('client_full_ppt');
-  const previewMode = reportMode === 'ppt' ? 'ppt' : 'a4';
+  const [reportMode, setReportMode] = useState<'full' | 'single'>('full');
+  const previewMode = 'a4';
 
   // Cost Data State
   const [materials, setMaterials] = useState<any>({ brick: { type: 'red_bricks', qty: 0, rate: 0 }, sand: { vol: 0, rate: 0 }, cement: { bags: 0, rate: 0 } });
   const [rccMaterials, setRccMaterials] = useState<any>({ steel: { qty: 0, rate: 0 }, cement: { bags: 0, rate: 0 }, concrete: { vol: 0, rate: 0, grade: 'm20' } });
   const [structureDetails, setStructureDetails] = useState<any>({ foundation: { type: 'Isolated', depth: 0 }, columns: { count: 0, size: '' }, slab: { thickness: 0 }, beams: { count: 0, size: '' } });
-  const [labour, setLabour] = useState<any>({ total: 0 });
-  const [finishes, setFinishes] = useState<any>({ tiles: {}, painting: {} });
+  const [labour, setLabour] = useState<any>({ calculationType: 'sqft', ratePerSqft: 500, skilled: 0, unskilled: 0 });
+  const [finishes, setFinishes] = useState<any>({ 
+    tiles: { floorRate: 0, floorQty: 0, wallRate: 0, wallQty: 0, size: '2x2', rate: 0, labour: 0 }, 
+    painting: {} 
+  });
   const [plumbing, setPlumbing] = useState<any>({ coldPipes: 0, hotPipes: 0, drainagePipes: 0, tankTotal: 0, labour: 0 });
   const [electrical, setElectrical] = useState<any>({ ceilingLights: { count: 0, rate: 0 }, fans: { count: 0, rate: 0 }, tubeWallLights: { count: 0, rate: 0 }, switchboards: { count: 0, rate: 0 }, socket5A: { count: 0, rate: 0 }, labour: 0 });
   const [openings, setOpenings] = useState<any>({ totalCost: 0, items: [], material: 0, labour: 0 });
@@ -290,13 +318,19 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   const [additionalCosts, setAdditionalCosts] = useState<any>({ items: [], total: 0 });
 
   const [selectedReports, setSelectedReports] = useState<any>({
-    specifications: true,
-    cost_summary: true,
-    area_analysis: true,
+    cover: true,
+    executiveSummary: true,
+    quotation: true,
+    milestones: true,
+    boq: true,
+    budgetAnalysis: true,
+    managementSummary: true,
+    safety: true,
+    final: true,
     floorPlans: true,
     renderGallery: true
   });
-  const [singleReportConfig, setSingleReportConfig] = useState<any>({ type: 'specifications', name: 'Specifications', template: 1, theme: 'Professional Classic', showFooter: true });
+  const [singleReportConfig, setSingleReportConfig] = useState<any>({ type: 'boq', name: 'BOQ', template: 1, theme: 'Professional Classic', showFooter: true });
   const [branding, setBranding] = useState<any>({ theme: 'standard', language: 'english', coverImage: '', renderUrl: '', planUrl: '' });
   const [companyDetails, setCompanyDetails] = useState<any>({ name: 'ZLENDEO REALTY', address: '', phone: '', email: '', logo: '', website: '', projectName: '' });
   const [clientDetails, setClientDetails] = useState<any>({ name: 'URBAN VILLA PROJECT', location: 'BANGALORE', date: new Date().toLocaleDateString() });
@@ -369,7 +403,8 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   const projectType = `Residential${floorCount > 1 ? ` / G+${floorCount - 1}` : ""}`;
 
   const savedReduxEdits: any = null; // useAppSelector placeholder
-  const dynamicCostBusinessLoading = false;
+  const isDynamicLoading = useCostEstimationStore(s => s.dynamicLoading);
+  const dynamicCostBusinessLoading = isDynamicLoading;
 
   // Initialization from JSON
   useEffect(() => {
@@ -377,19 +412,23 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       const se = validEstimatedData.structural_estimation || {};
       // 1. Materials (Brick, Sand, Cement for Masonry)
       const bm = se.bricks_mortar || se.material_based_totals?.["m20"]?.["red_bricks"]?.bricks_mortar || {};
+      const bQty = val(bm.n_bricks || bm.bricks_count || bm.material_breakdown?.bricks?.quantity);
+      const sVol = val(bm.sand_m3 || bm.material_breakdown?.sand?.quantity);
+      const cBags = val(bm.cement_bags_mortar || bm.material_breakdown?.cement?.quantity);
+
       setMaterials({
         brick: {
           type: (bm.brick_type || 'red_bricks') as any,
-          qty: val(bm.n_bricks || bm.bricks_count || bm.material_breakdown?.bricks?.quantity),
-          rate: val(bm.bricks_rate || bm.material_breakdown?.bricks?.rate || 0)
+          qty: bQty,
+          rate: val(bm.bricks_rate || bm.material_breakdown?.bricks?.rate || (val(bm.bricks_cost || bm.material_breakdown?.bricks?.value) / (bQty || 1)))
         },
         sand: {
-          vol: val(bm.sand_m3 || bm.material_breakdown?.sand?.quantity),
-          rate: val(bm.sand_rate || bm.material_breakdown?.sand?.rate || 0)
+          vol: sVol,
+          rate: val(bm.sand_rate || bm.material_breakdown?.sand?.rate || (val(bm.sand_cost || bm.material_breakdown?.sand?.value) / (sVol || 1)))
         },
         cement: {
-          bags: val(bm.cement_bags_mortar || bm.material_breakdown?.cement?.quantity),
-          rate: val(bm.cement_rate || bm.material_breakdown?.cement?.rate || 0)
+          bags: cBags,
+          rate: val(bm.cement_rate || bm.material_breakdown?.cement?.rate || (val(bm.mortar_cement_cost || bm.material_breakdown?.cement?.value) / (cBags || 1)))
         }
       });
 
@@ -399,86 +438,110 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       const final_st = se.steel || rcc_direct?.steel || rcc_from_grade?.steel || rcc_direct;
       const final_cm = se.cement || rcc_direct?.cement || rcc_from_grade?.cement || rcc_direct;
 
+      const stQty = val(final_st?.total_steel_kg || final_st?.steel_qty || final_st?.material_breakdown?.steel?.quantity);
+      const stRate = val(final_st?.steel_rate || final_st?.material_breakdown?.steel?.rate || (val(final_st?.total_steel_cost || final_st?.steel_cost || final_st?.material_breakdown?.steel?.value) / (stQty || 1)));
+      const ceBags = val(final_cm?.total_cement_bags_rcc || final_cm?.total_cement_bags || final_cm?.cement_bags || final_cm?.material_breakdown?.cement?.quantity);
+      const ceRate = val(final_cm?.cement_rate || final_cm?.material_breakdown?.cement?.rate || (val(final_cm?.total_cement_cost_rcc || final_cm?.cement_cost || final_cm?.material_breakdown?.cement?.value) / (ceBags || 1)));
+
       setRccMaterials({
-        steel: {
-          qty: val(final_st?.total_steel_kg || final_st?.steel_qty || final_st?.material_breakdown?.steel?.quantity),
-          rate: val(final_st?.steel_rate || final_st?.material_breakdown?.steel?.rate || 0)
-        },
-        cement: {
-          bags: val(final_cm?.total_cement_bags_rcc || final_cm?.total_cement_bags || final_cm?.cement_bags || final_cm?.material_breakdown?.cement?.quantity),
-          rate: val(final_cm?.cement_rate || final_cm?.material_breakdown?.cement?.rate || 0)
-        },
+        steel: { qty: stQty, rate: stRate },
+        cement: { bags: ceBags, rate: ceRate },
         concrete: { vol: 0, rate: 0, grade: 'm20' }
       });
 
       // 3. Labour
       const lb = se.labor || se.labour_details || {};
+      const lbRate = val(lb.labor_rate_per_sqft);
       setLabour({
-        calculationType: (lb.labor_rate_per_sqft > 0) ? 'sqft' : 'standard',
-        ratePerSqft: val(lb.labor_rate_per_sqft) || 0,
+        calculationType: (lbRate > 0) ? 'sqft' : 'standard',
+        ratePerSqft: lbRate > 0 ? lbRate : 500,
         skilled: val(lb.skilled_rate || 0),
         unskilled: val(lb.unskilled_rate || 0),
         days: 0
       });
 
       // 4. Finishes (Painting & Tiles)
-      const te = validEstimatedData.tiles_estimation || {};
-      const tCosts = te.tiles_estimation?.quality_options?.normal?.costs || te.quality_options?.normal?.costs || {};
-      const pe = validEstimatedData.painting_estimation || {};
-      const pCosts = pe.painting_estimation?.quality_options?.normal?.costs || pe.quality_options?.normal?.costs || {};
-      const pQtys = pe.painting_estimation?.quality_options?.normal?.quantities || pe.quality_options?.normal?.quantities || {};
+      const te_raw = validEstimatedData.tiles_estimation?.tiles_estimation || validEstimatedData.tiles_estimation || {};
+      const tNormal = te_raw.quality_options?.normal || te_raw.normal || te_raw.tiles_estimation?.quality_options?.normal || {};
+      const tQuant = tNormal.tile_quantities?.normal || tNormal.tile_quantities || tNormal.quantities || {};
+      const tRates = tNormal.rates_used || tNormal.costs || {};
+      
+      const tCosts = tNormal.costs || {};
+      const pe_raw = validEstimatedData.painting_estimation?.painting_estimation || validEstimatedData.painting_estimation || {};
+      const pCosts = pe_raw.quality_options?.normal?.costs || pe_raw.costs || {};
+      const pQtys = pe_raw.quality_options?.normal?.quantities || pe_raw.quantities || {};
 
       setFinishes({
-        tiles: { size: '2x2', rate: val(tCosts.material_rate) || 0, labour: val(tCosts.labor_rate) || 0 },
+        tiles: { 
+          floorRate: val(tRates.floor_tile_rate || tCosts.material_rate || 90),
+          floorQty: val(tQuant.floor_tile_count || tQuant.floor_tiles_qty || 0),
+          wallRate: val(tRates.wall_tile_rate || 65),
+          wallQty: val(tQuant.wall_tile_count || tQuant.wall_tiles_qty || 0),
+          size: '2x2', 
+          rate: val(tCosts.material_rate) || 0, 
+          labour: val(tCosts.labor_rate) || 0 
+        },
         painting: {
           coats: 2,
-          puttyRate: val(pCosts.putty_rate) || 0,
-          primerRate: val(pCosts.primer_rate) || 0,
-          interiorPaintRate: val(pCosts.interior_paint_rate) || 0,
-          exteriorPaintRate: val(pCosts.exterior_paint_rate) || 0,
-          labour: val(pCosts.labor_rate) || 0,
-          primerQty: val(pQtys.primer_l || pe.cost_breakdown?.painting_cost?.primer_liter) || 0,
-          paintQty: val(pQtys.interior_paint_l || pe.cost_breakdown?.painting_cost?.paint_liter) || 0
+          puttyRate: val(pCosts.putty_rate) || 45,
+          primerRate: val(pCosts.primer_rate) || 220,
+          interiorPaintRate: val(pCosts.interior_paint_rate) || 330,
+          exteriorPaintRate: val(pCosts.exterior_paint_rate) || 280,
+          labour: val(pCosts.labor_rate) || 18,
+          primerQty: val(pQtys.primer_l || pe_raw.cost_breakdown?.painting_cost?.primer_liter) || 0,
+          paintQty: val(pQtys.interior_paint_l || pe_raw.cost_breakdown?.painting_cost?.paint_liter) || 0
         }
       });
 
       // 5. MEP (Plumbing & Electrical)
       const tcv = validEstimatedData.total_cost_values || {};
-      const plumb = tcv.plumbing_cost || {};
-      const elec = tcv.electrical_cost || {};
+      const cb = validEstimatedData.cost_breakdown || {};
+      const plumb = tcv.plumbing_cost || cb.plumbing || {};
+      const elec = tcv.electrical_cost || cb.electrical || {};
+      
+      // Extended plumbing path for precision (Premium Tier)
+      const pe_obj = validEstimatedData.plumbing_estimation?.plumbing_estimation || validEstimatedData.plumbing_estimation || {};
+      const pe_nest = pe_obj.tier_summary?.premium?.pipe_summary?.internal_pipes || 
+                      pe_obj.pipe_summary?.internal_pipes || {};
 
       setPlumbing({
-        coldPipes: 0, hotPipes: 0, drainagePipes: 0,
-        coldRate: 0, hotRate: 0, dwvRate: 0,
-        tankTotal: 0,
-        labour: val(plumb.labour_cost || plumb.labor_cost) || 0
+        coldPipes: val(pe_nest.cold_m || pe_nest.cold_pipes_m || plumb.cold_pipes_m || 0),
+        hotPipes: val(pe_nest.hot_m || pe_nest.hot_pipes_m || plumb.hot_pipes_m || 0),
+        drainagePipes: val(pe_nest.dwv_m || pe_nest.drainage_pipes_m || plumb.drainage_pipes_m || 0),
+        coldRate: val(plumb.cold_pipes_rate || 200),
+        hotRate: val(plumb.hot_pipes_rate || 200),
+        dwvRate: val(plumb.drainage_pipes_rate || 120),
+        tankTotal: val(plumb.tank_system_total || 3500),
+        labour: val(plumb.labour_portion || plumb.labour_cost || plumb.labor_cost) || 0
       });
 
       setElectrical({
-        ceilingLights: { count: 0, rate: 0 },
-        fans: { count: 0, rate: 0 },
-        tubeWallLights: { count: 0, rate: 0 },
-        switchboards: { count: 0, rate: 0 },
-        socket5A: { count: 0, rate: 0 },
-        labour: val(elec.labour_cost || elec.labor_cost) || 0
+        ceilingLights: { count: val(elec.ceilingLights?.count || 4), rate: val(elec.ceilingLights?.rate || 250) },
+        fans: { count: val(elec.fans?.count || 1), rate: val(elec.fans?.rate || 1800) },
+        tubeWallLights: { count: val(elec.tubeWallLights?.count || 2), rate: val(elec.tubeWallLights?.rate || 450) },
+        switchboards: { count: val(elec.switchboards?.count || 4), rate: val(elec.switchboards?.rate || 1200) },
+        socket5A: { count: val(elec.socket5A?.count || 1), rate: val(elec.socket5A?.rate || 150) },
+        labour: val(elec.labour_portion || elec.labour_cost || elec.labor_cost) || 0
       });
 
       // 6. Sub-Structure & Additional Site Works
       if (subStructure.total === 0) {
         const rawSub = se.sub_structure || validEstimatedData.sub_structure || {};
         const subItems = Array.isArray(rawSub.items) ? rawSub.items : [];
+        const baseSubTotal = initialProps?.totals?.subStructureTotal || val(rawSub.total || rawSub.total_sub_structure_cost || rawSub.total_sub_structure_rate || rawSub.amount);
         setSubStructure({
           items: subItems as any,
-          total: val(rawSub.total || rawSub.total_sub_structure_cost || rawSub.total_sub_structure_rate || rawSub.amount)
+          total: baseSubTotal
         });
       }
 
       if (additionalCosts.total === 0) {
         const rawAdd = se.additional_construction_cost || validEstimatedData.additional_construction_cost || {};
         const addItems = Array.isArray(rawAdd.items) ? rawAdd.items : [];
+        const baseAddTotal = initialProps?.totals?.additionalTotal || val(rawAdd.total || rawAdd.total_additional_cost || rawAdd.total_additional_rate || rawAdd.amount);
         setAdditionalCosts({
           items: addItems as any,
-          total: val(rawAdd.total || rawAdd.total_additional_cost || rawAdd.total_additional_rate || rawAdd.amount)
+          total: baseAddTotal
         });
       }
 
@@ -542,6 +605,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     else if (section === 'openings') setOpenings((p: any) => sub ? { ...p, [field!]: { ...p[field!], [sub]: parsedValue } } : { ...p, [field!]: parsedValue });
     else if (section === 'subStructure') setSubStructure((p: any) => sub === 'items' ? { ...p, items: value, total: value.reduce((acc: number, curr: any) => acc + (val(curr.cost) || 0), 0) } : { ...p, total: parsedValue });
     else if (section === 'additionalCosts') setAdditionalCosts((p: any) => sub === 'items' ? { ...p, items: value, total: value.reduce((acc: number, curr: any) => acc + (val(curr.cost) || 0), 0) } : { ...p, total: parsedValue });
+    else if (section === 'discount') setDiscount((p: any) => ({ ...p, [field!]: parsedValue }));
   }, []);
 
   const handleRecalculate = useCallback(() => {
@@ -640,12 +704,25 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       });
     }
     if (section === 'labour' && lb) {
-      setLabour((prev: any) => ({ ...prev, calculationType: 'sqft', ratePerSqft: val(lb.labor_rate_per_sqft) || 450 }));
+      setLabour((prev: any) => ({ ...prev, calculationType: 'sqft', ratePerSqft: val(lb.labor_rate_per_sqft) || 500 }));
     }
     if (section === 'finishes') {
-      const tile = validEstimatedData.tiles_estimation?.tiles_estimation?.quality_options?.normal?.costs || {};
+      const te = validEstimatedData.tiles_estimation || {};
+      const tNormal = te.quality_options?.normal || te.normal || {};
+      const tQuant = tNormal.tile_quantities?.normal || tNormal.tile_quantities || {};
+      const tRates = tNormal.rates_used || {};
+      const tCosts = tNormal.costs || {};
+      
       setFinishes({
-        tiles: { size: '2x2', rate: val(tile.material_rate) || 90, labour: val(tile.labor_rate) || 35 },
+        tiles: { 
+          floorRate: val(tRates.floor_tile_rate || tCosts.material_rate),
+          floorQty: val(tQuant.floor_tile_count),
+          wallRate: val(tRates.wall_tile_rate),
+          wallQty: val(tQuant.wall_tile_count),
+          size: '2x2', 
+          rate: val(tCosts.material_rate) || 90, 
+          labour: val(tCosts.labor_rate) || 35 
+        },
         painting: {
           coats: 2, puttyRate: 45, primerRate: 220, interiorPaintRate: 330, exteriorPaintRate: 280, labour: 18,
           primerQty: val(validEstimatedData.cost_breakdown?.painting_cost?.primer_liter) || 26.02,
@@ -654,17 +731,33 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       });
     }
     if (section === 'plumbing') {
-      const plu = validEstimatedData.cost_breakdown?.plumbing_cost || {};
+      const tcv = validEstimatedData.total_cost_values || {};
+      const cb_p = validEstimatedData.cost_breakdown || {};
+      const plumb = tcv.plumbing_cost || cb_p.plumbing || {};
+      const pe_nest = validEstimatedData.plumbing_estimation?.plumbing_estimation?.tier_summary?.premium?.pipe_summary?.internal_pipes || {};
+      
       setPlumbing({
-        coldPipes: 47, hotPipes: 42, drainagePipes: 23,
-        coldRate: 200, hotRate: 200, dwvRate: 120, tankTotal: 3500, labour: val(plu.total_inr) || 45000
+        coldPipes: val(pe_nest.cold_m || plumb.cold_pipes_m || 47),
+        hotPipes: val(pe_nest.hot_m || plumb.hot_pipes_m || 42),
+        drainagePipes: val(pe_nest.dwv_m || plumb.drainage_pipes_m || 23),
+        coldRate: val(plumb.cold_pipes_rate || 200),
+        hotRate: val(plumb.hot_pipes_rate || 200),
+        dwvRate: val(plumb.drainage_pipes_rate || 120),
+        tankTotal: val(plumb.tank_system_total || 3500),
+        labour: val(plumb.labour_portion || plumb.labour_cost || plumb.labor_cost) || 45000
       });
     }
     if (section === 'electrical') {
-      const ele = validEstimatedData.cost_breakdown?.electrical_cost || {};
+      const tcv = validEstimatedData.total_cost_values || {};
+      const cb_e = validEstimatedData.cost_breakdown || {};
+      const elec = tcv.electrical_cost || cb_e.electrical || {};
       setElectrical({
-        ceilingLights: { count: 4, rate: 250 }, fans: { count: 1, rate: 1800 }, tubeWallLights: { count: 2, rate: 450 },
-        switchboards: { count: 4, rate: 1200 }, socket5A: { count: 1, rate: 150 }, labour: val(ele.total_inr) || 35000
+        ceilingLights: { count: val(elec.ceilingLights?.count || 4), rate: val(elec.ceilingLights?.rate || 250) },
+        fans: { count: val(elec.fans?.count || 1), rate: val(elec.fans?.rate || 1800) },
+        tubeWallLights: { count: val(elec.tubeWallLights?.count || 2), rate: val(elec.tubeWallLights?.rate || 450) },
+        switchboards: { count: val(elec.switchboards?.count || 4), rate: val(elec.switchboards?.rate || 1200) },
+        socket5A: { count: val(elec.socket5A?.count || 1), rate: val(elec.socket5A?.rate || 150) },
+        labour: val(elec.labour_portion || elec.labour_cost || elec.labor_cost) || 35000
       });
     }
 
@@ -768,22 +861,6 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   }, [customNotes, discount, renderTitles, renderAlignments, selectedRenders, imageBlobs, layoutTitles, layoutAlignments, selected2DLayouts, totals, totalAreaSqft, selectedReports, milestones, companyDetails, currentUser]);
 
 
-  const pptProjectData = useMemo(() => {
-    return {
-      project_total: totals.grandTotal,
-      built_up_area_sqft: totalAreaSqft || 0,
-      cost_breakdown: {
-        structural: (totals.matTotal || 0) + (totals.rccTotal || 0),
-        finishing: (totals.paintTotal || 0) + (totals.tilesTotal || 0),
-        mep: (totals.plumbingTotal || 0) + (totals.electricalTotal || 0) + (totals.borewellTotal || 0),
-        labour: totals.labourTotal || 0
-      },
-      location_info: {
-        project_name: companyDetails.projectName || "New Project"
-      },
-      management_summary: (customNotes as any).management_summary || "The project is financially viable with high ROI potential."
-    };
-  }, [totals, totalAreaSqft, companyDetails, customNotes]);
 
   const handleTriggerGeneration = useCallback(() => {
     const estimateId = EstimatedData?.estimate_id || EstimatedData?.id || (EstimatedData as any)?.EstimateId;
@@ -836,26 +913,13 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       finalPayload.theme = singleReportConfig.theme;
       finalPayload.show_footer = singleReportConfig.showFooter;
       finalPayload.preview_format = 'a4';
-    } else if (reportMode === 'ppt') {
-      finalPayload.report_type = pptReportType;
-      finalPayload.theme = "PPT HighEnd";
-      finalPayload.template = 1;
-      finalPayload.output_format = 'ppt';
-      finalPayload.details = pptProjectData; // Use streamlined PPT data
-      finalPayload.branding = {
-        company_details: {
-          name: companyDetails.name || "Zlendo Realty Engineering",
-          address: companyDetails.address || "Headquarters, Bangalore"
-        },
-        report_theme: 'PPT HighEnd'
-      };
     } else {
       finalPayload.report_types = reportTypes;
       finalPayload.theme = getThemeDisplay(branding.theme || 'client_presentation');
     }
 
     generateAdvancedReport(finalPayload);
-  }, [clearGenerateReportState, reportTypesOrder, selectedReports, selected2DLayouts, EstimatedData, projectIdForGallery, currentUser, userOverridesMapping, reportMode, companyDetails, clientDetails, branding, projectData, pptReportType, pptProjectData, generateAdvancedReport, singleReportConfig]);
+  }, [clearGenerateReportState, reportTypesOrder, selectedReports, selected2DLayouts, EstimatedData, projectId || 0, userId || 0, userOverridesMapping, reportMode, companyDetails, clientDetails, branding, projectData, generateAdvancedReport, singleReportConfig]);
 
   const handleFetchPreview = useCallback(async () => {
     const estimateId = EstimatedData?.estimate_id;
@@ -888,20 +952,6 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       payload.table_style = singleReportConfig.tableStyle;
       payload.show_header = singleReportConfig.showHeader;
       payload.show_footer = singleReportConfig.showFooter;
-    } else if (reportMode === 'ppt') {
-      payload.report_type = pptReportType;
-      payload.theme = 'PPT HighEnd';
-      payload.template = 1;
-      payload.output_format = 'ppt';
-      payload.preview_format = 'ppt';
-      payload.details = pptProjectData; // Optimized for size
-      payload.branding = {
-        company_details: {
-          name: companyDetails.name || "Zlendo Realty Engineering",
-          address: companyDetails.address || "Headquarters, Bangalore"
-        },
-        report_theme: 'PPT HighEnd'
-      };
     } else {
       payload.theme = getThemeDisplay(branding.theme || 'client_presentation');
     }
@@ -927,8 +977,8 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
 
   }, [
     EstimatedData, branding, reportMode, singleReportConfig,
-    projectData, previewMode, pptReportType, pptProjectData,
-    companyDetails, currentUser
+    projectData, previewMode,
+    companyDetails, currentUser, open
   ]);
 
   const handleDownloadPdf = useCallback(async () => {
@@ -1105,14 +1155,14 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       branding: branding,
       details: projectData,
       report_types: reportMode === 'full' ? reportTypes : undefined,
-      report_type: reportMode === 'single' ? singleReportConfig.type : (reportMode === 'ppt' ? pptReportType : undefined),
+      report_type: reportMode === 'single' ? singleReportConfig.type : undefined,
       theme: branding.theme
     };
 
     navigator.clipboard.writeText(JSON.stringify(payload, null, 2)).then(() => {
       showNotification("Payload JSON copied!", 'success');
     });
-  }, [reportTypesOrder, selectedReports, EstimatedData, projectIdForGallery, currentUser, userOverridesMapping, reportMode, companyDetails, clientDetails, branding, projectData, singleReportConfig.type, pptReportType, showNotification]);
+  }, [reportTypesOrder, selectedReports, EstimatedData, projectIdForGallery, currentUser, userOverridesMapping, reportMode, companyDetails, clientDetails, branding, projectData, singleReportConfig.type, showNotification]);
 
   // Effects
   // PRIMARY: Detect synchronous completion — API returns report.url directly (no job_id polling needed)
@@ -1224,7 +1274,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     isPollingRef, isUserInitiatedRef, savedReduxEdits,
     handleResetSection, projectType, previewHtml, setPreviewHtml,
     isPreviewLoading, setIsPreviewLoading, handleFetchPreview, handleSaveTextOverride,
-    reportMode, setReportMode, pptReportType, setPptReportType,
+    reportMode, setReportMode,
     singleReportConfig, setSingleReportConfig, floorPlanBluePrints: emptyArray, displayImages: emptyArray,
     userOverridesMapping, setUserOverridesMapping, handleImageUrlInput, handleCopyPayload
   }), [
@@ -1241,7 +1291,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     shareModalOpen, isSharing, shareUrl, previewImage, isDownloadingPdf,
     EstimatedData, validEstimatedData, location, totalAreaSqft,
     projectIdForGallery, currentUser, previewMode, savedReduxEdits,
-    projectType, previewHtml, isPreviewLoading, reportMode, pptReportType,
+    projectType, previewHtml, isPreviewLoading, reportMode,
     singleReportConfig, userOverridesMapping, onInputChange, handleRecalculate,
     handleSave, handleFullReset, handleTriggerGeneration, handleDownloadPdf,
     handleShare, handleResetSection, handleFetchPreview, handleSaveTextOverride,
@@ -1445,31 +1495,7 @@ export const useCostValues = () => {
   const clearDynamicCostState = useCostEstimationStore((s: any) => s.clearDynamicCostState);
   const getDynamicTier = useCostEstimationStore((s: any) => s.getDynamicTier);
 
-  // Shared Calculation Engine
-  useMemo(() => {
-    const emptySub = { total: 0, items: [] };
-    const emptyFin = { tiles: { rate: 0, labour: 0 }, painting: { labour: 0, puttyRate: 0, primerQty: 0 } };
 
-    return calculateProjectTotals({
-      validEstimatedData: EstimatedData,
-      dynamicCostStart: dynamicEstimatedData,
-      materials: { brick: { qty: 0, rate: 0 }, sand: { vol: 0 }, cement: { bags: 0 } },
-      rccMaterials: { steel: { qty: 0 }, cement: { bags: 0 } },
-      labour: { calculationType: 'sqft', ratePerSqft: val(EstimatedData?.structural_estimation?.labor?.labor_rate_per_sqft) },
-      finishes: emptyFin,
-      plumbing: { tankTotal: 0 },
-      electrical: { ceilingLights: { count: 0 } },
-      openings: { material: 0, labour: 0 },
-      subStructure: emptySub,
-      additionalCosts: emptySub,
-      totalAreaSqft: val(EstimatedData?.input_summary?.total_area_sqft || 0),
-      customPerSqft: null,
-      discount: { type: 'flat', value: 0 },
-      hasEdited: false,
-      initialProps: {},
-      modifiedSections: new Set()
-    });
-  }, [EstimatedData, dynamicEstimatedData]);
 
   const [selectedBrickType, setSelectedBrickType] = useState<"red_bricks" | "aac_blocks" | "flyash_bricks">("red_bricks");
   const [selectedRccGrade, setSelectedRccGrade] = useState<"m20" | "m25" | "m30">("m20");
@@ -1640,11 +1666,26 @@ export const useCostValues = () => {
 
   const bricksTotal = useMemo(() => {
     if (!brickData) return 0;
-    const bType = selectedBrickType === 'red_bricks' ? 'red' : selectedBrickType === 'aac_blocks' ? 'aac' : 'flyash';
     const mb = brickData.material_breakdown || {};
-    const b_cost = brickData[bType === 'red' ? 'bricks_cost' : bType === 'aac' ? 'aac_blocks_cost' : 'flyash_bricks_count'] || (mb.bricks?.value || mb.aac_blocks?.value || mb.flyash_bricks?.value || 0);
-    const s_cost = brickData[bType === 'red' ? 'sand_cost' : `${bType === 'aac' ? 'aac' : 'flyash'}_sand_cost`] || (mb.sand?.value || 0);
-    const c_cost = brickData[bType === 'red' ? 'mortar_cement_cost' : `${bType === 'aac' ? 'aac' : 'flyash'}_mortar_cement_cost`] || (mb.cement?.value || 0);
+    
+    let b_cost = 0;
+    let s_cost = 0;
+    let c_cost = 0;
+
+    if (selectedBrickType === 'red_bricks') {
+      b_cost = brickData.bricks_cost || brickData.red_bricks_total_cost || mb.bricks?.value || mb.bricks?.cost || 0;
+      s_cost = brickData.sand_cost || mb.sand?.value || mb.sand?.cost || 0;
+      c_cost = brickData.mortar_cement_cost || mb.cement?.value || mb.cement?.cost || 0;
+    } else if (selectedBrickType === 'aac_blocks') {
+      b_cost = brickData.aac_blocks_cost || brickData.aac_total_cost || mb.aac_blocks?.value || mb.aac_blocks?.cost || 0;
+      s_cost = brickData.aac_sand_cost || mb.sand?.value || mb.sand?.cost || 0;
+      c_cost = brickData.aac_mortar_cement_cost || mb.cement?.value || mb.cement?.cost || 0;
+    } else if (selectedBrickType === 'flyash_bricks') {
+      b_cost = brickData.flyash_bricks_cost || brickData.flyash_total_cost || mb.flyash_bricks?.value || mb.flyash_bricks?.cost || 0;
+      s_cost = brickData.flyash_sand_cost || mb.sand?.value || mb.sand?.cost || 0;
+      c_cost = brickData.flyash_mortar_cement_cost || mb.cement?.value || mb.cement?.cost || 0;
+    }
+    
     const p_cost = brickData.plastering_total_cost || 0;
     return b_cost + s_cost + c_cost + p_cost;
   }, [brickData, selectedBrickType]);
@@ -1704,23 +1745,23 @@ export const useCostValues = () => {
     // 2. Fallback to structural_estimation paths
     const raw = data?.total_cost_values?.additional_construction_cost ||
       data?.additional_construction_details ||
+      data?.cost_breakdown?.additional ||
       data?.structural_estimation?.additional_construction_cost ||
       data?.structural_estimation?.rcc?.additional_construction_cost || {};
 
-    const staircaseCost = raw.staircase_cost || raw.staircase?.cost || raw.staircase?.amount || 0;
-    const tankCost = raw.overhead_tank_and_pump_cost || raw.overhead_tank_pump_cost || raw.overhead_tank_pump?.cost || raw.overhead_tank?.cost || 0;
-    const septicCost = raw.septic_tank_and_drainage_cost || raw.septic_tank_drainage_cost || raw.septic_tank_drainage?.cost || raw.septic_tank?.cost || 0;
+    const staircaseCost = raw.staircase_cost || raw.staircase?.cost || raw.staircase?.amount || raw.details?.staircase_cost || 0;
+    const compoundWallCost = raw.compound_wall_cost || raw.details?.compound_wall_cost || 0;
+    const tankCost = raw.overhead_tank_and_pump_cost || raw.overhead_tank_pump_cost || raw.overhead_tank_pump?.cost || raw.overhead_tank?.cost || raw.details?.overhead_tank_and_pump_cost || 0;
+    const septicCost = raw.septic_tank_and_drainage_cost || raw.septic_tank_and_drainage?.cost || raw.septic_tank_drainage_cost || raw.septic_tank_drainage?.cost || raw.septic_tank?.cost || raw.details?.septic_tank_and_drainage_cost || 0;
 
     const items = [
-      { name: 'Overhead Tank & Pump', cost: tankCost },
-      { name: 'Septic Tank & Drainage', cost: septicCost }
+      ...(tankCost > 0 ? [{ name: 'Overhead Tank & Pump', cost: tankCost }] : []),
+      ...(septicCost > 0 ? [{ name: 'Septic Tank & Drainage', cost: septicCost }] : []),
+      ...(staircaseCost > 0 ? [{ name: 'Staircase Work', cost: staircaseCost }] : []),
+      ...(compoundWallCost > 0 ? [{ name: 'Compound Wall', cost: compoundWallCost }] : []),
     ];
 
-    if (staircaseCost > 0) {
-      items.unshift({ name: 'Staircase Work', cost: staircaseCost });
-    }
-
-    const total = (raw as any).total_additional_cost || raw.total || raw.amount || (staircaseCost + tankCost + septicCost);
+    const total = (raw as any).dynamic_total || (raw as any).total_additional_cost || raw.total || raw.amount || (staircaseCost + compoundWallCost + tankCost + septicCost);
 
     return { total, items };
   }, [EstimatedData, dynamicEstimatedData, isDynamicDataActive]);
@@ -1760,17 +1801,17 @@ export const useCostValues = () => {
     const siteWorksTotal = (subStructure?.total || 0) + (additionalCosts?.total || 0);
 
     // 5. CALCULATE ENGINE TOTAL
-    const layoutGrandTotal = bricksTotal + rccTotal + otherStructural + finishesTotal +
-      mepTotal + fittingsTotal + siteWorksTotal;
+    const layoutGrandTotal = (Number(bricksTotal) || 0) + (Number(rccTotal) || 0) + (Number(otherStructural) || 0) + (Number(finishesTotal) || 0) +
+      (Number(mepTotal) || 0) + (Number(fittingsTotal) || 0) + (Number(siteWorksTotal) || 0);
 
     // 6. HEADER TOTAL = Layout + Pure Furniture Asset Total
-    return layoutGrandTotal + (furnitureTotal || 0);
+    return (Number(layoutGrandTotal) || 0) + (Number(furnitureTotal) || 0);
 
   }, [
     bricksTotal, rccTotal, totalsummary_cost_List,
     selectedPaintingQuality, selectedTileQuality,
     getPlumbingTotalCost, getElectricalTotalCost, getCarpentryTotalCost, getPaintingTotalCost, getTilesTotalCost,
-    doorsAndWindows.totalCost, subStructure?.total, additionalCosts?.total, furnitureTotal
+    doorsAndWindows?.totalCost, subStructure?.total, additionalCosts?.total, furnitureTotal
   ]);
   const maxValue = 5000000;
   const defaultCostPerSqFt = useMemo(() => (totalAreaSqft > 0 ? (totalEstimate / totalAreaSqft).toFixed(0) : "0"), [totalAreaSqft, totalEstimate]);
