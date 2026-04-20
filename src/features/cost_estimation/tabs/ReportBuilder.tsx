@@ -20,7 +20,7 @@ import {
     MdDragIndicator, MdEdit, MdDelete, MdLanguage, MdCheck,
     MdFormatBold, MdFormatItalic, MdFormatAlignLeft, MdFormatAlignCenter, MdFormatAlignRight, MdFormatColorFill,
     MdDashboard,
-    MdAdd, MdAssignment, MdLayers, MdBuild
+    MdAdd, MdAssignment, MdLayers
 } from 'react-icons/md';
 import { FaFilePdf, FaWhatsapp } from 'react-icons/fa';
 import { DndContext, closestCenter, useSensor, useSensors, PointerSensor, KeyboardSensor, type DragEndEvent } from '@dnd-kit/core';
@@ -136,7 +136,7 @@ const ReportBuilder: React.FC<any> = (props) => {
 
                 return (
                     <Box sx={{ p: 2.5 }}>
-                        <CostLayout title="BUILDER SETTINGS" icon={<MdBuild size={20} />}>
+                        <CostLayout title={`${props.reportMode === 'full' ? 'PROJECT' : 'SINGLE'} REPORT SETTINGS`}>
                             <Box sx={{ mb: 3 }}>
                                 <Label label="REPORT TYPE" sx={{ fontSize: '10px', fontWeight: 900, mb: 1, color: '#94a3b8' }} />
                                 <CommonSelect
@@ -375,23 +375,6 @@ const ReportBuilder: React.FC<any> = (props) => {
                                 onRemove={() => props.setBranding({ ...props.branding, backgroundImage: 'blueprint' })}
                             />
 
-                            <Divider sx={{ my: 3 }} />
-                            <SubLabel sublabel="Additional Assets" sx={{ fontWeight: 900, color: '#64748b', mb: 2, display: 'block', textTransform: 'uppercase' }} />
-                            
-                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
-                                <ImageSelector
-                                    label="Direct Plan Image"
-                                    value={props.branding.planUrl}
-                                    onUpload={async (f) => props.setBranding({ ...props.branding, planUrl: await uploadImageToBlob(f) })}
-                                    onRemove={() => props.setBranding({ ...props.branding, planUrl: null })}
-                                />
-                                <ImageSelector
-                                    label="Direct Render Image"
-                                    value={props.branding.renderUrl}
-                                    onUpload={async (f) => props.setBranding({ ...props.branding, renderUrl: await uploadImageToBlob(f) })}
-                                    onRemove={() => props.setBranding({ ...props.branding, renderUrl: null })}
-                                />
-                            </Box>
                         </CostLayout>
                     </Box>
                 );

@@ -58,6 +58,12 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
     setSelectedTileQuality,
     selectedPaintingQuality,
     setSelectedPaintingQuality,
+    selectedSubStructureQuality,
+    setSelectedSubStructureQuality,
+    selectedExternalWorksQuality,
+    setSelectedExternalWorksQuality,
+    selectedMEPQuality,
+    setSelectedMEPQuality,
     selectedQuality,
     setSelectedQuality,
     showChanges,
@@ -252,6 +258,12 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
               bricksTotal={bricksTotal} // 🛠️ Passed for Sync
               rccTotal={rccTotal}       // 🛠️ Passed for Sync
               otherStructural={otherStructural} // 🛠️ Passed for Sync
+              selectedSubStructureQuality={selectedSubStructureQuality}
+              setSelectedSubStructureQuality={setSelectedSubStructureQuality}
+              selectedExternalWorksQuality={selectedExternalWorksQuality}
+              setSelectedExternalWorksQuality={setSelectedExternalWorksQuality}
+              selectedMEPQuality={selectedMEPQuality}
+              setSelectedMEPQuality={setSelectedMEPQuality}
             />
           )}
 

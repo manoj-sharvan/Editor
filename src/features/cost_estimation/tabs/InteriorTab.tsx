@@ -18,7 +18,6 @@ interface InteriorTabProps {
   setSelectedMaterial: (id: string | null) => void;
   selectedMaterial: string | null;
   itemsInSelectedArea: any[];
-  EstimatedData: any;
   selectedRoomName: string;
   floorPlanData: any;
   itemsGroupedByRoom: any[];
@@ -35,7 +34,6 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
   setSelectedMaterial,
   selectedMaterial,
   itemsInSelectedArea,
-  EstimatedData,
   selectedRoomName,
   floorPlanData,
   itemsGroupedByRoom,
@@ -93,20 +91,21 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
   const renderProductDetail = () => {
     if (itemsInSelectedArea.length === 0) {
       return (
-        <CostLayout title="Product Detail" sections={[]} sharp sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 200 }}>
-          <SubLabel sublabel="No items found" sx={{ color: 'text.secondary' }} />
+        <CostLayout title="Product Detail" sections={[]} sharp sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 'calc(100vh - 350px)', bgcolor: '#f8fafc', borderRadius: '12px', border: '1px dashed #e2e8f0' }}>
+          <Box sx={{ textAlign: 'center', p: 4 }}>
+             <SubTitle subtitle="Product Detail" sx={{ mb: 2, fontWeight: 800, color: '#94a3b8' }} />
+             <SubLabel sublabel="No furniture items found in this room. Add assets from the editor to see cost details here." sx={{ color: '#94a3b8', maxWidth: 280, display: 'block', mx: 'auto' }} />
+          </Box>
         </CostLayout>
       );
     }
 
-    const selectedItem = selectedMaterial ? itemsInSelectedArea.find((item: any) => item.id === selectedMaterial) : itemsInSelectedArea[0];
+    const selectedItem = selectedMaterial ? itemsWithCosts.find((item: any) => item.id === selectedMaterial) : itemsWithCosts[0];
     if (!selectedItem) return null;
 
-    const assets = EstimatedData?.structural_estimation?.detailed_floor_plan?.asset_results?.assets || [];
-    const assetObj = assets.find((a: any) => a?.asset?.id === selectedItem.id);
-    const itemCost = assetObj?.asset?.properties?.cost || 0;
-    const asset3DName = assetObj?.asset?.asset3D_Name || selectedItem.name;
-    const thumbnailUrl = thumbnailBlobUrls[selectedItem.id] || null;
+    const itemCost = selectedItem.cost || 0;
+    const asset3DName = selectedItem.name;
+    const thumbnailUrl = thumbnailBlobUrls[selectedItem.id] || selectedItem.thumbnailUrl || null;
 
     return (
       <CostLayout title="Product Detail" sections={[]} sharp sx={{ position: 'sticky', top: 0, height: 'max-content', maxHeight: 'calc(100vh - 200px)', overflowY: 'auto' }}>
@@ -168,6 +167,17 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
           value={selectedObject}
           onChange={(e: any) => setSelectedObject(e.target.value)}
           options={objectTypes.map(t => ({ value: t.id, label: t.displayName || t.name, key: t.id }))}
+          MenuProps={{
+            PaperProps: {
+              sx: {
+                '& .MuiMenuItem-root': {
+                  color: '#0f172a',
+                  fontWeight: 600,
+                  fontSize: '14px'
+                }
+              }
+            }
+          }}
           sx={{
             '& .MuiOutlinedInput-root': {
               borderRadius: '8px',
@@ -211,7 +221,10 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
               />
             ))}
             {itemsInSelectedArea.length === 0 && (
-              <SubLabel sublabel="No items found" sx={{ color: 'text.secondary', gridColumn: '1 / -1', textAlign: 'center', py: 4, display: 'block' }} />
+              <Box sx={{ gridColumn: '1 / -1', textAlign: 'center', py: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                <SubLabel sublabel="Empty Inventory" sx={{ color: '#94a3b8', fontWeight: 700, fontSize: '0.9rem' }} />
+                <SubLabel sublabel="Select another room or add items" sx={{ color: '#cbd5e1', fontSize: '0.75rem' }} />
+              </Box>
             )}
           </Box>
         </CostLayout>

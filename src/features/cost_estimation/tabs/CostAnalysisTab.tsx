@@ -13,8 +13,9 @@ import {
     MdTune, MdBusiness, MdDownload
 } from 'react-icons/md';
 import {
-    Cell, ResponsiveContainer, BarChart, Bar,
-    XAxis, YAxis, Tooltip as RechartsTooltip, CartesianGrid
+    Cell, ResponsiveContainer, PieChart, Pie, Legend,
+    BarChart, Bar, XAxis, YAxis, CartesianGrid,
+    Tooltip as RechartsTooltip
 } from 'recharts';
 import { GlassCard, CommonKPICard, CommonRecommendationCard } from '../CostEstimationComponents';
 import CommonSlider from '../../../components/CommonSlider';
@@ -79,6 +80,7 @@ const CostAnalysisTab: React.FC<CostAnalysisTabProps> = ({
     const [clientMode] = useState(false);
     const [markup, setMarkup] = useState(15); // 15% Standard Margin
     const [discount, setDiscount] = useState(0); // 0% Discount
+    const [viewType, setViewType] = useState<'pie' | 'bar'>('pie'); // Chart View Toggle
     const [applyModeOpen, setApplyModeOpen] = useState(false);
     const applyMode = 'distribute'; // Always 'distribute'
 
@@ -478,35 +480,85 @@ const CostAnalysisTab: React.FC<CostAnalysisTabProps> = ({
                 <Grid size={{ xs: 12, md: 8 }}>
 
                     {/* A. Advanced Cost Visualization */}
-                    <GlassCard sx={{ mb: 4, height: 450 }}>
-                        <Box sx={{ mb: 2 }}>
-                            <SubTitle subtitle="Spend Distribution Logic" sx={{ fontWeight: 800, color: '#1e293b', m: 0 }} />
+                    <GlassCard sx={{ mb: 4, height: 480 }}>
+                        <Box sx={{ mb: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <SubTitle subtitle={viewType === 'pie' ? "Cost Breakdown Distribution" : "Detailed Category Breakdown"} sx={{ fontWeight: 800, color: '#1e293b', m: 0 }} />
+                            <Box sx={{ display: 'flex', bgcolor: '#f1f5f9', p: 0.5, borderRadius: '8px', gap: 1 }}>
+                                <Box 
+                                    onClick={() => setViewType('pie')}
+                                    sx={{ 
+                                        px: 2, py: 0.5, borderRadius: '6px', cursor: 'pointer', fontSize: '11px', fontWeight: 800,
+                                        bgcolor: viewType === 'pie' ? '#29B0A1' : 'transparent',
+                                        color: viewType === 'pie' ? 'white' : '#64748b',
+                                        transition: 'all 0.2s'
+                                    }}
+                                >
+                                    PIE CHART
+                                </Box>
+                                <Box 
+                                    onClick={() => setViewType('bar')}
+                                    sx={{ 
+                                        px: 2, py: 0.5, borderRadius: '6px', cursor: 'pointer', fontSize: '11px', fontWeight: 800,
+                                        bgcolor: viewType === 'bar' ? '#29B0A1' : 'transparent',
+                                        color: viewType === 'bar' ? 'white' : '#64748b',
+                                        transition: 'all 0.2s'
+                                    }}
+                                >
+                                    BAR CHART
+                                </Box>
+                            </Box>
                         </Box>
                         <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={breakdownData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
-                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12, fontWeight: 600 }} dy={10} />
-                                <YAxis 
-                                    axisLine={false} 
-                                    tickLine={false} 
-                                    tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }} 
-                                    tickFormatter={(val: number) => {
-                                        if (val >= 10000000) return `₹${(val / 10000000).toFixed(1)}Cr`;
-                                        if (val >= 100000) return `₹${(val / 100000).toFixed(1)}L`;
-                                        if (val >= 1000) return `₹${(val / 1000).toFixed(0)}k`;
-                                        return `₹${val}`;
-                                    }} 
-                                />
-                                <RechartsTooltip
-                                    cursor={{ fill: '#f1f5f9' }}
-                                    contentStyle={{ borderRadius: 4, border: 'none', boxShadow: '0 10px 30px rgba(0,0,0,0.1)' }}
-                                />
-                                <Bar dataKey="value" radius={[2, 2, 0, 0]} animationDuration={1500}>
-                                    {breakdownData.map((entry, index) => (
-                                        <Cell key={`cell-${index}`} fill={entry.color} />
-                                    ))}
-                                </Bar>
-                            </BarChart>
+                            {viewType === 'pie' ? (
+                                <PieChart>
+                                    <RechartsTooltip
+                                        formatter={(value: any) => formatCurrency(Number(value))}
+                                        contentStyle={{ borderRadius: 8, border: 'none', boxShadow: '0 10px 30px rgba(0,0,0,0.1)' }}
+                                    />
+                                    <Legend verticalAlign="bottom" height={36}/>
+                                    <Pie
+                                        data={breakdownData}
+                                        cx="50%"
+                                        cy="45%"
+                                        innerRadius={80}
+                                        outerRadius={140}
+                                        paddingAngle={5}
+                                        dataKey="value"
+                                        animationDuration={1500}
+                                        label={({ name, percent }) => `${name} ${(Number(percent || 0) * 100).toFixed(0)}%`}
+                                    >
+                                        {breakdownData.map((entry, index) => (
+                                            <Cell key={`cell-${index}`} fill={entry.color} stroke="none" />
+                                        ))}
+                                    </Pie>
+                                </PieChart>
+                            ) : (
+                                <BarChart data={breakdownData} margin={{ top: 20, right: 30, left: 20, bottom: 40 }}>
+                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }} angle={-45} textAnchor="end" height={60} />
+                                    <YAxis 
+                                        axisLine={false} 
+                                        tickLine={false} 
+                                        tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }} 
+                                        tickFormatter={(val: number) => {
+                                            if (val >= 10000000) return `₹${(val / 10000000).toFixed(1)}Cr`;
+                                            if (val >= 100000) return `₹${(val / 100000).toFixed(1)}L`;
+                                            if (val >= 1000) return `₹${(val / 1000).toFixed(0)}k`;
+                                            return `₹${val}`;
+                                        }} 
+                                    />
+                                    <RechartsTooltip
+                                        formatter={(value: any) => formatCurrency(Number(value))}
+                                        cursor={{ fill: '#f1f5f9' }}
+                                        contentStyle={{ borderRadius: 8, border: 'none', boxShadow: '0 10px 30px rgba(0,0,0,0.1)' }}
+                                    />
+                                    <Bar dataKey="value" radius={[4, 4, 0, 0]} animationDuration={1500}>
+                                        {breakdownData.map((entry, index) => (
+                                            <Cell key={`cell-${index}`} fill={entry.color} />
+                                        ))}
+                                    </Bar>
+                                </BarChart>
+                            )}
                         </ResponsiveContainer>
                     </GlassCard>
 
@@ -571,9 +623,8 @@ const CostAnalysisTab: React.FC<CostAnalysisTabProps> = ({
 
                 {/* Right Column: Business Intelligence */}
                 <Grid size={{ xs: 12, md: 4 }}>
-
                     {/* C. Discount Simulator (Client Proposal Builder) */}
-                    <GlassCard sx={{ mb: 4, height: 450, display: 'flex', flexDirection: 'column' }}>
+                    <GlassCard sx={{ mb: 4, height: 480, display: 'flex', flexDirection: 'column' }}>
                         <SubLabel sublabel="OFFER SIMULATOR" sx={{ color: '#29B0A1', fontWeight: 700, letterSpacing: 1, fontSize: '0.7rem' }} />
 
                         {/* Profit Markup */}

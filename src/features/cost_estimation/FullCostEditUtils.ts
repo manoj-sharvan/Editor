@@ -139,7 +139,11 @@ export const calculateProjectTotals = (params: {
 
     const detailed = validEstimatedData.detailed_floor_plan || se.detailed_floor_plan || {};
     const assetsResult = detailed.asset_results || validEstimatedData.asset_results || {};
-    sCar = val(assetsResult.carpentry_cost?.total_carpentry_cost || assetsResult.carpentry_cost?.amount);
+    
+    // Process assets to get refined Carpentry and Furniture totals
+    const processed = processAssets([], assetsResult, detailed?.floor_plans?.[0]?.rooms || []);
+    sCar = val(assetsResult.carpentry_cost?.total_carpentry_cost || assetsResult.carpentry_cost?.amount || (processed.doors.cost + processed.windows.cost));
+    sFurn = processed.furnitureTotal;
 
     const eleItems = [
       electrical?.ceilingLights, electrical?.fans, electrical?.tubeWallLights,
@@ -162,9 +166,9 @@ export const calculateProjectTotals = (params: {
     }
 
     sOpen = val(openings.material) + val(openings.labour);
-    if (sOpen === 0 && !hasEdited) sOpen = val(assetsResult.asset_count_summary?.total_cost_summary?.grand_total || assetsResult.total_cost);
+    if (sOpen === 0 && !hasEdited) sOpen = processed.doors.cost + processed.windows.cost;
 
-    sFurn = initialProps?.totalInteriorCost || 0;
+    if (sFurn === 0) sFurn = initialProps?.totalInteriorCost || 0;
 
     // Backend nests sub_structure and additional_construction_cost under 'rcc'
     const rawSubJSON = se.rcc?.sub_structure || se.sub_structure || validEstimatedData.sub_structure || {};
@@ -211,39 +215,63 @@ export const calculateProjectTotals = (params: {
     dAdd = val(ust.additional) > 0 ? val(ust.additional) : val(bd.additional?.dynamic_total || bd.additional?.total_cost);
   }
 
-  const getFinal = (s: number, d: number) => useDynamic ? d : s;
-  
-  // For sub-structure and additional, we need to handle them similarly
-  const finalSub = useDynamic && dSub > 0 ? dSub : sSubVal;
-  const finalAdd = useDynamic && dAdd > 0 ? dAdd : sAddVal;
 
-  const getFinalVal = (calculated: number, initialKey: string, sectionKey: string) => {
-    if (modifiedSections.has(sectionKey)) return calculated;
-    if (initialProps?.totals && initialProps.totals[initialKey] !== undefined) {
-      return initialProps.totals[initialKey];
-    }
-    return calculated;
-  };
 
-  const matTotal = (initialProps?.initialTotals?.bricks !== undefined) ? initialProps.initialTotals.bricks : getFinalVal(getFinal(sMat, dMat), 'bricksTotal', 'materials');
-  const rccTotal = (initialProps?.initialTotals?.rcc !== undefined) ? initialProps.initialTotals.rcc : getFinalVal(getFinal(sRcc, dRcc), 'rccTotal', 'rcc');
-  const labourTotal = (initialProps?.initialTotals?.labour !== undefined) ? initialProps.initialTotals.labour : getFinalVal(getFinal(sLab, dLab), 'labourTotal', 'labour');
-  const tilesTotal = (initialProps?.initialTotals?.tiles !== undefined) ? initialProps.initialTotals.tiles : getFinalVal(getFinal(sTile, dTile), 'tilesTotal', 'finishes');
-  const paintTotal = (initialProps?.initialTotals?.painting !== undefined) ? initialProps.initialTotals.painting : getFinalVal(getFinal(sPai, dPai), 'paintTotal', 'finishes');
-  const plumbingTotal = (initialProps?.initialTotals?.plumbing !== undefined) ? initialProps.initialTotals.plumbing : getFinalVal(getFinal(sPlu, dPlu), 'plumbingTotal', 'plumbing');
-  const electricalTotal = (initialProps?.initialTotals?.electrical !== undefined) ? initialProps.initialTotals.electrical : getFinalVal(getFinal(sEle, dEle), 'electricalTotal', 'electrical');
-  const borewellTotal = (initialProps?.initialTotals?.borewell !== undefined) ? initialProps.initialTotals.borewell : getFinalVal(getFinal(sBor, dBor), 'borewellTotal', 'materials');
-  const carpentryTotal = (initialProps?.initialTotals?.carpentry !== undefined) ? initialProps.initialTotals.carpentry : getFinalVal(getFinal(sCar, dCar), 'carpentryTotal', 'carpentry');
-  const openingsTotal = (initialProps?.initialTotals?.openings !== undefined) ? initialProps.initialTotals.openings : getFinalVal(getFinal(sOpen, dOpen), 'openingsTotal', 'openings');
-  const subStructureTotal = (initialProps?.initialTotals?.subStructure !== undefined) ? initialProps.initialTotals.subStructure : getFinalVal(finalSub, 'subStructureTotal', 'subStructure');
-  const additionalTotal = (initialProps?.initialTotals?.additional !== undefined) ? initialProps.initialTotals.additional : getFinalVal(finalAdd, 'additionalTotal', 'additionalCosts');
-  
+
+  // --- DIRECT ASSIGNMENT WHEN DYNAMIC DATA IS PRESENT ---
+  // When the backend has returned updated_section_totals, read from it directly.
+  // Do NOT go through getFinalVal or sMat/sRcc etc. as those can include static-layer
+  // artifacts (e.g. plastering_total_cost) that inflate the values.
+  let matTotal: number, rccTotal: number, labourTotal: number, tilesTotal: number,
+      paintTotal: number, plumbingTotal: number, electricalTotal: number, borewellTotal: number,
+      carpentryTotal: number, openingsTotal: number, subStructureTotal: number, additionalTotal: number;
+
+  if (useDynamic) {
+    const ust = dynamicCostStart.updated_section_totals || {};
+    const bd = dynamicCostStart.cost_result?.breakdown || {};
+    matTotal   = val(ust.materials) > 0 ? val(ust.materials) : val(bd.structural?.bricks_mortar?.total_cost || bd.bricks_mortar?.total_cost || dMat);
+    rccTotal   = val(ust.rcc)       > 0 ? val(ust.rcc)       : val(bd.structural?.rcc?.total_cost || dRcc);
+    labourTotal= val(ust.labour)    > 0 ? val(ust.labour)    : val(bd.structural?.labour_portion || dLab);
+    tilesTotal = val(ust.tiles)     > 0 ? val(ust.tiles)     : val(bd.tiles?.dynamic_total || dTile);
+    paintTotal = val(ust.painting)  > 0 ? val(ust.painting)  : val(bd.painting?.dynamic_total || dPai);
+    plumbingTotal  = val(ust.plumbing)   > 0 ? val(ust.plumbing)   : val(bd.plumbing?.dynamic_total || dPlu);
+    electricalTotal= val(ust.electrical) > 0 ? val(ust.electrical) : val(bd.electrical?.dynamic_total || dEle);
+    borewellTotal  = val(ust.borewell)   > 0 ? val(ust.borewell)   : val(bd.borewell?.dynamic_total || dBor);
+    carpentryTotal = val(ust.carpentry) !== undefined ? val(ust.carpentry) : val(bd.carpentry?.dynamic_total || dCar);
+    openingsTotal  = val(ust.openings)  !== undefined ? val(ust.openings)  : val(dOpen);
+    subStructureTotal = val(ust.sub_structure) > 0 ? val(ust.sub_structure) : (dSub > 0 ? dSub : sSubVal);
+    additionalTotal   = val(ust.additional)    > 0 ? val(ust.additional)    : (dAdd > 0 ? dAdd : sAddVal);
+  } else {
+    // Static/manual mode: use the getFinalVal chain which respects user edits
+    const getFinalVal = (calculated: number, initialKey: string, sectionKey: string) => {
+      if (modifiedSections.has(sectionKey)) return calculated;
+      if (initialProps?.totals && initialProps.totals[initialKey] !== undefined) {
+        return initialProps.totals[initialKey];
+      }
+      return calculated;
+    };
+    matTotal        = initialProps?.initialTotals?.bricks     !== undefined ? initialProps.initialTotals.bricks     : getFinalVal(sMat,  'bricksTotal',     'materials');
+    rccTotal        = initialProps?.initialTotals?.rcc        !== undefined ? initialProps.initialTotals.rcc        : getFinalVal(sRcc,  'rccTotal',         'rcc');
+    labourTotal     = initialProps?.initialTotals?.labour     !== undefined ? initialProps.initialTotals.labour     : getFinalVal(sLab,  'labourTotal',       'labour');
+    tilesTotal      = initialProps?.initialTotals?.tiles      !== undefined ? initialProps.initialTotals.tiles      : getFinalVal(sTile, 'tilesTotal',        'finishes');
+    paintTotal      = initialProps?.initialTotals?.painting   !== undefined ? initialProps.initialTotals.painting   : getFinalVal(sPai,  'paintTotal',        'finishes');
+    plumbingTotal   = initialProps?.initialTotals?.plumbing   !== undefined ? initialProps.initialTotals.plumbing   : getFinalVal(sPlu,  'plumbingTotal',     'plumbing');
+    electricalTotal = initialProps?.initialTotals?.electrical !== undefined ? initialProps.initialTotals.electrical : getFinalVal(sEle,  'electricalTotal',   'electrical');
+    borewellTotal   = initialProps?.initialTotals?.borewell   !== undefined ? initialProps.initialTotals.borewell   : getFinalVal(sBor,  'borewellTotal',     'materials');
+    carpentryTotal  = initialProps?.initialTotals?.carpentry  !== undefined ? initialProps.initialTotals.carpentry  : getFinalVal(sCar,  'carpentryTotal',    'carpentry');
+    openingsTotal   = initialProps?.initialTotals?.openings   !== undefined ? initialProps.initialTotals.openings   : getFinalVal(sOpen, 'openingsTotal',     'openings');
+    subStructureTotal = initialProps?.initialTotals?.subStructure !== undefined ? initialProps.initialTotals.subStructure : getFinalVal(sSubVal, 'subStructureTotal', 'subStructure');
+    additionalTotal   = initialProps?.initialTotals?.additional   !== undefined ? initialProps.initialTotals.additional   : getFinalVal(sAddVal, 'additionalTotal',   'additionalCosts');
+  }
+
   const furnitureTotal = sFurn;
   
   const rawSub = matTotal + rccTotal + labourTotal + tilesTotal + paintTotal + plumbingTotal + electricalTotal + borewellTotal + carpentryTotal + openingsTotal + subStructureTotal + additionalTotal;
   const area = totalAreaSqft || 1;
   const currentRate = (rawSub + furnitureTotal) / area;
-  const sf = (customPerSqft && hasEdited) ? (customPerSqft / currentRate) : 1;
+  // When dynamic data is present, backend already provides correctly computed section totals.
+  // Applying sf on top would cause double-scaling. Only scale in pure static/manual mode.
+  const sf = (!useDynamic && customPerSqft && hasEdited) ? (customPerSqft / currentRate) : 1;
   const s = (v: number) => Math.round(v * sf);
 
   const subTotalConstruction = 
@@ -1759,9 +1787,14 @@ const processAssets = (assets: any[], assetResults?: any, rooms: any[] = [], Est
 
   // 🛠️ FIX: Only use grand_total if it's explicitly from asset results summary, not a top-level project total
   let furnitureTotal = val(assetResults?.asset_count_summary?.total_cost_summary?.grand_total);
-
   let dC = val(assetResults?.asset_count_summary?.by_asset_type?.Door || assetResults?.carpentry_cost?.summary?.total_doors || rooms.reduce((s: number, r: any) => s + (r.doors_count || 0), 0));
   let wC = val(assetResults?.asset_count_summary?.by_asset_type?.Window || assetResults?.carpentry_cost?.summary?.total_windows || rooms.reduce((s: number, r: any) => s + (r.windows_count || 0), 0));
+
+  // 🛠️ FIX: If grand_total is provided, it usually includes Doors & Windows. 
+  // Subtract them to get "Pure" Furniture & Interiors cost.
+  if (furnitureTotal > 0) {
+    furnitureTotal = Math.max(0, furnitureTotal - (dCost + wCost));
+  }
 
   // 🛠️ FIX: Always sum assets bottom-up if we don't have a reliable furniture total
   if (furnitureTotal === 0 && Array.isArray(assets)) {
@@ -1809,6 +1842,15 @@ export const useCostValues = () => {
   const [selectedRccGrade, setSelectedRccGrade] = useState<"m20" | "m25" | "m30">("m20");
   const [selectedTileQuality, setSelectedTileQuality] = useState<"budget" | "normal" | "premium">("normal");
   const [selectedPaintingQuality, setSelectedPaintingQuality] = useState<"budget" | "normal" | "premium">("normal");
+  const [selectedSubStructureQuality, setSelectedSubStructureQuality] = useState<"budget" | "normal" | "premium">("normal");
+  const [selectedExternalWorksQuality, setSelectedExternalWorksQuality] = useState<"budget" | "normal" | "premium">("normal");
+  const [selectedMEPQuality, setSelectedMEPQuality] = useState<"budget" | "normal" | "premium">("normal");
+
+  const getQualityMultiplier = (q: string) => {
+    if (q === 'budget') return 0.85;
+    if (q === 'premium') return 1.15;
+    return 1.0; // normal / premium label
+  };
 
   // Requirement #1 & #2: Header Controls
   const [selectedQuality, setSelectedQuality] = useState<"budget" | "normal" | "premium" | "luxury">("normal");
@@ -1835,7 +1877,18 @@ export const useCostValues = () => {
     return ed?.input_summary?.total_area_sqft || (ed?.input_analysis?.processed_total_area_m2 ? Math.round(ed.input_analysis.processed_total_area_m2 * 10.7639) : 0) || 0;
   }, [EstimatedData]);
 
-  const projectLocation = (plannerProject as any)?.projectLocation || (EstimatedData as any)?.location_analysis?.detected_location || "Location not set";
+  const projectLocation = useMemo(() => {
+    const ed = EstimatedData as any;
+    return (plannerProject as any)?.projectLocation || 
+           (plannerProject as any)?.location || 
+           ed?.structural_estimation?.location_analysis?.detected_location || 
+           ed?.structural_estimation?.detailed_floor_plan?.projectLocation || 
+           ed?.input_summary?.location || 
+           ed?.project_details?.location || 
+           ed?.location || 
+           "Location not set";
+  }, [EstimatedData, plannerProject]);
+
   const floorCount = useMemo(() => {
     const ed = EstimatedData as any;
     if (floorPlans?.length > 0) return floorPlans.length;
@@ -1867,8 +1920,18 @@ export const useCostValues = () => {
     return (pc.material_cost || 0) + (pc.labour_cost || 0) || pc.amount || pc.total_cost || parseFloat(pc.total_inr || "0");
   }, [isDynamicDataActive, dynamicEstimatedData, EstimatedData]);
 
-  const getPlumbingTotalCost = useCallback(() => getSubcategoryCost('plumbing', EstimatedData?.total_cost_values?.plumbing_cost || EstimatedData?.cost_breakdown?.plumbing_cost), [getSubcategoryCost, EstimatedData]);
+  const getPlumbingTotalCost = useCallback(() => {
+    if (isDynamicDataActive && dynamicEstimatedData?.updated_section_totals?.plumbing > 0) {
+      return dynamicEstimatedData.updated_section_totals.plumbing;
+    }
+    const base = getSubcategoryCost('plumbing', EstimatedData?.total_cost_values?.plumbing_cost || EstimatedData?.cost_breakdown?.plumbing_cost);
+    return base * getQualityMultiplier(selectedMEPQuality);
+  }, [getSubcategoryCost, EstimatedData, isDynamicDataActive, dynamicEstimatedData, selectedMEPQuality]);
+
   const getCarpentryTotalCost = useCallback(() => {
+    if (isDynamicDataActive && dynamicEstimatedData?.updated_section_totals?.carpentry > 0) {
+      return dynamicEstimatedData.updated_section_totals.carpentry;
+    }
     if (isDynamicDataActive && dynamicEstimatedData?.cost_breakdown?.carpentry) return dynamicEstimatedData.cost_breakdown.carpentry.dynamic_total || 0;
     const assetRes = EstimatedData?.structural_estimation?.detailed_floor_plan?.asset_results || EstimatedData?.structural_estimation?.asset_results || EstimatedData?.asset_results || {};
     const brTotal = assetRes?.carpentry_cost?.cost_breakdown?.total_carpentry_cost;
@@ -1876,9 +1939,25 @@ export const useCostValues = () => {
     return getSubcategoryCost('carpentry', EstimatedData?.total_cost_values?.carpentry_cost || assetRes.carpentry_cost);
   }, [isDynamicDataActive, dynamicEstimatedData, getSubcategoryCost, EstimatedData]);
 
-  const getElectricalTotalCost = useCallback(() => getSubcategoryCost('electrical', EstimatedData?.total_cost_values?.electrical_cost || EstimatedData?.cost_breakdown?.electrical_cost), [getSubcategoryCost, EstimatedData]);
-  const getTilesTotalCost = useCallback((q: string) => getSubcategoryCost('tiles', EstimatedData?.tiles_estimation?.tiles_estimation || EstimatedData?.tiles_estimation, q), [getSubcategoryCost, EstimatedData]);
+  const getElectricalTotalCost = useCallback(() => {
+    if (isDynamicDataActive && dynamicEstimatedData?.updated_section_totals?.electrical > 0) {
+      return dynamicEstimatedData.updated_section_totals.electrical;
+    }
+    const base = getSubcategoryCost('electrical', EstimatedData?.total_cost_values?.electrical_cost || EstimatedData?.cost_breakdown?.electrical_cost);
+    return base * getQualityMultiplier(selectedMEPQuality);
+  }, [getSubcategoryCost, EstimatedData, isDynamicDataActive, dynamicEstimatedData, selectedMEPQuality]);
+
+  const getTilesTotalCost = useCallback((q: string) => {
+    if (isDynamicDataActive && dynamicEstimatedData?.updated_section_totals?.tiles > 0) {
+      return dynamicEstimatedData.updated_section_totals.tiles;
+    }
+    return getSubcategoryCost('tiles', EstimatedData?.tiles_estimation?.tiles_estimation || EstimatedData?.tiles_estimation, q);
+  }, [getSubcategoryCost, EstimatedData, isDynamicDataActive, dynamicEstimatedData]);
+
   const getPaintingTotalCost = useCallback((q: string) => {
+    if (isDynamicDataActive && dynamicEstimatedData?.updated_section_totals?.painting > 0) {
+      return dynamicEstimatedData.updated_section_totals.painting;
+    }
     if (isDynamicDataActive && dynamicEstimatedData?.cost_breakdown?.painting) return dynamicEstimatedData.cost_breakdown.painting.dynamic_total || 0;
 
     const qd = EstimatedData?.cost_breakdown?.painting_cost?.quality_options?.[q] ||
@@ -1921,7 +2000,18 @@ export const useCostValues = () => {
   }, [isDynamicDataActive, dynamicEstimatedData, EstimatedData, selectedRccGrade, selectedBrickType]);
 
   const bricksTotal = useMemo(() => {
+    // Priority 1: updated_section_totals
+    const ust = isDynamicDataActive ? dynamicEstimatedData?.updated_section_totals : (EstimatedData as any)?.updated_section_totals;
+    if (ust && val(ust.materials) > 0) {
+      return val(ust.materials);
+    }
+
     if (!brickData) return 0;
+
+    // Priority 2: Generic total fields at the root of brickData
+    const rootTotal = val(brickData.total_masonry_cost || brickData.total_cost || brickData.amount || brickData.dynamic_total);
+    if (rootTotal > 0 && isDynamicDataActive) return rootTotal;
+
     const mb = brickData.material_breakdown || {};
     
     let b_cost = 0;
@@ -1929,31 +2019,42 @@ export const useCostValues = () => {
     let c_cost = 0;
 
     if (selectedBrickType === 'red_bricks') {
-      b_cost = brickData.bricks_cost || brickData.red_bricks_total_cost || mb.bricks?.value || mb.bricks?.cost || 0;
-      s_cost = brickData.sand_cost || mb.sand?.value || mb.sand?.cost || 0;
-      c_cost = brickData.mortar_cement_cost || mb.cement?.value || mb.cement?.cost || 0;
+      b_cost = val(brickData.bricks_cost || brickData.red_bricks_total_cost || mb.bricks?.value || mb.bricks?.cost);
+      s_cost = val(brickData.sand_cost || mb.sand?.value || mb.sand?.cost);
+      c_cost = val(brickData.mortar_cement_cost || mb.cement?.value || mb.cement?.cost);
     } else if (selectedBrickType === 'aac_blocks') {
-      b_cost = brickData.aac_blocks_cost || brickData.aac_total_cost || mb.aac_blocks?.value || mb.aac_blocks?.cost || 0;
-      s_cost = brickData.aac_sand_cost || mb.sand?.value || mb.sand?.cost || 0;
-      c_cost = brickData.aac_mortar_cement_cost || mb.cement?.value || mb.cement?.cost || 0;
+      b_cost = val(brickData.aac_blocks_cost || brickData.aac_total_cost || mb.aac_blocks?.value || mb.aac_blocks?.cost);
+      s_cost = val(brickData.aac_sand_cost || mb.sand?.value || mb.sand?.cost);
+      c_cost = val(brickData.aac_mortar_cement_cost || mb.cement?.value || mb.cement?.cost);
     } else if (selectedBrickType === 'flyash_bricks') {
-      b_cost = brickData.flyash_bricks_cost || brickData.flyash_total_cost || mb.flyash_bricks?.value || mb.flyash_bricks?.cost || 0;
-      s_cost = brickData.flyash_sand_cost || mb.sand?.value || mb.sand?.cost || 0;
-      c_cost = brickData.flyash_mortar_cement_cost || mb.cement?.value || mb.cement?.cost || 0;
+      b_cost = val(brickData.flyash_bricks_cost || brickData.flyash_total_cost || mb.flyash_bricks?.value || mb.flyash_bricks?.cost);
+      s_cost = val(brickData.flyash_sand_cost || mb.sand?.value || mb.sand?.cost);
+      c_cost = val(brickData.flyash_mortar_cement_cost || mb.cement?.value || mb.cement?.cost);
     }
     
-    const p_cost = brickData.plastering_total_cost || 0;
+    const p_cost = val(brickData.plastering_total_cost);
     return b_cost + s_cost + c_cost + p_cost;
-  }, [brickData, selectedBrickType]);
+  }, [brickData, selectedBrickType, isDynamicDataActive, dynamicEstimatedData, EstimatedData]);
 
   const rccTotal = useMemo(() => {
+    // Priority 1: updated_section_totals
+    const ust = isDynamicDataActive ? dynamicEstimatedData?.updated_section_totals : (EstimatedData as any)?.updated_section_totals;
+    if (ust && val(ust.rcc) > 0) {
+      return val(ust.rcc);
+    }
+
     if (!rccData) return 0;
+
+    // Priority 2: Generic total fields
+    const rootTotal = val(rccData.total_rcc_cost || rccData.total_cost || rccData.amount || rccData.dynamic_total);
+    if (rootTotal > 0 && isDynamicDataActive) return rootTotal;
+
     const mb = rccData.material_breakdown || {};
-    const steelCost = rccData.total_steel_cost || mb.steel?.total_cost || mb.steel?.value || 0;
-    const concreteCost = rccData.concrete_cost || rccData.total_concrete_cost || (mb.sand?.value || 0) + (mb.aggregate?.value || 0);
-    const cementCost = rccData.total_cement_cost || mb.cement?.total_cost || mb.cement?.value || 0;
+    const steelCost = val(rccData.total_steel_cost || mb.steel?.total_cost || mb.steel?.value);
+    const concreteCost = val(rccData.concrete_cost || rccData.total_concrete_cost || (mb.sand?.value || 0) + (mb.aggregate?.value || 0));
+    const cementCost = val(rccData.total_cement_cost || mb.cement?.total_cost || mb.cement?.value);
     return steelCost + concreteCost + cementCost;
-  }, [rccData]);
+  }, [rccData, isDynamicDataActive, dynamicEstimatedData, EstimatedData]);
 
   // Requirement #7: Masonry and RCC Override Source
   const totalsummary_cost_List = useMemo(() => {
@@ -1968,8 +2069,8 @@ export const useCostValues = () => {
     return [
       { name: 'Bricks & Mortar', cost: bricksTotal },
       { name: 'RCC Material', cost: rccTotal },
-      { name: 'Bore Well', cost: (sl?.cost_breakdown?.borewell || sl?.bore_well || se.borewell?.total_cost || se.bore_well?.cost || se.borewell_cost?.total_inr) || (staticSl?.cost_breakdown?.borewell || staticSe.borewell?.total_cost || 0) },
-      { name: 'Structural Labour', cost: (data?.total_cost_values?.structural_labour_cost?.amount || sl?.cost_breakdown?.labor || se.labor?.labor_cost || data?.labor?.labor_cost) || (EstimatedData?.total_cost_values?.structural_labour_cost?.amount || staticSl?.cost_breakdown?.labor || staticSe.labor?.labor_cost || 0) },
+      { name: 'Bore Well', cost: (isDynamicDataActive && val(dynamicEstimatedData?.updated_section_totals?.borewell) > 0) ? val(dynamicEstimatedData.updated_section_totals.borewell) : (val(sl?.cost_breakdown?.borewell || sl?.bore_well || se.borewell?.total_cost || se.bore_well?.cost || se.borewell_cost?.total_inr) || val(staticSl?.cost_breakdown?.borewell || staticSe.borewell?.total_cost)) },
+      { name: 'Structural Labour', cost: (isDynamicDataActive && val(dynamicEstimatedData?.updated_section_totals?.labour) > 0) ? val(dynamicEstimatedData.updated_section_totals.labour) : (val(data?.total_cost_values?.structural_labour_cost?.amount || sl?.cost_breakdown?.labor || se.labor?.labor_cost || data?.labor?.labor_cost) || val(EstimatedData?.total_cost_values?.structural_labour_cost?.amount || staticSl?.cost_breakdown?.labor || staticSe.labor?.labor_cost)) },
     ];
   }, [EstimatedData, dynamicEstimatedData, isDynamicDataActive, selectedBrickType, selectedRccGrade, bricksTotal, rccTotal]);
 
@@ -2061,9 +2162,10 @@ export const useCostValues = () => {
       });
     }
 
-    const total = (raw as any)?.dynamic_total || raw.total || raw.total_sub_structure_cost || raw.amount || items.reduce((s, i) => s + (i.cost || 0), 0);
-    return { items, total };
-  }, [EstimatedData, dynamicEstimatedData, isDynamicDataActive]);
+    const total = (isDynamicDataActive && val(dynamicEstimatedData?.updated_section_totals?.sub_structure) > 0) ? val(dynamicEstimatedData.updated_section_totals.sub_structure) : val((raw as any)?.dynamic_total || raw.total || raw.total_sub_structure_cost || raw.amount || items.reduce((s, i) => s + (i.cost || 0), 0));
+    const finalTotal = total * getQualityMultiplier(selectedSubStructureQuality);
+    return { items, total: finalTotal };
+  }, [EstimatedData, dynamicEstimatedData, isDynamicDataActive, selectedSubStructureQuality]);
 
   const additionalCosts = useMemo(() => {
     const data = (isDynamicDataActive && dynamicEstimatedData) ? dynamicEstimatedData : EstimatedData;
@@ -2099,13 +2201,13 @@ export const useCostValues = () => {
     };
 
     const staircase = raw.staircase || raw.details?.staircase || {};
-    const staircaseCost = raw.staircase_cost || staircase.cost || raw.details?.staircase_cost || 0;
+    const staircaseCost = val(raw.staircase_cost || staircase.cost || raw.details?.staircase_cost);
 
     const tank = raw.overhead_tank_pump || raw.details?.overhead_tank_pump || {};
-    const tankCost = raw.overhead_tank_and_pump_cost || raw.overhead_tank_pump_cost || tank.cost || raw.details?.overhead_tank_and_pump_cost || 0;
+    const tankCost = val(raw.overhead_tank_and_pump_cost || raw.overhead_tank_pump_cost || tank.cost || raw.details?.overhead_tank_and_pump_cost);
 
     const septic = raw.septic_tank_drainage || raw.details?.septic_tank_drainage || {};
-    const septicCost = raw.septic_tank_and_drainage_cost || raw.septic_tank_and_drainage?.cost || raw.septic_tank_drainage_cost || septic.cost || raw.details?.septic_tank_and_drainage_cost || 0;
+    const septicCost = val(raw.septic_tank_and_drainage_cost || raw.septic_tank_and_drainage?.cost || raw.septic_tank_drainage_cost || septic.cost || raw.details?.septic_tank_and_drainage_cost);
 
     const items = [
       ...(tankCost > 0 ? [{ 
@@ -2123,13 +2225,14 @@ export const useCostValues = () => {
         cost: staircaseCost,
         subItems: extractSubItems(staircase)
       }] : []),
-      ...(raw.compound_wall_cost > 0 ? [{ name: 'Compound Wall', cost: raw.compound_wall_cost }] : []),
+      ...(val(raw.compound_wall_cost) > 0 ? [{ name: 'Compound Wall', cost: val(raw.compound_wall_cost) }] : []),
     ];
 
-    const total = (raw as any).dynamic_total || (raw as any).total_additional_cost || raw.total || raw.amount || items.reduce((s, i) => s + (i.cost || 0), 0);
+    const total = (isDynamicDataActive && val(dynamicEstimatedData?.updated_section_totals?.additional) > 0) ? val(dynamicEstimatedData.updated_section_totals.additional) : val((raw as any).dynamic_total || (raw as any).total_additional_cost || raw.total || raw.amount || items.reduce((s, i) => s + (i.cost || 0), 0));
+    const finalTotal = total * getQualityMultiplier(selectedExternalWorksQuality);
 
-    return { total, items };
-  }, [EstimatedData, dynamicEstimatedData, isDynamicDataActive]);
+    return { total: finalTotal, items };
+  }, [EstimatedData, dynamicEstimatedData, isDynamicDataActive, selectedExternalWorksQuality]);
 
   // const totalEstimate = useMemo(() => {
   //   // 🛠️ Requirement: Header must match Layout Grand Total from Detailed Pricing + Furniture
@@ -2305,30 +2408,72 @@ export const useCostValues = () => {
 
   const selectedRoomName = useMemo(() => objectTypes.find(o => o.id === selectedObject)?.displayName || "Room", [selectedObject, objectTypes]);
   const assetMap = useMemo(() => new Map<string, any>((detailedFloorPlan?.asset_results?.assets || []).map((a: any) => [a?.asset?.id, a?.asset])), [detailedFloorPlan]);
+  const assetNameMap = useMemo(() => {
+    const map = new Map<string, any>();
+    const assetRes = (isDynamicDataActive ? dynamicEstimatedData : EstimatedData)?.structural_estimation?.detailed_floor_plan?.asset_results ||
+      (isDynamicDataActive ? dynamicEstimatedData : EstimatedData)?.structural_estimation?.asset_results ||
+      EstimatedData?.asset_results || {};
+    
+    // Fallback 1: from asset_count_summary
+    const details = assetRes?.asset_count_summary?.asset3D_details || {};
+    Object.entries(details).forEach(([name, data]: [string, any]) => {
+      map.set(name, { ...data, cost: data.selling_Price || data.cost });
+    });
+
+    // Fallback 2: from carpentry_cost doors/windows
+    const carpItems = [
+      ...(assetRes?.carpentry_cost?.item_details?.doors || []),
+      ...(assetRes?.carpentry_cost?.item_details?.windows || []),
+      ...(assetRes?.carpentry_cost?.item_details?.gates || [])
+    ];
+    carpItems.forEach((it: any) => {
+      if (it.type) map.set(it.type, it);
+    });
+
+    return map;
+  }, [EstimatedData, dynamicEstimatedData, isDynamicDataActive]);
+
   const itemsWithCosts = useMemo(() => {
     return itemsInSelectedArea.map((it: any) => {
       const a = assetMap.get(it.id);
       const name = a?.asset3D_Name || a?.name || it.name || "Interior Item";
-      return { id: it.id, name, type: it.type || "Interior Item", cost: a?.properties?.cost || a?.cost || 0, asset3DName: name === "Interior Item" ? null : name };
+      const nameMatch = assetNameMap.get(name);
+      
+      const cost = a?.properties?.cost || a?.cost || a?.selling_Price || nameMatch?.cost || nameMatch?.total_cost || 0;
+      const thumb = a?.thumbnail_url || a?.asset?.thumbnail_url || nameMatch?.thumbnail_url;
+      
+      return { 
+        id: it.id, 
+        name, 
+        type: it.type || "Interior Item", 
+        cost, 
+        thumbnailUrl: thumb,
+        asset3DName: name === "Interior Item" ? null : name 
+      };
     }).filter((it: any) => (it.cost > 0 || it.name) && it.asset3DName !== "Unknown Asset");
-  }, [itemsInSelectedArea, assetMap]);
+  }, [itemsInSelectedArea, assetMap, assetNameMap]);
 
   const itemsGroupedByRoom = useMemo(() => {
     if (selectedObject !== "all" || !activeLayer) return [];
     const groups: Record<string, any[]> = {};
     Object.values(activeLayer.items || {}).forEach((it: any) => {
       const a = assetMap.get(it.id);
-      if (!a || a.asset3D_Name === "Unknown Asset") return;
+      const name = a?.asset3D_Name || a?.name || it.name || "Interior Item";
+      if (name === "Unknown Asset") return;
+      
+      const nameMatch = assetNameMap.get(name);
+      const cost = a?.properties?.cost || a?.cost || a?.selling_Price || nameMatch?.cost || nameMatch?.total_cost || 0;
+      
       let rName = "Outdoor";
       for (const area of Object.values(activeLayer.areas || {})) {
         const poly = (area as any).vertices?.map((vId: string) => activeLayer.vertices?.[vId]).filter((v: any) => v).map((v: any) => ({ x: v.x, y: v.y })) || [];
         if (isPointInPolygon({ x: it.x, y: it.y }, poly)) { rName = (area as any).name; break; }
       }
       if (!groups[rName]) groups[rName] = [];
-      groups[rName].push({ ...it, cost: a.properties?.cost || 0, asset3DName: a.asset3D_Name });
+      groups[rName].push({ ...it, name, cost, asset3DName: name });
     });
     return Object.entries(groups).map(([roomName, items]) => ({ roomName, items }));
-  }, [selectedObject, activeLayer, assetMap]);
+  }, [selectedObject, activeLayer, assetMap, assetNameMap]);
 
   const allRoomsWithCosts = useMemo(() => {
     const l1 = activeLayer;
@@ -2338,13 +2483,20 @@ export const useCostValues = () => {
       const area = l1.areas?.[room.id];
       const poly = area?.vertices?.map((vId: string) => l1.vertices?.[vId]).filter((v: any) => v).map((v: any) => ({ x: v.x, y: v.y })) || [];
       const its = room.id === "outdoor" ? outdoorItems : (area ? Object.values(l1.items || {}).filter((it: any) => isPointInPolygon({ x: it.x, y: it.y }, poly)) : []);
-      its.forEach((it: any) => total += assetMap.get(it.id)?.properties?.cost || 0);
+      its.forEach((it: any) => {
+        const a = assetMap.get(it.id);
+        const name = a?.asset3D_Name || a?.name || it.name;
+        const nameMatch = assetNameMap.get(name);
+        total += a?.properties?.cost || a?.cost || a?.selling_Price || nameMatch?.cost || nameMatch?.total_cost || 0;
+      });
       return { ...room, totalCost: total };
     }).filter(r => r.totalCost > 0);
-  }, [activeLayer, objectTypes, outdoorItems, assetMap]);
+  }, [activeLayer, objectTypes, outdoorItems, assetMap, assetNameMap]);
 
   return useMemo(() => ({
-    selectedBrickType, setSelectedBrickType, selectedRccGrade, setSelectedRccGrade, selectedTileQuality, setSelectedTileQuality, selectedPaintingQuality, setSelectedPaintingQuality, selectedQuality, setSelectedQuality,
+    selectedBrickType, setSelectedBrickType, selectedRccGrade, setSelectedRccGrade, selectedTileQuality, setSelectedTileQuality, selectedPaintingQuality, setSelectedPaintingQuality, 
+    selectedSubStructureQuality, setSelectedSubStructureQuality, selectedExternalWorksQuality, setSelectedExternalWorksQuality, selectedMEPQuality, setSelectedMEPQuality,
+    selectedQuality, setSelectedQuality,
     showChanges, setShowChanges, costPerSqFt, setCostPerSqFt, isDynamicDataActive, totalAreaSqft, projectLocation, floorCount, propertyDirection,
     getPlumbingTotalCost, getCarpentryTotalCost, getElectricalTotalCost, getTilesTotalCost, getPaintingTotalCost,
     doorsAndWindows, totalsummary_cost_List, furnitureTotal, totalEstimate,
@@ -2354,7 +2506,7 @@ export const useCostValues = () => {
     selectedObject, setSelectedObject, selectedMaterial, setSelectedMaterial, objectTypes, itemsInSelectedArea, selectedRoomName, itemsGroupedByRoom, itemsWithCosts, allRoomsWithCosts,
     isDynamicLoading
   }), [
-    selectedBrickType, selectedRccGrade, selectedTileQuality, selectedPaintingQuality, selectedQuality,
+    selectedBrickType, selectedRccGrade, selectedTileQuality, selectedPaintingQuality, selectedSubStructureQuality, selectedExternalWorksQuality, selectedMEPQuality, selectedQuality,
     showChanges, costPerSqFt, isDynamicDataActive, totalAreaSqft, projectLocation, floorCount, propertyDirection,
     getPlumbingTotalCost, getCarpentryTotalCost, getElectricalTotalCost, getTilesTotalCost, getPaintingTotalCost,
     doorsAndWindows, totalsummary_cost_List, furnitureTotal, totalEstimate, bricksTotal, rccTotal, otherStructural,
