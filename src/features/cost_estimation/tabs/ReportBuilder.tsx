@@ -57,7 +57,7 @@ const SortableItem: React.FC<SortableItemProps> = ({ id, children }) => {
 
 const ReportBuilder: React.FC<any> = (props) => {
     // --- 1. CORE STATE ---
-    const [currentStep, setCurrentStep] = useState(1);
+    const [currentStep, setCurrentStep] = useState(0);
     const [zoomLevel, setZoomLevel] = useState(100);
     const [expandedSection, setExpandedSection] = useState<string | null>('company');
 

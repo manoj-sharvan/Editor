@@ -383,7 +383,7 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
             name="Details"
             variant="outlined"
             onClick={handleClickOpenDetails}
-            disabled={loading || totalCost === 0}
+            disabled={!useCostEstimationStore(s => s.data)}
             rounded={false}
             fullWidth
           />

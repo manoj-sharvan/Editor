@@ -311,7 +311,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
 
         // Look for ALL possible section markers
         const allMatches = Array.from(doc.querySelectorAll('.page, .report-section, [data-section-type], [data-section], [id^="section_"], .section-wrapper, .cover-page, .final-page, [id^="page"]'));
-        
+
         // FILTER: Only keep top-level markers (prevent nested duplicates)
         const foundPages = allMatches.filter(el => {
             let parent = el.parentElement;
@@ -369,9 +369,9 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                 const variants = getMatchVariants(sectionId);
                 const matchIdx = pagesHtml.findIndex((pHtml, idx) => {
                     if (usedIndices.has(idx)) return false;
-                    
-                    return variants.some(v => 
-                        pHtml.includes(`id="${v}"`) || 
+
+                    return variants.some(v =>
+                        pHtml.includes(`id="${v}"`) ||
                         pHtml.includes(`data-section-type="${v}"`) ||
                         pHtml.includes(`data-section="${v}"`) ||
                         pHtml.includes(`class="${v}-page"`)
@@ -398,8 +398,8 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
             orderedPages = processedPages.filter(pHtml => {
                 return visibleSections.some(secId => {
                     const variants = getMatchVariants(secId);
-                    return variants.some(v => 
-                        pHtml.includes(`id="${v}"`) || 
+                    return variants.some(v =>
+                        pHtml.includes(`id="${v}"`) ||
                         pHtml.includes(`data-section-type="${v}"`) ||
                         pHtml.includes(`data-section="${v}"`)
                     );
@@ -408,8 +408,13 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
         }
         // No else block - keeping original order from HTML by default
 
-        // STEP D: Automatic Floor Plan Page Insertion (Page 2)
-        if (content?.selectedFloorPlans && content.selectedFloorPlans.length > 0) {
+        // STEP D: Automatic Floor Plan Page Insertion
+        const allFloorPlans = [...(content?.selectedFloorPlans || [])];
+        if (branding?.planUrl && !allFloorPlans.includes(branding.planUrl)) {
+            allFloorPlans.unshift(branding.planUrl);
+        }
+
+        if (allFloorPlans.length > 0) {
             const floorPlanPage = `
                 <div class="floor-plan-page" data-section="floorPlans" style="width: 210mm; min-height: 297mm; padding: 20mm; background: white; box-sizing: border-box; display: flex; flex-direction: column;">
                     <div style="margin-bottom: 40px; display: flex; justify-content: space-between; align-items: flex-end;">
@@ -421,18 +426,18 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                     </div>
                     
                     <div style="flex: 1; display: flex; flex-direction: column; gap: 30px; justify-content: center;">
-                        ${content.selectedFloorPlans.map((rawUrl: string, idx: number) => {
-                            const getUrlResult = (path: string) => {
-                                if (!path) return '';
-                                if (path.startsWith('http') || path.startsWith('data:') || path.startsWith('blob:')) return path;
-                                const baseUrl = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
-                                const key = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
-                                const separator = path.includes('?') ? '&' : '?';
-                                return `${baseUrl}${path}${separator}${key}`;
-                            };
-                            const displayUrl = content.imageBlobs?.[rawUrl] || getUrlResult(rawUrl);
+                        ${allFloorPlans.map((rawUrl: string, idx: number) => {
+                const getUrlResult = (path: string) => {
+                    if (!path) return '';
+                    if (path.startsWith('http') || path.startsWith('data:') || path.startsWith('blob:')) return path;
+                    const baseUrl = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
+                    const key = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
+                    const separator = path.includes('?') ? '&' : '?';
+                    return `${baseUrl}${path}${separator}${key}`;
+                };
+                const displayUrl = content.imageBlobs?.[rawUrl] || getUrlResult(rawUrl);
 
-                            return `
+                return `
                                 <div style="width: 100%; border: 1.5px solid #f1f5f9; border-radius: 12px; overflow: hidden; background: #fafafa; padding: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
                                     <img src="${displayUrl}" style="width: 100%; height: auto; object-fit: contain; max-height: 700px; display: block;" />
                                     <div style="margin-top: 15px; text-align: center; font-family: ${branding?.font || 'Helvetica'}; font-weight: 800; font-size: 12px; color: #475569; text-transform: uppercase; letter-spacing: 1px;">
@@ -440,20 +445,70 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                                     </div>
                                 </div>
                             `;
-                        }).join('')}
+            }).join('')}
                     </div>
                     
                     <div style="margin-top: 40px; padding-top: 20px; border-top: 1.5px solid #f1f5f9; display: flex; justify-content: space-between;">
                          <span style="font-family: ${branding?.font || 'Helvetica'}; font-size: 10px; color: #94a3b8; font-weight: 700;">CONFIDENTIAL • ${content.companyName || 'Company'}</span>
-                         <span style="font-family: ${branding?.font || 'Helvetica'}; font-size: 10px; color: #94a3b8; font-weight: 700;">PAGE 02</span>
+                         <span style="font-family: ${branding?.font || 'Helvetica'}; font-size: 10px; color: #94a3b8; font-weight: 700;">PLAN VIEW</span>
                     </div>
                 </div>
             `;
-            if (orderedPages.length > 0) {
-                orderedPages.splice(1, 0, floorPlanPage);
-            } else {
-                orderedPages.push(floorPlanPage);
-            }
+            if (orderedPages.length > 0) orderedPages.splice(1, 0, floorPlanPage);
+            else orderedPages.push(floorPlanPage);
+        }
+
+        // STEP E: Automatic Render Gallery Page Insertion
+        const allRenders = [...(content?.selectedRenders || [])];
+        if (branding?.renderUrl && !allRenders.includes(branding.renderUrl)) {
+            allRenders.unshift(branding.renderUrl);
+        }
+
+        if (allRenders.length > 0) {
+            const renderPage = `
+                <div class="render-gallery-page" data-section="renderGallery" style="width: 210mm; min-height: 297mm; padding: 20mm; background: white; box-sizing: border-box; display: flex; flex-direction: column;">
+                    <div style="margin-bottom: 40px; display: flex; justify-content: space-between; align-items: flex-end;">
+                        <div>
+                             <h1 style="margin: 0; font-family: ${branding?.font || 'Helvetica'}; color: ${branding?.primaryColor || '#1e293b'}; font-weight: 900; font-size: 32px; letter-spacing: -1px; text-transform: uppercase;">3D VISUALIZATIONS</h1>
+                             <p style="margin: 5px 0 0 0; font-family: ${branding?.font || 'Helvetica'}; color: #64748b; font-weight: 700; font-size: 14px;">High-Fidelity Renders for ${content.projectName || 'Project'}</p>
+                        </div>
+                        <div style="background: ${branding?.primaryColor || '#29B0A1'}; height: 4px; width: 80px;"></div>
+                    </div>
+                    
+                    <div style="flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-content: start;">
+                        ${allRenders.map((rawUrl: string, idx: number) => {
+                const getUrlResult = (path: string) => {
+                    if (!path) return '';
+                    if (path.startsWith('http') || path.startsWith('data:') || path.startsWith('blob:')) return path;
+                    const baseUrl = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
+                    const key = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
+                    const separator = path.includes('?') ? '&' : '?';
+                    return `${baseUrl}${path}${separator}${key}`;
+                };
+                const displayUrl = content.imageBlobs?.[rawUrl] || getUrlResult(rawUrl);
+
+                return `
+                                <div style="width: 100%; border: 1.5px solid #f1f5f9; border-radius: 12px; overflow: hidden; background: #fafafa; padding: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
+                                    <img src="${displayUrl}" style="width: 100%; height: 180px; object-fit: cover; border-radius: 8px; display: block;" />
+                                    <div style="margin-top: 10px; text-align: center; font-family: ${branding?.font || 'Helvetica'}; font-weight: 800; font-size: 10px; color: #475569; text-transform: uppercase;">
+                                        Visual Perspective ${idx + 1}
+                                    </div>
+                                </div>
+                            `;
+            }).join('')}
+                    </div>
+                    
+                    <div style="margin-top: 40px; padding-top: 20px; border-top: 1.5px solid #f1f5f9; display: flex; justify-content: space-between;">
+                         <span style="font-family: ${branding?.font || 'Helvetica'}; font-size: 10px; color: #94a3b8; font-weight: 700;">CONFIDENTIAL • ${content.companyName || 'Company'}</span>
+                         <span style="font-family: ${branding?.font || 'Helvetica'}; font-size: 10px; color: #94a3b8; font-weight: 700;">GALLERY VIEW</span>
+                    </div>
+                </div>
+            `;
+            // Insert after floor plan if exists, otherwise at index 1 or 2
+            const insertIdx = orderedPages.findIndex(p => p.includes('floor-plan-page'));
+            if (insertIdx !== -1) orderedPages.splice(insertIdx + 1, 0, renderPage);
+            else if (orderedPages.length > 1) orderedPages.splice(2, 0, renderPage);
+            else orderedPages.push(renderPage);
         }
 
 

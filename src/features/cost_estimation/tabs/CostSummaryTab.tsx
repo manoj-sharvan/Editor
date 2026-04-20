@@ -37,6 +37,8 @@ interface CostSummaryTabProps {
     EstimatedData: any;
     setHasEdited: (val: boolean) => void;
     handleResetSection: (section: string) => void;
+    subStructure: any;
+    additionalCosts: any;
     discount: any;
     setDiscount: any;
 }
@@ -44,7 +46,7 @@ interface CostSummaryTabProps {
 const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
     materials, rccMaterials, structureDetails, labour, finishes, plumbing, electrical,
     onInputChange, handleRecalculate, totals, formatCurrency, dynamicCostBusinessLoading, modifiedSections,
-    handleResetSection, discount, setHasEdited
+    handleResetSection, discount, setHasEdited, subStructure, additionalCosts
 }) => {
 
     const handleReset = (section: string, e: React.MouseEvent) => {
@@ -52,10 +54,28 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
         if (handleResetSection) handleResetSection(section);
     };
 
+    const hideScrollbar = {
+        msOverflowStyle: 'none',
+        scrollbarWidth: 'none',
+        '&::-webkit-scrollbar': { display: 'none' },
+    };
+
     return (
-        <Box sx={{ display: 'flex', gap: 3, p: 3 }}>
+        <Box sx={{ 
+            display: 'flex', 
+            gap: 3, 
+            p: 3, 
+            height: 'calc(100vh - 180px)', 
+            overflow: 'hidden' 
+        }}>
             {/* A. Cost Inputs (Accordion Style) - Left Column */}
-            <Box sx={{ width: { xs: '100%', md: '42%' }, maxHeight: '75vh', overflowY: 'auto' }}>
+            <Box sx={{ 
+                width: { xs: '100%', md: '42%' }, 
+                height: '100%', 
+                overflowY: 'auto',
+                ...hideScrollbar,
+                pr: 1 
+            }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3, pt: 1 }}>
                     <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: '#29B0A1' }} />
                     <SubTitle subtitle="Cost Inputs" sx={{ mb: 0, color: '#29B0A1', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '1px' }} />
@@ -136,11 +156,11 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                     <Box sx={{ p: 2 }}>
                         <Box sx={{ mb: 2 }}>
                             <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
-                                <SubLabel sublabel="Steel (Kg)" sx={{ fontSize: '10px', textTransform: 'uppercase', color: '#666' }} />
+                                <SubLabel sublabel="Steel (kg)" sx={{ fontSize: '10px', textTransform: 'uppercase', color: '#666' }} />
                             </Box>
                             <Box display="flex" gap={1}>
-                                <CommonNumberField fullWidth label="Qty" value={rccMaterials.steel.qty} onChange={(e) => onInputChange('rcc', 'steel', 'qty', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
-                                <CommonNumberField fullWidth label="Rate" withIcon="₹" value={rccMaterials.steel.rate} onChange={(e) => onInputChange('rcc', 'steel', 'rate', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField fullWidth label="Qty" value={rccMaterials.steel.qty} onChange={(e) => onInputChange('rcc', 'steel', 'qty', e.target.value)} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField fullWidth label="Rate" withIcon="₹" value={rccMaterials.steel.rate} onChange={(e) => onInputChange('rcc', 'steel', 'rate', e.target.value)} size="small" margin="none" sx={{ m: 0 }} />
                             </Box>
                         </Box>
                         <Box sx={{ mb: 2 }}>
@@ -148,8 +168,17 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                                 <SubLabel sublabel="Cement (Bags)" sx={{ fontSize: '10px', textTransform: 'uppercase', color: '#666' }} />
                             </Box>
                             <Box display="flex" gap={1}>
-                                <CommonNumberField fullWidth label="Qty" value={rccMaterials.cement.bags} onChange={(e) => onInputChange('rcc', 'cement', 'bags', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
-                                <CommonNumberField fullWidth label="Rate" withIcon="₹" value={rccMaterials.cement.rate} onChange={(e) => onInputChange('rcc', 'cement', 'rate', parseFloat(e.target.value))} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField fullWidth label="Qty" value={rccMaterials.cement.bags} onChange={(e) => onInputChange('rcc', 'cement', 'bags', e.target.value)} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField fullWidth label="Rate" withIcon="₹" value={rccMaterials.cement.rate} onChange={(e) => onInputChange('rcc', 'cement', 'rate', e.target.value)} size="small" margin="none" sx={{ m: 0 }} />
+                            </Box>
+                        </Box>
+                        <Box sx={{ mb: 2 }}>
+                            <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
+                                <SubLabel sublabel="Concrete (m³)" sx={{ fontSize: '10px', textTransform: 'uppercase', color: '#666' }} />
+                            </Box>
+                            <Box display="flex" gap={1}>
+                                <CommonNumberField fullWidth label="Volume" value={rccMaterials.concrete.vol} onChange={(e) => onInputChange('rcc', 'concrete', 'vol', e.target.value)} size="small" margin="none" sx={{ m: 0 }} />
+                                <CommonNumberField fullWidth label="Rate" withIcon="₹" value={rccMaterials.concrete.rate} onChange={(e) => onInputChange('rcc', 'concrete', 'rate', e.target.value)} size="small" margin="none" sx={{ m: 0 }} />
                             </Box>
                         </Box>
                         <Box sx={{ mt: 2, p: 2, bgcolor: '#fafafa', borderRadius: 2, border: '1px solid #e0e0e0' }}>
@@ -194,7 +223,6 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                 >
                     <Box sx={{ p: 2 }}>
                         <RadioGroup row value={labour.calculationType || 'standard'} onChange={(e: React.ChangeEvent<HTMLInputElement>) => onInputChange('labour', 'calculationType', null, e.target.value)} sx={{ mb: 1 }}>
-                            {/* SubLabel for radio option labels */}
                             <FormControlLabel value="standard" control={<Radio size="small" color="primary" />} label={<SubLabel sublabel="Standard Rates" sx={{ fontWeight: 700, fontSize: '10px' }} />} />
                             <FormControlLabel value="sqft" control={<Radio size="small" color="primary" />} label={<SubLabel sublabel="Charge Per Sqft" sx={{ fontWeight: 700, fontSize: '10px' }} />} />
                         </RadioGroup>
@@ -208,6 +236,120 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                         )}
                         <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end' }}>
                             <CommonButton name="Reset Section" size="small" variant="outlined" onClick={(e: React.MouseEvent) => handleReset('labour', e)} disabled={!modifiedSections.has('labour')} />
+                        </Box>
+                    </Box>
+                </CommonAccordion>
+
+                {/* 3.1 Sub-Structure */}
+                <CommonAccordion
+                    title="SUB-STRUCTURE CONSTRUCTION"
+                    secondaryText={modifiedSections.has('subStructure') ? "MODIFIED" : ""}
+                    showDot
+                    dotColor={modifiedSections.has('subStructure') ? '#29B0A1' : '#ccc'}
+                    sx={{ mb: 2 }}
+                    defaultExpanded={false}
+                >
+                    <Box sx={{ p: 2 }}>
+                        <Box sx={{ mb: 2 }}>
+                            <Label label="Excavation & PCC" sx={{ display: 'block', mb: 1.5, fontSize: '11px', textTransform: 'uppercase', fontWeight: 800, color: '#444' }} />
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, mb: 2 }}>
+                                <CommonNumberField fullWidth label="Excavation (m³)" value={subStructure.items?.find((i: any) => i.name === 'Excavation')?.quantity?.split(' ')[0] || 0} onChange={(e) => {
+                                    const items = [...subStructure.items];
+                                    const idx = items.findIndex(i => i.name === 'Excavation');
+                                    if (idx !== -1) items[idx] = { ...items[idx], quantity: `${e.target.value} m³` };
+                                    onInputChange('subStructure', null, 'items', items);
+                                }} />
+                                <CommonNumberField fullWidth label="Exc. Rate" withIcon="₹" value={subStructure.items?.find((i: any) => i.name === 'Excavation')?.cost || 0} onChange={(e) => {
+                                    const items = [...subStructure.items];
+                                    const idx = items.findIndex(i => i.name === 'Excavation');
+                                    if (idx !== -1) items[idx] = { ...items[idx], cost: parseFloat(e.target.value) };
+                                    onInputChange('subStructure', null, 'items', items);
+                                }} />
+                            </Box>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                                <CommonNumberField fullWidth label="PCC Volume (m³)" value={subStructure.items?.find((i: any) => i.name === 'PCC Base' || i.name === 'PCC')?.quantity?.split(' ')[0] || 0} onChange={(e) => {
+                                    const items = [...subStructure.items];
+                                    const idx = items.findIndex(i => i.name === 'PCC Base' || i.name === 'PCC');
+                                    if (idx !== -1) items[idx] = { ...items[idx], quantity: `${e.target.value} m³` };
+                                    onInputChange('subStructure', null, 'items', items);
+                                }} />
+                                <CommonNumberField fullWidth label="PCC Rate" withIcon="₹" value={subStructure.items?.find((i: any) => i.name === 'PCC Base' || i.name === 'PCC')?.cost || 0} onChange={(e) => {
+                                    const items = [...subStructure.items];
+                                    const idx = items.findIndex(i => i.name === 'PCC Base' || i.name === 'PCC');
+                                    if (idx !== -1) items[idx] = { ...items[idx], cost: parseFloat(e.target.value) };
+                                    onInputChange('subStructure', null, 'items', items);
+                                }} />
+                            </Box>
+                        </Box>
+                        <Box sx={{ mb: 1 }}>
+                            <Label label="Soling & Filling" sx={{ display: 'block', mb: 1.5, fontSize: '11px', textTransform: 'uppercase', fontWeight: 800, color: '#444' }} />
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                                <CommonNumberField fullWidth label="Soling Cost" withIcon="₹" value={subStructure.items?.find((i: any) => i.name === 'Soling')?.cost || 0} onChange={(e) => {
+                                    const items = [...subStructure.items];
+                                    const idx = items.findIndex(i => i.name === 'Soling');
+                                    if (idx !== -1) items[idx] = { ...items[idx], cost: parseFloat(e.target.value) };
+                                    onInputChange('subStructure', null, 'items', items);
+                                }} />
+                                <CommonNumberField fullWidth label="Plinth Fill" withIcon="₹" value={subStructure.items?.find((i: any) => i.name === 'Plinth Filling')?.cost || 0} onChange={(e) => {
+                                    const items = [...subStructure.items];
+                                    const idx = items.findIndex(i => i.name === 'Plinth Filling');
+                                    if (idx !== -1) items[idx] = { ...items[idx], cost: parseFloat(e.target.value) };
+                                    onInputChange('subStructure', null, 'items', items);
+                                }} />
+                            </Box>
+                        </Box>
+                        <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end' }}>
+                            <CommonButton name="Reset Section" size="small" variant="outlined" onClick={(e: React.MouseEvent) => handleReset('subStructure', e)} disabled={!modifiedSections.has('subStructure')} />
+                        </Box>
+                    </Box>
+                </CommonAccordion>
+
+                {/* 3.2 External Works */}
+                <CommonAccordion
+                    title="EXTERNAL WORKS"
+                    secondaryText={modifiedSections.has('additionalCosts') ? "MODIFIED" : ""}
+                    showDot
+                    dotColor={modifiedSections.has('additionalCosts') ? '#29B0A1' : '#ccc'}
+                    sx={{ mb: 2 }}
+                    defaultExpanded={false}
+                >
+                    <Box sx={{ p: 2 }}>
+                        <Box sx={{ mb: 2.5 }}>
+                            <Label label="Tanks & Drainage" sx={{ display: 'block', mb: 1.5, fontSize: '11px', textTransform: 'uppercase', fontWeight: 800, color: '#444' }} />
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, mb: 1.5 }}>
+                                <CommonNumberField fullWidth label="Overhead Tank" withIcon="₹" value={additionalCosts.items?.find((i: any) => i.name.includes('Overhead'))?.cost || 0} onChange={(e) => {
+                                    const items = [...additionalCosts.items];
+                                    const idx = items.findIndex(i => i.name.includes('Overhead'));
+                                    if (idx !== -1) items[idx] = { ...items[idx], cost: parseFloat(e.target.value) };
+                                    onInputChange('additionalCosts', null, 'items', items);
+                                }} />
+                                <CommonNumberField fullWidth label="Septic & Drain" withIcon="₹" value={additionalCosts.items?.find((i: any) => i.name.includes('Septic'))?.cost || 0} onChange={(e) => {
+                                    const items = [...additionalCosts.items];
+                                    const idx = items.findIndex(i => i.name.includes('Septic'));
+                                    if (idx !== -1) items[idx] = { ...items[idx], cost: parseFloat(e.target.value) };
+                                    onInputChange('additionalCosts', null, 'items', items);
+                                }} />
+                            </Box>
+                        </Box>
+                        <Box sx={{ mb: 1 }}>
+                            <Label label="Other External" sx={{ display: 'block', mb: 1.5, fontSize: '11px', textTransform: 'uppercase', fontWeight: 800, color: '#444' }} />
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                                <CommonNumberField fullWidth label="Staircase Cost" withIcon="₹" value={additionalCosts.items?.find((i: any) => i.name.includes('Staircase'))?.cost || 0} onChange={(e) => {
+                                    const items = [...additionalCosts.items];
+                                    const idx = items.findIndex(i => i.name.includes('Staircase'));
+                                    if (idx !== -1) items[idx] = { ...items[idx], cost: parseFloat(e.target.value) };
+                                    onInputChange('additionalCosts', null, 'items', items);
+                                }} />
+                                <CommonNumberField fullWidth label="Compound Wall" withIcon="₹" value={additionalCosts.items?.find((i: any) => i.name.includes('Compound'))?.cost || 0} onChange={(e) => {
+                                    const items = [...additionalCosts.items];
+                                    const idx = items.findIndex(i => i.name.includes('Compound'));
+                                    if (idx !== -1) items[idx] = { ...items[idx], cost: parseFloat(e.target.value) };
+                                    onInputChange('additionalCosts', null, 'items', items);
+                                }} />
+                            </Box>
+                        </Box>
+                        <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end' }}>
+                            <CommonButton name="Reset Section" size="small" variant="outlined" onClick={(e: React.MouseEvent) => handleReset('additionalCosts', e)} disabled={!modifiedSections.has('additionalCosts')} />
                         </Box>
                     </Box>
                 </CommonAccordion>
@@ -319,8 +461,8 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
             </Box>
 
             {/* B. Cost Breakdown Table - Right Column */}
-            <Box sx={{ width: { xs: '100%', md: '58%' } }}>
-                <Paper elevation={0} sx={{ p: 0, borderRadius: 0, border: '1px solid', borderColor: 'divider', height: '100%', overflow: 'hidden' }}>
+            <Box sx={{ width: { xs: '100%', md: '58%' }, height: '100%' }}>
+                <Paper elevation={0} sx={{ p: 0, borderRadius: 0, border: '1px solid', borderColor: 'divider', height: '100%', overflowY: 'auto', ...hideScrollbar }}>
                     <Box sx={{ p: 3, pb: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: '#29B0A1' }} />
@@ -338,11 +480,9 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                     <Divider />
 
                     <Box sx={{
-                        height: 'calc(100% - 130px)',
                         px: 2,
                         py: 2,
-                        overflowY: 'auto',
-                        '&::-webkit-scrollbar': { display: 'none' },
+                        overflowY: 'visible',
                         msOverflowStyle: 'none',
                         scrollbarWidth: 'none'
                     }}>
@@ -466,6 +606,7 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                             rowData={[
                                 { name: 'Material Costs (Brick, Sand, Cement)', formattedCost: formatCurrency(totals.matTotal), value: totals.matTotal },
                                 { name: 'RCC (Steel, Concrete)', formattedCost: formatCurrency(totals.rccTotal), value: totals.rccTotal },
+                                { name: 'Sub-Structure Construction', formattedCost: formatCurrency(totals.subStructureTotal), value: totals.subStructureTotal },
                                 { name: 'Bore Well', formattedCost: formatCurrency(totals.borewellTotal), value: totals.borewellTotal },
                                 { name: 'Structural Labour Charges', formattedCost: formatCurrency(totals.labourTotal), value: totals.labourTotal },
                                 { name: 'Tiles & Flooring', formattedCost: formatCurrency(totals.tilesTotal), value: totals.tilesTotal },
@@ -480,7 +621,6 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                                 { name: 'Furniture & Interiors', formattedCost: formatCurrency(totals.furnitureTotal), value: totals.furnitureTotal, isFurniture: true },
                             ].filter(row => row.value > 0 || row.isDiscount || row.isSubtotal || row.isFurniture)}
                             headerSx={{ bgcolor: '#29B0A1', '& th': { color: 'white', fontWeight: 800 } }}
-                            height="100%"
                         />
                     </Box>
 

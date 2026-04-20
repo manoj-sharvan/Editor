@@ -117,6 +117,23 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
       costPerSqft: Number(costPerSqFt) || 0,
       doorsAndWindowsCost: doorsAndWindows?.totalCost || 0,
       initialBrickType: selectedBrickType || 'red_bricks',
+      initialRccGrade: selectedRccGrade || 'm20',
+      initialTileQuality: selectedTileQuality || 'normal',
+      initialPaintingQuality: selectedPaintingQuality || 'normal',
+      initialTotals: {
+        bricks: totalsummary_cost_List.find(i => i.name === 'Bricks & Mortar')?.cost || 0,
+        rcc: totalsummary_cost_List.find(i => i.name === 'RCC Material')?.cost || 0,
+        labour: totalsummary_cost_List.find(i => i.name === 'Structural Labour')?.cost || 0,
+        subStructure: subStructure?.total || 0,
+        additional: additionalCosts?.total || 0,
+        borewell: totalsummary_cost_List.find(i => i.name === 'Bore Well')?.cost || 0,
+        tiles: getTilesTotalCost(selectedTileQuality),
+        painting: getPaintingTotalCost(selectedPaintingQuality),
+        electrical: getElectricalTotalCost(),
+        plumbing: getPlumbingTotalCost(),
+        carpentry: getCarpentryTotalCost(),
+        openings: doorsAndWindows?.totalCost || 0,
+      },
       selectedReports: {
         specifications: true, cost_summary: true, area_analysis: true, floorPlans: true, renderGallery: true
       },
@@ -127,7 +144,7 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
         isOverBudget: totalEstimate > maxValue
       }
     };
-  }, [currentProject, projectId, projectLocation, propertyDirection, totalAreaSqft, totalEstimate, costPerSqFt, doorsAndWindows?.totalCost, selectedBrickType, maxValue]);
+  }, [currentProject, projectId, projectLocation, propertyDirection, totalAreaSqft, totalEstimate, costPerSqFt, doorsAndWindows?.totalCost, selectedBrickType, selectedRccGrade, selectedTileQuality, selectedPaintingQuality, maxValue, totalsummary_cost_List, subStructure, additionalCosts, getTilesTotalCost, getPaintingTotalCost, getElectricalTotalCost, getPlumbingTotalCost, getCarpentryTotalCost]);
 
   const handleFullEditModeClose = () => {
     setFullEditModeOpen(false);
