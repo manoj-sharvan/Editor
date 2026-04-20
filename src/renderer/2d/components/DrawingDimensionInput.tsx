@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useCallback } from 'react';
 import { formatDimension, parseDimension, toDisplay, type Unit } from '../../../core/utils/units';
 
 interface DrawingDimensionInputProps {
@@ -22,101 +22,130 @@ const PAN_KEYS = new Set([
     'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
 ]);
 
+/** Format the live dimension exactly as it will appear in the input */
+function liveFormat(mm: number, u: Unit): string {
+    return u === 'ft'
+        ? formatDimension(mm, u)
+        : String(Math.round(toDisplay(mm, u) * 100) / 100);
+}
+
 export const DrawingDimensionInput: React.FC<DrawingDimensionInputProps> = ({
     lengthMm, screenX, screenY, wallAngle = 0, unit, initialDigit, onConfirm, onCancel
 }) => {
-    const displayVal = unit === 'ft'
-        ? formatDimension(lengthMm, unit)
-        : String(Math.round(toDisplay(lengthMm, unit) * 100) / 100);
-
-    const [value, setValue] = useState(initialDigit ?? displayVal);
-    const [hasUserTyped, setHasUserTyped] = useState(!!initialDigit);
     const inputRef = useRef<HTMLInputElement>(null);
+    // true = user has typed their own value, don't overwrite with live dimension
+    const userTypedRef = useRef(!!initialDigit);
+    // Track the last initialDigit we processed so we don't re-process the same one
+    const lastInitialDigitRef = useRef(initialDigit);
 
-    // Focus on mount
+    // ── UNCONTROLLED: update the DOM input value directly ──
+    // This eliminates React render/effect timing issues that cause stale values.
+
+    // Set initial value on mount
     useEffect(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.value = initialDigit ?? liveFormat(lengthMm, unit);
         setTimeout(() => {
-            inputRef.current?.focus();
+            el.focus();
             if (initialDigit) {
-                const len = inputRef.current?.value.length ?? 0;
-                inputRef.current?.setSelectionRange(len, len);
+                el.setSelectionRange(el.value.length, el.value.length);
             } else {
-                inputRef.current?.select();
+                el.select();
             }
         }, 30);
     }, []);
 
-    // Re-focus when initialDigit changes (user pressed digit while input was blurred)
+    // Update live value directly in DOM when lengthMm/unit changes
     useEffect(() => {
-        if (initialDigit && document.activeElement !== inputRef.current) {
-            setValue(initialDigit);
-            setHasUserTyped(true);
-            inputRef.current?.focus();
+        if (!userTypedRef.current && inputRef.current) {
+            inputRef.current.value = liveFormat(lengthMm, unit);
+            // Select all so next keystroke replaces via native browser behavior
+            if (document.activeElement === inputRef.current) {
+                inputRef.current.select();
+            }
+        }
+    }, [lengthMm, unit]);
+
+    // Handle initialDigit from parent (digit typed while input was blurred)
+    useEffect(() => {
+        if (!initialDigit) return;
+        // Only process if this is a NEW initialDigit (not the same one we already handled)
+        if (initialDigit === lastInitialDigitRef.current && userTypedRef.current) return;
+        lastInitialDigitRef.current = initialDigit;
+
+        const el = inputRef.current;
+        if (!el) return;
+
+        if (document.activeElement !== el) {
+            // Input was blurred — defer focus so the browser finishes processing
+            // the current keydown/keypress first, preventing the character from
+            // being inserted twice (once by us, once by the browser into the
+            // newly-focused input).
+            userTypedRef.current = true;
             setTimeout(() => {
-                const len = inputRef.current?.value.length ?? 0;
-                inputRef.current?.setSelectionRange(len, len);
+                el.value = initialDigit;
+                el.focus();
+                el.setSelectionRange(el.value.length, el.value.length);
             }, 0);
         }
     }, [initialDigit]);
 
-    // Update display value when length changes IF user hasn't typed yet
-    useEffect(() => {
-        if (!hasUserTyped) {
-            const newDisplay = unit === 'ft'
-                ? formatDimension(lengthMm, unit)
-                : String(Math.round(toDisplay(lengthMm, unit) * 100) / 100);
-            setValue(newDisplay);
-        }
-    }, [lengthMm, unit, hasUserTyped]);
-
-    const handleConfirm = () => {
-        const trimmed = value.trim();
+    const handleConfirm = useCallback(() => {
+        const trimmed = inputRef.current?.value.trim() ?? '';
         if (!trimmed) { onCancel(); return; }
         const mm = parseDimension(trimmed, unit);
         if (isNaN(mm) || mm <= 0) { onCancel(); return; }
         onConfirm(mm);
-    };
+    }, [unit, onConfirm, onCancel]);
 
-    const handleKeyDown = (e: React.KeyboardEvent) => {
+    const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
         // Let WASD / Arrow keys propagate to the window panning handler
         if (PAN_KEYS.has(e.key)) {
             e.preventDefault(); // prevent typing the letter into the input
-            if (hasUserTyped) setHasUserTyped(false); // reset so next digit clears stale value
+            userTypedRef.current = false; // resume live tracking
             return;            // don't stopPropagation — let it reach panning handler
         }
 
         e.stopPropagation();
-        if (e.key === 'Enter') handleConfirm();
-        else if (e.key === 'Escape') onCancel();
-        else if (/^\d$/.test(e.key) && !hasUserTyped) {
-            // First digit typed — clear the live dimension and start fresh
+        if (e.key === 'Enter') {
+            handleConfirm();
+        } else if (e.key === 'Escape') {
+            onCancel();
+        } else if (/^\d$/.test(e.key) && !userTypedRef.current) {
+            // First digit on a live value — replace entirely
             e.preventDefault();
-            setHasUserTyped(true);
-            setValue(e.key);
-            setTimeout(() => {
-                const len = inputRef.current?.value.length ?? 0;
-                inputRef.current?.setSelectionRange(len, len);
-            }, 0);
+            userTypedRef.current = true;
+            const el = inputRef.current;
+            if (el) {
+                el.value = e.key;
+                el.setSelectionRange(el.value.length, el.value.length);
+            }
         }
-    };
+    }, [handleConfirm, onCancel]);
 
-    const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        setHasUserTyped(true);
-        setValue(e.target.value.replace(/[^0-9.'"\- ′″]/g, ''));
-    };
-
-    // When the input regains focus after the user did other activity,
-    // reset so the next digit typed clears the stale value.
-    const handleFocus = () => {
-        if (hasUserTyped) {
-            setHasUserTyped(false);
-            const fresh = unit === 'ft'
-                ? formatDimension(lengthMm, unit)
-                : String(Math.round(toDisplay(lengthMm, unit) * 100) / 100);
-            setValue(fresh);
-            setTimeout(() => inputRef.current?.select(), 0);
+    const handleChange = useCallback(() => {
+        userTypedRef.current = true;
+        // Sanitize: only allow dimension-related characters
+        const el = inputRef.current;
+        if (el) {
+            el.value = el.value.replace(/[^0-9.'"\- ′″]/g, '');
         }
-    };
+    }, []);
+
+    const handleFocus = useCallback(() => {
+        if (!userTypedRef.current && inputRef.current) {
+            inputRef.current.select();
+        }
+    }, []);
+
+    const handleBlur = useCallback(() => {
+        // After blur, resume live tracking and refresh value
+        userTypedRef.current = false;
+        if (inputRef.current) {
+            inputRef.current.value = liveFormat(lengthMm, unit);
+        }
+    }, [lengthMm, unit]);
 
     const isHorizontal = Math.abs(Math.cos(wallAngle * Math.PI / 180)) > Math.abs(Math.sin(wallAngle * Math.PI / 180));
 
@@ -153,10 +182,11 @@ export const DrawingDimensionInput: React.FC<DrawingDimensionInputProps> = ({
                 <input
                     ref={inputRef}
                     data-drawing-input
-                    value={value}
+                    defaultValue=""
                     onChange={handleChange}
                     onKeyDown={handleKeyDown}
                     onFocus={handleFocus}
+                    onBlur={handleBlur}
                     style={{
                         width: 50, height: 18, border: 'none', borderRadius: 2,
                         padding: '0', fontSize: 11, fontWeight: 700,
