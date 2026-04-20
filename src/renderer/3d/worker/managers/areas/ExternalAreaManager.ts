@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import type { WireArea, WireEntityUpdate } from '../../protocol';
-import { sc } from '../common/Utils';
+import { sc, addGlobalEdges } from '../common/Utils';
 import { workerTextureCache } from '../common/WorkerTextureCache';
 
 interface MatCfg {
@@ -226,6 +226,7 @@ export class ExternalAreaManager {
         
         this.scene.add(mesh);
         this.areas.set(data.id, { mesh, data, thickness: floorThk });
+        addGlobalEdges(mesh);
         
         _applyTexture(mesh, floorCfg).catch(() => {});
     }

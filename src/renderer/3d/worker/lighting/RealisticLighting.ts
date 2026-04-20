@@ -9,14 +9,22 @@ export class RealisticLighting {
     private assetGroup: THREE.Group;
 
     constructor(scene: THREE.Scene) {
-        this.sun = new THREE.DirectionalLight(0xffffff, 3.5);
+        this.sun = new THREE.DirectionalLight(0xffffff, 2.5);
         this.sun.castShadow = true;
         this.sun.shadow.mapSize.set(2048, 2048);
+        this.sun.shadow.camera.near = 0.5;
+        this.sun.shadow.camera.far = 500;
+        const d = 50;
+        this.sun.shadow.camera.left = -d;
+        this.sun.shadow.camera.right = d;
+        this.sun.shadow.camera.top = d;
+        this.sun.shadow.camera.bottom = -d;
+        this.sun.shadow.bias = -0.0005;
 
         scene.add(this.sun, this.sun.target);
 
-        this.hemi = new THREE.HemisphereLight(0xcae9ff, 0x999966, 0.3);
-        this.ambient = new THREE.AmbientLight(0xffffff, 0.15);
+        this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 0.5);
+        this.ambient = new THREE.AmbientLight(0xffffff, 0.4);
 
         scene.add(this.hemi, this.ambient);
 
@@ -84,7 +92,7 @@ export class RealisticLighting {
         }
 
         // 🎯 Exposure control
-        renderer.toneMappingExposure = isNight ? 0.6 : 1.0;
+        renderer.toneMappingExposure = isNight ? 0.5 : 0.8;
     }
 
     getSun() { return this.sun; }

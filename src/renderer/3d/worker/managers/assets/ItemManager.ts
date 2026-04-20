@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { workerAssetCache } from '../common/WorkerAssetCache';
 import { applyItemMaterialOverrides  } from '../common/MaterialUtils';
-import { sc } from '../common/Utils';
+import { sc, addGlobalEdges } from '../common/Utils';
 import type { WireItem, WireEntityUpdate } from '../../protocol';
 
 const LOD_PROXY_DIST = 12;  // metres
@@ -154,6 +154,12 @@ export class ItemManager {
             phGeo.dispose();
             phMat.dispose();
             this._attachLODLevels(lod, model, data);
+            
+            // Add global edges to the base detail level
+            if (lod.levels.length > 0) {
+               addGlobalEdges(lod.levels[0].object);
+            }
+
             // Apply persisted material overrides to the VISIBLE clone (not the cache original)
             if (data.materials && Object.keys(data.materials).length > 0) {
                 const glbRoot = lod.levels[0]?.object;
