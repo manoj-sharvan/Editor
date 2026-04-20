@@ -510,12 +510,17 @@ const CostAnalysisTab: React.FC<CostAnalysisTabProps> = ({
                         </Box>
                         <ResponsiveContainer width="100%" height="100%">
                             {viewType === 'pie' ? (
-                                <PieChart>
+                                <PieChart margin={{ bottom: 30 }}>
                                     <RechartsTooltip
                                         formatter={(value: any) => formatCurrency(Number(value))}
                                         contentStyle={{ borderRadius: 8, border: 'none', boxShadow: '0 10px 30px rgba(0,0,0,0.1)' }}
                                     />
-                                    <Legend verticalAlign="bottom" height={36}/>
+                                    <Legend 
+                                        verticalAlign="bottom" 
+                                        height={70} 
+                                        iconType="circle"
+                                        wrapperStyle={{ paddingTop: '25px', fontSize: '10px', fontWeight: 700 }}
+                                    />
                                     <Pie
                                         data={breakdownData}
                                         cx="50%"
@@ -533,9 +538,9 @@ const CostAnalysisTab: React.FC<CostAnalysisTabProps> = ({
                                     </Pie>
                                 </PieChart>
                             ) : (
-                                <BarChart data={breakdownData} margin={{ top: 20, right: 30, left: 20, bottom: 40 }}>
+                                <BarChart data={breakdownData} margin={{ top: 20, right: 30, left: 20, bottom: 80 }}>
                                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }} angle={-45} textAnchor="end" height={60} />
+                                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }} angle={-45} textAnchor="end" height={80} />
                                     <YAxis 
                                         axisLine={false} 
                                         tickLine={false} 

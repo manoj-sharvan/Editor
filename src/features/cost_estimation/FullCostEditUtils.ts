@@ -7,6 +7,69 @@ import { useNotificationStore } from '../../store/notificationStore';
 
 export const emptyArray: any[] = [];
 import costEstimationService from '../../services/costEstimationService';
+import { fetchBlobUrl } from '../../core/utils/fetchBlobUrl';
+
+/**
+ * val: Helper to parse numeric values from strings or numbers safely.
+ */
+export const val = (v: any) => typeof v === 'string' ? parseFloat(v.replace(/,/g, '')) || 0 : (typeof v === 'number' ? v : 0);
+
+/**
+ * isPointInPolygon: Ray-casting algorithm for room detection.
+ */
+export const isPointInPolygon = (point: { x: number; y: number }, polygon: { x: number; y: number }[]): boolean => {
+  let isInside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i].x, yi = polygon[i].y;
+    const xj = polygon[j].x, yj = polygon[j].y;
+    const intersect = ((yi > point.y) !== (yj > point.y)) &&
+      (point.x < (xj - xi) * (point.y - yi) / (yj - yi) + xi);
+    if (intersect) isInside = !isInside;
+  }
+  return isInside;
+};
+
+/**
+ * processAssets: Aggregates furniture and carpentry costs.
+ */
+export const processAssets = (assets: any[], assetResults?: any, rooms: any[] = [], EstimatedData?: any) => {
+  let dCost = val(assetResults?.door_material_cost || assetResults?.carpentry_cost?.cost_breakdown?.total_door_cost);
+  let wCost = val(assetResults?.window_material_cost || assetResults?.carpentry_cost?.cost_breakdown?.total_window_cost);
+
+  let furnitureTotal = val(assetResults?.asset_count_summary?.total_cost_summary?.grand_total);
+  let dC = val(assetResults?.asset_count_summary?.by_asset_type?.Door || assetResults?.carpentry_cost?.summary?.total_doors || rooms.reduce((s: number, r: any) => s + (r.doors_count || 0), 0));
+  let wC = val(assetResults?.asset_count_summary?.by_asset_type?.Window || assetResults?.carpentry_cost?.summary?.total_windows || rooms.reduce((s: number, r: any) => s + (r.windows_count || 0), 0));
+
+  if (furnitureTotal > 0) {
+    furnitureTotal = Math.max(0, furnitureTotal - (dCost + wCost));
+  }
+
+  if (furnitureTotal === 0 && Array.isArray(assets)) {
+    assets.forEach((a: any) => {
+      const item = a?.asset || a;
+      const nameStr = String(item?.name || "").toLowerCase();
+      const name3DStr = String(item?.asset3D_Name || "").toLowerCase();
+      const isOpening = (item?.source_type === "hole" && item?.is_opening === true) || nameStr.includes("opening");
+      const isDoor = nameStr.includes("door") || name3DStr.includes("door");
+      const isWindow = nameStr.includes("window") || name3DStr.includes("window") || (isOpening && !isDoor);
+      const cost = item?.properties?.cost || item?.cost || item?.selling_Price || 0;
+
+      if (isDoor) {
+        if (dCost === 0) { dC++; dCost += cost; }
+      } else if (isWindow) {
+        if (wCost === 0) { wC++; wCost += cost; }
+      } else if (item?.source_type !== "hole") {
+        furnitureTotal += cost;
+      }
+    });
+  }
+
+  if (dC === 0) dC = (EstimatedData as any)?.input_summary?.total_rooms || 0;
+  if (wC === 0) wC = ((EstimatedData as any)?.input_summary?.total_rooms * 2) || 0;
+
+  return { doors: { count: dC, cost: dCost }, windows: { count: wC, cost: wCost }, totalCost: dCost + wCost, furnitureTotal };
+};
+
 
 
 
@@ -128,7 +191,7 @@ export const calculateProjectTotals = (params: {
       sTile = (val(tc.material_cost) + val(tc.labour_cost)) || val(tc.total_cost || tc.amount);
     }
     if (sTile === 0) {
-       sTile = (val(finishes.tiles?.rate) + val(finishes.tiles?.labour)) * (totalAreaSqft || 0);
+      sTile = (val(finishes.tiles?.rate) + val(finishes.tiles?.labour)) * (totalAreaSqft || 0);
     }
 
     sPai = (val(finishes.painting?.labour) * (totalAreaSqft || 0)) +
@@ -139,7 +202,7 @@ export const calculateProjectTotals = (params: {
 
     const detailed = validEstimatedData.detailed_floor_plan || se.detailed_floor_plan || {};
     const assetsResult = detailed.asset_results || validEstimatedData.asset_results || {};
-    
+
     // Process assets to get refined Carpentry and Furniture totals
     const processed = processAssets([], assetsResult, detailed?.floor_plans?.[0]?.rooms || []);
     sCar = val(assetsResult.carpentry_cost?.total_carpentry_cost || assetsResult.carpentry_cost?.amount || (processed.doors.cost + processed.windows.cost));
@@ -200,12 +263,12 @@ export const calculateProjectTotals = (params: {
     dMat = val(ust.materials) > 0 ? val(ust.materials) : val(bd.structural?.bricks_mortar?.total_cost || bd.bricks_mortar?.total_cost);
     dRcc = val(ust.rcc) > 0 ? val(ust.rcc) : val(bd.structural?.rcc?.total_cost || bd.rcc?.total_cost);
     dLab = val(ust.labour) > 0 ? val(ust.labour) : val(bd.structural?.labour_portion);
-    
+
     // For finishes, if ust.finishes exists but tiles/painting are 0, we trust the breakdown or split if needed
     // But usually we prefer the granular ust.tiles / ust.painting if they are > 0
     dTile = val(ust.tiles) > 0 ? val(ust.tiles) : val(bd.tiles?.dynamic_total);
     dPai = val(ust.painting) > 0 ? val(ust.painting) : val(bd.painting?.dynamic_total);
-    
+
     dPlu = val(ust.plumbing) > 0 ? val(ust.plumbing) : val(bd.plumbing?.dynamic_total);
     dEle = val(ust.electrical) > 0 ? val(ust.electrical) : val(bd.electrical?.dynamic_total);
     dBor = val(ust.borewell) > 0 ? val(ust.borewell) : val(bd.borewell?.dynamic_total || bd.structural?.borewell);
@@ -223,24 +286,24 @@ export const calculateProjectTotals = (params: {
   // Do NOT go through getFinalVal or sMat/sRcc etc. as those can include static-layer
   // artifacts (e.g. plastering_total_cost) that inflate the values.
   let matTotal: number, rccTotal: number, labourTotal: number, tilesTotal: number,
-      paintTotal: number, plumbingTotal: number, electricalTotal: number, borewellTotal: number,
-      carpentryTotal: number, openingsTotal: number, subStructureTotal: number, additionalTotal: number;
+    paintTotal: number, plumbingTotal: number, electricalTotal: number, borewellTotal: number,
+    carpentryTotal: number, openingsTotal: number, subStructureTotal: number, additionalTotal: number;
 
   if (useDynamic) {
     const ust = dynamicCostStart.updated_section_totals || {};
     const bd = dynamicCostStart.cost_result?.breakdown || {};
-    matTotal   = val(ust.materials) > 0 ? val(ust.materials) : val(bd.structural?.bricks_mortar?.total_cost || bd.bricks_mortar?.total_cost || dMat);
-    rccTotal   = val(ust.rcc)       > 0 ? val(ust.rcc)       : val(bd.structural?.rcc?.total_cost || dRcc);
-    labourTotal= val(ust.labour)    > 0 ? val(ust.labour)    : val(bd.structural?.labour_portion || dLab);
-    tilesTotal = val(ust.tiles)     > 0 ? val(ust.tiles)     : val(bd.tiles?.dynamic_total || dTile);
-    paintTotal = val(ust.painting)  > 0 ? val(ust.painting)  : val(bd.painting?.dynamic_total || dPai);
-    plumbingTotal  = val(ust.plumbing)   > 0 ? val(ust.plumbing)   : val(bd.plumbing?.dynamic_total || dPlu);
-    electricalTotal= val(ust.electrical) > 0 ? val(ust.electrical) : val(bd.electrical?.dynamic_total || dEle);
-    borewellTotal  = val(ust.borewell)   > 0 ? val(ust.borewell)   : val(bd.borewell?.dynamic_total || dBor);
+    matTotal = val(ust.materials) > 0 ? val(ust.materials) : val(bd.structural?.bricks_mortar?.total_cost || bd.bricks_mortar?.total_cost || dMat);
+    rccTotal = val(ust.rcc) > 0 ? val(ust.rcc) : val(bd.structural?.rcc?.total_cost || dRcc);
+    labourTotal = val(ust.labour) > 0 ? val(ust.labour) : val(bd.structural?.labour_portion || dLab);
+    tilesTotal = val(ust.tiles) > 0 ? val(ust.tiles) : val(bd.tiles?.dynamic_total || dTile);
+    paintTotal = val(ust.painting) > 0 ? val(ust.painting) : val(bd.painting?.dynamic_total || dPai);
+    plumbingTotal = val(ust.plumbing) > 0 ? val(ust.plumbing) : val(bd.plumbing?.dynamic_total || dPlu);
+    electricalTotal = val(ust.electrical) > 0 ? val(ust.electrical) : val(bd.electrical?.dynamic_total || dEle);
+    borewellTotal = val(ust.borewell) > 0 ? val(ust.borewell) : val(bd.borewell?.dynamic_total || dBor);
     carpentryTotal = val(ust.carpentry) !== undefined ? val(ust.carpentry) : val(bd.carpentry?.dynamic_total || dCar);
-    openingsTotal  = val(ust.openings)  !== undefined ? val(ust.openings)  : val(dOpen);
+    openingsTotal = val(ust.openings) !== undefined ? val(ust.openings) : val(dOpen);
     subStructureTotal = val(ust.sub_structure) > 0 ? val(ust.sub_structure) : (dSub > 0 ? dSub : sSubVal);
-    additionalTotal   = val(ust.additional)    > 0 ? val(ust.additional)    : (dAdd > 0 ? dAdd : sAddVal);
+    additionalTotal = val(ust.additional) > 0 ? val(ust.additional) : (dAdd > 0 ? dAdd : sAddVal);
   } else {
     // Static/manual mode: use the getFinalVal chain which respects user edits
     const getFinalVal = (calculated: number, initialKey: string, sectionKey: string) => {
@@ -250,22 +313,22 @@ export const calculateProjectTotals = (params: {
       }
       return calculated;
     };
-    matTotal        = initialProps?.initialTotals?.bricks     !== undefined ? initialProps.initialTotals.bricks     : getFinalVal(sMat,  'bricksTotal',     'materials');
-    rccTotal        = initialProps?.initialTotals?.rcc        !== undefined ? initialProps.initialTotals.rcc        : getFinalVal(sRcc,  'rccTotal',         'rcc');
-    labourTotal     = initialProps?.initialTotals?.labour     !== undefined ? initialProps.initialTotals.labour     : getFinalVal(sLab,  'labourTotal',       'labour');
-    tilesTotal      = initialProps?.initialTotals?.tiles      !== undefined ? initialProps.initialTotals.tiles      : getFinalVal(sTile, 'tilesTotal',        'finishes');
-    paintTotal      = initialProps?.initialTotals?.painting   !== undefined ? initialProps.initialTotals.painting   : getFinalVal(sPai,  'paintTotal',        'finishes');
-    plumbingTotal   = initialProps?.initialTotals?.plumbing   !== undefined ? initialProps.initialTotals.plumbing   : getFinalVal(sPlu,  'plumbingTotal',     'plumbing');
-    electricalTotal = initialProps?.initialTotals?.electrical !== undefined ? initialProps.initialTotals.electrical : getFinalVal(sEle,  'electricalTotal',   'electrical');
-    borewellTotal   = initialProps?.initialTotals?.borewell   !== undefined ? initialProps.initialTotals.borewell   : getFinalVal(sBor,  'borewellTotal',     'materials');
-    carpentryTotal  = initialProps?.initialTotals?.carpentry  !== undefined ? initialProps.initialTotals.carpentry  : getFinalVal(sCar,  'carpentryTotal',    'carpentry');
-    openingsTotal   = initialProps?.initialTotals?.openings   !== undefined ? initialProps.initialTotals.openings   : getFinalVal(sOpen, 'openingsTotal',     'openings');
+    matTotal = initialProps?.initialTotals?.bricks !== undefined ? initialProps.initialTotals.bricks : getFinalVal(sMat, 'bricksTotal', 'materials');
+    rccTotal = initialProps?.initialTotals?.rcc !== undefined ? initialProps.initialTotals.rcc : getFinalVal(sRcc, 'rccTotal', 'rcc');
+    labourTotal = initialProps?.initialTotals?.labour !== undefined ? initialProps.initialTotals.labour : getFinalVal(sLab, 'labourTotal', 'labour');
+    tilesTotal = initialProps?.initialTotals?.tiles !== undefined ? initialProps.initialTotals.tiles : getFinalVal(sTile, 'tilesTotal', 'finishes');
+    paintTotal = initialProps?.initialTotals?.painting !== undefined ? initialProps.initialTotals.painting : getFinalVal(sPai, 'paintTotal', 'finishes');
+    plumbingTotal = initialProps?.initialTotals?.plumbing !== undefined ? initialProps.initialTotals.plumbing : getFinalVal(sPlu, 'plumbingTotal', 'plumbing');
+    electricalTotal = initialProps?.initialTotals?.electrical !== undefined ? initialProps.initialTotals.electrical : getFinalVal(sEle, 'electricalTotal', 'electrical');
+    borewellTotal = initialProps?.initialTotals?.borewell !== undefined ? initialProps.initialTotals.borewell : getFinalVal(sBor, 'borewellTotal', 'materials');
+    carpentryTotal = initialProps?.initialTotals?.carpentry !== undefined ? initialProps.initialTotals.carpentry : getFinalVal(sCar, 'carpentryTotal', 'carpentry');
+    openingsTotal = initialProps?.initialTotals?.openings !== undefined ? initialProps.initialTotals.openings : getFinalVal(sOpen, 'openingsTotal', 'openings');
     subStructureTotal = initialProps?.initialTotals?.subStructure !== undefined ? initialProps.initialTotals.subStructure : getFinalVal(sSubVal, 'subStructureTotal', 'subStructure');
-    additionalTotal   = initialProps?.initialTotals?.additional   !== undefined ? initialProps.initialTotals.additional   : getFinalVal(sAddVal, 'additionalTotal',   'additionalCosts');
+    additionalTotal = initialProps?.initialTotals?.additional !== undefined ? initialProps.initialTotals.additional : getFinalVal(sAddVal, 'additionalTotal', 'additionalCosts');
   }
 
   const furnitureTotal = sFurn;
-  
+
   const rawSub = matTotal + rccTotal + labourTotal + tilesTotal + paintTotal + plumbingTotal + electricalTotal + borewellTotal + carpentryTotal + openingsTotal + subStructureTotal + additionalTotal;
   const area = totalAreaSqft || 1;
   const currentRate = (rawSub + furnitureTotal) / area;
@@ -274,18 +337,18 @@ export const calculateProjectTotals = (params: {
   const sf = (!useDynamic && customPerSqft && hasEdited) ? (customPerSqft / currentRate) : 1;
   const s = (v: number) => Math.round(v * sf);
 
-  const subTotalConstruction = 
-    subStructureTotal + 
-    s(matTotal) + 
-    s(rccTotal) + 
-    s(labourTotal) + 
-    s(tilesTotal) + 
-    s(paintTotal) + 
-    s(electricalTotal) + 
-    s(plumbingTotal) + 
-    s(openingsTotal) + 
-    s(carpentryTotal) + 
-    additionalTotal + 
+  const subTotalConstruction =
+    subStructureTotal +
+    s(matTotal) +
+    s(rccTotal) +
+    s(labourTotal) +
+    s(tilesTotal) +
+    s(paintTotal) +
+    s(electricalTotal) +
+    s(plumbingTotal) +
+    s(openingsTotal) +
+    s(carpentryTotal) +
+    additionalTotal +
     s(borewellTotal);
 
   const discountAmount = Math.round(discount.type === 'percent' ? (subTotalConstruction * (val(discount.value) || 0) / 100) : (val(discount.value) || 0));
@@ -344,7 +407,17 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   // Normalized Context
   const userId = (currentUser as any)?.userId || (currentUser as any)?.id || 0;
   const projectId = (plannerProject as any)?.projectId || (plannerProject as any)?.id || 0;
-  const location = (plannerProject as any)?.projectLocation || (EstimatedData as any)?.location_analysis?.detected_location || "General India";
+  const location = useMemo(() => {
+    const ed = EstimatedData as any;
+    return (plannerProject as any)?.projectLocation ||
+      (plannerProject as any)?.location ||
+      ed?.structural_estimation?.location_analysis?.detected_location ||
+      ed?.structural_estimation?.detailed_floor_plan?.projectLocation ||
+      ed?.input_summary?.location ||
+      ed?.project_details?.location ||
+      ed?.location ||
+      "General India";
+  }, [EstimatedData, plannerProject]);
 
   const projectIdForGallery = projectId;
 
@@ -363,9 +436,9 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   const [rccMaterials, setRccMaterials] = useState<any>({ steel: { qty: 0, rate: 0 }, cement: { bags: 0, rate: 0 }, concrete: { vol: 0, rate: 0, grade: 'm20' } });
   const [structureDetails, setStructureDetails] = useState<any>({ foundation: { type: 'Isolated', depth: 0 }, columns: { count: 0, size: '' }, slab: { thickness: 0 }, beams: { count: 0, size: '' } });
   const [labour, setLabour] = useState<any>({ calculationType: 'sqft', ratePerSqft: 500, skilled: 0, unskilled: 0 });
-  const [finishes, setFinishes] = useState<any>({ 
-    tiles: { floorRate: 0, floorQty: 0, wallRate: 0, wallQty: 0, size: '2x2', rate: 0, labour: 0 }, 
-    painting: {} 
+  const [finishes, setFinishes] = useState<any>({
+    tiles: { floorRate: 0, floorQty: 0, wallRate: 0, wallQty: 0, size: '2x2', rate: 0, labour: 0 },
+    painting: {}
   });
   const [plumbing, setPlumbing] = useState<any>({ coldPipes: 0, hotPipes: 0, drainagePipes: 0, tankTotal: 0, labour: 0 });
   const [electrical, setElectrical] = useState<any>({ ceilingLights: { count: 0, rate: 0 }, fans: { count: 0, rate: 0 }, tubeWallLights: { count: 0, rate: 0 }, switchboards: { count: 0, rate: 0 }, socket5A: { count: 0, rate: 0 }, labour: 0 });
@@ -388,9 +461,23 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     renderGallery: true
   });
   const [singleReportConfig, setSingleReportConfig] = useState<any>({ type: 'boq', name: 'BOQ', template: 1, theme: 'Professional Classic', showFooter: true });
-  const [branding, setBranding] = useState<any>({ theme: 'client_presentation', language: 'english', coverImage: '', renderUrl: '', planUrl: '' });
-  const [companyDetails, setCompanyDetails] = useState<any>({ name: 'ZLENDEO REALTY', address: '', phone: '', email: '', logo: '', website: '', projectName: '' });
-  const [clientDetails, setClientDetails] = useState<any>({ name: 'URBAN VILLA PROJECT', location: 'BANGALORE', date: new Date().toLocaleDateString() });
+  const [branding, setBranding] = useState<any>({ theme: 'client_presentation', language: 'english', coverImage: '', backgroundPattern: 'blueprint', renderUrl: '', planUrl: '' });
+  const [companyDetails, setCompanyDetails] = useState<any>(initialProps?.companyDetails || { 
+    name: 'ZLENDEO REALTY', 
+    address: '', 
+    phone: '', 
+    email: '', 
+    logo: '', 
+    website: '', 
+    projectName: (plannerProject as any)?.projectName || (plannerProject as any)?.name || 'URBAN VILLA PROJECT' 
+  });
+  const [clientDetails, setClientDetails] = useState<any>(initialProps?.clientDetails || { 
+    clientName: (plannerProject as any)?.clientName || (EstimatedData as any)?.input_summary?.client_name || 'Client Name',
+    location: location, 
+    date: new Date().toLocaleDateString(),
+    phone: (plannerProject as any)?.clientPhone || '',
+    email: (plannerProject as any)?.clientEmail || ''
+  });
   const [pageOverrides, setPageOverrides] = useState<Set<string>>(new Set());
   const [milestones, setMilestones] = useState<any[]>([]);
   const [customNotes, setCustomNotes] = useState<any>({ intro: '', disclaimer: '', terms: '', declaration: '', management_summary: '' });
@@ -423,10 +510,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   const isPollingRef = useRef(false);
   const isUserInitiatedRef = useRef(false);
 
-  /**
-   * val: Helper to parse numeric values from strings or numbers safely.
-   */
-  const val = (v: any) => typeof v === 'string' ? parseFloat(v.replace(/,/g, '')) || 0 : (typeof v === 'number' ? v : 0);
+
 
   const validEstimatedData = useMemo(() => {
     const currentProjectId = plannerProject?.id;
@@ -513,10 +597,10 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       const lb = se.labor || se.labour_details || {};
       const lbRate = val(lb.labor_rate_per_sqft);
       setLabour({
-        calculationType: (lbRate > 0) ? 'sqft' : 'standard',
+        calculationType: 'sqft', // Default to Sqft based on user preference
         ratePerSqft: lbRate > 0 ? lbRate : 500,
-        skilled: val(lb.skilled_rate || 0),
-        unskilled: val(lb.unskilled_rate || 0),
+        skilled: val(lb.skilled_rate || 650), // Provide market defaults if missing
+        unskilled: val(lb.unskilled_rate || 450),
         days: 0
       });
 
@@ -535,14 +619,14 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       const pQtys = pData.quantities || pe_raw.quantities || {};
 
       setFinishes({
-        tiles: { 
+        tiles: {
           floorRate: val(tRates.floor_tile_rate || tCosts.material_rate || 90),
           floorQty: val(tQuant.floor_tile_count || tQuant.floor_tiles_qty || 0),
           wallRate: val(tRates.wall_tile_rate || 65),
           wallQty: val(tQuant.wall_tile_count || tQuant.wall_tiles_qty || 0),
-          size: '2x2', 
-          rate: val(tCosts.material_rate) || 0, 
-          labour: val(tCosts.labor_rate) || 0 
+          size: '2x2',
+          rate: val(tCosts.material_rate) || 0,
+          labour: val(tCosts.labor_rate) || 0
         },
         painting: {
           coats: 2,
@@ -561,7 +645,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       const cb = validEstimatedData.cost_breakdown || {};
       const plumb = tcv.plumbing_cost || cb.plumbing || {};
       const elec = tcv.electrical_cost || cb.electrical || {};
-      
+
       const pe_obj = validEstimatedData.plumbing_estimation?.plumbing_estimation || validEstimatedData.plumbing_estimation || {};
       const pe_nest = pe_obj.tier_summary?.premium?.pipe_summary?.internal_pipes || pe_obj.pipe_summary?.internal_pipes || {};
 
@@ -591,60 +675,60 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
         const rawSub = structuralEst.rcc?.sub_structure || structuralEst.sub_structure || validEstimatedData.sub_structure || {};
         const details = rawSub.details || rawSub;
         const subItems: any[] = [];
-        
+
         // Extract Excavation
         const ex = details.excavation_details || details.excavation_cost || details.excavation || {};
         if (Object.keys(ex).length > 0 || details.excavation_cost !== undefined) {
-           subItems.push({ 
-             name: 'Excavation', 
-             quantity: `${ex.volume_m3 || 0} m³`, 
-             cost: val(ex.cost || ex.total_cost || details.excavation_cost?.cost) 
-           });
+          subItems.push({
+            name: 'Excavation',
+            quantity: `${ex.volume_m3 || 0} m³`,
+            cost: val(ex.cost || ex.total_cost || details.excavation_cost?.cost)
+          });
         }
-        
+
         // Extract PCC
         const pcc = details.pcc_detail || details.pcc || {};
         if (Object.keys(pcc).length > 0 || details.pcc_detail !== undefined) {
-           subItems.push({ 
-             name: 'PCC Base', 
-             quantity: `${pcc.volume_m3 || 0} m³`, 
-             cost: val(pcc.cost || details.pcc_detail?.cost) 
-           });
+          subItems.push({
+            name: 'PCC Base',
+            quantity: `${pcc.volume_m3 || 0} m³`,
+            cost: val(pcc.cost || details.pcc_detail?.cost)
+          });
         }
-        
+
         // Extract Formwork
         const fw = details.formwork_detail || details.formwork || {};
         if (Object.keys(fw).length > 0 || details.formwork_detail !== undefined) {
-           subItems.push({ 
-             name: 'Formwork', 
-             quantity: `${fw.area_sqm || 0} m²`, 
-             cost: val(fw.cost || details.formwork_detail?.cost) 
-           });
+          subItems.push({
+            name: 'Formwork',
+            quantity: `${fw.area_sqm || 0} m²`,
+            cost: val(fw.cost || details.formwork_detail?.cost)
+          });
         }
-        
+
         // Extract Soling
         if (details.soling_detail) {
-           subItems.push({ 
-             name: 'Soling', 
-             quantity: `${details.soling_detail.volume_m3 || 0} m³`, 
-             cost: val(details.soling_detail.cost) 
-           });
+          subItems.push({
+            name: 'Soling',
+            quantity: `${details.soling_detail.volume_m3 || 0} m³`,
+            cost: val(details.soling_detail.cost)
+          });
         }
-        
+
         // Extract Plinth Filling
         if (details.plinth_filling_detail) {
-           subItems.push({ 
-             name: 'Plinth Filling', 
-             quantity: `${details.plinth_filling_detail.volume_m3 || 0} m³`, 
-             cost: val(details.plinth_filling_detail.cost) 
-           });
+          subItems.push({
+            name: 'Plinth Filling',
+            quantity: `${details.plinth_filling_detail.volume_m3 || 0} m³`,
+            cost: val(details.plinth_filling_detail.cost)
+          });
         }
-        
+
         if (Array.isArray(rawSub.items)) {
           rawSub.items.forEach((it: any) => {
-             if (!subItems.find(i => i.name === (it.name || it.item))) {
-                subItems.push({ name: it.name || it.item, quantity: it.quantity || it.qty, cost: it.cost || it.amount });
-             }
+            if (!subItems.find(i => i.name === (it.name || it.item))) {
+              subItems.push({ name: it.name || it.item, quantity: it.quantity || it.qty, cost: it.cost || it.amount });
+            }
           });
         }
 
@@ -659,26 +743,26 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
         const structuralEst = validEstimatedData.structural_estimation || {};
         const rawAdd = structuralEst.rcc?.additional_construction_cost || structuralEst.additional_construction_cost || validEstimatedData.additional_construction_cost || {};
         const addItems: any[] = [];
-        
+
         const staircase = rawAdd.staircase || rawAdd.details?.staircase || {};
         const staircaseCost = val(rawAdd.staircase_cost || staircase.cost || rawAdd.details?.staircase_cost);
         if (staircaseCost > 0) addItems.push({ name: 'Staircase Work', cost: staircaseCost });
-        
+
         const tank = rawAdd.overhead_tank_pump || rawAdd.details?.overhead_tank_pump || {};
         const tankCost = val(rawAdd.overhead_tank_and_pump_cost || rawAdd.overhead_tank_pump_cost || tank.cost || rawAdd.details?.overhead_tank_and_pump_cost);
         if (tankCost > 0) addItems.push({ name: 'Overhead Tank & Pump', cost: tankCost });
-        
+
         const septic = rawAdd.septic_tank_drainage || rawAdd.details?.septic_tank_drainage || {};
         const septicCost = val(rawAdd.septic_tank_and_drainage_cost || rawAdd.septic_tank_and_drainage?.cost || rawAdd.septic_tank_drainage_cost || septic.cost || rawAdd.details?.septic_tank_and_drainage_cost);
         if (septicCost > 0) addItems.push({ name: 'Septic Tank & Drainage', cost: septicCost });
-        
+
         if (val(rawAdd.compound_wall_cost) > 0) addItems.push({ name: 'Compound Wall', cost: val(rawAdd.compound_wall_cost) });
 
         if (Array.isArray(rawAdd.items)) {
           rawAdd.items.forEach((it: any) => {
-             if (!addItems.find(i => i.name === (it.name || it.item))) {
-                addItems.push({ name: it.name || it.item, quantity: it.quantity || it.qty, cost: it.cost || it.amount });
-             }
+            if (!addItems.find(i => i.name === (it.name || it.item))) {
+              addItems.push({ name: it.name || it.item, quantity: it.quantity || it.qty, cost: it.cost || it.amount });
+            }
           });
         }
 
@@ -731,7 +815,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   }), [
     validEstimatedData, dynamicCostStart, customPerSqft, discount, materials, rccMaterials,
     labour, finishes, plumbing, electrical, openings, carpentry, subStructure, additionalCosts,
-    initialProps?.totalEstimate, initialProps?.costPerSqft, initialProps?.totals?.maxBudget, 
+    initialProps?.totalEstimate, initialProps?.costPerSqft, initialProps?.totals?.maxBudget,
     initialProps?.initialTotals, modifiedSections
   ]);
 
@@ -764,7 +848,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   const handleRecalculate = useCallback(() => {
     if (!validEstimatedData?.estimate_id) return;
     const { material, rcc, finishing, days, ...cleanLabour } = labour as any;
-    
+
     // Dynamically grab the exact values that were overridden
     const sectionMap: Record<string, any> = {
       materials,
@@ -830,8 +914,8 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   const handleSave = useCallback(() => {
     // Final persistence to ZLESTORE before exiting
     const finalState = {
-      materials, rccMaterials, structureDetails, finishes, plumbing, electrical, 
-      carpentry, subStructure, additionalCosts, openings, 
+      materials, rccMaterials, structureDetails, labour, finishes, plumbing, electrical,
+      carpentry, subStructure, additionalCosts, openings,
       modifiedSections: Array.from(modifiedSections),
       discount, customPerSqft, hasEdited: true,
       branding, companyDetails, clientDetails, customNotes, milestones,
@@ -839,7 +923,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       lastSaved: new Date().toISOString()
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(finalState));
-    
+
     showNotification("Changes Saved to ZLESTORE!", 'success');
     onClose();
   }, [STORAGE_KEY, materials, rccMaterials, structureDetails, finishes, plumbing, electrical, carpentry, subStructure, additionalCosts, openings, modifiedSections, discount, customPerSqft, branding, companyDetails, clientDetails, customNotes, milestones, reportTypesOrder, selectedReports, userOverridesMapping, singleReportConfig, showNotification, onClose]);
@@ -848,9 +932,9 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(`${STORAGE_KEY}_temp`);
     clearDynamicCostState();
-    setHasEdited(false); 
-    setDiscount({ type: 'flat', value: 0 }); 
-    setCustomPerSqft(null); 
+    setHasEdited(false);
+    setDiscount({ type: 'flat', value: 0 });
+    setCustomPerSqft(null);
     setModifiedSections(new Set());
     showNotification('ZLESTORE Cleared & Reset to Defaults', 'info');
   }, [STORAGE_KEY, clearDynamicCostState, showNotification]);
@@ -859,8 +943,8 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   useEffect(() => {
     if (hasEdited) {
       const tempState = {
-        materials, rccMaterials, structureDetails, finishes, plumbing, electrical, 
-        carpentry, subStructure, additionalCosts, openings, 
+        materials, rccMaterials, structureDetails, labour, finishes, plumbing, electrical,
+        carpentry, subStructure, additionalCosts, openings,
         modifiedSections: Array.from(modifiedSections),
         discount, customPerSqft, hasEdited: true,
         branding, companyDetails, clientDetails, customNotes, milestones,
@@ -879,6 +963,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
         if (p.materials) setMaterials(p.materials);
         if (p.rccMaterials) setRccMaterials(p.rccMaterials);
         if (p.structureDetails) setStructureDetails(p.structureDetails);
+        if (p.labour) setLabour(p.labour);
         if (p.finishes) setFinishes(p.finishes);
         if (p.plumbing) setPlumbing(p.plumbing);
         if (p.electrical) setElectrical(p.electrical);
@@ -978,28 +1063,28 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       const tQuant = tNormal.tile_quantities?.normal || tNormal.tile_quantities || {};
       const tRates = tNormal.rates_used || {};
       const tCosts = tNormal.costs || {};
-      
+
       const pQuality = initialProps?.initialPaintingQuality || 'normal';
       const pe = validEstimatedData.painting_estimation || (validEstimatedData as any)?.cost_breakdown?.painting_cost || {};
       const pData = pe.quality_options?.[pQuality] || pe.painting_estimation?.quality_options?.[pQuality] || {};
       const pCosts = pData.costs || {};
-      
+
       setFinishes({
-        tiles: { 
+        tiles: {
           floorRate: val(tRates.floor_tile_rate || tCosts.material_rate),
           floorQty: val(tQuant.floor_tile_count),
           wallRate: val(tRates.wall_tile_rate),
           wallQty: val(tQuant.wall_tile_count),
-          size: '2x2', 
-          rate: val(tCosts.material_rate) || 90, 
-          labour: val(tCosts.labor_rate) || 35 
+          size: '2x2',
+          rate: val(tCosts.material_rate) || 90,
+          labour: val(tCosts.labor_rate) || 35
         },
         painting: {
-          coats: 2, 
-          puttyRate: val(pCosts.putty_rate) || 45, 
-          primerRate: val(pCosts.primer_rate) || 220, 
-          interiorPaintRate: val(pCosts.interior_paint_rate) || 330, 
-          exteriorPaintRate: val(pCosts.exterior_paint_rate) || 280, 
+          coats: 2,
+          puttyRate: val(pCosts.putty_rate) || 45,
+          primerRate: val(pCosts.primer_rate) || 220,
+          interiorPaintRate: val(pCosts.interior_paint_rate) || 330,
+          exteriorPaintRate: val(pCosts.exterior_paint_rate) || 280,
           labour: val(pCosts.labor_rate) || 18,
           primerQty: val(pData.quantities?.primer_l || validEstimatedData.cost_breakdown?.painting_cost?.primer_liter) || 26.02,
           paintQty: val(pData.quantities?.interior_paint_l || validEstimatedData.cost_breakdown?.painting_cost?.paint_liter) || 50.96
@@ -1011,7 +1096,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       const cb_p = validEstimatedData.cost_breakdown || {};
       const plumb = tcv.plumbing_cost || cb_p.plumbing || {};
       const pe_nest = validEstimatedData.plumbing_estimation?.plumbing_estimation?.tier_summary?.premium?.pipe_summary?.internal_pipes || {};
-      
+
       setPlumbing({
         coldPipes: val(pe_nest.cold_m || plumb.cold_pipes_m || 47),
         hotPipes: val(pe_nest.hot_m || plumb.hot_pipes_m || 42),
@@ -1080,8 +1165,8 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
         const blobBase = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
         const sasToken = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
         if (blobBase && path.startsWith(blobBase) && !path.includes('sig=') && sasToken) {
-           const sep = path.includes('?') ? '&' : '?';
-           return `${path}${sep}${sasToken}`;
+          const sep = path.includes('?') ? '&' : '?';
+          return `${path}${sep}${sasToken}`;
         }
         return path;
       }
@@ -1097,22 +1182,22 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       discount: discount,
       report_visuals: {
         coverImage: getFullPayloadUrl(branding.coverImage),
-        backgroundImage: getFullPayloadUrl(branding.backgroundImage),
+        backgroundImage: getFullPayloadUrl(branding.backgroundPattern || branding.backgroundImage || 'blueprint'),
         render_titles: renderTitles,
         render_alignments: renderAlignments,
         selectedRenderImages: selectedRenders.map(blobUrl => {
-           const relPath = Object.keys(imageBlobs).find(key => imageBlobs[key] === blobUrl) || blobUrl;
-           return getFullPayloadUrl(relPath);
+          const relPath = Object.keys(imageBlobs).find(key => imageBlobs[key] === blobUrl) || blobUrl;
+          return getFullPayloadUrl(relPath);
         }),
         renderUrl: getFullPayloadUrl(branding.renderUrl)
       },
       floor_plan_layouts: {
         layout_titles: layoutTitles,
         layout_alignments: layoutAlignments,
-        selected2DLayoutImages: selected2DLayouts.map(originalUrl => ({ 
-          url: originalUrl, 
-          name: layoutTitles[originalUrl] || 'Floor Plan', 
-          blob_url: getFullPayloadUrl(originalUrl) 
+        selected2DLayoutImages: selected2DLayouts.map(originalUrl => ({
+          url: originalUrl,
+          name: layoutTitles[originalUrl] || 'Floor Plan',
+          blob_url: getFullPayloadUrl(originalUrl)
         })),
         planUrl: getFullPayloadUrl(branding.planUrl)
       },
@@ -1166,10 +1251,17 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
         company_email: companyDetails.email,
         company_phone: companyDetails.phone,
         company_address: companyDetails.address,
-        website: companyDetails.website
+        website: companyDetails.website,
+        project_name: companyDetails.projectName || clientDetails.projectName
+      },
+      client_details: {
+        client_name: clientDetails.clientName,
+        location: clientDetails.location,
+        phone: clientDetails.phone,
+        email: clientDetails.email
       }
     };
-  }, [customNotes, discount, renderTitles, renderAlignments, selectedRenders, imageBlobs, layoutTitles, layoutAlignments, selected2DLayouts, totals, totalAreaSqft, selectedReports, milestones, companyDetails, currentUser]);
+  }, [customNotes, discount, branding, renderTitles, renderAlignments, selectedRenders, imageBlobs, layoutTitles, layoutAlignments, selected2DLayouts, totals, totalAreaSqft, selectedReports, milestones, companyDetails, clientDetails, currentUser]);
 
 
 
@@ -1203,8 +1295,8 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
         const blobBase = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
         const sasToken = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
         if (blobBase && path.startsWith(blobBase) && !path.includes('sig=') && sasToken) {
-           const sep = path.includes('?') ? '&' : '?';
-           return `${path}${sep}${sasToken}`;
+          const sep = path.includes('?') ? '&' : '?';
+          return `${path}${sep}${sasToken}`;
         }
         return path;
       }
@@ -1224,7 +1316,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       branding: {
         ...branding,
         coverImage: getFullPayloadUrl(branding.coverImage),
-        backgroundImage: getFullPayloadUrl(branding.backgroundImage),
+        backgroundImage: getFullPayloadUrl(branding.backgroundPattern || branding.backgroundImage || 'blueprint'),
         planUrl: getFullPayloadUrl(branding.planUrl),
         renderUrl: getFullPayloadUrl(branding.renderUrl)
       },
@@ -1639,8 +1731,6 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
 
 export const formatCurrency = (amount: number): string => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
 export const formatINR = formatCurrency;
-export const val = (v: any) => typeof v === 'string' ? parseFloat(v.replace(/,/g, '')) || 0 : (typeof v === 'number' ? v : 0);
-
 export function formatToTwoDecimalswithcomma(value: number | string): string {
   const numValue = typeof value === "string" ? parseFloat(value) : value;
   if (isNaN(numValue)) return "0";
@@ -1655,20 +1745,6 @@ export function formatToTwoDecimals(value: number | string, decimals: number = 0
   if (isNaN(num)) return "0";
   return num.toFixed(decimals);
 }
-
-export const isPointInPolygon = (point: { x: number; y: number }, polygon: { x: number; y: number }[]): boolean => {
-  if (!polygon || polygon.length < 3) return false;
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const xi = polygon[i].x, yi = polygon[i].y;
-    const xj = polygon[j].x, yj = polygon[j].y;
-    const intersect =
-      yi > point.y !== yj > point.y &&
-      point.x < ((xj - xi) * (point.y - yi)) / (yj - yi) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-};
 
 export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -1781,48 +1857,7 @@ export const dispatchCostEstimation = async (buildingLayout: any, latitude: numb
  */
 
 
-const processAssets = (assets: any[], assetResults?: any, rooms: any[] = [], EstimatedData?: any) => {
-  let dCost = val(assetResults?.door_material_cost || assetResults?.carpentry_cost?.cost_breakdown?.total_door_cost);
-  let wCost = val(assetResults?.window_material_cost || assetResults?.carpentry_cost?.cost_breakdown?.total_window_cost);
 
-  // 🛠️ FIX: Only use grand_total if it's explicitly from asset results summary, not a top-level project total
-  let furnitureTotal = val(assetResults?.asset_count_summary?.total_cost_summary?.grand_total);
-  let dC = val(assetResults?.asset_count_summary?.by_asset_type?.Door || assetResults?.carpentry_cost?.summary?.total_doors || rooms.reduce((s: number, r: any) => s + (r.doors_count || 0), 0));
-  let wC = val(assetResults?.asset_count_summary?.by_asset_type?.Window || assetResults?.carpentry_cost?.summary?.total_windows || rooms.reduce((s: number, r: any) => s + (r.windows_count || 0), 0));
-
-  // 🛠️ FIX: If grand_total is provided, it usually includes Doors & Windows. 
-  // Subtract them to get "Pure" Furniture & Interiors cost.
-  if (furnitureTotal > 0) {
-    furnitureTotal = Math.max(0, furnitureTotal - (dCost + wCost));
-  }
-
-  // 🛠️ FIX: Always sum assets bottom-up if we don't have a reliable furniture total
-  if (furnitureTotal === 0 && Array.isArray(assets)) {
-    assets.forEach((a: any) => {
-      const item = a?.asset || a;
-      const nameStr = String(item?.name || "").toLowerCase();
-      const name3DStr = String(item?.asset3D_Name || "").toLowerCase();
-      const isOpening = (item?.source_type === "hole" && item?.is_opening === true) || nameStr.includes("opening");
-      const isDoor = nameStr.includes("door") || name3DStr.includes("door");
-      const isWindow = nameStr.includes("window") || name3DStr.includes("window") || (isOpening && !isDoor);
-      const cost = item?.properties?.cost || item?.cost || item?.selling_Price || 0;
-
-      if (isDoor) {
-        if (dCost === 0) { dC++; dCost += cost; }
-      } else if (isWindow) {
-        if (wCost === 0) { wC++; wCost += cost; }
-      } else if (item?.source_type !== "hole") {
-        furnitureTotal += cost;
-      }
-    });
-  }
-
-  // Final count fallback
-  if (dC === 0) dC = (EstimatedData as any)?.input_summary?.total_rooms || 0;
-  if (wC === 0) wC = ((EstimatedData as any)?.input_summary?.total_rooms * 2) || 0;
-
-  return { doors: { count: dC, cost: dCost }, windows: { count: wC, cost: wCost }, totalCost: dCost + wCost, furnitureTotal };
-};
 
 export const useCostValues = () => {
   // Zustand Handles
@@ -1879,14 +1914,14 @@ export const useCostValues = () => {
 
   const projectLocation = useMemo(() => {
     const ed = EstimatedData as any;
-    return (plannerProject as any)?.projectLocation || 
-           (plannerProject as any)?.location || 
-           ed?.structural_estimation?.location_analysis?.detected_location || 
-           ed?.structural_estimation?.detailed_floor_plan?.projectLocation || 
-           ed?.input_summary?.location || 
-           ed?.project_details?.location || 
-           ed?.location || 
-           "Location not set";
+    return (plannerProject as any)?.projectLocation ||
+      (plannerProject as any)?.location ||
+      ed?.structural_estimation?.location_analysis?.detected_location ||
+      ed?.structural_estimation?.detailed_floor_plan?.projectLocation ||
+      ed?.input_summary?.location ||
+      ed?.project_details?.location ||
+      ed?.location ||
+      "General India";
   }, [EstimatedData, plannerProject]);
 
   const floorCount = useMemo(() => {
@@ -2013,7 +2048,7 @@ export const useCostValues = () => {
     if (rootTotal > 0 && isDynamicDataActive) return rootTotal;
 
     const mb = brickData.material_breakdown || {};
-    
+
     let b_cost = 0;
     let s_cost = 0;
     let c_cost = 0;
@@ -2031,7 +2066,7 @@ export const useCostValues = () => {
       s_cost = val(brickData.flyash_sand_cost || mb.sand?.value || mb.sand?.cost);
       c_cost = val(brickData.flyash_mortar_cement_cost || mb.cement?.value || mb.cement?.cost);
     }
-    
+
     const p_cost = val(brickData.plastering_total_cost);
     return b_cost + s_cost + c_cost + p_cost;
   }, [brickData, selectedBrickType, isDynamicDataActive, dynamicEstimatedData, EstimatedData]);
@@ -2103,9 +2138,9 @@ export const useCostValues = () => {
     if (details.excavation_cost || details.excavation_details || details.excavation !== undefined) {
       const ex = details.excavation_details || details.excavation_cost?.details || details.excavation_cost || {};
       const qty = ex.volume_m3 || ex.volume || 0;
-      items.push({ 
-        name: 'Excavation', 
-        quantity: qty > 0 ? `${qty} m³` : undefined, 
+      items.push({
+        name: 'Excavation',
+        quantity: qty > 0 ? `${qty} m³` : undefined,
         cost: details.excavation ?? (details.excavation_cost?.cost || details.excavation_cost?.excavation_cost || details.excavation_cost?.total_cost || 0),
         subItems: extractSubItems(ex)
       });
@@ -2113,9 +2148,9 @@ export const useCostValues = () => {
     if (details.pcc_detail || details.pcc !== undefined) {
       const pcc = details.pcc_detail || {};
       const qty = pcc.volume_m3 || pcc.volume || 0;
-      items.push({ 
-        name: pcc.item || 'PCC Base', 
-        quantity: qty > 0 ? `${qty} m³` : undefined, 
+      items.push({
+        name: pcc.item || 'PCC Base',
+        quantity: qty > 0 ? `${qty} m³` : undefined,
         cost: details.pcc ?? (details.pcc_detail?.cost || details.pcc_detail?.pcc_cost || 0),
         subItems: extractSubItems(pcc)
       });
@@ -2123,27 +2158,27 @@ export const useCostValues = () => {
     if (details.formwork_detail || details.formwork !== undefined) {
       const fw = details.formwork_detail || {};
       const qty = fw.area_sqm || fw.area || 0;
-      items.push({ 
-        name: 'Formwork', 
-        quantity: qty > 0 ? `${qty} m²` : undefined, 
+      items.push({
+        name: 'Formwork',
+        quantity: qty > 0 ? `${qty} m²` : undefined,
         cost: details.formwork ?? (details.formwork_detail?.cost || details.formwork_detail?.formwork_cost || 0),
         subItems: extractSubItems(fw)
       });
     }
     if (details.soling_detail) {
       const sol = details.soling_detail;
-      items.push({ 
-        name: sol.item || 'Soling', 
-        quantity: sol.volume_m3 ? `${sol.volume_m3} m³` : undefined, 
+      items.push({
+        name: sol.item || 'Soling',
+        quantity: sol.volume_m3 ? `${sol.volume_m3} m³` : undefined,
         cost: sol.cost,
         subItems: extractSubItems(sol)
       });
     }
     if (details.plinth_filling_detail) {
       const pf = details.plinth_filling_detail;
-      items.push({ 
-        name: pf.item || 'Plinth Filling', 
-        quantity: pf.volume_m3 ? `${pf.volume_m3} m³` : undefined, 
+      items.push({
+        name: pf.item || 'Plinth Filling',
+        quantity: pf.volume_m3 ? `${pf.volume_m3} m³` : undefined,
         cost: pf.cost,
         subItems: extractSubItems(pf)
       });
@@ -2152,9 +2187,9 @@ export const useCostValues = () => {
     if (Array.isArray(raw.items)) {
       raw.items.forEach((item: any) => {
         if (!items.find(i => i.name === item.name || i.name === item.item)) {
-          items.push({ 
-            name: item.name || item.item, 
-            quantity: item.quantity || item.qty, 
+          items.push({
+            name: item.name || item.item,
+            quantity: item.quantity || item.qty,
             cost: item.cost || item.amount || 0,
             subItems: extractSubItems(item)
           });
@@ -2188,14 +2223,14 @@ export const useCostValues = () => {
       }
       // Specific logic for Overhead Tank if materials not present
       if (source.item?.includes('Overhead Tank') || source.tank_only) {
-         if (source.tank_only) sub.push({ name: 'Tank Only', cost: source.tank_only });
-         if (source.pump_plus_fitting) sub.push({ name: 'Pump & Fittings', cost: source.pump_plus_fitting });
-         if (source.capacity_liters) sub.push({ name: 'Capacity', quantity: `${source.capacity_liters} L` });
+        if (source.tank_only) sub.push({ name: 'Tank Only', cost: source.tank_only });
+        if (source.pump_plus_fitting) sub.push({ name: 'Pump & Fittings', cost: source.pump_plus_fitting });
+        if (source.capacity_liters) sub.push({ name: 'Capacity', quantity: `${source.capacity_liters} L` });
       }
       // Specific logic for Septic Tank if materials not present
       if (source.item?.includes('Septic') || source.septic_tank) {
-         if (source.septic_tank) sub.push({ name: 'Septic Tank', cost: source.septic_tank });
-         if (source.drainage_lines) sub.push({ name: 'Drainage Lines', cost: source.drainage_lines });
+        if (source.septic_tank) sub.push({ name: 'Septic Tank', cost: source.septic_tank });
+        if (source.drainage_lines) sub.push({ name: 'Drainage Lines', cost: source.drainage_lines });
       }
       return sub.length > 0 ? sub : undefined;
     };
@@ -2210,18 +2245,18 @@ export const useCostValues = () => {
     const septicCost = val(raw.septic_tank_and_drainage_cost || raw.septic_tank_and_drainage?.cost || raw.septic_tank_drainage_cost || septic.cost || raw.details?.septic_tank_and_drainage_cost);
 
     const items = [
-      ...(tankCost > 0 ? [{ 
-        name: tank.item || 'Overhead Tank & Pump', 
+      ...(tankCost > 0 ? [{
+        name: tank.item || 'Overhead Tank & Pump',
         cost: tankCost,
         subItems: extractSubItems(tank)
       }] : []),
-      ...(septicCost > 0 ? [{ 
-        name: septic.item || 'Septic Tank & Drainage', 
+      ...(septicCost > 0 ? [{
+        name: septic.item || 'Septic Tank & Drainage',
         cost: septicCost,
         subItems: extractSubItems(septic)
       }] : []),
-      ...(staircaseCost > 0 ? [{ 
-        name: staircase.item || 'Staircase Work', 
+      ...(staircaseCost > 0 ? [{
+        name: staircase.item || 'Staircase Work',
         cost: staircaseCost,
         subItems: extractSubItems(staircase)
       }] : []),
@@ -2379,14 +2414,32 @@ export const useCostValues = () => {
 
   const objectTypes = useMemo(() => {
     const areas = activeLayer?.areas || {};
-    const areaList = Object.entries(areas).map(([id, a]: [string, any]) => ({ id, name: a.name, displayName: a.name }));
+    const areaList = Object.entries(areas).map(([id, a]: [string, any]) => {
+      const formatRoomType = (type: string) => {
+        if (!type) return null;
+        return type.replace(/([A-Z])/g, ' $1').replace(/^./, (str) => str.toUpperCase());
+      };
+
+      const name = a.displayName ||
+        a.name ||
+        a.properties?.roomName ||
+        a.properties?.name ||
+        a.properties?.label ||
+        formatRoomType(a.type) ||
+        `Room ${id.substring(0, 4)}`;
+
+      return { id, name, displayName: name };
+    });
     const list = [{ id: "all", name: "All", displayName: "All" }];
-    if (hasOutdoorCosts) list.push({ id: "outdoor", name: "Outdoor", displayName: "Outdoor" });
+    if (hasOutdoorCosts || outdoorItems.length > 0) {
+      list.push({ id: "outdoor", name: "Outdoor", displayName: "Outdoor" });
+    }
     return [...list, ...areaList];
-  }, [activeLayer, hasOutdoorCosts]);
+  }, [activeLayer, hasOutdoorCosts, outdoorItems]);
 
   const [selectedObject, setSelectedObject] = useState("all");
   const [selectedMaterial, setSelectedMaterial] = useState<string | null>(null);
+  const [thumbnailBlobUrls, setThumbnailBlobUrls] = useState<Record<string, string>>({});
   const itemsInSelectedArea = useMemo(() => {
     if (!activeLayer?.items || selectedObject === "all") return Object.values(activeLayer?.items || {});
     if (selectedObject === "outdoor") return outdoorItems;
@@ -2397,15 +2450,6 @@ export const useCostValues = () => {
     return Object.values(activeLayer.items || {}).filter((it: any) => isPointInPolygon({ x: it.x, y: it.y }, poly));
   }, [selectedObject, activeLayer, outdoorItems]);
 
-  useEffect(() => {
-    const assets = detailedFloorPlan?.asset_results?.assets || [];
-    itemsInSelectedArea.forEach(async (it: any) => {
-      const asset = assets.find((a: any) => a?.asset?.id === it.id)?.asset;
-      const fileName = asset?.asset3D_Name;
-      if (!fileName || fileName === "Unknown Asset") return;
-    });
-  }, [itemsInSelectedArea, detailedFloorPlan]);
-
   const selectedRoomName = useMemo(() => objectTypes.find(o => o.id === selectedObject)?.displayName || "Room", [selectedObject, objectTypes]);
   const assetMap = useMemo(() => new Map<string, any>((detailedFloorPlan?.asset_results?.assets || []).map((a: any) => [a?.asset?.id, a?.asset])), [detailedFloorPlan]);
   const assetNameMap = useMemo(() => {
@@ -2413,88 +2457,138 @@ export const useCostValues = () => {
     const assetRes = (isDynamicDataActive ? dynamicEstimatedData : EstimatedData)?.structural_estimation?.detailed_floor_plan?.asset_results ||
       (isDynamicDataActive ? dynamicEstimatedData : EstimatedData)?.structural_estimation?.asset_results ||
       EstimatedData?.asset_results || {};
-    
-    // Fallback 1: from asset_count_summary
-    const details = assetRes?.asset_count_summary?.asset3D_details || {};
-    Object.entries(details).forEach(([name, data]: [string, any]) => {
-      map.set(name, { ...data, cost: data.selling_Price || data.cost });
+
+    const normalize = (s: string) => s?.toLowerCase().replace(/[\s_-]/g, '') || "";
+
+    // Primary Source: asset3D_details from asset_count_summary
+    const details = assetRes?.asset3D_details || assetRes?.asset_count_summary?.asset3D_details || {};
+    Object.entries(details).forEach(([id, data]: [string, any]) => {
+      // Map by ID (e.g. "184")
+      map.set(id, { ...data, cost: data.selling_Price || data.cost });
+      // Map by Name (e.g. "Country_bed" -> "countrybed")
+      if (data.asset3D_Name) {
+        map.set(data.asset3D_Name, { ...data, cost: data.selling_Price || data.cost });
+        map.set(normalize(data.asset3D_Name), { ...data, cost: data.selling_Price || data.cost });
+      }
     });
 
-    // Fallback 2: from carpentry_cost doors/windows
+    // Secondary Source: carpentry_cost (for doors/windows)
     const carpItems = [
       ...(assetRes?.carpentry_cost?.item_details?.doors || []),
       ...(assetRes?.carpentry_cost?.item_details?.windows || []),
       ...(assetRes?.carpentry_cost?.item_details?.gates || [])
     ];
     carpItems.forEach((it: any) => {
-      if (it.type) map.set(it.type, it);
+      if (it.type) {
+        map.set(it.type, it);
+        map.set(normalize(it.type), it);
+      }
     });
 
     return map;
   }, [EstimatedData, dynamicEstimatedData, isDynamicDataActive]);
 
+  useEffect(() => {
+    const normalize = (s: string) => s?.toLowerCase().replace(/[\s_-]/g, '') || "";
+    itemsInSelectedArea.forEach(async (it: any) => {
+      if (thumbnailBlobUrls[it.id]) return;
+
+      const a = assetMap.get(it.id);
+      const assetId3D = it.assetId_3D || it.properties?.assetId_3D || a?.assetId_3D;
+      const match = assetNameMap.get(assetId3D) || assetNameMap.get(a?.asset3D_Name || it.name) || assetNameMap.get(normalize(a?.asset3D_Name || it.name));
+
+      const url = a?.thumbnail_url || a?.thumbnail_Url || a?.blob_url || it.properties?.thumbnail_url || it.properties?.thumbnail_Url || it.thumbnail_url || it.thumbnail_Url || match?.thumbnail_url || match?.thumbnail_Url || match?.blob_url;
+
+      if (url) {
+        try {
+          const bUrl = await fetchBlobUrl(url);
+          if (bUrl) setThumbnailBlobUrls(prev => ({ ...prev, [it.id]: bUrl }));
+        } catch (e) {
+          console.error("Failed to fetch blob for", it.id, e);
+        }
+      }
+    });
+  }, [itemsInSelectedArea, assetMap, assetNameMap, thumbnailBlobUrls]);
+
   const itemsWithCosts = useMemo(() => {
+    const normalize = (s: string) => s?.toLowerCase().replace(/[\s_-]/g, '') || "";
     return itemsInSelectedArea.map((it: any) => {
       const a = assetMap.get(it.id);
+      const assetId3D = it.assetId_3D || it.properties?.assetId_3D || a?.assetId_3D;
       const name = a?.asset3D_Name || a?.name || it.name || "Interior Item";
-      const nameMatch = assetNameMap.get(name);
-      
-      const cost = a?.properties?.cost || a?.cost || a?.selling_Price || nameMatch?.cost || nameMatch?.total_cost || 0;
-      const thumb = a?.thumbnail_url || a?.asset?.thumbnail_url || nameMatch?.thumbnail_url;
-      
-      return { 
-        id: it.id, 
-        name, 
-        type: it.type || "Interior Item", 
-        cost, 
+
+      const match = assetNameMap.get(assetId3D) || assetNameMap.get(name) || assetNameMap.get(normalize(name));
+
+      const cost = a?.properties?.cost || a?.cost || a?.selling_Price || match?.selling_Price || match?.cost || match?.total_cost || 0;
+      const thumb = a?.thumbnail_url || a?.thumbnail_Url || a?.asset?.thumbnail_url || a?.asset?.thumbnail_Url || it.properties?.thumbnail_url || it.properties?.thumbnail_Url || it.thumbnail_url || it.thumbnail_Url || match?.thumbnail_url || match?.thumbnail_Url;
+
+      return {
+        id: it.id,
+        name,
+        type: it.type || "Interior Item",
+        cost,
         thumbnailUrl: thumb,
-        asset3DName: name === "Interior Item" ? null : name 
+        asset3DName: name === "Interior Item" ? null : name,
+        assetId3D
       };
-    }).filter((it: any) => (it.cost > 0 || it.name) && it.asset3DName !== "Unknown Asset");
+    }).filter((it: any) => {
+      const type = it.type?.toLowerCase() || "";
+      const isExcluded = type.includes("door") || type.includes("window") || type.includes("gate");
+      return !isExcluded && (it.cost > 0 || it.name) && it.asset3DName !== "Unknown Asset";
+    });
   }, [itemsInSelectedArea, assetMap, assetNameMap]);
 
   const itemsGroupedByRoom = useMemo(() => {
     if (selectedObject !== "all" || !activeLayer) return [];
     const groups: Record<string, any[]> = {};
-    Object.values(activeLayer.items || {}).forEach((it: any) => {
-      const a = assetMap.get(it.id);
-      const name = a?.asset3D_Name || a?.name || it.name || "Interior Item";
-      if (name === "Unknown Asset") return;
-      
-      const nameMatch = assetNameMap.get(name);
-      const cost = a?.properties?.cost || a?.cost || a?.selling_Price || nameMatch?.cost || nameMatch?.total_cost || 0;
-      
+    itemsWithCosts.forEach((it: any) => {
       let rName = "Outdoor";
       for (const area of Object.values(activeLayer.areas || {})) {
         const poly = (area as any).vertices?.map((vId: string) => activeLayer.vertices?.[vId]).filter((v: any) => v).map((v: any) => ({ x: v.x, y: v.y })) || [];
-        if (isPointInPolygon({ x: it.x, y: it.y }, poly)) { rName = (area as any).name; break; }
+        if (isPointInPolygon({ x: it.x, y: it.y }, poly)) {
+          const areaData = area as any;
+          const roomObj = objectTypes.find(o => o.id === areaData.id);
+          rName = roomObj?.displayName || areaData.displayName || areaData.name || "Unnamed Room";
+          break;
+        }
       }
       if (!groups[rName]) groups[rName] = [];
-      groups[rName].push({ ...it, name, cost, asset3DName: name });
+      groups[rName].push(it);
     });
     return Object.entries(groups).map(([roomName, items]) => ({ roomName, items }));
-  }, [selectedObject, activeLayer, assetMap, assetNameMap]);
+  }, [selectedObject, activeLayer, itemsWithCosts]);
 
   const allRoomsWithCosts = useMemo(() => {
     const l1 = activeLayer;
     if (!l1) return [];
+    const normalize = (s: string) => s?.toLowerCase().replace(/[\s_-]/g, '') || "";
+
     return objectTypes.filter(r => r.name !== "All").map(room => {
       let total = 0;
       const area = l1.areas?.[room.id];
       const poly = area?.vertices?.map((vId: string) => l1.vertices?.[vId]).filter((v: any) => v).map((v: any) => ({ x: v.x, y: v.y })) || [];
       const its = room.id === "outdoor" ? outdoorItems : (area ? Object.values(l1.items || {}).filter((it: any) => isPointInPolygon({ x: it.x, y: it.y }, poly)) : []);
+
       its.forEach((it: any) => {
+        const type = it.type?.toLowerCase() || "";
+        if (type.includes("door") || type.includes("window") || type.includes("gate")) return;
+
         const a = assetMap.get(it.id);
-        const name = a?.asset3D_Name || a?.name || it.name;
-        const nameMatch = assetNameMap.get(name);
-        total += a?.properties?.cost || a?.cost || a?.selling_Price || nameMatch?.cost || nameMatch?.total_cost || 0;
+        const assetId3D = it.assetId_3D || it.properties?.assetId_3D || a?.assetId_3D;
+        const name = a?.asset3D_Name || a?.name || it.name || "Interior Item";
+        const match = assetNameMap.get(assetId3D) || assetNameMap.get(name) || assetNameMap.get(normalize(name));
+
+        const cost = a?.properties?.cost || a?.cost || a?.selling_Price || match?.selling_Price || match?.cost || match?.total_cost || 0;
+        if (name !== "Unknown Asset") {
+          total += cost;
+        }
       });
       return { ...room, totalCost: total };
     }).filter(r => r.totalCost > 0);
   }, [activeLayer, objectTypes, outdoorItems, assetMap, assetNameMap]);
 
   return useMemo(() => ({
-    selectedBrickType, setSelectedBrickType, selectedRccGrade, setSelectedRccGrade, selectedTileQuality, setSelectedTileQuality, selectedPaintingQuality, setSelectedPaintingQuality, 
+    selectedBrickType, setSelectedBrickType, selectedRccGrade, setSelectedRccGrade, selectedTileQuality, setSelectedTileQuality, selectedPaintingQuality, setSelectedPaintingQuality,
     selectedSubStructureQuality, setSelectedSubStructureQuality, selectedExternalWorksQuality, setSelectedExternalWorksQuality, selectedMEPQuality, setSelectedMEPQuality,
     selectedQuality, setSelectedQuality,
     showChanges, setShowChanges, costPerSqFt, setCostPerSqFt, isDynamicDataActive, totalAreaSqft, projectLocation, floorCount, propertyDirection,
@@ -2504,7 +2598,7 @@ export const useCostValues = () => {
     calculatedLayoutTotal: totalEstimate - (furnitureTotal || 0),
     maxValue, subStructure, additionalCosts,
     selectedObject, setSelectedObject, selectedMaterial, setSelectedMaterial, objectTypes, itemsInSelectedArea, selectedRoomName, itemsGroupedByRoom, itemsWithCosts, allRoomsWithCosts,
-    isDynamicLoading
+    isDynamicLoading, thumbnailBlobUrls
   }), [
     selectedBrickType, selectedRccGrade, selectedTileQuality, selectedPaintingQuality, selectedSubStructureQuality, selectedExternalWorksQuality, selectedMEPQuality, selectedQuality,
     showChanges, costPerSqFt, isDynamicDataActive, totalAreaSqft, projectLocation, floorCount, propertyDirection,
@@ -2512,6 +2606,6 @@ export const useCostValues = () => {
     doorsAndWindows, totalsummary_cost_List, furnitureTotal, totalEstimate, bricksTotal, rccTotal, otherStructural,
     subStructure, additionalCosts,
     selectedObject, setSelectedObject, selectedMaterial, setSelectedMaterial, objectTypes, itemsInSelectedArea, selectedRoomName, itemsGroupedByRoom, itemsWithCosts, allRoomsWithCosts,
-    isDynamicLoading
+    isDynamicLoading, thumbnailBlobUrls
   ]);
 };

@@ -429,11 +429,18 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                         ${allFloorPlans.map((rawUrl: string, idx: number) => {
                 const getUrlResult = (path: string) => {
                     if (!path) return '';
-                    if (path.startsWith('http') || path.startsWith('data:') || path.startsWith('blob:')) return path;
-                    const baseUrl = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
-                    const key = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
+                    const blobBase = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
+                    const sasToken = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
+
+                    if (path.startsWith('http') || path.startsWith('data:') || path.startsWith('blob:')) {
+                        if (blobBase && path.startsWith(blobBase) && !path.includes('sig=') && sasToken) {
+                            const sep = path.includes('?') ? '&' : '?';
+                            return `${path}${sep}${sasToken}`;
+                        }
+                        return path;
+                    }
                     const separator = path.includes('?') ? '&' : '?';
-                    return `${baseUrl}${path}${separator}${key}`;
+                    return `${blobBase}${path}${separator}${sasToken}`;
                 };
                 const displayUrl = content.imageBlobs?.[rawUrl] || getUrlResult(rawUrl);
 
@@ -479,11 +486,18 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                         ${allRenders.map((rawUrl: string, idx: number) => {
                 const getUrlResult = (path: string) => {
                     if (!path) return '';
-                    if (path.startsWith('http') || path.startsWith('data:') || path.startsWith('blob:')) return path;
-                    const baseUrl = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
-                    const key = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
+                    const blobBase = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
+                    const sasToken = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
+
+                    if (path.startsWith('http') || path.startsWith('data:') || path.startsWith('blob:')) {
+                        if (blobBase && path.startsWith(blobBase) && !path.includes('sig=') && sasToken) {
+                            const sep = path.includes('?') ? '&' : '?';
+                            return `${path}${sep}${sasToken}`;
+                        }
+                        return path;
+                    }
                     const separator = path.includes('?') ? '&' : '?';
-                    return `${baseUrl}${path}${separator}${key}`;
+                    return `${blobBase}${path}${separator}${sasToken}`;
                 };
                 const displayUrl = content.imageBlobs?.[rawUrl] || getUrlResult(rawUrl);
 

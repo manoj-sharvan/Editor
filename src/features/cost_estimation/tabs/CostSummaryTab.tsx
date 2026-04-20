@@ -222,9 +222,9 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                     defaultExpanded={false}
                 >
                     <Box sx={{ p: 2 }}>
-                        <RadioGroup row value={labour.calculationType || 'standard'} onChange={(e: React.ChangeEvent<HTMLInputElement>) => onInputChange('labour', 'calculationType', null, e.target.value)} sx={{ mb: 1 }}>
-                            <FormControlLabel value="standard" control={<Radio size="small" color="primary" />} label={<SubLabel sublabel="Standard Rates" sx={{ fontWeight: 700, fontSize: '10px' }} />} />
+                        <RadioGroup row value={labour.calculationType || 'sqft'} onChange={(e: React.ChangeEvent<HTMLInputElement>) => onInputChange('labour', 'calculationType', null, e.target.value)} sx={{ mb: 1, gap: 2 }}>
                             <FormControlLabel value="sqft" control={<Radio size="small" color="primary" />} label={<SubLabel sublabel="Charge Per Sqft" sx={{ fontWeight: 700, fontSize: '10px' }} />} />
+                            <FormControlLabel value="standard" control={<Radio size="small" color="primary" />} label={<SubLabel sublabel="Standard Rates" sx={{ fontWeight: 700, fontSize: '10px' }} />} />
                         </RadioGroup>
                         {(labour.calculationType || 'standard') === 'standard' ? (
                             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1 }}>
@@ -511,7 +511,17 @@ const CostSummaryTab: React.FC<CostSummaryTabProps> = ({
                                                     } as any} 
                                                 />
                                                 {row.isModified && (
-                                                    <Box sx={{ bgcolor: '#29B0A1', color: 'white', px: 0.6, py: 0.2, borderRadius: '4px', fontSize: '8px', fontWeight: 900 }}>
+                                                    <Box sx={{ 
+                                                        bgcolor: '#29B0A1', 
+                                                        color: 'white', 
+                                                        px: 0.8, 
+                                                        py: 0.3, 
+                                                        borderRadius: '12px', 
+                                                        fontSize: '7px', 
+                                                        fontWeight: 900,
+                                                        letterSpacing: '0.5px',
+                                                        boxShadow: '0 2px 4px rgba(41, 176, 161, 0.2)'
+                                                    }}>
                                                         MODIFIED
                                                     </Box>
                                                 )}
