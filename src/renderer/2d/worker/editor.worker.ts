@@ -1503,7 +1503,7 @@ class EditorWorker {
         for (const [id, entry] of this.areaPool) {
             const area = this.activeLayer.areas[id];
             if (!area || !entry.label) continue;
-            updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility, this.ui.unit as any);
+            updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.activeLayer.lines, this.ui.areaVisibility, this.ui.unit as any);
         }
         // Refresh external area labels (redraw to update font sizes and visibility)
         for (const [id] of this.externalAreaPool) {
@@ -5863,7 +5863,7 @@ class EditorWorker {
             this.areasC.addChild(lbl as any);
             entry.label = lbl as unknown as Container;
         }
-        updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.ui.areaVisibility, this.ui.unit as any);
+        updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.activeLayer.lines, this.ui.areaVisibility, this.ui.unit as any);
 
         // Keep ceiling overlay in sync if active
         if (this.ui.placementMode === 'CEILING') {

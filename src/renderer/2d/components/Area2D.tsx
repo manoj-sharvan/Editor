@@ -100,18 +100,22 @@ function segmentsIntersect(
 
 /**
  * Updates the area label position and text.
+ * Area is always computed from the vertex (centerline) polygon via Shoelace —
+ * this ensures the area is alignment-independent (a 10×10 room = 100 sqft
+ * regardless of whether walls use internal, center, or external alignment).
  */
 export function updateAreaLabel(
     labelContainer: Container,
     area: Area,
     vertices: Record<string, Vertex>,
+    _lines: Record<string, Line>,
     areaVis: 'area' | 'length-width',
     unit: Unit
 ): void {
     const verts = area.vertices.map((vid) => vertices[vid]).filter(Boolean) as Vertex[];
     if (verts.length < 1) return;
     const nameLabel = labelContainer.children[0] as Text;
-    
+
     // Uses pole of inaccessibility to guarantee label is inside concave/L-shaped rooms
     const c = findPolygonVisualCenter(verts);
 
@@ -119,7 +123,7 @@ export function updateAreaLabel(
     if (textStr) textStr += '\n';
 
     if (areaVis === 'area') {
-        // Calculate Shoelace area (in mm², convert to m²)
+        // Shoelace area on vertex (centerline) polygon — alignment-independent
         let rawArea = 0;
         for (let i = 0; i < verts.length; i++) {
             const j = (i + 1) % verts.length;
@@ -151,7 +155,7 @@ export function updateAreaLabel(
  */
 export function makeAreaLabel(zoom: number): Container {
     const container = new Container();
-    
+
     const nameLabel = new Text({
         text: '',
         style: new TextStyle({
@@ -161,7 +165,7 @@ export function makeAreaLabel(zoom: number): Container {
         }),
     });
     nameLabel.alpha = 0.6;
-    
+
     container.addChild(nameLabel);
     return container;
 }
