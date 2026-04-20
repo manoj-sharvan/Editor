@@ -17,7 +17,7 @@ const DEFAULT_COLOR = '#dde0e3';
 export function createMaterial(cfg: MatCfg, doubleSide: boolean = false): THREE.MeshStandardMaterial {
     return new THREE.MeshStandardMaterial({
         color: cfg.color || DEFAULT_COLOR,
-        roughness: cfg.roughness ?? 0.85,
+        roughness: cfg.roughness ?? 0.8,
         metalness: cfg.metalness ?? 0.0,
         opacity: cfg.opacity ?? 1,
         transparent: (cfg.opacity ?? 1) < 1,

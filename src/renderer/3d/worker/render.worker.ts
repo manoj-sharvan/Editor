@@ -175,9 +175,10 @@ function handleInit(payload: InitPayload): void {
     renderer.setSize(size.width, size.height, false);
     (self as any).renderer = renderer;
     renderer.setPixelRatio(Math.min(dpr, 2));
-    renderer.shadowMap.enabled = true;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.shadowMap.enabled = false;
+    renderer.toneMapping = THREE.NoToneMapping;
     renderer.toneMappingExposure = 1.0;
 
     workerAssetCache.setRenderer(renderer);
@@ -199,7 +200,7 @@ function handleInit(payload: InitPayload): void {
 
     const gridHelper = new THREE.GridHelper(700, 700, 0xffffff, 0xffffff);
     gridHelper.name = 'platformGrid';
-    gridHelper.position.y = -0.001;
+    gridHelper.position.y = -0.01;
     sceneManager.scene.add(gridHelper);
 
     running = true;
@@ -262,6 +263,14 @@ function _loop(now: number): void {
     }
 
     lightingManager.tick(delta, cam as any, renderer);
+
+    // Toggle global edges on Layer 1 natively via camera bitmask
+    if (camMgr.mode === 'EDIT') {
+        cam.layers.enable(1);
+    } else {
+        cam.layers.disable(1);
+    }
+
     renderer.render(sceneManager.scene, cam);
 
     // Camera sync — skip in preview mode
@@ -284,12 +293,12 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
     if ('activeEntityIds' in payload) {
         const nextIds = payload.activeEntityIds ? new Set(payload.activeEntityIds) : null;
         activeEntityIds = nextIds;
-        
+
         // Strip out hover highlights that no longer belong to the active layer
         if (nextIds) {
             if (hoverItemId && !nextIds.has(hoverItemId)) { hoverItemId = null; sceneManager.setItemHover(null); }
             if (hoverStructureId && !nextIds.has(hoverStructureId)) { hoverStructureId = null; sceneManager.setStructureHover(null); }
-            
+
             let changedHL = false;
             if (hoverHL.wallId && !nextIds.has(hoverHL.wallId)) { hoverHL.wallId = null; changedHL = true; }
             if (hoverHL.holeId && !nextIds.has(hoverHL.holeId)) { hoverHL.holeId = null; changedHL = true; }
@@ -392,6 +401,8 @@ function handleLightingUpdate(payload: LightingUpdatePayload): void {
     if (cameraStudioMode && camMgr && renderer && sceneManager && lightingManager) {
         const cam = camMgr.activeCamera as THREE.PerspectiveCamera;
         lightingManager.tick(0, cam, renderer);
+        if (camMgr.mode === 'EDIT') cam.layers.enable(1);
+        else cam.layers.disable(1);
         renderer.render(sceneManager.scene, cam);
     }
 }
@@ -976,7 +987,10 @@ function handleInput(payload: InputEventPayload): void {
                 const isPan = (btns & 4) !== 0 || (btns & 2) !== 0 || ((btns & 1) !== 0 && payload.shiftKey);
 
                 if (isPan) {
-                    const panScale = camMgr.orbit.spherical.radius * 0.001;
+                    // True screen-space exact-match panning (like standard 3D editors)
+                    const fovMult = Math.tan(THREE.MathUtils.degToRad((cam as any).fov / 2)) * 2;
+                    const panScale = (camMgr.orbit.spherical.radius * fovMult) / Math.max(canvasRect.height, 1);
+                    
                     const right = new THREE.Vector3();
                     const up = new THREE.Vector3();
                     cam.getWorldDirection(up);
@@ -985,8 +999,9 @@ function handleInput(payload: InputEventPayload): void {
                     camMgr.orbit.target.addScaledVector(right, -dx * panScale);
                     camMgr.orbit.target.addScaledVector(camUp, dy * panScale);
                 } else {
-                    camMgr.orbit.spherical.theta -= dx * 0.005;
-                    camMgr.orbit.spherical.phi -= dy * 0.005;
+                    // Reduced orbit rotation sensitivity for smoother control
+                    camMgr.orbit.spherical.theta -= dx * 0.003;
+                    camMgr.orbit.spherical.phi -= dy * 0.003;
                     camMgr.orbit.spherical.phi = Math.max(0.05, Math.min(Math.PI - 0.05, camMgr.orbit.spherical.phi));
                 }
                 camMgr.orbit.lastX = x;
@@ -1063,8 +1078,8 @@ function handleInput(payload: InputEventPayload): void {
 
         case 'WHEEL': {
             if (camMgr.orbitEnabled) {
-                // Orbit zoom
-                const delta = (payload.deltaY ?? 0) * 0.002;
+                // Orbit zoom (reduced sensitivity for smoother control)
+                const delta = (payload.deltaY ?? 0) * 0.001;
                 camMgr.orbit.spherical.radius = Math.max(1, Math.min(100, camMgr.orbit.spherical.radius * (1 + delta)));
             } else if (camMgr.topEnabled) {
                 // Top view zoom (ortho frustum scale)

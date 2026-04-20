@@ -59,7 +59,7 @@ export const SaveProject: React.FC = () => {
             if (currentStatus === 'DIRTY') {
                 handleSave();
             }
-        }, 3 * 60 * 1000);
+        }, 1 * 60 * 1000);
         return () => clearInterval(interval);
     }, [handleSave]);
 

@@ -108,7 +108,7 @@ export class WorkerLightingManager {
         if (isEdit) {
             this.hdr.setEnabled(this.scene, false);
             this.hdr.setBackground(this.scene, false);
-            const editBg = this.theme === 'dark' ? '#0e1621' : '#f0f0f0';
+            const editBg = this.theme === 'dark' ? '#1a1a1a' : '#ffffff';
             this.hdr.setDefaultBackground(this.scene, editBg);
         } else {
             this.hdr.setEnabled(this.scene, this.envEnabled);
@@ -137,6 +137,7 @@ export class WorkerLightingManager {
     }
 
     tick(delta: number, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer): void {
+       
         const isEdit = this.mode === 'EDIT';
 
         if (renderer.shadowMap.enabled === isEdit) {
@@ -184,11 +185,18 @@ export class WorkerLightingManager {
         if (this._isCompiling) return;
 
         if (isEdit) {
+            renderer.outputColorSpace = THREE.SRGBColorSpace;
+            renderer.toneMapping = THREE.NoToneMapping;
             renderer.toneMappingExposure = 1.0;
+            renderer.shadowMap.enabled = false;
             // Skip soft shadows / perf monitor in edit mode
             this.frameCount = 0;
             this.fpsStats = [];
         } else {
+            renderer.outputColorSpace = THREE.SRGBColorSpace;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 0.8;
+            renderer.shadowMap.enabled = true;
             // Apply Soft Shadows on first run or when switching back from edit mode
             if (!this.shadowReady || this.perfStatus === 'init') {
                 this.perfStatus = 'high';
@@ -232,15 +240,25 @@ export class WorkerLightingManager {
             );
             const sun = this.realLights.getSun();
             if (sun.visible && sun.intensity > 0) {
-                // Calculate actual sun direction from spherical coordinates to ensure shadow matches UI settings
+                // Calculate actual sun direction from spherical coordinates
                 const phi = THREE.MathUtils.degToRad(90 - this.sunAltitude);
                 const theta = THREE.MathUtils.degToRad(this.sunAzimuth);
                 _tempSunDir.setFromSphericalCoords(1, phi, theta);
 
-                // Position sunlight 40 metres away from camera along the sun ray direction
-                sun.position.copy(camera.position).addScaledVector(_tempSunDir, 40);
+                // Dynamic Shadow Area: Follow the camera to ensure shadow resolution is focused on the view
+                // Offset by 80 units along the sun ray to provide room for shadows to cast into the view from height
+                sun.position.copy(camera.position).addScaledVector(_tempSunDir, 80);
                 sun.target.position.copy(camera.position);
+
+                // Maintain shadow frustum size focused on the camera area
+                const d = 50; 
+                sun.shadow.camera.left = -d;
+                sun.shadow.camera.right = d;
+                sun.shadow.camera.top = d;
+                sun.shadow.camera.bottom = -d;
+
                 sun.target.updateMatrixWorld();
+                sun.shadow.camera.updateProjectionMatrix();
             }
             this._cullAssetLights(camera);
         }

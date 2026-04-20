@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import type { WireStructure, WireEntityUpdate, WireStructureMaterial } from '../../protocol';
 import { workerTextureCache } from '../common/WorkerTextureCache';
+import { addGlobalEdges } from '../common/Utils';
 
 // ── Unit helper ───────────────────────────────────────────────────────────────
 /** Convert millimetres → metres (Three.js world units) */
@@ -732,6 +733,8 @@ export class StructureManager {
 
         this.scene.add(group);
         this.groups.set(data.id, group);
+
+        addGlobalEdges(group);
 
         if (this._selectStructureId === data.id) {
             this._selectBoxHelper.setFromObject(group);

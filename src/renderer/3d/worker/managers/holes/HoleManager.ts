@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { workerAssetCache } from '../common/WorkerAssetCache';
 import type { WireHole } from '../../protocol';
-import { sc, disposeObject } from '../common/Utils';
+import { sc, disposeObject, addGlobalEdges } from '../common/Utils';
 import { applyItemMaterialOverrides } from '../common/MaterialUtils';
 
 export class HoleManager {
@@ -165,6 +165,8 @@ export class HoleManager {
         const list = this.wallHoleModels.get(wallId) ?? [];
         list.push(group);
         this.wallHoleModels.set(wallId, list);
+
+        addGlobalEdges(group);
 
         // Restore highlight state if this hole was already selected or hovered
         if (this._selectHoleId === hole.id) {

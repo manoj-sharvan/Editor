@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { WireWall, WireEntityUpdate } from '../../protocol';
-import { applyBuffers, sc } from '../common/Utils';
+import { applyBuffers, sc, addGlobalEdges } from '../common/Utils';
 import { createMaterial, applyTexture } from '../common/MaterialUtils';
 import { buildWallGeometry } from './WallBuilder';
 import type { HoleManager } from '../holes/HoleManager';
@@ -98,6 +98,8 @@ export class WallManager {
 
         this.scene.add(mesh);
         this.walls.set(data.id, mesh);
+        addGlobalEdges(mesh);
+        
         if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
 
         if (!this.wallTransparency) {
@@ -120,6 +122,16 @@ export class WallManager {
             const height = ch.height ?? prev.height;
             const holes = ch.holes ?? prev.holes;
             applyBuffers(mesh.geometry as THREE.BufferGeometry, buildWallGeometry(footprint, height, holes));
+            
+            // Rebuild edges when geometry changes
+            if (mesh.userData.edges) {
+                mesh.remove(mesh.userData.edges);
+                mesh.userData.edges.geometry.dispose();
+                mesh.userData.edges.material.dispose();
+                delete mesh.userData.edges;
+            }
+            addGlobalEdges(mesh);
+
             if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
         }
 
