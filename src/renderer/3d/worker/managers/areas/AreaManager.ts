@@ -35,7 +35,7 @@
 
 import * as THREE from 'three';
 import type { WireArea, WireEntityUpdate, WireMatConfig as MatCfg } from '../../protocol';
-import { sc } from '../common/Utils';
+import { sc, addGlobalEdges } from '../common/Utils';
 import { applyTexture } from '../common/MaterialUtils';
 import { workerTextureCache } from '../common/WorkerTextureCache';
 
@@ -290,6 +290,7 @@ export class AreaManager {
             floorMesh.userData = { areaId: data.id, isFloor: true };
             floorMesh.frustumCulled = false;
             this.scene.add(floorMesh);
+            addGlobalEdges(floorMesh);
             // Async — swap colour placeholder for actual texture
             _applyTexture(floorMesh, floorCfg, false).catch(() => {/* logged inside */ });
         }
@@ -314,6 +315,7 @@ export class AreaManager {
             ceilMesh.userData = { areaId: data.id, isFloor: false };
             ceilMesh.frustumCulled = false;
             this.scene.add(ceilMesh);
+            addGlobalEdges(ceilMesh);
             _applyTexture(ceilMesh, ceilCfg, true).catch(() => {/* logged inside */ });
         }
 

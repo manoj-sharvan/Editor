@@ -2,34 +2,31 @@ import * as THREE from 'three';
 
 export class EditLighting {
     private ambient: THREE.AmbientLight;
-    private dir1: THREE.DirectionalLight;
-    private dir2: THREE.DirectionalLight;
+    private hemi: THREE.HemisphereLight;
 
     constructor(scene: THREE.Scene) {
-        this.ambient = new THREE.AmbientLight(0xffffff, 0.25);
+        // Strong ambient removes the gray look and provides uniform brightness
+        this.ambient = new THREE.AmbientLight(0xffffff, 0.9);
 
-        this.dir1 = new THREE.DirectionalLight(0xffffff, 0.8);
-        this.dir1.position.set(20, 30, 20);
+        // Soft top-down light provides clean definition without harsh shadows
+        this.hemi = new THREE.HemisphereLight(
+            0xffffff,   // sky
+            0xffffff,   // ground
+            0.6
+        );
 
-        this.dir2 = new THREE.DirectionalLight(0xffffff, 0.4);
-        this.dir2.position.set(-15, 20, -15);
-
-        scene.add(this.ambient, this.dir1, this.dir2);
+        scene.add(this.ambient, this.hemi);
         this.setVisible(false);
     }
 
     setVisible(v: boolean) {
         this.ambient.visible = v;
-        this.dir1.visible = v;
-        this.dir2.visible = v;
+        this.hemi.visible = v;
     }
 
-
-
     dispose(scene: THREE.Scene) {
-        scene.remove(this.ambient, this.dir1, this.dir2);
+        scene.remove(this.ambient, this.hemi);
         this.ambient.dispose();
-        this.dir1.dispose();
-        this.dir2.dispose();
+        this.hemi.dispose();
     }
 }

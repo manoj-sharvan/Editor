@@ -68,3 +68,68 @@ export function disposeObject(obj: THREE.Object3D): void {
         }
     });
 }
+
+const _sharedEdgeMat = new THREE.LineBasicMaterial({ color: 0x333333 });
+const _edgeQueue: THREE.Mesh[] = [];
+let _isProcessingEdges = false;
+
+function _processEdgeQueue() {
+    if (_edgeQueue.length === 0) {
+        _isProcessingEdges = false;
+        return;
+    }
+    
+    // Process edges for a maximum of 5ms to prevent frame drops / freezing
+    const start = performance.now();
+    while (_edgeQueue.length > 0 && performance.now() - start < 5) {
+        const mesh = _edgeQueue.shift()!;
+        if (!mesh.geometry) continue;
+
+        try {
+            const edges = new THREE.LineSegments(
+                new THREE.EdgesGeometry(mesh.geometry, 30),
+                _sharedEdgeMat
+            );
+            edges.layers.set(1);
+            edges.matrixAutoUpdate = false;
+            edges.castShadow = false;
+            edges.receiveShadow = false;
+            
+            mesh.add(edges);
+            mesh.userData.edges = edges;
+        } catch (e) {
+            console.warn('[Utils] Global edge generation failed for mesh:', e);
+        }
+    }
+
+    if (_edgeQueue.length > 0) {
+        // Yield to the event loop so rendering occurs flawlessly
+        setTimeout(_processEdgeQueue, 16);
+    } else {
+        _isProcessingEdges = false;
+    }
+}
+
+export function addGlobalEdges(obj: THREE.Object3D): void {
+    obj.traverse(child => {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh && !mesh.userData.edges) {
+            // Ignore placeholder or proxy geometries which we don't want edges on
+            if (mesh.name === 'item-placeholder' || mesh.parent?.name.startsWith('proxy')) return;
+            
+            // Critical Performance Guard: Do not compute edges for complex models (e.g. furniture)
+            const positionAttr = mesh.geometry?.attributes?.position;
+            if (positionAttr && positionAttr.count > 5000) {
+                return;
+            }
+
+            _edgeQueue.push(mesh);
+        }
+    });
+
+    if (!_isProcessingEdges && _edgeQueue.length > 0) {
+        _isProcessingEdges = true;
+        // initial delay allows immediate render (no white screen fix effect applied here!)
+        setTimeout(_processEdgeQueue, 15);
+    }
+}

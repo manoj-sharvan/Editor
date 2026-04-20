@@ -144,12 +144,13 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
                 holes: [],
                 misc: {},
                 properties: {
-                    height: { length: 2800 },
+                    height: { length: 3048 },
                     type: 'room',
                     label: `Room ${nextRoomNum++}`,
                      areaColor: generateRoomColor(nextColorIdx),
                 },
                 ceiling_properties: {
+                    height :3048,
                     isvisible: true,
                     thickness: 152.4, // 6 inch
                     material: { code: 'DEFAULT', color: '#ffffff', roughness: 0.8, metalness: 0, repeatX: 304.8, repeatY: 304.8 }
