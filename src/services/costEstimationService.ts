@@ -262,8 +262,14 @@ export interface DynamicCostBusinessRequest {
   painting?: any;
   tiles?: any;
   plumbing?: any;
+  electrical?: any;
   carpentry?: any;
+  carpentry_other?: any;
+  sub_structure?: any;
+  additional_construction_cost?: any;
   assets?: any;
+  user_overrides?: any;
+  section_totals?: any;
 }
 
 export interface GenerateReportRequest {
@@ -386,7 +392,8 @@ export const getCostEstimationService = async (payload: CostEstimationRequest): 
   formData.append('ProjectJson', JSON.stringify(updatedProjectDetails));
 
   return await api.post(ENDPOINTS_COST_ESTIMATION.GET_COST_ESTIMATION, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' }
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000 // 120 seconds timeout for structural calculations
   });
 };
 
@@ -407,7 +414,8 @@ export const getDynamicCostBusinessService = async (payload: DynamicCostBusiness
   formData.append('RequestJson', JSON.stringify(jsonPayload));
 
   return await api.post(ENDPOINTS_COST_ESTIMATION.GET_DYNAMIC_COST_FOR_BUSINESS, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' }
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 90000 // 90 seconds timeout for business logic
   });
 };
 
@@ -418,7 +426,8 @@ export const generateAdvancedReportService = async (payload: GenerateReportReque
   formData.append('RequestBody', JSON.stringify(reportConfig));
 
   const data: any = await api.post(ENDPOINTS_COST_ESTIMATION.GENERATE_ADVANCED_REPORT, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' }
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 180000 // 180 seconds timeout for report generation
   });
 
   let result = data;
@@ -432,7 +441,17 @@ export const generateAdvancedReportService = async (payload: GenerateReportReque
 };
 
 export const getProjectHistoryService = async (projectId: string | number): Promise<ProjectHistoryResponse> => {
-  const rawData: any = await api.get(`${ENDPOINTS_COST_ESTIMATION.GET_PROJECT_HISTORY}${projectId}`);
+  const payload = {
+    project_id: projectId.toString(),
+    estimation_id: "",
+    files: {
+      include_pdf: true,
+      include_ppt: false,
+      include_excel: false
+    },
+    usage: "history_view"
+  };
+  const rawData: any = await api.post(ENDPOINTS_COST_ESTIMATION.GET_PROJECT_HISTORY, payload);
   let parsedData = rawData;
   if (parsedData && typeof parsedData.json === 'string') {
     try { parsedData = JSON.parse(parsedData.json); } catch (e) { console.error(e); }
@@ -441,7 +460,7 @@ export const getProjectHistoryService = async (projectId: string | number): Prom
   const historyItems: ProjectHistoryItem[] = (parsedData.report_history || []).map((report: any) => {
     const costItem = (parsedData.cost_history || []).find((c: any) => c.created_at === report.created_at);
     return {
-      version: report.version,
+      version: Number(report.version),
       version_label: report.version_report || `R${report.version}`,
       created_at: report.created_at,
       total_cost: report.total_cost,

@@ -10,8 +10,10 @@ export type WorkerMessageType =
     | 'RESIZE'
     | 'DRAW_START'
     | 'CANCEL_DRAW'
+    | 'FORCE_RENDER'
     | 'ESCAPE_KEY'
     | 'DELETE_KEY'
+    | 'PAN_BY_KEY'
     | 'CONFIRM_DIMENSION_EDIT'   // main → worker: user confirmed new wall dimension
     | 'CONFIRM_HOLE_DIMENSION_EDIT' // main → worker: user confirmed new hole dimension
     | 'CONFIRM_DRAWING_LENGTH'
@@ -204,6 +206,7 @@ export interface PatchUIPayload {
     areaVisibility?: 'area' | 'length-width';
     editor2DMode?: 'draw' | 'presentation';
     placementMode?: 'FLOOR' | 'CEILING';
+    viewMode?: '2d' | '3d';
     previewItem?: any;
     previewHole?: any;
     previewStructure?: any;

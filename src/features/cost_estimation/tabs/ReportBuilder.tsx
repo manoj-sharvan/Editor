@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import {
     Box, Paper, Divider, CircularProgress,
-    Stack, Checkbox, TextField
+    Stack, Checkbox, TextField, Typography
 } from '@mui/material';
 import CommonButton from '../../../components/CommonButton';
 import CommonTab from '../../../components/CommonTab';
@@ -19,21 +19,24 @@ import {
     MdShare, MdEmail, MdMap, MdViewInAr,
     MdDragIndicator, MdEdit, MdDelete, MdLanguage, MdCheck,
     MdFormatBold, MdFormatItalic, MdFormatAlignLeft, MdFormatAlignCenter, MdFormatAlignRight, MdFormatColorFill,
-    MdDashboard, MdPresentToAll,
+    MdDashboard,
     MdAdd, MdAssignment, MdLayers, MdBuild
 } from 'react-icons/md';
 import { FaFilePdf, FaWhatsapp } from 'react-icons/fa';
 import { DndContext, closestCenter, useSensor, useSensors, PointerSensor, KeyboardSensor, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+// Removed unused Search icon
 
 // Internal/Asset Imports
 import PdfPreview from './PdfPreview';
-import PptPreview from './PptPreview';
 import { uploadImageToBlob } from '../../../services/costEstimationService';
 import CostLayout from '../CostLayout';
 import CommonSelect from '../../../components/CommonSelect';
 import CommonGalleryGrid from '../../../components/CommonGalleryGrid';
+import { useGalleryStore, type GalleryCategory } from '../../../store/galleryStore';
+import { useAuthStore } from '../../../store/authStore';
+import { getFullImageUrl } from '../../../core/utils/imageUtils';
 
 interface SortableItemProps {
     id: string;
@@ -59,8 +62,10 @@ const ReportBuilder: React.FC<any> = (props) => {
     const [expandedSection, setExpandedSection] = useState<string | null>('company');
 
     // Dialog States
-    const [openFloorPlanDialog, setOpenFloorPlanDialog] = useState(false);
-    const [openRendersDialog, setOpenRendersDialog] = useState(false);
+    const [openGallerySelection, setOpenGallerySelection] = useState(false);
+    const [selectionType, setSelectionType] = useState<GalleryCategory | 'all'>('all');
+    const { items, fetchAndMapAllItems, isLoading: isGalleryLoading } = useGalleryStore();
+    const projectId = useAuthStore(s => s.projectBasicDetails?.projectId);
     const [shareModalOpen, setShareModalOpen] = useState(false);
 
     // Sensors for DND
@@ -138,9 +143,8 @@ const ReportBuilder: React.FC<any> = (props) => {
                                     value={props.reportMode}
                                     onChange={(e: any) => props.setReportMode(e.target.value)}
                                     options={[
-                                        { value: 'full', label: 'Full Project (Comprehensive)', key: 'full' },
-                                        { value: 'single', label: 'Single Report (Targeted)', key: 'single' },
-                                        { value: 'ppt', label: 'PPT (Presentation)', key: 'ppt' }
+                                        { value: 'full', label: 'Full Project ', key: 'full' },
+                                        { value: 'single', label: 'Single Report ', key: 'single' }
                                     ]}
                                     sx={{ '& .MuiSelect-select': { py: 1 } }}
                                 />
@@ -148,34 +152,7 @@ const ReportBuilder: React.FC<any> = (props) => {
 
                             <Divider sx={{ mb: 3 }} />
 
-                            {props.reportMode === 'ppt' ? (
-                                <Box>
-                                    <SubLabel sublabel="Presentation Types" sx={{ fontSize: '10px', fontWeight: 900, color: '#94a3b8', mb: 2, display: 'block', textTransform: 'uppercase' }} />
-                                    {[
-                                        { id: 'client_full_ppt', title: 'Full Presentation', desc: 'Comprehensive client presentation.' },
-                                        { id: 'client_short_ppt', title: 'Short Presentation', desc: 'Condensed executive version.' },
-                                        { id: 'management_detail_ppt', title: 'Management Deck', desc: 'Detailed technical slides.' },
-                                        { id: 'company_approval_ppt', title: 'Approval Deck', desc: 'Internal project approval slides.' }
-                                    ].map(t => (
-                                        <Paper
-                                            key={t.id}
-                                            onClick={() => props.setPptReportType(t.id)}
-                                            elevation={0}
-                                            sx={{
-                                                p: 2, mb: 1.5, cursor: 'pointer', borderRadius: 3,
-                                                border: `2px solid ${props.pptReportType === t.id ? '#29B0A1' : '#f8fafc'}`,
-                                                bgcolor: props.pptReportType === t.id ? '#29B0A108' : 'white',
-                                                '&:hover': { bgcolor: '#f8fafc' },
-                                                display: 'flex',
-                                                flexDirection: 'column'
-                                            }}
-                                        >
-                                            <Label label={t.title} sx={{ fontWeight: 800, fontSize: '13px', color: props.pptReportType === t.id ? '#29B0A1' : '#1e293b' }} />
-                                            <SubLabel sublabel={t.desc} sx={{ fontSize: '10px', color: '#64748b' }} />
-                                        </Paper>
-                                    ))}
-                                </Box>
-                            ) : props.reportMode === 'single' ? (
+                            {props.reportMode === 'single' ? (
                                 <Box>
                                     <SubLabel sublabel="Report Components" sx={{ fontSize: '10px', fontWeight: 900, color: '#94a3b8', mb: 2, display: 'block', textTransform: 'uppercase' }} />
                                     {[
@@ -344,7 +321,11 @@ const ReportBuilder: React.FC<any> = (props) => {
                                     selected={!!props.selectedReports['floorPlans']}
                                     previewImage={getDisplayUrl(props.selected2DLayouts?.[0])}
                                     onSelectChange={(checked) => props.setSelectedReports({ ...props.selectedReports, 'floorPlans': checked })}
-                                    onClick={() => { props.onRefreshBlueprints?.(); setOpenFloorPlanDialog(true); }}
+                                    onClick={() => { 
+                                        setSelectionType('floor_plan'); 
+                                        setOpenGallerySelection(true); 
+                                        if (projectId) fetchAndMapAllItems(projectId);
+                                    }}
                                 />
                                 <VisualSourceCard
                                     title="3D Renders"
@@ -353,7 +334,11 @@ const ReportBuilder: React.FC<any> = (props) => {
                                     selected={!!props.selectedReports['renderGallery']}
                                     previewImage={getDisplayUrl(props.selectedRenders?.[0])}
                                     onSelectChange={(checked) => props.setSelectedReports({ ...props.selectedReports, 'renderGallery': checked })}
-                                    onClick={() => setOpenRendersDialog(true)}
+                                    onClick={() => { 
+                                        setSelectionType('image_render'); 
+                                        setOpenGallerySelection(true); 
+                                        if (projectId) fetchAndMapAllItems(projectId);
+                                    }}
                                 />
                             </Box>
 
@@ -762,9 +747,9 @@ const ReportBuilder: React.FC<any> = (props) => {
 
                         <Stack spacing={2}>
                             <CommonButton
-                                name={(isGenerating || props.isDownloadingPdf) ? 'BUILDING...' : props.reportMode === 'ppt' ? 'GENERATE & DOWNLOAD PPT' : 'GENERATE & DOWNLOAD PDF'}
+                                name={(isGenerating || props.isDownloadingPdf) ? 'BUILDING...' : 'GENERATE & DOWNLOAD PDF'}
                                 fullWidth variant="contained"
-                                startIcon={(isGenerating || props.isDownloadingPdf) ? <CircularProgress size={20} color="inherit" /> : props.reportMode === 'ppt' ? <MdPresentToAll /> : <FaFilePdf />}
+                                startIcon={(isGenerating || props.isDownloadingPdf) ? <CircularProgress size={20} color="inherit" /> : <FaFilePdf />}
                                 onClick={() => props.handleTriggerGeneration()}
                                 disabled={!!(isGenerating || props.isDownloadingPdf)}
                             />
@@ -798,8 +783,8 @@ const ReportBuilder: React.FC<any> = (props) => {
         showDivider={false}
         tabs={[
             { value: 0, label: "THEME" },
-            { value: 1, label: (props.reportMode === 'full' || props.reportMode === 'ppt') ? "PAGES" : "SELECTION" },
-            { value: 2, label: (props.reportMode === 'full' || props.reportMode === 'ppt') ? "VISUALS" : "DESIGN" },
+            { value: 1, label: (props.reportMode === 'full') ? "PAGES" : "SELECTION" },
+            { value: 2, label: (props.reportMode === 'full') ? "VISUALS" : "DESIGN" },
             { value: 3, label: "CONTENT" },
             { value: 4, label: "FINALIZE" }
         ]}
@@ -845,41 +830,24 @@ const ReportBuilder: React.FC<any> = (props) => {
                         <CommonIconButton size="small" onClick={() => setZoomLevel(100)}><MdCenterFocusStrong /></CommonIconButton>
                     </Box>
 
-                    {props.previewMode === 'ppt' ? (
-                        <PptPreview
-                            html={props.previewHtml || props.generatedData?.html}
-                            branding={branding}
-                            content={content}
-                            zoomLevel={zoomLevel}
-                            isLoading={props.isPreviewLoading || props.generateReportLoading}
-                            pageOverrides={props.userOverridesMapping[props.reportMode] || {}}
-                            isEditable={currentStep === 3}
-                            onElementClick={(data: any) => {
-                                setEditingElement(data);
-                                setEditorText(data.text);
-                                setEditorStyles(data.styles);
-                            }}
-                        />
-                    ) : (
-                        <PdfPreview
-                            html={props.previewHtml || props.generatedData?.html}
-                            branding={branding}
-                            content={content}
-                            visibleSections={visibleSections}
-                            pageOrder={props.reportTypesOrder}
-                            zoomLevel={zoomLevel}
-                            isLoading={props.isPreviewLoading || props.generateReportLoading}
-                            mode={currentStep === 4 ? 'full' : 'theme-preview'}
-                            pageOverrides={props.userOverridesMapping[props.reportMode] || {}}
-                            isEditable={currentStep === 3}
-                            onElementClick={(data) => {
-                                setEditingElement(data);
-                                setEditorText(data.text);
-                                setEditorStyles(data.styles);
-                            }}
-                            milestones={props.milestones}
-                        />
-                    )}
+                    <PdfPreview
+                        html={props.previewHtml || props.generatedData?.html}
+                        branding={branding}
+                        content={content}
+                        visibleSections={visibleSections}
+                        pageOrder={props.reportTypesOrder}
+                        zoomLevel={zoomLevel}
+                        isLoading={props.isPreviewLoading || props.generateReportLoading}
+                        mode={currentStep === 4 ? 'full' : 'theme-preview'}
+                        pageOverrides={props.userOverridesMapping[props.reportMode] || {}}
+                        isEditable={currentStep === 3}
+                        onElementClick={(data) => {
+                            setEditingElement(data);
+                            setEditorText(data.text);
+                            setEditorStyles(data.styles);
+                        }}
+                        milestones={props.milestones}
+                    />
                 </Box>
 
                 <Paper square elevation={0} sx={{ width: 420, borderLeft: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column' }}>
@@ -901,148 +869,105 @@ const ReportBuilder: React.FC<any> = (props) => {
 
 
 
-            {/* --- DIALOGS FOR VISUALS SELECTION --- */}
-
-            {/* 2D Floor Plans Dialog */}
+            {/* --- UNIFIED GALLERY SELECTION DIALOG --- */}
             <CommonDialog
-                show={openFloorPlanDialog}
-                onHide={() => setOpenFloorPlanDialog(false)}
+                show={openGallerySelection}
+                onHide={() => setOpenGallerySelection(false)}
                 maxWidth="lg"
-                header="Select Floor Plans"
+                header={`Select ${selectionType === 'floor_plan' ? 'Floor Plans' : 'Project Renders'}`}
                 contentNode={
-                    <Box sx={{ flex: 1, overflowY: 'auto', p: 3, minHeight: '70vh', maxHeight: '85vh', bgcolor: '#f1f5f9' }}>
-                        <CommonGalleryGrid gap={4}>
-                            {props.floorPlanBluePrints?.map((bp: any, i: number) => {
-                                const rawUrl = bp.imageUrl || bp.url || bp.fileUrl || bp.floorPlanBluePrintUrl;
-                                if (!rawUrl) return null;
-                                const isSelected = props.selected2DLayouts?.includes(rawUrl);
+                    <Box sx={{ display: 'flex', flexDirection: 'column', height: '80vh', bgcolor: '#f8fafc' }}>
+                        {/* Removed Search/Filter Header as requested */}
 
-                                const getUrl = (path: string) => {
-                                    if (!path) return '';
-                                    if (path.startsWith('http') || path.startsWith('data:') || path.startsWith('blob:')) return path;
-                                    const baseUrl = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
-                                    const key = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
-                                    const separator = path.includes('?') ? '&' : '?';
-                                    return `${baseUrl}${path}${separator}${key}`;
-                                };
-                                const displayUrl = props.imageBlobs?.[rawUrl] || getUrl(rawUrl);
+                        {/* Content Grid */}
+                        <Box sx={{ flex: 1, overflowY: 'auto', p: 3 }}>
+                            {isGalleryLoading ? (
+                                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
+                                    <CircularProgress size={32} sx={{ color: '#29B0A1' }} />
+                                </Box>
+                            ) : (
+                                <CommonGalleryGrid>
+                                    {items
+                                        .filter(item => {
+                                            if (selectionType === 'all') return true;
+                                            if (selectionType === 'floor_plan') return item.category === 'floor_plan';
+                                            // Show all render types when looking for renders
+                                            if (selectionType === 'image_render') {
+                                                return ['image_render', 'screenshot', 'ai_render', 'video_render'].includes(item.category);
+                                            }
+                                            return item.category === selectionType;
+                                        })
+                                        .map((item) => {
+                                            const isSelected = selectionType === 'floor_plan' 
+                                                ? props.selected2DLayouts?.includes(item.url)
+                                                : props.selectedRenders?.includes(item.url);
+                                            
+                                            const displayUrl = getFullImageUrl(item.thumbnailUrl);
 
-                                return (
-                                    <Box key={i}>
-                                        <Paper
-                                            onClick={() => {
-                                                const next = isSelected ? props.selected2DLayouts.filter((u: any) => u !== rawUrl) : [...(props.selected2DLayouts || []), rawUrl];
-                                                props.setSelected2DLayouts(next);
-                                            }}
-                                            elevation={isSelected ? 4 : 0}
-                                            sx={{
-                                                p: 2,
-                                                borderRadius: 4,
-                                                cursor: 'pointer',
-                                                border: `3px solid ${isSelected ? '#29B0A1' : 'transparent'}`,
-                                                position: 'relative',
-                                                overflow: 'hidden',
-                                                bgcolor: 'white',
-                                                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                                                '&:hover': { transform: 'translateY(-4px)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1)' }
-                                            }}
-                                        >
-                                            <Box sx={{ height: 320, width: '100%', mb: 2, bgcolor: '#f8fafc', borderRadius: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', border: '1px solid #e2e8f0' }}>
-                                                <img
-                                                    src={displayUrl}
-                                                    alt={bp.bluePrintName || "Blueprint"}
-                                                    style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
-                                                />
-                                            </Box>
-                                            {isSelected && (
-                                                <Box sx={{ position: 'absolute', top: 16, right: 16, bgcolor: '#29B0A1', color: 'white', borderRadius: '50%', p: 0.75, display: 'flex', zIndex: 2, boxShadow: '0 4px 10px rgba(38,166,154,0.3)' }}>
-                                                    <MdCheck size={20} />
+                                            return (
+                                                <Box key={item.id}>
+                                                    <Paper
+                                                        onClick={() => {
+                                                            if (selectionType === 'floor_plan' || item.category === 'floor_plan') {
+                                                                const next = isSelected 
+                                                                    ? props.selected2DLayouts.filter((u: any) => u !== item.url) 
+                                                                    : [...(props.selected2DLayouts || []), item.url];
+                                                                props.setSelected2DLayouts(next);
+                                                            } else {
+                                                                const next = isSelected 
+                                                                    ? props.selectedRenders.filter((u: any) => u !== item.url) 
+                                                                    : [...(props.selectedRenders || []), item.url];
+                                                                props.setSelectedRenders(next);
+                                                            }
+                                                        }}
+                                                        elevation={0}
+                                                        sx={{
+                                                            p: 1.5,
+                                                            borderRadius: 4,
+                                                            cursor: 'pointer',
+                                                            border: `3px solid ${isSelected ? '#29B0A1' : 'transparent'}`,
+                                                            position: 'relative',
+                                                            bgcolor: 'white',
+                                                            transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                                                            '&:hover': { transform: 'translateY(-4px)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1)' }
+                                                        }}
+                                                    >
+                                                        <Box sx={{ width: '100%', height: 180, borderRadius: 3, overflow: 'hidden', bgcolor: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                                                            <img src={displayUrl} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt={item.name} />
+                                                        </Box>
+                                                        <Box sx={{ mt: 1.5, px: 0.5 }}>
+                                                            <CommonTextField
+                                                                size="small"
+                                                                fullWidth
+                                                                placeholder="Enter title..."
+                                                                value={props.layoutTitles?.[item.url] || item.name}
+                                                                onClick={(e: any) => e.stopPropagation()}
+                                                                onChange={(e: any) => props.setLayoutTitles({ ...props.layoutTitles, [item.url]: e.target.value })}
+                                                                sx={{ '& .MuiInputBase-root': { borderRadius: 2, bgcolor: '#f8fafc', fontWeight: 800, fontSize: '11px' } }}
+                                                            />
+                                                            <Typography variant="caption" sx={{ fontSize: '9px', color: '#94a3b8', fontWeight: 600, mt: 0.5, display: 'block' }}>
+                                                                {item.category.replace('_', ' ').toUpperCase()}
+                                                            </Typography>
+                                                        </Box>
+                                                        {isSelected && (
+                                                            <Box sx={{ position: 'absolute', top: 20, right: 20, bgcolor: '#29B0A1', color: 'white', borderRadius: '50%', p: 0.75, display: 'flex', zIndex: 2, boxShadow: '0 4px 10px rgba(38,166,154,0.3)' }}>
+                                                                <MdCheck size={18} />
+                                                            </Box>
+                                                        )}
+                                                    </Paper>
                                                 </Box>
-                                            )}
-                                            <CommonTextField
-                                                size="small"
-                                                fullWidth
-                                                placeholder="Enter layout title..."
-                                                value={props.layoutTitles?.[rawUrl] || bp.bluePrintName || `Floor Plan ${i + 1}`}
-                                                onClick={(e: any) => e.stopPropagation()}
-                                                onChange={(e: any) => props.setLayoutTitles({ ...props.layoutTitles, [rawUrl]: e.target.value })}
-                                                sx={{ '& .MuiInputBase-root': { borderRadius: 2, bgcolor: '#f8fafc', fontWeight: 800 } }}
-                                            />
-                                        </Paper>
-                                    </Box>
-                                );
-                            })}
-                        </CommonGalleryGrid>
+                                            );
+                                        })
+                                    }
+                                </CommonGalleryGrid>
+                            )}
+                        </Box>
                     </Box>
                 }
                 actionNode={
-                    <Box sx={{ width: '100%', display: 'flex', justifyContent: 'center', pb: 2 }}>
-                        <CommonButton name="Done" variant="contained" onClick={() => setOpenFloorPlanDialog(false)} />
-                    </Box>
-                }
-            />
-
-            {/* 3D Renders Dialog */}
-            <CommonDialog
-                show={openRendersDialog}
-                onHide={() => setOpenRendersDialog(false)}
-                maxWidth="lg"
-                header="Select Project Renders"
-                contentNode={
-                    <Box sx={{ flex: 1, overflowY: 'auto', p: 3, minHeight: '70vh', maxHeight: '85vh', bgcolor: '#f1f5f9' }}>
-                        <CommonGalleryGrid gap={4}>
-                            {props.displayImages?.map((imgStr: string, i: number) => {
-                                const img = typeof imgStr === 'object' ? (imgStr as any).url || (imgStr as any).imageUrl : imgStr;
-                                if (!img) return null;
-                                const isSelected = props.selectedRenders?.includes(img);
-
-                                const getUrl = (path: string) => {
-                                    if (!path) return '';
-                                    if (path.startsWith('http') || path.startsWith('data:') || path.startsWith('blob:')) return path;
-                                    const baseUrl = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
-                                    const key = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
-                                    const separator = path.includes('?') ? '&' : '?';
-                                    return `${baseUrl}${path}${separator}${key}`;
-                                };
-                                const displayUrl = props.imageBlobs?.[img] || getUrl(img);
-
-                                return (
-                                    <Box key={i}>
-                                        <Paper
-                                            onClick={() => {
-                                                const next = isSelected ? props.selectedRenders.filter((u: any) => u !== img) : [...(props.selectedRenders || []), img];
-                                                props.setSelectedRenders(next);
-                                            }}
-                                            elevation={isSelected ? 4 : 0}
-                                            sx={{
-                                                p: 1.5,
-                                                borderRadius: 4,
-                                                cursor: 'pointer',
-                                                border: `3px solid ${isSelected ? '#29B0A1' : 'transparent'}`,
-                                                position: 'relative',
-                                                bgcolor: 'white',
-                                                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                                                '&:hover': { transform: 'translateY(-4px)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1)' }
-                                            }}
-                                        >
-                                            <Box sx={{ width: '100%', height: 240, borderRadius: 3, overflow: 'hidden', bgcolor: '#f8fafc' }}>
-                                                <img src={displayUrl} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt={`Render ${i}`} />
-                                            </Box>
-                                            {isSelected && (
-                                                <Box sx={{ position: 'absolute', top: 20, right: 20, bgcolor: '#29B0A1', color: 'white', borderRadius: '50%', p: 0.75, display: 'flex', zIndex: 2, boxShadow: '0 4px 10px rgba(38,166,154,0.3)' }}>
-                                                    <MdCheck size={20} />
-                                                </Box>
-                                            )}
-                                        </Paper>
-                                    </Box>
-                                );
-                            })}
-                        </CommonGalleryGrid>
-                    </Box>
-                }
-                actionNode={
-                    <Box sx={{ width: '100%', display: 'flex', justifyContent: 'center', pb: 2 }}>
-                        <CommonButton name="Done" variant="contained" onClick={() => setOpenRendersDialog(false)} />
+                    <Box sx={{ width: '100%', display: 'flex', justifyContent: 'center', pb: 2, gap: 2 }}>
+                        <CommonButton name="Cancel" onClick={() => setOpenGallerySelection(false)} />
+                        <CommonButton name="Done Selection" variant="contained" onClick={() => setOpenGallerySelection(false)} />
                     </Box>
                 }
             />

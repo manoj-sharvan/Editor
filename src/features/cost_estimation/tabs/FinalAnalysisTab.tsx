@@ -152,10 +152,10 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
       highlightValue: true,
       boldLabel: true,
       dividerBefore: true,
-      sx: { 
-        bgcolor: isDynamicDataActive ? '#29B0A1' : '#1a1a1a', 
-        color: 'white', 
-        px: 1, 
+      sx: {
+        bgcolor: isDynamicDataActive ? '#29B0A1' : '#1a1a1a',
+        color: 'white',
+        px: 1,
         borderRadius: 1,
         transition: 'all 0.3s ease',
         animation: isDynamicLoading ? 'grandPulse 1.5s infinite ease-in-out' : 'none',
@@ -216,10 +216,10 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
     if (mb) {
       items = [
         { name: COST_LABELS.RCC.STEEL, quantity: `${formatToTwoDecimals(mb.steel?.quantity_kg || mb.steel?.quantity || 0)} ${COST_LABELS.UNIT.KG}`, cost: mb.steel?.total_cost || mb.steel?.value || 0 },
-        { 
-          name: COST_LABELS.RCC.CONCRETE, 
-          quantity: `${formatToTwoDecimals(mb.concrete?.quantity_m3 || mb.concrete?.quantity || mb.aggregate?.quantity || 0)} ${COST_LABELS.UNIT.M3}`, 
-          cost: (mb.sand?.value || 0) + (mb.aggregate?.value || 0) 
+        {
+          name: COST_LABELS.RCC.CONCRETE,
+          quantity: `${formatToTwoDecimals(mb.concrete?.quantity_m3 || mb.concrete?.quantity || mb.aggregate?.quantity || 0)} ${COST_LABELS.UNIT.M3}`,
+          cost: (mb.sand?.value || 0) + (mb.aggregate?.value || 0)
         },
         { name: COST_LABELS.RCC.CEMENT, quantity: `${formatToTwoDecimals(mb.cement?.quantity_bags || mb.cement?.quantity || 0)} ${COST_LABELS.UNIT.NO}`, cost: mb.cement?.total_cost || mb.cement?.value || 0 },
       ];
@@ -250,9 +250,9 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
 
     // Fallback to static if no dynamic breakdown
     if (category === 'painting') {
-      const sd = staticData?.quality_options?.[selectedPaintingQuality] || 
-                 EstimatedData?.painting_estimation?.painting_estimation?.quality_options?.[selectedPaintingQuality] ||
-                 EstimatedData?.painting_estimation?.quality_options?.[selectedPaintingQuality];
+      const sd = staticData?.quality_options?.[selectedPaintingQuality] ||
+        EstimatedData?.painting_estimation?.painting_estimation?.quality_options?.[selectedPaintingQuality] ||
+        EstimatedData?.painting_estimation?.quality_options?.[selectedPaintingQuality];
       const putty = sd?.quantities?.putty_kg || sd?.putty_kg || 0;
       const primer = sd?.quantities?.primer_l || sd?.primer_l || 0;
       const paint = (EstimatedData?.painting_estimation?.interior_paint_l || sd?.quantities?.interior_paint_l || 0) +
@@ -266,7 +266,7 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
 
       const labCost = totalsData?.labour_cost || sd?.costs?.labour_cost || 0;
       const matTotal = sd?.costs?.material_cost || sd?.material_cost || 0;
-      
+
       const filtered = items.filter(i => (i.cost || 0) > 0 || (i.quantity && parseFloat(i.quantity) > 0));
 
       if (filtered.length === 0 && matTotal > 0) {
@@ -282,7 +282,7 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
       const qty = sd?.tile_quantities || sd?.quantities || {};
       const costs = sd?.costs || {};
       const mat = totalsData?.material_cost || costs.material_cost || 0;
-      
+
       const items: any[] = [
         { name: 'Floor Tiles', quantity: qty.floor_tile_count ? `${formatToTwoDecimals(qty.floor_tile_count)} No` : undefined, cost: costs.floor_material_cost || 0 },
         { name: 'Wall Tiles', quantity: qty.wall_tile_count ? `${formatToTwoDecimals(qty.wall_tile_count)} No` : undefined, cost: costs.wall_material_cost || 0 },
@@ -292,7 +292,7 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
       ];
 
       const filtered = items.filter(i => (i.cost || 0) > 0 || (i.quantity && parseFloat(i.quantity) > 0));
-      
+
       if (filtered.length === 0 && mat > 0) {
         filtered.push({ name: 'Material Cost', quantity: undefined, cost: mat });
       }
@@ -305,10 +305,10 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
       const costData = totalsData || EstimatedData?.total_cost_values?.electrical_cost || EstimatedData?.cost_breakdown?.electrical_cost || EstimatedData?.structural_estimation?.mep;
       const matCost = costData?.material_cost || (costData?.total_mep_cost ? costData.total_mep_cost * 0.7 : 0);
       const labCost = costData?.labour_cost || (costData?.total_mep_cost ? costData.total_mep_cost * 0.3 : 0) || 35000;
-      
-      const p = EstimatedData?.electrical_estimation?.electrical_estimation?.electrical_points?.total_points || 
-                EstimatedData?.electrical_estimation?.electrical_points?.total_points;
-      
+
+      const p = EstimatedData?.electrical_estimation?.electrical_estimation?.electrical_points?.total_points ||
+        EstimatedData?.electrical_estimation?.electrical_points?.total_points;
+
       let details: any[] = [];
       if (p) {
         details = [
@@ -323,7 +323,7 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
         details.push({ name: 'Electrical Materials', quantity: undefined, cost: matCost });
       } else if (details.length > 0 && matCost > 0) {
         // If we have items but no breakdown, list them and add the materials total
-        const perItemCost = (matCost * 0.8) / details.length; 
+        const perItemCost = (matCost * 0.8) / details.length;
         details = details.map(d => ({ ...d, cost: perItemCost }));
       }
 

@@ -93,13 +93,13 @@ export const VastuPreview: React.FC = () => {
                         
                         <Box sx={{ display: 'flex', borderTop: '1px solid #e2e8f0', pt: 3, gap: 2 }}>
                             <Box sx={{ flex: 1, textAlign: 'left' }}>
-                                <SubLabel sublabel="Compliance" sx={{ fontSize: '10px', mb: 0.5 }} />
-                                <Label label={vastuResult.vastu_scores?.rating || 'Fair'} sx={{ fontWeight: 900, fontSize: '13px' }} />
+                                <SubLabel sublabel="Compliance" sx={{ fontSize: '10px', mb: 0.8, display: 'block' }} />
+                                <Label label={vastuResult.vastu_scores?.rating || 'Fair'} sx={{ fontWeight: 900, fontSize: '13px', display: 'block' }} />
                             </Box>
                             <Box sx={{ width: '1px', bgcolor: '#e2e8f0' }} />
                             <Box sx={{ flex: 1, textAlign: 'left' }}>
-                                <SubLabel sublabel="Entrance" sx={{ fontSize: '10px', mb: 0.5 }} />
-                                <Label label={vastuResult.rooms_analysis?.[0]?.true_direction || 'Detecting'} sx={{ fontWeight: 900, fontSize: '13px' }} />
+                                <SubLabel sublabel="Entrance" sx={{ fontSize: '10px', mb: 0.8, display: 'block' }} />
+                                <Label label={vastuResult.summary?.main_entrance_details?.true_direction || 'Detecting'} sx={{ fontWeight: 900, fontSize: '13px', display: 'block' }} />
                             </Box>
                         </Box>
                     </VastuCard>

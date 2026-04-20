@@ -157,6 +157,7 @@ interface DataItem {
   quantity?: string | number;
   cost?: number;
   isTotal?: boolean;
+  subItems?: DataItem[]; // Support for nested material/cost details
 }
 
 interface ReusableDataListProps {
@@ -178,53 +179,75 @@ export const ReusableDataList: React.FC<ReusableDataListProps> = ({
   showDividers = true,
   highlightColor
 }) => {
-  const hasCosts = items.some(it => it.cost !== undefined);
+  const hasCosts = items.some(it => it.cost !== undefined || (it.subItems && it.subItems.some(sub => sub.cost !== undefined)));
   const showPrice = activeTab === 'layoutPrice' || activeTab === 'final' || (activeTab === 'layout' && hasCosts);
+
+  const renderItem = (item: DataItem, index: number, isSubItem: boolean = false) => (
+    <React.Fragment key={`${item.name}-${index}`}>
+      <Box 
+        sx={{ 
+          display: "grid", 
+          gridTemplateColumns: showPrice ? "1.5fr 1fr 1fr" : "1.5fr 1fr",
+          alignItems: "center",
+          py: isSubItem ? 0.4 : 0.6, 
+          pl: isSubItem ? 2.5 : 0, // Indent sub-items
+          borderBottom: !isSubItem && showDividers && index < items.length - 1 && !item.subItems ? "1px solid rgba(0,0,0,0.06)" : "none",
+          ...(item.isTotal && {
+            borderTop: "1px solid rgba(0,0,0,0.12)",
+            mt: 0.5,
+            pt: 1,
+            borderBottom: "none"
+          })
+        }}
+      >
+        <Label 
+          label={item.name}
+          sx={{ 
+            color: item.isTotal ? "text.primary" : isSubItem ? "text.secondary" : "text.primary", 
+            fontWeight: item.isTotal ? 700 : isSubItem ? 400 : 500,
+            fontSize: isSubItem ? '0.75rem' : '0.8125rem',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap'
+          }}
+        />
+        
+        <Box sx={{ display: 'flex', justifyContent: showPrice ? 'center' : 'flex-end', alignItems: 'center' }}>
+          {item.quantity !== undefined && (
+            <Label 
+              label={String(item.quantity)} 
+              sx={{ 
+                fontWeight: isSubItem ? 400 : 600, 
+                fontSize: isSubItem ? '0.75rem' : '0.8125rem',
+                color: "text.primary", 
+                textAlign: showPrice ? 'center' : 'right' 
+              }} 
+            />
+          )}
+        </Box>
+        
+        {showPrice && item.cost !== undefined ? (
+          <Label 
+            label={`₹ ${formatToTwoDecimalswithcomma(item.cost)}`}
+            sx={{ 
+              fontWeight: item.isTotal ? 700 : (isSubItem ? 500 : 600), 
+              fontSize: isSubItem ? '0.75rem' : '0.8125rem',
+              color: isSubItem ? "text.secondary" : (highlightColor || "text.primary"), 
+              textAlign: 'right' 
+            }}
+          />
+        ) : <Box />}
+      </Box>
+      {item.subItems && item.subItems.map((sub, subIdx) => renderItem(sub, subIdx, true))}
+      {!isSubItem && showDividers && item.subItems && index < items.length - 1 && (
+         <Box sx={{ borderBottom: "1px solid rgba(0,0,0,0.06)", my: 0.5 }} />
+      )}
+    </React.Fragment>
+  );
 
   return (
     <Box>
-      {items.map((item, i) => (
-        <Box 
-          key={i} 
-          sx={{ 
-            display: "grid", 
-            gridTemplateColumns: showPrice ? "1.5fr 1fr 1fr" : "1.5fr 1fr",
-            alignItems: "center",
-            py: 0.6, 
-            borderBottom: showDividers && i < items.length - 1 ? "1px solid rgba(0,0,0,0.06)" : "none",
-            ...(item.isTotal && {
-              borderTop: "1px solid rgba(0,0,0,0.12)",
-              mt: 0.5,
-              pt: 1,
-              borderBottom: "none"
-            })
-          }}
-        >
-          <Label 
-            label={item.name}
-            sx={{ 
-              color: item.isTotal ? "text.primary" : "text.secondary", 
-              fontWeight: item.isTotal ? 700 : 400,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap'
-            }}
-          />
-          
-          <Box sx={{ display: 'flex', justifyContent: showPrice ? 'center' : 'flex-end', alignItems: 'center' }}>
-            {item.quantity !== undefined && (
-              <Label label={String(item.quantity)} sx={{ fontWeight: 600, color: "text.primary", textAlign: showPrice ? 'center' : 'right' }} />
-            )}
-          </Box>
-          
-          {showPrice && item.cost !== undefined ? (
-            <Label 
-              label={`₹ ${formatToTwoDecimalswithcomma(item.cost)}`}
-              sx={{ fontWeight: item.isTotal ? 700 : 600, color: highlightColor || "text.primary", textAlign: 'right' }}
-            />
-          ) : <Box />}
-        </Box>
-      ))}
+      {items.map((item, i) => renderItem(item, i))}
 
       {showPrice && totalCost !== undefined && !items.some(it => it.isTotal) && (
         <Box 
