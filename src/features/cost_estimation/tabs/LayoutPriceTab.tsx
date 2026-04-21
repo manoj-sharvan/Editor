@@ -41,6 +41,12 @@ interface LayoutPriceTabProps {
   bricksTotal: number;
   rccTotal: number;
   otherStructural: number;
+  selectedSubStructureQuality: "normal" | "budget" | "premium";
+  setSelectedSubStructureQuality: (q: any) => void;
+  selectedExternalWorksQuality: "normal" | "budget" | "premium";
+  setSelectedExternalWorksQuality: (q: any) => void;
+  selectedMEPQuality: "normal" | "budget" | "premium";
+  setSelectedMEPQuality: (q: any) => void;
 }
 
 // ── Local Render Helpers ─────────────────────────────────────────────────────
@@ -228,24 +234,15 @@ const renderElectricalCost = (isDynamicDataActive: boolean, dynamicEstimatedData
   renderCategoryBreakdown('electrical', isDynamicDataActive, dynamicEstimatedData,
     EstimatedData?.total_cost_values?.electrical_cost || EstimatedData?.cost_breakdown?.electrical_cost);
 
-const renderDoorsWindowsMaterial = (doorsAndWindows: any, EstimatedData: any) => {
-  const assetRes = EstimatedData?.structural_estimation?.detailed_floor_plan?.asset_results ||
-    EstimatedData?.structural_estimation?.asset_results ||
-    EstimatedData?.asset_results || {};
-  const carCost = assetRes?.carpentry_cost?.cost_breakdown || {};
-
-  const fittingCost = carCost.total_fitting_cost || 0;
-  const labourCost = carCost.total_labour_cost || 0;
-
+const renderDoorsWindowsMaterial = (doorsAndWindows: any, EstimatedData: any, carpTotal: number) => {
   const items = [
     ...(doorsAndWindows.doors.count > 0 ? [{ name: `Doors Material`, quantity: `${doorsAndWindows.doors.count} No`, cost: doorsAndWindows.doors.cost }] : []),
     ...(doorsAndWindows.windows.count > 0 ? [{ name: `Windows Material`, quantity: `${doorsAndWindows.windows.count} No`, cost: doorsAndWindows.windows.cost }] : []),
-    ...(fittingCost > 0 ? [{ name: `Fittings (Hardware)`, cost: fittingCost }] : []),
-    ...(labourCost > 0 ? [{ name: `Installation Labour`, cost: labourCost }] : []),
+    ...(carpTotal > 0 ? [{ name: `Carpentry Cost (Fittings & Labour)`, cost: carpTotal }] : []),
   ];
   if (items.length === 0) return null;
   const highlight = (EstimatedData?.asset_results?.source === 'dynamic' || (EstimatedData as any)?.is_override) ? '#29B0A1' : undefined;
-  return <ReusableDataList items={items} activeTab="layoutPrice" totalCost={doorsAndWindows.totalCost + fittingCost + labourCost} highlightColor={highlight} />;
+  return <ReusableDataList items={items} activeTab="layoutPrice" totalCost={doorsAndWindows.totalCost + carpTotal} highlightColor={highlight} />;
 };
 
 const renderSubStructure = (subStructure: any, isDynamic: boolean) => {
@@ -312,6 +309,12 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
   rccTotal,
   otherStructural,
   costPerSqFt,
+  selectedSubStructureQuality,
+  setSelectedSubStructureQuality,
+  selectedExternalWorksQuality,
+  setSelectedExternalWorksQuality,
+  selectedMEPQuality,
+  setSelectedMEPQuality,
 }) => {
   const se = EstimatedData?.structural_estimation || {};
   const borewell = se.additional_construction_cost?.borewell || EstimatedData?.additional_construction_cost?.borewell || se.borewell || {};
@@ -498,14 +501,46 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
 
           {/* Sub Structure Section */}
           {subStructure?.total > 0 && (
-            <CostLayout title="Sub-Structure Construction" sections={[]}>
+            <CostLayout 
+              title="Sub-Structure Construction" 
+              sections={[]}
+              badge={!showChanges && (
+                <CommonSelect
+                  label=""
+                  value={selectedSubStructureQuality}
+                  onChange={(e: any) => setSelectedSubStructureQuality(e.target.value)}
+                  options={[
+                    { value: 'budget', label: 'Budget', key: 'budget' },
+                    { value: 'normal', label: 'Premium', key: 'normal' },
+                    { value: 'premium', label: 'Luxury', key: 'premium' }
+                  ]}
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0, height: 32, minWidth: 100 } }}
+                />
+              )}
+            >
               {renderSubStructure(subStructure, isDynamicDataActive)}
             </CostLayout>
           )}
 
           {/* External Works Section */}
           {additionalCosts?.total >= 0 && (
-            <CostLayout title="External Works" sections={[]}>
+            <CostLayout 
+              title="External Works" 
+              sections={[]}
+              badge={!showChanges && (
+                <CommonSelect
+                  label=""
+                  value={selectedExternalWorksQuality}
+                  onChange={(e: any) => setSelectedExternalWorksQuality(e.target.value)}
+                  options={[
+                    { value: 'budget', label: 'Budget', key: 'budget' },
+                    { value: 'normal', label: 'Premium', key: 'normal' },
+                    { value: 'premium', label: 'Luxury', key: 'premium' }
+                  ]}
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0, height: 32, minWidth: 100 } }}
+                />
+              )}
+            >
               {renderAdditionalCosts(additionalCosts, isDynamicDataActive)}
             </CostLayout>
           )}
@@ -554,13 +589,29 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
           {/* Doors & Windows Section */}
           {doorsAndWindows.totalCost >= 0 && (doorsAndWindows.doors.count > 0 || doorsAndWindows.windows.count > 0) && (
             <CostLayout title="Doors & Windows" sections={[]}>
-              {renderDoorsWindowsMaterial(doorsAndWindows, EstimatedData)}
+              {renderDoorsWindowsMaterial(doorsAndWindows, EstimatedData, carpTotal)}
             </CostLayout>
           )}
 
           {/* Plumbing & Electrical Section */}
           {(getPlumbingTotalCost() > 0 || getElectricalTotalCost() > 0) && (
-            <CostLayout title="Plumbing & Electrical (MEP)" sections={[]}>
+            <CostLayout 
+              title="Plumbing & Electrical (MEP)" 
+              sections={[]}
+              badge={!showChanges && (
+                <CommonSelect
+                  label=""
+                  value={selectedMEPQuality}
+                  onChange={(e: any) => setSelectedMEPQuality(e.target.value)}
+                  options={[
+                    { value: 'budget', label: 'Budget', key: 'budget' },
+                    { value: 'normal', label: 'Premium', key: 'normal' },
+                    { value: 'premium', label: 'Luxury', key: 'premium' }
+                  ]}
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: 0, height: 32, minWidth: 100 } }}
+                />
+              )}
+            >
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 {getPlumbingTotalCost() > 0 && (
                   <Box>
@@ -599,7 +650,7 @@ const LayoutPriceTab: React.FC<LayoutPriceTabProps> = ({
               { label: "Structural", value: bricksTotal + rccTotal + subTotal, isCurrency: true },
               { label: "Finishing", value: tilesTotal + paintingTotal, isCurrency: true },
               { label: "MEP", value: plumbingTotal + elecTotal, isCurrency: true },
-              { label: "Fittings", value: doorsTotal + carpTotal, isCurrency: true },
+              ...(doorsTotal + carpTotal > 0 ? [{ label: "Fittings", value: doorsTotal + carpTotal, isCurrency: true }] : []),
               { label: "Additional", value: sitesTotal, isCurrency: true },
             ]}
             sx={{ minWidth: '100%', mb: 2 }}

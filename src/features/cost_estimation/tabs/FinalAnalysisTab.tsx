@@ -279,13 +279,15 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
 
     if (category === 'tiles') {
       const sd = staticData?.quality_options?.[selectedTileQuality] || EstimatedData?.tiles_estimation?.quality_options?.[selectedTileQuality];
-      const qty = sd?.tile_quantities || sd?.quantities || {};
-      const costs = sd?.costs || {};
-      const mat = totalsData?.material_cost || costs.material_cost || 0;
+      const dd = isDynamicDataActive ? dynamicEstimatedData?.cost_breakdown?.tiles : null;
+      
+      const qty = dd?.quantities || sd?.tile_quantities || sd?.quantities || {};
+      const costs = dd?.costs || sd?.costs || {};
+      const mat = dd?.material_cost || totalsData?.material_cost || costs.material_cost || 0;
 
       const items: any[] = [
-        { name: 'Floor Tiles', quantity: qty.floor_tile_count ? `${formatToTwoDecimals(qty.floor_tile_count)} No` : undefined, cost: costs.floor_material_cost || 0 },
-        { name: 'Wall Tiles', quantity: qty.wall_tile_count ? `${formatToTwoDecimals(qty.wall_tile_count)} No` : undefined, cost: costs.wall_material_cost || 0 },
+        { name: 'Floor Tiles', quantity: (qty.floor_tile_count || qty.floor_tiles) ? `${formatToTwoDecimals(qty.floor_tile_count || qty.floor_tiles)} No` : undefined, cost: costs.floor_material_cost || costs.floor_tiles_cost || 0 },
+        { name: 'Wall Tiles', quantity: (qty.wall_tile_count || qty.wall_tiles) ? `${formatToTwoDecimals(qty.wall_tile_count || qty.wall_tiles)} No` : undefined, cost: costs.wall_material_cost || costs.wall_tiles_cost || 0 },
         { name: 'Cement', quantity: qty.cement_bags ? `${formatToTwoDecimals(qty.cement_bags)} No` : undefined, cost: costs.cement_cost || 0 },
         { name: 'Sand', quantity: qty.sand_m3 ? `${formatToTwoDecimals(qty.sand_m3)} m³` : undefined, cost: costs.sand_cost || 0 },
         { name: 'Adhesive', quantity: qty.adhesive_bags ? `${formatToTwoDecimals(qty.adhesive_bags)} No` : undefined, cost: costs.adhesive_cost || 0 },
@@ -297,7 +299,7 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
         filtered.push({ name: 'Material Cost', quantity: undefined, cost: mat });
       }
 
-      filtered.push({ name: 'Labour', quantity: undefined, cost: totalsData?.labour_cost || costs.labour_cost || 0 });
+      filtered.push({ name: 'Labour', quantity: undefined, cost: dd?.labour_cost || totalsData?.labour_cost || costs.labour_cost || 0 });
       return filtered.filter(i => (i.cost || 0) > 0);
     }
 
@@ -345,7 +347,7 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
   };
 
   return (
-    <Box sx={{ width: '100%', p: 3, backgroundColor: "#f8f9fb" }}>
+    <Box sx={{ width: '100%', height: '100%', p: 3, backgroundColor: "#f8f9fb", overflowY: 'auto' }}>
 
       {/* ── ROW 1: Project & Financial Snapshot ── */}
       <Grid container spacing={3} sx={{ mb: 4 }}>

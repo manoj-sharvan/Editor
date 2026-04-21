@@ -20,7 +20,7 @@ import {
     MdDragIndicator, MdEdit, MdDelete, MdLanguage, MdCheck,
     MdFormatBold, MdFormatItalic, MdFormatAlignLeft, MdFormatAlignCenter, MdFormatAlignRight, MdFormatColorFill,
     MdDashboard,
-    MdAdd, MdAssignment, MdLayers, MdBuild
+    MdAdd, MdAssignment, MdLayers
 } from 'react-icons/md';
 import { FaFilePdf, FaWhatsapp } from 'react-icons/fa';
 import { DndContext, closestCenter, useSensor, useSensors, PointerSensor, KeyboardSensor, type DragEndEvent } from '@dnd-kit/core';
@@ -77,23 +77,44 @@ const ReportBuilder: React.FC<any> = (props) => {
     const [editorStyles, setEditorStyles] = useState<any>({});
     const [applyToAll, setApplyToAll] = useState(false);
 
+    const getDisplayUrl = (rawUrl: string) => {
+        if (!rawUrl) return null;
+        if (props.imageBlobs?.[rawUrl]) return props.imageBlobs[rawUrl];
+        
+        const blobBase = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim() || 'https://zrealtystoragedev.blob.core.windows.net/';
+        const sasToken = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
+
+        if (rawUrl.startsWith('http') || rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) {
+            // If it's an absolute URL from our blob storage but missing SAS token, append it
+            if (blobBase && rawUrl.startsWith(blobBase) && !rawUrl.includes('sig=') && sasToken) {
+                const sep = rawUrl.includes('?') ? '&' : '?';
+                return `${rawUrl}${sep}${sasToken}`;
+            }
+            return rawUrl;
+        }
+
+        const separator = rawUrl.includes('?') ? '&' : '?';
+        return `${blobBase}${rawUrl}${separator}${sasToken}`;
+    };
+
     // --- 2. DATA PREPARATION ---
     const branding = useMemo(() => ({
-        backgroundImage: props.branding.backgroundImage || 'blueprint',
-        coverImage: props.branding.coverImage,
+        backgroundImage: getDisplayUrl(props.branding.backgroundPattern || props.branding.backgroundImage || 'blueprint'),
+        coverImage: getDisplayUrl(props.branding.coverImage),
         primaryColor: props.branding.primaryColor || '#009688',
         accentColor: props.branding.accentColor || '#FF5722',
         font: props.branding.font || 'Helvetica',
         theme: props.branding.theme || 'client_presentation',
-    }), [props.branding]);
+    }), [props.branding, props.imageBlobs]);
 
     const content = useMemo(() => ({
         companyName: props.companyDetails?.name || "",
-        clientName: props.clientDetails?.name || "",
+        clientName: props.clientDetails?.clientName || props.clientDetails?.name || "",
         projectName: props.companyDetails?.projectName || "",
         phone: props.companyDetails?.phone || "",
         email: props.companyDetails?.email || "",
         location: props.clientDetails?.location || "",
+        logo: getDisplayUrl(props.companyDetails?.logo),
         date: props.quotationDetails?.date || new Date().toLocaleDateString(),
         quotationNote: props.quotationDetails?.terms || "",
         totalArea: props.totalAreaSqft,
@@ -107,15 +128,7 @@ const ReportBuilder: React.FC<any> = (props) => {
         return Object.keys(props.selectedReports).filter(key => props.selectedReports[key]);
     }, [props.selectedReports]);
 
-    const getDisplayUrl = (rawUrl: string) => {
-        if (!rawUrl) return null;
-        if (props.imageBlobs?.[rawUrl]) return props.imageBlobs[rawUrl];
-        if (rawUrl.startsWith('http') || rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) return rawUrl;
-        const baseUrl = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim() || 'https://zrealtystoragedev.blob.core.windows.net/';
-        const key = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
-        const separator = rawUrl.includes('?') ? '&' : '?';
-        return `${baseUrl}${rawUrl}${separator}${key}`;
-    };
+
 
     // --- 3. SIDEBAR RENDERER ---
 
@@ -136,7 +149,7 @@ const ReportBuilder: React.FC<any> = (props) => {
 
                 return (
                     <Box sx={{ p: 2.5 }}>
-                        <CostLayout title="BUILDER SETTINGS" icon={<MdBuild size={20} />}>
+                        <CostLayout title={`${props.reportMode === 'full' ? 'PROJECT' : 'SINGLE'} REPORT SETTINGS`}>
                             <Box sx={{ mb: 3 }}>
                                 <Label label="REPORT TYPE" sx={{ fontSize: '10px', fontWeight: 900, mb: 1, color: '#94a3b8' }} />
                                 <CommonSelect
@@ -321,6 +334,7 @@ const ReportBuilder: React.FC<any> = (props) => {
                                     selected={!!props.selectedReports['floorPlans']}
                                     previewImage={getDisplayUrl(props.selected2DLayouts?.[0])}
                                     onSelectChange={(checked) => props.setSelectedReports({ ...props.selectedReports, 'floorPlans': checked })}
+                                    emptyMessage="Use floor plan export in the editor to generate 2D layouts."
                                     onClick={() => { 
                                         setSelectionType('floor_plan'); 
                                         setOpenGallerySelection(true); 
@@ -334,6 +348,7 @@ const ReportBuilder: React.FC<any> = (props) => {
                                     selected={!!props.selectedReports['renderGallery']}
                                     previewImage={getDisplayUrl(props.selectedRenders?.[0])}
                                     onSelectChange={(checked) => props.setSelectedReports({ ...props.selectedReports, 'renderGallery': checked })}
+                                    emptyMessage="Use the renderer to get 3D visualizations for your project."
                                     onClick={() => { 
                                         setSelectionType('image_render'); 
                                         setOpenGallerySelection(true); 
@@ -348,7 +363,7 @@ const ReportBuilder: React.FC<any> = (props) => {
 
                             <ImageSelector
                                 label="Cover Image"
-                                value={props.branding.coverImage}
+                                value={getDisplayUrl(props.branding.coverImage)}
                                 onUpload={async (f) => props.setBranding({ ...props.branding, coverImage: await uploadImageToBlob(f) })}
                                 onRemove={() => props.setBranding({ ...props.branding, coverImage: null })}
                             />
@@ -370,28 +385,11 @@ const ReportBuilder: React.FC<any> = (props) => {
 
                             <ImageSelector
                                 label="Background Pattern"
-                                value={props.branding.backgroundImage === 'blueprint' ? null : props.branding.backgroundImage}
+                                value={props.branding.backgroundImage === 'blueprint' ? null : getDisplayUrl(props.branding.backgroundImage)}
                                 onUpload={async (f) => props.setBranding({ ...props.branding, backgroundImage: await uploadImageToBlob(f) })}
                                 onRemove={() => props.setBranding({ ...props.branding, backgroundImage: 'blueprint' })}
                             />
 
-                            <Divider sx={{ my: 3 }} />
-                            <SubLabel sublabel="Additional Assets" sx={{ fontWeight: 900, color: '#64748b', mb: 2, display: 'block', textTransform: 'uppercase' }} />
-                            
-                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
-                                <ImageSelector
-                                    label="Direct Plan Image"
-                                    value={props.branding.planUrl}
-                                    onUpload={async (f) => props.setBranding({ ...props.branding, planUrl: await uploadImageToBlob(f) })}
-                                    onRemove={() => props.setBranding({ ...props.branding, planUrl: null })}
-                                />
-                                <ImageSelector
-                                    label="Direct Render Image"
-                                    value={props.branding.renderUrl}
-                                    onUpload={async (f) => props.setBranding({ ...props.branding, renderUrl: await uploadImageToBlob(f) })}
-                                    onRemove={() => props.setBranding({ ...props.branding, renderUrl: null })}
-                                />
-                            </Box>
                         </CostLayout>
                     </Box>
                 );
@@ -501,7 +499,7 @@ const ReportBuilder: React.FC<any> = (props) => {
                                     <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
                                         <ImageSelector
                                             label="Company Logo"
-                                            value={props.companyDetails.logo}
+                                            value={getDisplayUrl(props.companyDetails.logo)}
                                             onUpload={async (f) => props.setCompanyDetails({ ...props.companyDetails, logo: await uploadImageToBlob(f) })}
                                             onRemove={() => props.setCompanyDetails({ ...props.companyDetails, logo: null })}
                                         />
@@ -1008,6 +1006,7 @@ interface VisualSourceCardProps {
     previewImage?: string | null;
     onClick: () => void;
     onUpload?: (file: File) => Promise<void>;
+    emptyMessage?: string;
 }
 
 const VisualSourceCard: React.FC<VisualSourceCardProps> = ({
@@ -1018,7 +1017,8 @@ const VisualSourceCard: React.FC<VisualSourceCardProps> = ({
     onSelectChange,
     previewImage,
     onClick,
-    onUpload
+    onUpload,
+    emptyMessage
 }) => (
     <Paper
         elevation={0}
@@ -1072,6 +1072,11 @@ const VisualSourceCard: React.FC<VisualSourceCardProps> = ({
                     }}
                 />
             </Box>
+            {count === 0 && emptyMessage && (
+                <Typography sx={{ fontSize: '9px', color: '#94a3b8', mt: 1, textAlign: 'center', px: 1, fontStyle: 'italic', fontWeight: 600 }}>
+                    {emptyMessage}
+                </Typography>
+            )}
         </Box>
 
         {onUpload && (

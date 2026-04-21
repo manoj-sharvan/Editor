@@ -18,7 +18,6 @@ interface InteriorTabProps {
   setSelectedMaterial: (id: string | null) => void;
   selectedMaterial: string | null;
   itemsInSelectedArea: any[];
-  EstimatedData: any;
   selectedRoomName: string;
   floorPlanData: any;
   itemsGroupedByRoom: any[];
@@ -35,7 +34,6 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
   setSelectedMaterial,
   selectedMaterial,
   itemsInSelectedArea,
-  EstimatedData,
   selectedRoomName,
   floorPlanData,
   itemsGroupedByRoom,
@@ -93,37 +91,42 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
   const renderProductDetail = () => {
     if (itemsInSelectedArea.length === 0) {
       return (
-        <CostLayout title="Product Detail" sections={[]} sharp sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 200 }}>
-          <SubLabel sublabel="No items found" sx={{ color: 'text.secondary' }} />
+        <CostLayout title="Product Detail" sections={[]} sharp sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 'calc(100vh - 350px)', bgcolor: '#f8fafc', borderRadius: '12px', border: '1px dashed #e2e8f0' }}>
+          <Box sx={{ textAlign: 'center', p: 4 }}>
+            <SubTitle subtitle="Product Detail" sx={{ mb: 2, fontWeight: 800, color: '#94a3b8' }} />
+            <SubLabel sublabel="No furniture items found in this room. Add assets from the editor to see cost details here." sx={{ color: '#94a3b8', maxWidth: 280, display: 'block', mx: 'auto' }} />
+          </Box>
         </CostLayout>
       );
     }
 
-    const selectedItem = selectedMaterial ? itemsInSelectedArea.find((item: any) => item.id === selectedMaterial) : itemsInSelectedArea[0];
+    const selectedItem = selectedMaterial ? itemsWithCosts.find((item: any) => item.id === selectedMaterial) : itemsWithCosts[0];
     if (!selectedItem) return null;
 
-    const assets = EstimatedData?.structural_estimation?.detailed_floor_plan?.asset_results?.assets || [];
-    const assetObj = assets.find((a: any) => a?.asset?.id === selectedItem.id);
-    const itemCost = assetObj?.asset?.properties?.cost || 0;
-    const asset3DName = assetObj?.asset?.asset3D_Name || selectedItem.name;
-    const thumbnailUrl = thumbnailBlobUrls[selectedItem.id] || null;
+    const itemCost = selectedItem.cost || 0;
+    const asset3DName = selectedItem.name;
+    const thumbnailUrl = thumbnailBlobUrls[selectedItem.id] || selectedItem.thumbnailUrl || null;
 
     return (
       <CostLayout title="Product Detail" sections={[]} sharp sx={{ position: 'sticky', top: 0, height: 'max-content', maxHeight: 'calc(100vh - 200px)', overflowY: 'auto' }}>
-        {/* Detail Card */}
-        <Box sx={{ display: 'flex', gap: 3, pb: 4, mb: 2, borderBottom: '1px solid #eee' }}>
-          <Box sx={{ width: '40%' }}>
-            <CommonGalleryCard title="" time="" imageUrl={thumbnailUrl || materialIndoorIcon} isMoreIcon={false} sx={{ width: '100%', height: '180px', borderRadius: 0, border: '1px solid #eee' }} />
+        {/* Centered Detail Card */}
+        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', pb: 4, mb: 2, borderBottom: '1px solid #f1f5f9' }}>
+          <Box sx={{ width: '100%', mb: 3, display: 'flex', justifyContent: 'center' }}>
+            <CommonGalleryCard title="" time="" imageUrl={thumbnailUrl || materialIndoorIcon} isMoreIcon={false} sx={{ width: '280px', height: '220px', borderRadius: 4, border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 10px 30px -10px rgba(0,0,0,0.1)' }} />
           </Box>
-          <Box sx={{ width: '60%', pt: 1 }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
-              <SubTitle subtitle={asset3DName} sx={{ fontWeight: 800, color: '#1a1a1a', lineHeight: 1.2 }} />
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                {[...Array(4)].map((_, i) => <StarIcon key={i} sx={{ fontSize: 16, color: '#FFD700' }} />)}
-                <SubLabel sublabel="25 reviews" sx={{ color: 'text.secondary', fontWeight: 600 }} />
+          <Box sx={{ width: '100%' }}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, mb: 2 }}>
+              <SubTitle subtitle={asset3DName} sx={{ fontWeight: 900, color: '#0f172a', fontSize: '1.4rem', letterSpacing: '-0.5px' }} />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, bgcolor: '#f8fafc', px: 2, py: 0.5, borderRadius: 100 }}>
+                {[...Array(5)].map((_, i) => <StarIcon key={i} sx={{ fontSize: 14, color: '#fbbf24' }} />)}
+                <SubLabel sublabel="Verified Asset" sx={{ color: '#64748b', fontWeight: 700, ml: 1, fontSize: '11px' }} />
               </Box>
             </Box>
-            {itemCost > 0 && <Label label={`₹${itemCost.toLocaleString('en-IN')}`} sx={{ fontSize: '1.3rem', fontWeight: 900, color: '#29B0A1' }} />}
+            {itemCost > 0 && (
+              <Box sx={{ display: 'inline-block', bgcolor: '#e2f2f1', px: 3, py: 1, borderRadius: 2 }}>
+                <Label label={`₹${itemCost.toLocaleString('en-IN')}`} sx={{ fontSize: '1.6rem', fontWeight: 900, color: '#29B0A1' }} />
+              </Box>
+            )}
           </Box>
         </Box>
 
@@ -168,18 +171,37 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
           value={selectedObject}
           onChange={(e: any) => setSelectedObject(e.target.value)}
           options={objectTypes.map(t => ({ value: t.id, label: t.displayName || t.name, key: t.id }))}
+          MenuProps={{
+            PaperProps: {
+              sx: {
+                maxHeight: 300,
+                mt: 1,
+                boxShadow: '0 4px 20px rgba(0,0,0,0.1)',
+                borderRadius: '12px',
+                '& .MuiMenuItem-root': {
+                  color: '#0f172a',
+                  fontWeight: 600,
+                  fontSize: '14px',
+                  py: 1.5,
+                  '&:hover': { bgcolor: '#f1f5f9' },
+                  '&.Mui-selected': { bgcolor: '#e2f2f1', color: '#29B0A1', '&:hover': { bgcolor: '#e2f2f1' } }
+                }
+              }
+            }
+          }}
           sx={{
             '& .MuiOutlinedInput-root': {
-              borderRadius: '8px',
-              bgcolor: '#f8fafc',
-              '& fieldset': { borderColor: '#e2e8f0' },
+              borderRadius: '12px',
+              bgcolor: '#fff',
+              '& fieldset': { borderColor: '#e2e8f0', borderWidth: '1px' },
               '&:hover fieldset': { borderColor: '#29B0A1' },
-              '&.Mui-focused fieldset': { borderColor: '#29B0A1' },
+              '&.Mui-focused fieldset': { borderColor: '#29B0A1', borderWidth: '2px' },
             },
             '& .MuiSelect-select': {
               fontSize: '14px',
               fontWeight: 700,
-              color: '#0f172a'
+              color: '#0f172a',
+              py: '12px !important'
             }
           }}
         />
@@ -211,7 +233,10 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
               />
             ))}
             {itemsInSelectedArea.length === 0 && (
-              <SubLabel sublabel="No items found" sx={{ color: 'text.secondary', gridColumn: '1 / -1', textAlign: 'center', py: 4, display: 'block' }} />
+              <Box sx={{ gridColumn: '1 / -1', textAlign: 'center', py: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                <SubLabel sublabel="Empty Inventory" sx={{ color: '#94a3b8', fontWeight: 700, fontSize: '0.9rem' }} />
+                <SubLabel sublabel="Select another room or add items" sx={{ color: '#cbd5e1', fontSize: '0.75rem' }} />
+              </Box>
             )}
           </Box>
         </CostLayout>
