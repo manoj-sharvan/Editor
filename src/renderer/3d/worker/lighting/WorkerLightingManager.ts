@@ -137,7 +137,7 @@ export class WorkerLightingManager {
     }
 
     tick(delta: number, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer): void {
-       
+
         const isEdit = this.mode === 'EDIT';
 
         if (renderer.shadowMap.enabled === isEdit) {
@@ -189,6 +189,8 @@ export class WorkerLightingManager {
             renderer.toneMapping = THREE.NoToneMapping;
             renderer.toneMappingExposure = 1.0;
             renderer.shadowMap.enabled = false;
+             // 🔥 CRITICAL: Reduce GPU load
+            //    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1));
             // Skip soft shadows / perf monitor in edit mode
             this.frameCount = 0;
             this.fpsStats = [];
@@ -251,7 +253,7 @@ export class WorkerLightingManager {
                 sun.target.position.copy(camera.position);
 
                 // Maintain shadow frustum size focused on the camera area
-                const d = 50; 
+                const d = 50;
                 sun.shadow.camera.left = -d;
                 sun.shadow.camera.right = d;
                 sun.shadow.camera.top = d;
@@ -353,7 +355,7 @@ export class WorkerLightingManager {
             nightLightOn: this.nightLightOn,
             illuminationLevel,
             colorMood,
-            
+
             // Raw light data for Blender script
             ambient: ambient?.intensity ?? 0.15,
             directional: sun.intensity,

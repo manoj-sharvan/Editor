@@ -494,7 +494,7 @@ export class SceneBridge {
         const areas: Record<string, Area> = {};
         const externalAreas: Record<string, any> = {};
         const structures: Record<string, any> = {};
-        
+
         const layerByEntity: Record<string, Layer> = {};
 
         for (const layerId in project.layers) {

@@ -2,6 +2,8 @@ import { Graphics, Text, TextStyle, Container } from 'pixi.js';
 import type { Area, Vertex, Line } from '../../../core/models/Scene';
 import { findPolygonVisualCenter } from '../../../utils/geometry';
 import { formatArea, formatDimension, type Unit } from '../../../core/utils/units';
+import { calculateInnerPolygon, polygonArea, type Point2D } from '../../../core/geometry/polygonUtils';
+import { lOff, rOff } from '../../../core/geometry/wallGeometry';
 
 interface Area2DParams {
     area: Area;
@@ -99,38 +101,94 @@ function segmentsIntersect(
 }
 
 /**
+ * Compute per-edge inset distances from the centerline to the inner wall face.
+ * Used to build the inner polygon that represents actual usable floor space.
+ */
+function getInnerEdgeOffsets(
+    areaVertexIds: string[],
+    vertices: Record<string, Vertex>,
+    lines: Record<string, Line>,
+): number[] {
+    const n = areaVertexIds.length;
+
+    // Build wall lookup keyed by sorted vertex-pair
+    const wallByPair = new Map<string, Line>();
+    for (const wall of Object.values(lines)) {
+        const [a, b] = wall.vertices;
+        const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+        wallByPair.set(key, wall);
+    }
+
+    // Determine winding: positive signed area → CW in screen coords (Y-down)
+    const pts = areaVertexIds.map(id => vertices[id]).filter(Boolean);
+    let signedArea = 0;
+    for (let i = 0; i < pts.length; i++) {
+        const j = (i + 1) % pts.length;
+        signedArea += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
+    }
+    const interiorIsLeft = signedArea > 0; // CW → interior on left of edge direction
+
+    const offsets: number[] = [];
+    for (let i = 0; i < n; i++) {
+        const vi = areaVertexIds[i];
+        const vj = areaVertexIds[(i + 1) % n];
+        const key = vi < vj ? `${vi}|${vj}` : `${vj}|${vi}`;
+        const wall = wallByPair.get(key);
+
+        if (!wall) {
+            offsets.push(0);
+            continue;
+        }
+
+        const sameDirection = wall.vertices[0] === vi;
+
+        // lOff = distance from centerline to LEFT face (CCW normal direction)
+        // rOff = distance from centerline to RIGHT face
+        // When edge matches wall direction: polygon-left = wall-left
+        // When reversed: polygon-left = wall-right
+        if (interiorIsLeft) {
+            offsets.push(sameDirection ? lOff(wall) : rOff(wall));
+        } else {
+            offsets.push(sameDirection ? rOff(wall) : lOff(wall));
+        }
+    }
+    return offsets;
+}
+
+/**
  * Updates the area label position and text.
+ * Area is computed from the inner wall-face polygon (actual usable floor space)
+ * so it matches the inner dimension labels displayed on the walls.
  */
 export function updateAreaLabel(
     labelContainer: Container,
     area: Area,
     vertices: Record<string, Vertex>,
+    lines: Record<string, Line>,
     areaVis: 'area' | 'length-width',
     unit: Unit
 ): void {
     const verts = area.vertices.map((vid) => vertices[vid]).filter(Boolean) as Vertex[];
     if (verts.length < 1) return;
     const nameLabel = labelContainer.children[0] as Text;
-    
+
     // Uses pole of inaccessibility to guarantee label is inside concave/L-shaped rooms
     const c = findPolygonVisualCenter(verts);
 
     let textStr = area.properties?.label || '';
     if (textStr) textStr += '\n';
 
+    // Compute inner polygon (actual floor space bounded by inner wall faces)
+    const outerPts: Point2D[] = verts.map(v => ({ x: v.x, y: v.y }));
+    const edgeOffsets = getInnerEdgeOffsets(area.vertices, vertices, lines);
+    const innerPts = calculateInnerPolygon(outerPts, edgeOffsets);
+
     if (areaVis === 'area') {
-        // Calculate Shoelace area (in mm², convert to m²)
-        let rawArea = 0;
-        for (let i = 0; i < verts.length; i++) {
-            const j = (i + 1) % verts.length;
-            rawArea += verts[i].x * verts[j].y;
-            rawArea -= verts[j].x * verts[i].y;
-        }
-        const areaMm2 = Math.abs(rawArea / 2);
+        const areaMm2 = polygonArea(innerPts);
         textStr += formatArea(areaMm2, unit);
     } else if (areaVis === 'length-width') {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        verts.forEach(v => {
+        innerPts.forEach(v => {
             if (v.x < minX) minX = v.x;
             if (v.y < minY) minY = v.y;
             if (v.x > maxX) maxX = v.x;
@@ -151,7 +209,7 @@ export function updateAreaLabel(
  */
 export function makeAreaLabel(zoom: number): Container {
     const container = new Container();
-    
+
     const nameLabel = new Text({
         text: '',
         style: new TextStyle({
@@ -161,7 +219,7 @@ export function makeAreaLabel(zoom: number): Container {
         }),
     });
     nameLabel.alpha = 0.6;
-    
+
     container.addChild(nameLabel);
     return container;
 }

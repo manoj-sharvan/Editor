@@ -75,18 +75,32 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
         const v1 = vertices[wall.vertices[1]];
 
         // ── 1. Fill polygon ───────────────────────────────────────────────
-        // At 3+ way junctions, route fill through the vertex center
-        // to close triangular gaps between mitered wall ends.
-        const startIs3Way = (vertexWallCount.get(wall.vertices[0]) ?? 0) >= 3;
-        const endIs3Way = (vertexWallCount.get(wall.vertices[1]) ?? 0) >= 3;
+        // Draw the wall body as a clean quadrilateral (mitered corners).
+        const startWallCount = vertexWallCount.get(wall.vertices[0]) ?? 0;
+        const endWallCount = vertexWallCount.get(wall.vertices[1]) ?? 0;
 
-        gfx.moveTo(p[0], p[1]);                                                          // startLeft
-        if (ci === 0 && startIs3Way && v0) gfx.lineTo(v0.x, v0.y);                      // ← center fill
-        gfx.lineTo(p[6], p[7]);                                                          // startRight
-        gfx.lineTo(p[4], p[5]);                                                          // endRight
-        if (ci === rd.chunks.length - 1 && endIs3Way && v1) gfx.lineTo(v1.x, v1.y);    // ← center fill
-        gfx.lineTo(p[2], p[3]);                                                          // endLeft
+        gfx.moveTo(p[0], p[1]);   // startLeft
+        gfx.lineTo(p[6], p[7]);   // startRight
+        gfx.lineTo(p[4], p[5]);   // endRight
+        gfx.lineTo(p[2], p[3]);   // endLeft
         gfx.closePath().fill({ color: fillColor });
+
+        // ── 1b. Junction fill triangles ──────────────────────────────────
+        // At junction vertices (2+ walls), draw a triangle from the wall's
+        // mitered edge through the vertex center.  This covers the geometric
+        // gap between adjacent wall fills.
+        if (ci === 0 && startWallCount >= 2 && v0) {
+            gfx.moveTo(p[0], p[1]);    // startLeft
+            gfx.lineTo(v0.x, v0.y);    // vertex center
+            gfx.lineTo(p[6], p[7]);    // startRight
+            gfx.closePath().fill({ color: fillColor });
+        }
+        if (ci === rd.chunks.length - 1 && endWallCount >= 2 && v1) {
+            gfx.moveTo(p[2], p[3]);    // endLeft
+            gfx.lineTo(v1.x, v1.y);    // vertex center
+            gfx.lineTo(p[4], p[5]);    // endRight
+            gfx.closePath().fill({ color: fillColor });
+        }
 
         // ── 2. Left edge line  startLeft → endLeft ───────────────────────
         gfx

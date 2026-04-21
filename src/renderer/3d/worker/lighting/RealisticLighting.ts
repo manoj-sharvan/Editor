@@ -11,7 +11,7 @@ export class RealisticLighting {
     constructor(scene: THREE.Scene) {
         this.sun = new THREE.DirectionalLight(0xffffff, 2.5);
         this.sun.castShadow = true;
-        this.sun.shadow.mapSize.set(2048, 2048);
+        this.sun.shadow.mapSize.set(1024, 1024);
         this.sun.shadow.camera.near = 0.5;
         this.sun.shadow.camera.far = 500;
         const d = 50;
