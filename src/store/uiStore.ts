@@ -423,7 +423,12 @@ export const useUIStore = create<UIStore>((set) => ({
     setEnvBackground: (v) => set({ envBackground: v }),
 
     setViewMode: (m) => set({ viewMode: m }),
-    setInteractionMode3D: (m) => set({ interactionMode3D: m }),
+    setInteractionMode3D: (m) => set((s) => {
+        if (m === 'WALK' && s.interactionMode3D !== 'WALK') {
+            return { interactionMode3D: m, cameraHeight: 1720, cameraFOV: 65, cameraTilt: 0 };
+        }
+        return { interactionMode3D: m };
+    }),
     setPerformanceMode: (m) => set({ performanceMode: m }),
     setTheme: (t) => set({ theme: t }),
     toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),

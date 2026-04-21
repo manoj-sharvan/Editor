@@ -69,7 +69,7 @@ export function disposeObject(obj: THREE.Object3D): void {
     });
 }
 
-const _sharedEdgeMat = new THREE.LineBasicMaterial({ color: 0x333333 });
+const _sharedEdgeMat = new THREE.LineBasicMaterial({ color: 0x595959 });
 const _edgeQueue: THREE.Mesh[] = [];
 let _isProcessingEdges = false;
 

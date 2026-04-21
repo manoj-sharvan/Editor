@@ -70,7 +70,7 @@ export const RenderTopBar: React.FC = () => {
             setCameraFOV(50);
         } else if (type === 'WALK') {
             setCameraFOV(65);
-            setCameraHeight(1600);
+            setCameraHeight(1720);
         }
     };
 

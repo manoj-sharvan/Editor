@@ -147,7 +147,7 @@ const CameraTabBar: React.FC<{
 
 /** Perspective / Walk view diagram — shows camera angle + FOV cone */
 const PerspectiveDiagram: React.FC<{
-    fov: number; tilt: number; height: number; 
+    fov: number; tilt: number; height: number;
     t: ThemeTokens;
     showCorrection?: boolean; correction?: boolean; onCorrectionChange?: (v: boolean) => void;
     onTiltChange: (v: number) => void; onHeightChange: (v: number) => void;
@@ -161,7 +161,7 @@ const PerspectiveDiagram: React.FC<{
     const onSvgMouseDown = (e: React.MouseEvent) => {
         const svg = e.currentTarget as SVGSVGElement;
         const rect = svg.getBoundingClientRect();
-        
+
         const handleMove = (moveEvent: MouseEvent) => {
             const relY = moveEvent.clientY - rect.top;
             const pct = Math.min(1, Math.max(0, 1 - (relY - 12) / 96));
@@ -175,7 +175,7 @@ const PerspectiveDiagram: React.FC<{
 
         window.addEventListener('mousemove', handleMove);
         window.addEventListener('mouseup', handleUp);
-        
+
         // Initial change on click
         const pct = Math.min(1, Math.max(0, 1 - (e.clientY - rect.top - 12) / 96));
         onHeightChange(Math.round(pct * MAX_H));
@@ -226,13 +226,13 @@ const PerspectiveDiagram: React.FC<{
             >
                 {/* Ground line */}
                 <line x1="16" y1="108" x2="148" y2="108" stroke={t.border} strokeWidth="1" opacity={0.6} />
-                
+
                 {/* Vertical height ruler (on the RIGHT) */}
                 <line x1="148" y1="12" x2="148" y2="108" stroke={t.border} strokeWidth="1" opacity={0.6} />
                 {/* Ruler caps */}
                 <line x1="144" y1="12" x2="152" y2="12" stroke={t.border} strokeWidth="1" opacity={0.6} />
                 <line x1="144" y1="108" x2="152" y2="108" stroke={t.border} strokeWidth="1" opacity={0.6} />
-                
+
                 {/* Height labels (on the left of the ruler) */}
                 <text x="140" y="15" fontSize="8" fill={t.textMuted} textAnchor="end">{MAX_H}mm</text>
                 <text x="140" y="112" fontSize="8" fill={t.textMuted} textAnchor="end">0mm</text>
@@ -276,9 +276,9 @@ const PerspectiveDiagram: React.FC<{
                                 <circle cx={cx - (isWalk ? 6 : 5)} cy={cy} r="3.5" fill="rgba(0,0,0,0.6)" />
                             </g>
                             {/* Height indicator dot (matches accent for emphasis) */}
-                            <circle 
-                                cx={cx} cy={cy} r="4" 
-                                fill="#fff" 
+                            <circle
+                                cx={cx} cy={cy} r="4"
+                                fill="#fff"
                                 stroke={accent}
                                 strokeWidth={2}
                                 style={{ cursor: 'ns-resize' }}
@@ -322,7 +322,7 @@ const TopViewDiagram: React.FC<{ t: ThemeTokens }> = ({ t }) => (
             <circle cx="100" cy="50" r="8" fill={t.accent} />
             {/* Down arrow marker */}
             <path d="M100 30 L100 23" stroke={t.accent} strokeWidth="2" strokeLinecap="round" />
-            
+
             {/* Compass label */}
             <text x="100" y="15" fontSize="8" fill={t.headerColor} textAnchor="middle" fontWeight={700}>TOP</text>
             <text x="100" y="92" fontSize="8" fill={t.textMuted} textAnchor="middle">Orthographic — no perspective distortion</text>
@@ -335,19 +335,19 @@ const TopViewDiagram: React.FC<{ t: ThemeTokens }> = ({ t }) => (
 export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = memo(({
     t, labelStyle, rangeInputStyle,
 }) => {
-    const interactionMode3D  = useUIStore(s => s.interactionMode3D);
-    const renderCameraType   = useUIStore(s => s.renderCameraType);
+    const interactionMode3D = useUIStore(s => s.interactionMode3D);
+    const renderCameraType = useUIStore(s => s.renderCameraType);
     const setRenderCameraType = useUIStore(s => s.setRenderCameraType);
 
-    const cameraFOV          = useUIStore(s => s.cameraFOV);
-    const setCameraFOV       = useUIStore(s => s.setCameraFOV);
-    const cameraClipping     = useUIStore(s => s.cameraClipping);
-    const setCameraClipping  = useUIStore(s => s.setCameraClipping);
-    const cameraHeight       = useUIStore(s => s.cameraHeight);
-    const setCameraHeight    = useUIStore(s => s.setCameraHeight);
-    const cameraTilt         = useUIStore(s => s.cameraTilt);
-    const setCameraTilt      = useUIStore(s => s.setCameraTilt);
-    const cameraCorrection   = useUIStore(s => s.cameraCorrection);
+    const cameraFOV = useUIStore(s => s.cameraFOV);
+    const setCameraFOV = useUIStore(s => s.setCameraFOV);
+    const cameraClipping = useUIStore(s => s.cameraClipping);
+    const setCameraClipping = useUIStore(s => s.setCameraClipping);
+    const cameraHeight = useUIStore(s => s.cameraHeight);
+    const setCameraHeight = useUIStore(s => s.setCameraHeight);
+    const cameraTilt = useUIStore(s => s.cameraTilt);
+    const setCameraTilt = useUIStore(s => s.setCameraTilt);
+    const cameraCorrection = useUIStore(s => s.cameraCorrection);
     const setCameraCorrection = useUIStore(s => s.setCameraCorrection);
 
     // Determine which camera is effectively active
@@ -365,7 +365,7 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = m
             setCameraCorrection(false);
         } else if (activeCamType === 'WALK') {
             setCameraFOV(65);
-            setCameraHeight(1600);
+            setCameraHeight(1720);
             setCameraTilt(0);
         }
         // TOP: nothing to reset

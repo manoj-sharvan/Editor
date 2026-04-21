@@ -172,9 +172,12 @@ function handleInit(payload: InitPayload): void {
         return;
     }
 
-    renderer.setSize(size.width, size.height, false);
+    const safeDpr = (typeof dpr === 'number' && Number.isFinite(dpr)) ? dpr :
+        (typeof self !== 'undefined' && 'devicePixelRatio' in self ? (self as any).devicePixelRatio : 1);
+
     (self as any).renderer = renderer;
-    renderer.setPixelRatio(Math.min(dpr, 2));
+    renderer.setPixelRatio(Math.min(safeDpr || 1, 2));
+    renderer.setSize(size.width, size.height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.enabled = false;
@@ -990,7 +993,7 @@ function handleInput(payload: InputEventPayload): void {
                     // True screen-space exact-match panning (like standard 3D editors)
                     const fovMult = Math.tan(THREE.MathUtils.degToRad((cam as any).fov / 2)) * 2;
                     const panScale = (camMgr.orbit.spherical.radius * fovMult) / Math.max(canvasRect.height, 1);
-                    
+
                     const right = new THREE.Vector3();
                     const up = new THREE.Vector3();
                     cam.getWorldDirection(up);

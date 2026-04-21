@@ -30,8 +30,8 @@ export const CAMERA_DEFAULTS = {
         fov: 65,
         near: 0.05,
         far: 500,
-        position: new THREE.Vector3(0, 1.6, 5),
-        target: new THREE.Vector3(0, 1.6, 0),
+        position: new THREE.Vector3(0, 1.981, 5),
+        target: new THREE.Vector3(0, 1.981, 0),
     },
     TOP: {
         // Orthographic — zoom measured as "world units visible half-height"
