@@ -13,7 +13,7 @@ import { drawVertex2D } from '../components/Vertex2D';
 import { drawHolePreview2D } from '../components/HolePreview2D';
 import { drawItemPreview2D } from '../components/ItemPreview2D';
 import { snapPoint, snapToWallLine } from '../../../core/geometry/snapping';
-import { computeJoins, getFaceAnchors } from '../../../core/geometry/wallGeometry';
+import { computeJoins, getFaceAnchors, sanitizeHoles } from '../../../core/geometry/wallGeometry';
 import { formatDimension, formatArea, parseDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
@@ -999,6 +999,8 @@ class EditorWorker {
                 patch.removed?.lines || patch.removed?.vertices);
 
         if (structureChanged) {
+            // Repair any orphaned/duplicate hole references from wall splits/merges
+            sanitizeHoles(this.activeLayer);
             this.activeJoins = computeJoins(
                 this.activeLayer.lines,
                 this.activeLayer.vertices
@@ -1172,6 +1174,8 @@ class EditorWorker {
             }
 
             toRedrawVerts.forEach(id => this.redrawVertex(id));
+            // Expand to include junction neighbors so fills stay in sync
+            this.expandWallSet(toRedrawWalls);
             toRedrawWalls.forEach(id => this.redrawWall(id));
 
             // ── Redraw structures on selection change so blue highlight is
@@ -1427,6 +1431,7 @@ class EditorWorker {
     private recomputeComponentCenters() {
         this.componentCenters.clear();
         this.vertexWallCount.clear();
+        this._vertexWallMap = null; // invalidate cached map
 
         const vMap = new Map<string, string[]>();
         const allWalls = this.activeLayer.lines;
@@ -1439,6 +1444,8 @@ class EditorWorker {
                 this.vertexWallCount.set(vid, (this.vertexWallCount.get(vid) ?? 0) + 1);
             }
         }
+        // Cache for expandWallQueue / expandWallSet
+        this._vertexWallMap = vMap;
 
         const visitedWalls = new Set<string>();
 
@@ -1773,16 +1780,32 @@ class EditorWorker {
             } else {
                 // Only apply other snapping if not snapping to origin
                 const snapRadius = 100 / this.ui.zoom;
+                // Exclude walls connected to the dragged vertex — they move
+                // with the drag so their edge/midpoint snaps fight the cursor.
+                const dragId = this.dragState.id;
                 const nearWalls = this.spatialIdx.wallsInBox(
                     pos.x - snapRadius, pos.y - snapRadius,
                     pos.x + snapRadius, pos.y + snapRadius,
                     this.activeLayer
-                );
+                ).filter(w => w.vertices[0] !== dragId && w.vertices[1] !== dragId);
                 const snapMagnetic = true;
+                const rawPos = { x: pos.x, y: pos.y };
                 const snp = snapPoint(pos, this.activeLayer, 100,
-                    this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic);
+                    this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, [this.dragState.id], nearWalls, snapMagnetic);
                 pos.x = snp.x;
                 pos.y = snp.y;
+
+                // Let visual-grid lines (500-unit spacing) compete with
+                // feature snaps (edge / midpoint / magnetic) so the user can
+                // place the vertex exactly on a visible grid line.
+                if (this.ui.snapToGrid && !snp.snappedVertexId) {
+                    const VISUAL_GRID = 500;
+                    const threshold = Math.min(20 / this.ui.zoom, 60);
+                    const gridX = Math.round(rawPos.x / VISUAL_GRID) * VISUAL_GRID;
+                    const gridY = Math.round(rawPos.y / VISUAL_GRID) * VISUAL_GRID;
+                    if (Math.abs(rawPos.x - gridX) < threshold) pos.x = gridX;
+                    if (Math.abs(rawPos.y - gridY) < threshold) pos.y = gridY;
+                }
             }
 
             // Optimistically update local vertex so preview redraws immediately
@@ -3612,8 +3635,13 @@ class EditorWorker {
             if (this.dragState) return;
 
             // ── Dimension label click detection ──────────────────────────────
-            // First check hole dimension labels (if a hole is selected)
-            if (e.button === 0 && this.ui.selectedType === 'hole' && this.holeDimLabels.length > 0) {
+            // Pre-compute hit test once: if the click is on a hole body,
+            // skip all dimension label checks so the hole drag takes priority.
+            const earlyHit = (e.button === 0) ? this.hitTest(raw.x, raw.y) : null;
+            const clickIsOnHoleBody = earlyHit?.type === 'hole';
+
+            // Check hole dimension labels (if a hole is selected)
+            if (e.button === 0 && !clickIsOnHoleBody && this.ui.selectedType === 'hole' && this.holeDimLabels.length > 0) {
                 for (const hl of this.holeDimLabels) {
                     const dx = raw.x - hl.x;
                     const dy = raw.y - hl.y;
@@ -3641,7 +3669,7 @@ class EditorWorker {
                     }
                 }
             }
-            if (e.button === 0 && this.ui.showDimensions) {
+            if (e.button === 0 && !clickIsOnHoleBody && this.ui.showDimensions) {
                 const dimHit = this.dimensionLabelHitTest(raw.x, raw.y);
                 if (dimHit) return; // already posted DIMENSION_EDIT_REQUEST
             }
@@ -3715,7 +3743,7 @@ class EditorWorker {
                 }
             }
 
-            const hit = this.hitTest(raw.x, raw.y);
+            const hit = earlyHit || this.hitTest(raw.x, raw.y);
             if (hit) {
                 // Ignore right click for selection
                 if (e.button === 2) return;
@@ -3802,6 +3830,7 @@ class EditorWorker {
 
                 // Redraw affected entities
                 toRedrawVerts.forEach(id => this.redrawVertex(id));
+                this.expandWallSet(toRedrawWalls);
                 toRedrawWalls.forEach(id => this.redrawWall(id));
                 this.renderFrame();
                 // ──────────────────────────────────────────────────────────────────────
@@ -3862,6 +3891,7 @@ class EditorWorker {
                         this.dragState = {
                             type: 'hole', id: hit.id,
                             wallId: hole.line,
+                            originalWallId: hole.line,
                             startX: e.clientX, startY: e.clientY,
                             origOffset: hole.offset,
                         };
@@ -3911,6 +3941,7 @@ class EditorWorker {
                     this.ui.selectedType = null;
                 }
                 toRedrawVerts.forEach(id => this.redrawVertex(id));
+                this.expandWallSet(toRedrawWalls);
                 toRedrawWalls.forEach(id => this.redrawWall(id));
                 this.renderFrame();
 
@@ -3963,15 +3994,33 @@ class EditorWorker {
                 pos.y = this.dragState.origPos.y;
             } else {
                 const snapMagnetic = true;
+                // Exclude connected walls (same as drag-move)
+                const snapRadius = 100 / this.ui.zoom;
+                const dragId = this.dragState.id;
+                const nearWalls = this.spatialIdx.wallsInBox(
+                    pos.x - snapRadius, pos.y - snapRadius,
+                    pos.x + snapRadius, pos.y + snapRadius,
+                    this.activeLayer
+                ).filter(w => w.vertices[0] !== dragId && w.vertices[1] !== dragId);
+                const rawPos = { x: pos.x, y: pos.y };
                 const snp = snapPoint(pos, this.activeLayer, 100,
                     this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom,
-                    [this.dragState.id], undefined, snapMagnetic);
+                    [this.dragState.id], nearWalls, snapMagnetic);
                 pos.x = snp.x;
                 pos.y = snp.y;
                 // If snapped to an existing vertex, pass its ID for topology merge
                 if (snp.snappedVertexId && snp.snappedVertexId !== this.dragState.id
                     && this.activeLayer.vertices[snp.snappedVertexId]) {
                     mergeVertId = snp.snappedVertexId;
+                }
+                // Visual-grid override (same as drag-move)
+                if (this.ui.snapToGrid && !snp.snappedVertexId) {
+                    const VISUAL_GRID = 500;
+                    const threshold = Math.min(20 / this.ui.zoom, 60);
+                    const gridX = Math.round(rawPos.x / VISUAL_GRID) * VISUAL_GRID;
+                    const gridY = Math.round(rawPos.y / VISUAL_GRID) * VISUAL_GRID;
+                    if (Math.abs(rawPos.x - gridX) < threshold) pos.x = gridX;
+                    if (Math.abs(rawPos.y - gridY) < threshold) pos.y = gridY;
                 }
             }
 
@@ -4150,11 +4199,11 @@ class EditorWorker {
             const hole = this.activeLayer.holes[this.dragState.id];
             if (hole) {
                 const offsetChanged = hole.offset !== this.dragState.origOffset;
-                if (hole.line !== this.dragState.wallId) {
+                if (hole.line !== this.dragState.originalWallId) {
                     // Cross-wall transfer happened during drag — send final commit
                     self.postMessage({
                         type: 'COMMIT_HOLE_WALL_TRANSFER',
-                        payload: { id: this.dragState.id, fromWallId: this.dragState.wallId, toWallId: hole.line, offset: hole.offset, done: true }
+                        payload: { id: this.dragState.id, fromWallId: this.dragState.originalWallId, toWallId: hole.line, offset: hole.offset, done: true }
                     });
                 } else if (offsetChanged) {
                     self.postMessage({
@@ -4385,24 +4434,33 @@ class EditorWorker {
         }
 
         // Hole check - before line check
+        // Use hole.line to find the correct wall for position computation,
+        // not the wall that lists the hole. This handles cases where hole.line
+        // was updated by sanitizeHoles but wall.holes arrays are still stale.
         const holeRadius = 10 / this.ui.zoom; // interaction padding
+        const checkedHoles = new Set<string>();
         for (const [_, wall] of Object.entries<any>(this.activeLayer.lines)) {
             if (!wall.holes || wall.holes.length === 0) continue;
 
-            const v0 = this.activeLayer.vertices[wall.vertices[0]];
-            const v1 = this.activeLayer.vertices[wall.vertices[1]];
-            if (!v0 || !v1) continue;
-
-            const dx = v1.x - v0.x;
-            const dy = v1.y - v0.y;
-            const len = Math.hypot(dx, dy);
-            if (len === 0) continue;
-            const nx = dx / len;
-            const ny = dy / len;
-
             for (const hid of wall.holes) {
+                if (checkedHoles.has(hid)) continue;
+                checkedHoles.add(hid);
+
                 const hole = this.activeLayer.holes[hid];
                 if (!hole) continue;
+
+                // Use hole.line's wall for position — it's the authoritative reference
+                const ownerWall = this.activeLayer.lines[hole.line] || wall;
+                const v0 = this.activeLayer.vertices[ownerWall.vertices[0]];
+                const v1 = this.activeLayer.vertices[ownerWall.vertices[1]];
+                if (!v0 || !v1) continue;
+
+                const dx = v1.x - v0.x;
+                const dy = v1.y - v0.y;
+                const len = Math.hypot(dx, dy);
+                if (len === 0) continue;
+                const nx = dx / len;
+                const ny = dy / len;
 
                 const cx = v0.x + nx * hole.offset;
                 const cy = v0.y + ny * hole.offset;
@@ -5364,9 +5422,65 @@ class EditorWorker {
         // Removed immediate flush block to allow queue to aggregate heavily during fast loads
     }
 
+    /** Build a vertex→wallIds lookup (cached per frame via recomputeComponentCenters). */
+    private getVertexWallMap(): Map<string, string[]> {
+        // Reuse the map built by recomputeComponentCenters if available.
+        // Build on demand otherwise (cheap — one pass over walls).
+        if (this._vertexWallMap) return this._vertexWallMap;
+        const m = new Map<string, string[]>();
+        for (const w of Object.values<any>(this.activeLayer.lines)) {
+            if (!w.vertices) continue;
+            for (const vid of w.vertices) {
+                let arr = m.get(vid);
+                if (!arr) { arr = []; m.set(vid, arr); }
+                arr.push(w.id);
+            }
+        }
+        this._vertexWallMap = m;
+        return m;
+    }
+    private _vertexWallMap: Map<string, string[]> | null = null;
+
+    /** Expand the render queue so that every wall queued for redraw also
+     *  pulls in all walls sharing a vertex with it.  This guarantees that
+     *  junction fills from adjacent walls are always redrawn together,
+     *  preventing stale-fill seams at corners. */
+    private expandWallQueue() {
+        const vMap = this.getVertexWallMap();
+        const extraWalls: string[] = [];
+        for (const taskId of this.renderQueue) {
+            if (!taskId.startsWith('wall:')) continue;
+            const wall = this.activeLayer.lines[taskId.slice(5)];
+            if (!wall?.vertices) continue;
+            for (const vid of wall.vertices) {
+                const neighbors = vMap.get(vid);
+                if (neighbors) for (const nId of neighbors) extraWalls.push(nId);
+            }
+        }
+        for (const wId of extraWalls) this.renderQueue.add('wall:' + wId);
+    }
+
+    /** Expand a Set of wall IDs to include all walls sharing a vertex. */
+    private expandWallSet(wallIds: Set<string>) {
+        const vMap = this.getVertexWallMap();
+        const extra: string[] = [];
+        for (const wId of wallIds) {
+            const wall = this.activeLayer.lines[wId];
+            if (!wall?.vertices) continue;
+            for (const vid of wall.vertices) {
+                const neighbors = vMap.get(vid);
+                if (neighbors) for (const nId of neighbors) extra.push(nId);
+            }
+        }
+        for (const id of extra) wallIds.add(id);
+    }
+
     private processRenderQueue() {
         this.renderRaf = null;
         if (!this.pixiReady) return;
+
+        // Expand queue to include junction neighbors before processing
+        this.expandWallQueue();
 
         const start = performance.now();
         let processed = 0;
@@ -6657,8 +6771,37 @@ class EditorWorker {
         const r = 400; // px in scene-space; larger than any wall thickness
         const candidates = this.spatialIdx.wallsInBox(
             v.x - r, v.y - r, v.x + r, v.y + r, this.activeLayer);
+
+        const redrawnWalls = new Set<string>();
+        const neighborVerts = new Set<string>();
+
+        // 1. Redraw walls directly connected to the moved vertex
         for (const wall of candidates) {
-            if ((wall as any).vertices?.includes(vertId)) this.redrawWall((wall as any).id);
+            if ((wall as any).vertices?.includes(vertId)) {
+                this.redrawWall((wall as any).id);
+                redrawnWalls.add((wall as any).id);
+                // Collect the "other" vertex of each connected wall
+                for (const vid of (wall as any).vertices) {
+                    if (vid !== vertId) neighborVerts.add(vid);
+                }
+            }
+        }
+
+        // 2. Redraw walls at neighboring vertices — their miters depend on
+        //    the direction of walls that just moved, so they need updating
+        //    to prevent triangular gaps at corners.
+        for (const nVid of neighborVerts) {
+            const nv = this.activeLayer.vertices[nVid];
+            if (!nv) continue;
+            const nCandidates = this.spatialIdx.wallsInBox(
+                nv.x - r, nv.y - r, nv.x + r, nv.y + r, this.activeLayer);
+            for (const wall of nCandidates) {
+                const wId = (wall as any).id;
+                if (!redrawnWalls.has(wId) && (wall as any).vertices?.includes(nVid)) {
+                    this.redrawWall(wId);
+                    redrawnWalls.add(wId);
+                }
+            }
         }
     }
 
@@ -8639,4 +8782,4 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
     }
 };
 
-// CACHE BUSTER: 99428591
+// CACHE BUSTER: 99428594
