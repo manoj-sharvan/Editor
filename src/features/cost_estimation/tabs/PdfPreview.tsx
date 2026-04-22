@@ -1,6 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import { Box, CircularProgress, Paper } from '@mui/material';
 import SubLabel from '../../../components/CommonSubLabel';
+import { getFullImageUrl } from '../../../core/utils/imageUtils';
 
 export interface PdfPreviewProps {
     html?: string;
@@ -43,7 +44,7 @@ export function preprocessReportHTML(htmlString: string): string {
     // sections.forEach(sec => { ... }); // Removed as per requirements
 
 
-    // 2. Fix image paths (add fallback)
+    // 2. Fix image paths (add fallback and resolve SAS tokens)
     const images = Array.from(doc.querySelectorAll('img'));
     images.forEach(img => {
         const src = img.getAttribute('src');
@@ -51,7 +52,11 @@ export function preprocessReportHTML(htmlString: string): string {
             // Add a transparent 1x1 fallback pixel to prevent browser broken image icon
             img.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
             img.style.opacity = '0';
+        } else if (!src.startsWith('blob:') && !src.startsWith('data:')) {
+            // Resolve full URL for relative paths or missing SAS tokens
+            img.src = getFullImageUrl(src);
         }
+        
         // Force cross-origin for PDF headless crawler compatibility
         if (img.src && typeof img.crossOrigin !== 'undefined') {
             img.crossOrigin = 'anonymous';
@@ -151,9 +156,155 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
     pageOverrides,
     isEditable,
     onElementClick,
+
     milestones
 }) => {
     const scale = zoomLevel / 100;
+
+    /**
+     * DOM INJECTION HELPERS
+     * These functions modify the virtual document before it's assembled into iframe strings.
+     */
+
+    const injectBrandingBackground = (doc: Document, branding: any) => {
+        const bgImgRaw = branding?.backgroundImage || 'none';
+        if (bgImgRaw !== 'none') {
+            const fullUrl = bgImgRaw.startsWith('url') ? bgImgRaw : `url(${getFullImageUrl(bgImgRaw)})`;
+            const bgStyle = doc.createElement('style');
+            bgStyle.textContent = `
+                body, .page, .section-wrapper, .pdf-page, .report-container, .page-wrapper { 
+                    background-image: ${fullUrl} !important; 
+                    background-color: transparent !important;
+                    background-size: ${branding?.backgroundSize || 'cover'} !important;
+                    background-repeat: ${branding?.backgroundRepeat || 'no-repeat'} !important;
+                    background-position: center center !important;
+                    background-attachment: fixed !important;
+                    -webkit-print-color-adjust: exact !important;
+                }
+            `;
+            doc.head.appendChild(bgStyle);
+        }
+    };
+
+    const injectContentVariables = (doc: Document, content: any) => {
+        if (!content) return;
+        const fieldMap: Record<string, any> = {
+            companyName: content.name || content.companyName,
+            clientName: content.clientName,
+            projectName: content.projectName || content.title,
+            date: content.date || new Date().toLocaleDateString(),
+            quotationNote: content.terms || content.quotationNote || content.costProposalNote,
+            phone: content.phone,
+            email: content.email,
+            location: content.location,
+            address: content.address,
+            gst: content.gst,
+            signatory: content.signatory,
+            designation: content.designation,
+            website: content.website,
+            projectRef: content.projectRef || content.number,
+            validUntil: content.validUntil,
+            specialNotes: content.specialNotes
+        };
+
+        Object.keys(fieldMap).forEach(field => {
+            const elements = doc.querySelectorAll(`[data-field="${field}"], .field-${field}`);
+            elements.forEach(el => {
+                const value = fieldMap[field];
+                if (value) {
+                    if (el.tagName.toLowerCase() === 'img') (el as HTMLImageElement).src = value;
+                    else (el as HTMLElement).innerText = value;
+                }
+            });
+        });
+
+        // Handle Company Logo
+        const logos = doc.querySelectorAll('[data-field="companyLogo"], .company-logo, img[src="logo.png"], img[src*="logo"]');
+        logos.forEach(logo => {
+            if (content.logo) {
+                if (logo.tagName.toLowerCase() === 'img') (logo as HTMLImageElement).src = content.logo;
+                else (logo as HTMLElement).style.backgroundImage = `url(${content.logo})`;
+            } else {
+                (logo as HTMLElement).style.display = 'none';
+            }
+        });
+    };
+
+    const injectMilestones = (doc: Document, milestones: any[], branding: any) => {
+        if (!milestones || milestones.length === 0) return;
+        const milestoneContainer = doc.querySelector('.milestone-container, [data-section="milestone"] .items, .milestone-list');
+        if (milestoneContainer) {
+            milestoneContainer.innerHTML = milestones.map((m: any, idx: number) => `
+                <div class="milestone-item" style="display: flex; align-items: start; gap: 20px; margin-bottom: 25px; padding-bottom: 15px; border-bottom: 1px dashed #e2e8f0;">
+                    <div class="m-index" style="background: ${branding?.primaryColor || '#29B0A1'}; color: white; width: 35px; height: 35px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900; flex-shrink: 0;">${idx + 1}</div>
+                    <div class="m-content" style="flex: 1;">
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                            <div style="font-weight: 800; color: #1e293b; font-size: 16px;">${m.title}</div>
+                            <div style="font-weight: 900; color: ${branding?.primaryColor || '#29B0A1'}; font-size: 18px;">${m.percent}%</div>
+                        </div>
+                        <div style="font-size: 13px; color: #64748b; margin-bottom: 10px;">${m.description || ''}</div>
+                        <div style="display: flex; gap: 30px; font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">
+                            <span>Due: ${m.dueDate || 'TBD'}</span>
+                            <span>Status: ${m.status}</span>
+                            <span>Amount: ₹ ${m.amount?.toLocaleString('en-IN') || '0'}</span>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+    };
+
+    const injectVisualAssets = (doc: Document, branding: any) => {
+        // Inject Cover Images
+        const coverImgs = doc.querySelectorAll('.cover-image, img[data-field="coverImage"], img[src*="cover_hero"], img[src*="cover"], .cover-hero, .report-graphic, [style*="cover_hero"], [style*="cover"]');
+        coverImgs.forEach(el => {
+            const htmlEl = el as HTMLElement;
+            if (branding?.coverImage) {
+                htmlEl.style.display = '';
+                const fullUrl = getFullImageUrl(branding.coverImage);
+                if (htmlEl.tagName.toLowerCase() === 'img') {
+                    (htmlEl as HTMLImageElement).src = fullUrl;
+                    htmlEl.style.objectFit = 'cover';
+                    htmlEl.style.objectPosition = branding.coverImagePosition || 'center';
+                } else {
+                    let style = htmlEl.getAttribute('style') || '';
+                    if (style.includes('url')) {
+                        style = style.replace(/url\(["']?.*?["']?\)/g, `url("${fullUrl}")`);
+                    } else {
+                        htmlEl.style.backgroundImage = `url("${fullUrl}")`;
+                    }
+                    htmlEl.style.backgroundSize = 'cover';
+                    htmlEl.style.backgroundPosition = branding.coverImagePosition || 'center';
+                    htmlEl.setAttribute('style', style);
+                }
+            } else {
+                const hasSrc = htmlEl.tagName.toLowerCase() === 'img' ? (htmlEl as HTMLImageElement).src : htmlEl.style.backgroundImage;
+                if (!hasSrc || hasSrc === 'none' || hasSrc.includes('cover_hero.png')) {
+                    // Placeholder logic if needed
+                }
+            }
+        });
+    };
+
+    const applyUserOverrides = (doc: Document, pageOverrides: any) => {
+        if (!pageOverrides) return;
+        Object.keys(pageOverrides).forEach(pageId => {
+            const overrides = pageOverrides[pageId];
+            Object.keys(overrides).forEach(selector => {
+                const data = overrides[selector];
+                const elements = doc.querySelectorAll(selector);
+                elements.forEach(el => {
+                    const htmlEl = el as HTMLElement;
+                    if (data.text !== undefined) htmlEl.innerText = data.text;
+                    if (data.styles) {
+                        Object.keys(data.styles).forEach(prop => {
+                            htmlEl.style[prop as any] = data.styles[prop];
+                        });
+                    }
+                });
+            });
+        });
+    };
 
     const pages = useMemo(() => {
         if (!html) return [];
@@ -166,145 +317,11 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
         const doc = parser.parseFromString(cleanedHtml, 'text/html');
 
         // 1. LOCAL DOM INJECTIONS
-
-        // Inject Branding: Background
-        const bgImg = branding?.backgroundImage === 'blueprint' ? 'url("https://vabsit.com/blueprint-vabsit.png")' : (branding?.backgroundImage || 'none');
-        if (bgImg !== 'none') {
-            const bgStyle = doc.createElement('style');
-            bgStyle.textContent = `
-                body, .page, .section-wrapper, .pdf-page { 
-                    background-image: ${bgImg.startsWith('url') ? bgImg : `url(${bgImg})`} !important; 
-                    background-size: ${branding?.backgroundSize || 'cover'} !important;
-                    background-repeat: ${branding?.backgroundRepeat || 'no-repeat'} !important;
-                    background-position: center center !important;
-                    -webkit-print-color-adjust: exact !important;
-                }
-            `;
-            doc.head.appendChild(bgStyle);
-        }
-
-        // Inject Content Variables
-        if (content) {
-            const fieldMap: Record<string, any> = {
-                companyName: content.name || content.companyName,
-                clientName: content.clientName,
-                projectName: content.projectName || content.title,
-                date: content.date || new Date().toLocaleDateString(),
-                quotationNote: content.terms || content.quotationNote || content.costProposalNote,
-                phone: content.phone,
-                email: content.email,
-                location: content.location,
-                address: content.address,
-                gst: content.gst,
-                signatory: content.signatory,
-                designation: content.designation,
-                website: content.website,
-                projectRef: content.projectRef || content.number,
-                validUntil: content.validUntil,
-                specialNotes: content.specialNotes
-            };
-
-            Object.keys(fieldMap).forEach(field => {
-                const elements = doc.querySelectorAll(`[data-field="${field}"], .field-${field}`);
-                elements.forEach(el => {
-                    const value = fieldMap[field];
-                    if (value) {
-                        if (el.tagName.toLowerCase() === 'img') (el as HTMLImageElement).src = value;
-                        else (el as HTMLElement).innerText = value;
-                    }
-                });
-            });
-
-            // Handle Company Logo
-            if (content.logo) {
-                const logos = doc.querySelectorAll('[data-field="companyLogo"], .company-logo, img[src="logo.png"]');
-                logos.forEach(logo => {
-                    if (logo.tagName.toLowerCase() === 'img') (logo as HTMLImageElement).src = content.logo;
-                    else (logo as HTMLElement).style.backgroundImage = `url(${content.logo})`;
-                });
-            }
-        }
-
-        // Inject Milestones
-        if (milestones && milestones.length > 0) {
-            const milestoneContainer = doc.querySelector('.milestone-container, [data-section="milestone"] .items, .milestone-list');
-            if (milestoneContainer) {
-                milestoneContainer.innerHTML = milestones.map((m: any, idx: number) => `
-                    <div class="milestone-item" style="display: flex; align-items: start; gap: 20px; margin-bottom: 25px; padding-bottom: 15px; border-bottom: 1px dashed #e2e8f0;">
-                        <div class="m-index" style="background: ${branding?.primaryColor || '#29B0A1'}; color: white; width: 35px; height: 35px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900; flex-shrink: 0;">${idx + 1}</div>
-                        <div class="m-content" style="flex: 1;">
-                            <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                                <div style="font-weight: 800; color: #1e293b; font-size: 16px;">${m.title}</div>
-                                <div style="font-weight: 900; color: ${branding?.primaryColor || '#29B0A1'}; font-size: 18px;">${m.percent}%</div>
-                            </div>
-                            <div style="font-size: 13px; color: #64748b; margin-bottom: 10px;">${m.description || ''}</div>
-                            <div style="display: flex; gap: 30px; font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">
-                                <span>Due: ${m.dueDate || 'TBD'}</span>
-                                <span>Status: ${m.status}</span>
-                                <span>Amount: ₹ ${m.amount?.toLocaleString('en-IN') || '0'}</span>
-                            </div>
-                        </div>
-                    </div>
-                `).join('');
-            }
-        }
-
-        // Inject Images
-        if (branding?.coverImage) {
-            const coverImgs = doc.querySelectorAll('.cover-image, img[data-field="coverImage"], img[src="cover_hero.png"], .cover-hero');
-            coverImgs.forEach(img => {
-                const htmlEl = img as HTMLElement;
-                if (htmlEl.tagName.toLowerCase() === 'img') {
-                    (htmlEl as HTMLImageElement).src = branding.coverImage;
-                    htmlEl.style.objectFit = 'cover';
-                    htmlEl.style.objectPosition = branding.coverImagePosition || 'center';
-                } else {
-                    htmlEl.style.backgroundImage = `url(${branding.coverImage})`;
-                    htmlEl.style.backgroundSize = 'cover';
-                    htmlEl.style.backgroundPosition = branding.coverImagePosition || 'center';
-                }
-            });
-        }
-
-        // Fix any remaining relative paths that might be hardcoded in backend HTML
-        const allImgs = doc.querySelectorAll('img[src="blueprint.png"], img[src="cover_hero.png"]');
-        allImgs.forEach(img => {
-            const i = img as HTMLImageElement;
-            if (i.src.includes('blueprint.png')) i.src = "https://vabsit.com/blueprint-vabsit.png";
-            if (i.src.includes('cover_hero.png') && branding?.coverImage) i.src = branding.coverImage;
-        });
-
-        // Also fix background-images in style attributes
-        const bgEls = doc.querySelectorAll('[style*="blueprint.png"], [style*="cover_hero.png"]');
-        bgEls.forEach(el => {
-            const htmlEl = el as HTMLElement;
-            let style = htmlEl.getAttribute('style') || '';
-            style = style.replace(/url\(["']?blueprint\.png["']?\)/g, `url("https://vabsit.com/blueprint-vabsit.png")`);
-            if (branding?.coverImage) {
-                style = style.replace(/url\(["']?cover_hero\.png["']?\)/g, `url("${branding.coverImage}")`);
-            }
-            htmlEl.setAttribute('style', style);
-        });
-
-        // Apply User Overrides
-        if (pageOverrides) {
-            Object.keys(pageOverrides).forEach(pageId => {
-                const overrides = pageOverrides[pageId];
-                Object.keys(overrides).forEach(selector => {
-                    const data = overrides[selector];
-                    const elements = doc.querySelectorAll(selector);
-                    elements.forEach(el => {
-                        const htmlEl = el as HTMLElement;
-                        if (data.text !== undefined) htmlEl.innerText = data.text;
-                        if (data.styles) {
-                            Object.keys(data.styles).forEach(prop => {
-                                htmlEl.style[prop as any] = data.styles[prop];
-                            });
-                        }
-                    });
-                });
-            });
-        }
+        injectBrandingBackground(doc, branding);
+        injectContentVariables(doc, content);
+        injectMilestones(doc, milestones || [], branding);
+        injectVisualAssets(doc, branding);
+        applyUserOverrides(doc, pageOverrides);
 
         // 1. EXTRACTION & FILTERING
         let pagesHtml: string[] = [];
@@ -427,22 +444,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                     
                     <div style="flex: 1; display: flex; flex-direction: column; gap: 30px; justify-content: center;">
                         ${allFloorPlans.map((rawUrl: string, idx: number) => {
-                const getUrlResult = (path: string) => {
-                    if (!path) return '';
-                    const blobBase = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
-                    const sasToken = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
-
-                    if (path.startsWith('http') || path.startsWith('data:') || path.startsWith('blob:')) {
-                        if (blobBase && path.startsWith(blobBase) && !path.includes('sig=') && sasToken) {
-                            const sep = path.includes('?') ? '&' : '?';
-                            return `${path}${sep}${sasToken}`;
-                        }
-                        return path;
-                    }
-                    const separator = path.includes('?') ? '&' : '?';
-                    return `${blobBase}${path}${separator}${sasToken}`;
-                };
-                const displayUrl = content.imageBlobs?.[rawUrl] || getUrlResult(rawUrl);
+                const displayUrl = content.imageBlobs?.[rawUrl] || getFullImageUrl(rawUrl);
 
                 return `
                                 <div style="width: 100%; border: 1.5px solid #f1f5f9; border-radius: 12px; overflow: hidden; background: #fafafa; padding: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
@@ -484,22 +486,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                     
                     <div style="flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-content: start;">
                         ${allRenders.map((rawUrl: string, idx: number) => {
-                const getUrlResult = (path: string) => {
-                    if (!path) return '';
-                    const blobBase = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim();
-                    const sasToken = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
-
-                    if (path.startsWith('http') || path.startsWith('data:') || path.startsWith('blob:')) {
-                        if (blobBase && path.startsWith(blobBase) && !path.includes('sig=') && sasToken) {
-                            const sep = path.includes('?') ? '&' : '?';
-                            return `${path}${sep}${sasToken}`;
-                        }
-                        return path;
-                    }
-                    const separator = path.includes('?') ? '&' : '?';
-                    return `${blobBase}${path}${separator}${sasToken}`;
-                };
-                const displayUrl = content.imageBlobs?.[rawUrl] || getUrlResult(rawUrl);
+                const displayUrl = content.imageBlobs?.[rawUrl] || getFullImageUrl(rawUrl);
 
                 return `
                                 <div style="width: 100%; border: 1.5px solid #f1f5f9; border-radius: 12px; overflow: hidden; background: #fafafa; padding: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
@@ -533,7 +520,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
         const styles = styleMatch ? styleMatch.join('\n') : '';
         const headMatch = safeHtml.match(/<head[^>]*>([\s\S]*?)<\/head>/i);
         const headContent = headMatch ? headMatch[1]?.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '') || '' : '';
-        const customStyle = doc.head.querySelector('style')?.outerHTML || '';
+        const customStyles = Array.from(doc.head.querySelectorAll('style')).map(s => s.outerHTML).join('\n');
 
         return (orderedPages || []).map(pageContent => `
             <!DOCTYPE html>
@@ -541,7 +528,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                 <head>
                     ${headContent}
                     ${styles}
-                    ${customStyle}
+                    ${customStyles}
                     <style>
                         /* ── A4 Iframe Reset ─────────────────────────────── */
                         html {
@@ -582,9 +569,11 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                             box-sizing: border-box !important;
                             position: relative !important;
                             overflow: visible !important;
-                            background-color: white !important;
+                            background-color: transparent !important;
                             box-shadow: none !important;
                         }
+
+
 
                         /* ── Universal Box-Sizing ────────────────────────── */
                         * {
@@ -700,7 +689,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
         `);
     }, [html, mode, visibleSections, branding, content, images, pageOrder, pageOverrides, isEditable, milestones]);
 
-    React.useEffect(() => {
+    useEffect(() => {
         const handleMessage = (event: MessageEvent) => {
             if (event.data?.type === 'report-element-click' && isEditable) {
                 console.log('Parent received click event:', event.data);
@@ -743,7 +732,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                 bgcolor: '#f1f5f9'
             }}
         >
-            {pages.map((pageHtml, index) => (
+            {pages.map((pageHtml: string, index: number) => (
                 <Box
                     key={index}
                     sx={{

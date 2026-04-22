@@ -11,11 +11,9 @@ import SubLabel from '../../../components/CommonSubLabel';
 import SubTitle from '../../../components/CommonSubTitle';
 import CommonTextField from '../../../components/CommonTextField';
 import CommonDialog from '../../../components/CommonDialog';
-import CommonTooltipWrapper from '../../../components/CommonTooltipWrapper';
-import CommonChip from '../../../components/CommonChip';
 import CommonIconButton from '../../../components/CommonIconButton';
 import {
-    MdZoomIn, MdZoomOut, MdCenterFocusStrong, MdCheckCircle,
+    MdZoomIn, MdZoomOut, MdCenterFocusStrong,
     MdShare, MdEmail, MdMap, MdViewInAr,
     MdDragIndicator, MdEdit, MdDelete, MdLanguage, MdCheck,
     MdFormatBold, MdFormatItalic, MdFormatAlignLeft, MdFormatAlignCenter, MdFormatAlignRight, MdFormatColorFill,
@@ -32,7 +30,6 @@ import { CSS } from '@dnd-kit/utilities';
 import PdfPreview from './PdfPreview';
 import { uploadImageToBlob } from '../../../services/costEstimationService';
 import CostLayout from '../CostLayout';
-import CommonSelect from '../../../components/CommonSelect';
 import CommonGalleryGrid from '../../../components/CommonGalleryGrid';
 import { useGalleryStore, type GalleryCategory } from '../../../store/galleryStore';
 import { useAuthStore } from '../../../store/authStore';
@@ -77,40 +74,30 @@ const ReportBuilder: React.FC<any> = (props) => {
     const [editorStyles, setEditorStyles] = useState<any>({});
     const [applyToAll, setApplyToAll] = useState(false);
 
-    const getDisplayUrl = (rawUrl: string) => {
-        if (!rawUrl) return null;
-        if (props.imageBlobs?.[rawUrl]) return props.imageBlobs[rawUrl];
-        
-        const blobBase = (import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || '').replace(/"/g, '').trim() || 'https://zrealtystoragedev.blob.core.windows.net/';
-        const sasToken = (import.meta.env.VITE_BLOB_KEY || '').replace(/"/g, '').trim();
-
-        if (rawUrl.startsWith('http') || rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) {
-            // If it's an absolute URL from our blob storage but missing SAS token, append it
-            if (blobBase && rawUrl.startsWith(blobBase) && !rawUrl.includes('sig=') && sasToken) {
-                const sep = rawUrl.includes('?') ? '&' : '?';
-                return `${rawUrl}${sep}${sasToken}`;
-            }
-            return rawUrl;
-        }
-
-        const separator = rawUrl.includes('?') ? '&' : '?';
-        return `${blobBase}${rawUrl}${separator}${sasToken}`;
+    const getDisplayUrl = (url: any) => {
+        if (!url) return null;
+        if (props.imageBlobs?.[url]) return props.imageBlobs[url];
+        return getFullImageUrl(url);
     };
 
     // --- 2. DATA PREPARATION ---
     const branding = useMemo(() => ({
-        backgroundImage: getDisplayUrl(props.branding.backgroundPattern || props.branding.backgroundImage || 'blueprint'),
+        backgroundImage: getDisplayUrl(props.branding.backgroundPattern || props.branding.backgroundImage || ''),
         coverImage: getDisplayUrl(props.branding.coverImage),
+        coverImagePosition: props.branding.coverImagePosition || 'center',
+        backgroundSize: props.branding.backgroundSize || 'cover',
+        backgroundRepeat: props.branding.backgroundRepeat || 'no-repeat',
         primaryColor: props.branding.primaryColor || '#009688',
         accentColor: props.branding.accentColor || '#FF5722',
         font: props.branding.font || 'Helvetica',
         theme: props.branding.theme || 'client_presentation',
+        language: props.branding.language || 'English'
     }), [props.branding, props.imageBlobs]);
 
     const content = useMemo(() => ({
         companyName: props.companyDetails?.name || "",
-        clientName: props.clientDetails?.clientName || props.clientDetails?.name || "",
-        projectName: props.companyDetails?.projectName || "",
+        clientName: props.clientDetails?.name || "",
+        projectName: props.clientDetails?.projectName || "",
         phone: props.companyDetails?.phone || "",
         email: props.companyDetails?.email || "",
         location: props.clientDetails?.location || "",
@@ -135,11 +122,6 @@ const ReportBuilder: React.FC<any> = (props) => {
     const renderSidebar = (): React.ReactNode => {
         switch (currentStep) {
             case 0: // BUILDER MODE & THEME
-                const themeMatrix = [
-                    { type: 'boq', recommendedTheme: 'Corporate Blue' },
-                    { type: 'quotation', recommendedTheme: 'Clean White' },
-                    { type: 'agrement', recommendedTheme: 'Classic Navy' }
-                ];
                 const THEMES = [
                     { id: 'client_presentation', title: 'Client Presentation', desc: 'Modern teal & orange with metric cards.' },
                     { id: 'executive_premium', title: 'Executive Premium', desc: 'Luxury navy with gold accents.' },
@@ -149,175 +131,96 @@ const ReportBuilder: React.FC<any> = (props) => {
 
                 return (
                     <Box sx={{ p: 2.5 }}>
-                        <CostLayout title={`${props.reportMode === 'full' ? 'PROJECT' : 'SINGLE'} REPORT SETTINGS`}>
-                            <Box sx={{ mb: 3 }}>
-                                <Label label="REPORT TYPE" sx={{ fontSize: '10px', fontWeight: 900, mb: 1, color: '#94a3b8' }} />
-                                <CommonSelect
-                                    value={props.reportMode}
-                                    onChange={(e: any) => props.setReportMode(e.target.value)}
-                                    options={[
-                                        { value: 'full', label: 'Full Project ', key: 'full' },
-                                        { value: 'single', label: 'Single Report ', key: 'single' }
-                                    ]}
-                                    sx={{ '& .MuiSelect-select': { py: 1 } }}
-                                />
+                        <CostLayout title="PROJECT REPORT SETTINGS">
+                            <Box>
+                                <SubLabel sublabel="Available Project Themes" sx={{ fontSize: '10px', fontWeight: 900, color: '#94a3b8', mb: 2, display: 'block', textTransform: 'uppercase' }} />
+                                {THEMES.map(t => (
+                                    <Paper key={t.id} onClick={() => props.setBranding({ ...props.branding, theme: t.id })} elevation={0} sx={{ p: 2, mb: 1.5, cursor: 'pointer', borderRadius: 3, border: `2px solid ${props.branding.theme === t.id ? '#29B0A1' : '#f8fafc'}`, bgcolor: props.branding.theme === t.id ? '#29B0A108' : 'white', '&:hover': { bgcolor: '#f8fafc' }, display: 'flex', flexDirection: 'column' }}>
+                                        <Label label={t.title} sx={{ fontWeight: 800, fontSize: '13px' }} />
+                                        <SubLabel sublabel={t.desc} sx={{ fontSize: '10px', color: '#64748b' }} />
+                                    </Paper>
+                                ))}
                             </Box>
-
-                            <Divider sx={{ mb: 3 }} />
-
-                            {props.reportMode === 'single' ? (
-                                <Box>
-                                    <SubLabel sublabel="Report Components" sx={{ fontSize: '10px', fontWeight: 900, color: '#94a3b8', mb: 2, display: 'block', textTransform: 'uppercase' }} />
-                                    {[
-                                        { id: 'boq', title: 'BOQ (Detailed)', desc: 'Full Bill of Quantities.' },
-                                        { id: 'quotation', title: 'Quotation', desc: 'Commercial project proposal.' },
-                                        { id: 'agrement', title: 'Agreement', desc: 'Legal contract document.' }
-                                    ].map(t => (
-                                        <Paper
-                                            key={t.id}
-                                            onClick={() => {
-                                                const rec = themeMatrix.find(tm => tm.type === t.id)?.recommendedTheme || 'Corporate Blue';
-                                                props.setSingleReportConfig({ ...props.singleReportConfig, type: t.id, theme: rec, template: 1 });
-                                            }}
-                                            elevation={0}
-                                            sx={{
-                                                p: 2, mb: 1.5, cursor: 'pointer', borderRadius: 3,
-                                                border: `2px solid ${props.singleReportConfig.type === t.id ? '#29B0A1' : '#f8fafc'}`,
-                                                bgcolor: props.singleReportConfig.type === t.id ? '#29B0A108' : 'white',
-                                                '&:hover': { bgcolor: '#f8fafc' },
-                                                display: 'flex',
-                                                flexDirection: 'column'
-                                            }}
-                                        >
-                                            <Label label={t.title} sx={{ fontWeight: 800, fontSize: '13px', color: props.singleReportConfig.type === t.id ? '#29B0A1' : '#1e293b' }} />
-                                            <SubLabel sublabel={t.desc} sx={{ fontSize: '10px', color: '#64748b' }} />
-                                        </Paper>
-                                    ))}
-                                </Box>
-                            ) : (
-                                <Box>
-                                    <SubLabel sublabel="Available Project Themes" sx={{ fontSize: '10px', fontWeight: 900, color: '#94a3b8', mb: 2, display: 'block', textTransform: 'uppercase' }} />
-                                    {THEMES.map(t => (
-                                        <Paper key={t.id} onClick={() => props.setBranding({ ...props.branding, theme: t.id })} elevation={0} sx={{ p: 2, mb: 1.5, cursor: 'pointer', borderRadius: 3, border: `2px solid ${props.branding.theme === t.id ? '#29B0A1' : '#f8fafc'}`, bgcolor: props.branding.theme === t.id ? '#29B0A108' : 'white', '&:hover': { bgcolor: '#f8fafc' }, display: 'flex', flexDirection: 'column' }}>
-                                            <Label label={t.title} sx={{ fontWeight: 800, fontSize: '13px' }} />
-                                            <SubLabel sublabel={t.desc} sx={{ fontSize: '10px', color: '#64748b' }} />
-                                        </Paper>
-                                    ))}
-                                </Box>
-                            )}
                         </CostLayout>
                     </Box>
                 );
 
-            case 1: // SELECTION (PAGES or TEMPLATES)
-                const templateMatrix = [
-                    { type: 'boq', templates: [1, 2, 3] },
-                    { type: 'quotation', templates: [1, 2] },
-                    { type: 'agrement', templates: [1] }
-                ];
 
                 return (
                     <Box sx={{ p: 2 }}>
                         <CostLayout
-                            title={props.reportMode === 'full' ? 'PAGE SELECTION' : 'TEMPLATE LIST'}
+                            title="PAGE SELECTION"
                             icon={<MdDashboard size={20} />}
                         >
-                            {props.reportMode === 'single' ? (
-                                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                    {(templateMatrix.find(m => m.type === props.singleReportConfig.type)?.templates || []).map(tid => (
-                                        <Paper
-                                            key={tid}
-                                            onClick={() => props.setSingleReportConfig({ ...props.singleReportConfig, template: tid })}
-                                            elevation={0}
-                                            sx={{
-                                                p: 1.5, cursor: 'pointer', borderRadius: 3,
-                                                border: `2px solid ${props.singleReportConfig.template === tid ? '#29B0A1' : '#f1f5f9'}`,
-                                                bgcolor: props.singleReportConfig.template === tid ? '#f0fdf4' : 'white',
-                                                display: 'flex', alignItems: 'center', gap: 2
-                                            }}
-                                        >
-                                            <Box sx={{ width: 32, height: 32, borderRadius: 1.5, bgcolor: props.singleReportConfig.template === tid ? '#29B0A1' : '#f1f5f9', color: props.singleReportConfig.template === tid ? 'white' : '#94a3b8', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, fontSize: '12px' }}>
-                                                {tid}
-                                            </Box>
-                                            <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                                                <Label label={`Template 0${tid}`} sx={{ fontWeight: 800, fontSize: '13px' }} />
-                                                <SubLabel sublabel="Custom dynamic layout" sx={{ fontSize: '10px', color: '#64748b' }} />
-                                            </Box>
-                                            {props.singleReportConfig.template === tid && <MdCheckCircle color="#29B0A1" style={{ marginLeft: 'auto' }} size={16} />}
-                                        </Paper>
-                                    ))}
-                                </Box>
-                            ) : (
-                                <Box>
-                                    {(() => {
-                                        const allSelected = props.reportTypesOrder.every((id: string) => !!props.selectedReports[id]);
-                                        const someSelected = props.reportTypesOrder.some((id: string) => !!props.selectedReports[id]);
-                                        const isIndeterminate = someSelected && !allSelected;
+                            <Box>
+                                {(() => {
+                                    const allSelected = props.reportTypesOrder.every((id: string) => !!props.selectedReports[id]);
+                                    const someSelected = props.reportTypesOrder.some((id: string) => !!props.selectedReports[id]);
+                                    const isIndeterminate = someSelected && !allSelected;
 
-                                        const handleSelectAll = (checked: boolean) => {
-                                            const next = { ...props.selectedReports };
-                                            props.reportTypesOrder.forEach((id: string) => {
-                                                next[id] = checked;
-                                            });
-                                            props.setSelectedReports(next);
-                                        };
+                                    const handleSelectAll = (checked: boolean) => {
+                                        const next = { ...props.selectedReports };
+                                        props.reportTypesOrder.forEach((id: string) => {
+                                            next[id] = checked;
+                                        });
+                                        props.setSelectedReports(next);
+                                    };
 
-                                        return (
-                                            <Box sx={{ display: 'flex', alignItems: 'center', mb: 2, px: 1.5, bgcolor: '#f8fafc', py: 1, borderRadius: 2, border: '1px solid #f1f5f9' }}>
-                                                <Checkbox
-                                                    size="small"
-                                                    checked={allSelected}
-                                                    indeterminate={isIndeterminate}
-                                                    onChange={(e) => handleSelectAll(e.target.checked)}
-                                                    sx={{ color: '#29B0A1', '&.Mui-checked': { color: '#29B0A1' }, '&.MuiCheckbox-indeterminate': { color: '#29B0A1' }, p: 0, mr: 1.5 }}
-                                                />
-                                                <SubLabel sublabel="Select All Pages" sx={{ fontWeight: 800, fontSize: '11px', color: '#64748b', textTransform: 'uppercase' }} />
-                                            </Box>
-                                        );
-                                    })()}
+                                    return (
+                                        <Box sx={{ display: 'flex', alignItems: 'center', mb: 2, px: 1.5, bgcolor: '#f8fafc', py: 1, borderRadius: 2, border: '1px solid #f1f5f9' }}>
+                                            <Checkbox
+                                                size="small"
+                                                checked={allSelected}
+                                                indeterminate={isIndeterminate}
+                                                onChange={(e) => handleSelectAll(e.target.checked)}
+                                                sx={{ color: '#29B0A1', '&.Mui-checked': { color: '#29B0A1' }, '&.MuiCheckbox-indeterminate': { color: '#29B0A1' }, p: 0, mr: 1.5 }}
+                                            />
+                                            <SubLabel sublabel="Select All Pages" sx={{ fontWeight: 800, fontSize: '11px', color: '#64748b', textTransform: 'uppercase' }} />
+                                        </Box>
+                                    );
+                                })()}
 
-                                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e: DragEndEvent) => {
-                                        const { active, over } = e;
-                                        if (over && active.id !== over.id) {
-                                            const oldIdx = props.reportTypesOrder.indexOf(active.id);
-                                            const newIdx = props.reportTypesOrder.indexOf(over.id);
-                                            props.setReportTypesOrder(arrayMove(props.reportTypesOrder, oldIdx, newIdx));
-                                        }
-                                    }}>
-                                        <SortableContext items={props.reportTypesOrder.filter((id: string) => !['floorPlans', 'renderGallery'].includes(id))} strategy={verticalListSortingStrategy}>
-                                            {props.reportTypesOrder.filter((id: string) => !['floorPlans', 'renderGallery'].includes(id)).map((id: string) => (
-                                                <SortableItem key={id} id={id}>
-                                                    {({ attributes, listeners, ref, style }) => (
-                                                        <Paper
-                                                            ref={ref}
-                                                            style={style}
-                                                            elevation={0}
-                                                            sx={{
-                                                                p: 1.2, mb: 1, borderRadius: 2,
-                                                                border: `1.5px solid ${props.selectedReports[id] ? '#29B0A1' : '#f8fafc'}`,
-                                                                display: 'flex', alignItems: 'center', gap: 1.5,
-                                                                bgcolor: props.selectedReports[id] ? '#29B0A102' : 'white',
-                                                                '&:hover': { borderColor: '#e2e8f0' }
-                                                            }}
-                                                        >
-                                                            <Checkbox
-                                                                size="small"
-                                                                checked={!!props.selectedReports[id]}
-                                                                onChange={() => props.setSelectedReports({ ...props.selectedReports, [id]: !props.selectedReports[id] })}
-                                                                sx={{ color: '#29B0A1', '&.Mui-checked': { color: '#29B0A1' }, p: 0 }}
-                                                            />
-                                                            <Label label={id.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').trim().toUpperCase()} sx={{ flex: 1, fontWeight: 700, fontSize: '12px', color: props.selectedReports[id] ? '#1e293b' : '#94a3b8' }} />
-                                                            <Box {...attributes} {...listeners} sx={{ cursor: 'grab', display: 'flex', alignItems: 'center' }}>
-                                                                <MdDragIndicator color="#cbd5e1" />
-                                                            </Box>
-                                                        </Paper>
-                                                    )}
-                                                </SortableItem>
-                                            ))}
-                                        </SortableContext>
-                                    </DndContext>
-                                </Box>
-                            )}
+                                <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e: DragEndEvent) => {
+                                    const { active, over } = e;
+                                    if (over && active.id !== over.id) {
+                                        const oldIdx = props.reportTypesOrder.indexOf(active.id);
+                                        const newIdx = props.reportTypesOrder.indexOf(over.id);
+                                        props.setReportTypesOrder(arrayMove(props.reportTypesOrder, oldIdx, newIdx));
+                                    }
+                                }}>
+                                    <SortableContext items={props.reportTypesOrder.filter((id: string) => !['floorPlans', 'renderGallery'].includes(id))} strategy={verticalListSortingStrategy}>
+                                        {props.reportTypesOrder.filter((id: string) => !['floorPlans', 'renderGallery'].includes(id)).map((id: string) => (
+                                            <SortableItem key={id} id={id}>
+                                                {({ attributes, listeners, ref, style }) => (
+                                                    <Paper
+                                                        ref={ref}
+                                                        style={style}
+                                                        elevation={0}
+                                                        sx={{
+                                                            p: 1.2, mb: 1, borderRadius: 2,
+                                                            border: `1.5px solid ${props.selectedReports[id] ? '#29B0A1' : '#f8fafc'}`,
+                                                            display: 'flex', alignItems: 'center', gap: 1.5,
+                                                            bgcolor: props.selectedReports[id] ? '#29B0A102' : 'white',
+                                                            '&:hover': { borderColor: '#e2e8f0' }
+                                                        }}
+                                                    >
+                                                        <Checkbox
+                                                            size="small"
+                                                            checked={!!props.selectedReports[id]}
+                                                            onChange={() => props.setSelectedReports({ ...props.selectedReports, [id]: !props.selectedReports[id] })}
+                                                            sx={{ color: '#29B0A1', '&.Mui-checked': { color: '#29B0A1' }, p: 0 }}
+                                                        />
+                                                        <Label label={id.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').trim().toUpperCase()} sx={{ flex: 1, fontWeight: 700, fontSize: '12px', color: props.selectedReports[id] ? '#1e293b' : '#94a3b8' }} />
+                                                        <Box {...attributes} {...listeners} sx={{ cursor: 'grab', display: 'flex', alignItems: 'center' }}>
+                                                            <MdDragIndicator color="#cbd5e1" />
+                                                        </Box>
+                                                    </Paper>
+                                                )}
+                                            </SortableItem>
+                                        ))}
+                                    </SortableContext>
+                                </DndContext>
+                            </Box>
                         </CostLayout>
                     </Box>
                 );
@@ -332,7 +235,7 @@ const ReportBuilder: React.FC<any> = (props) => {
                                     count={props.selected2DLayouts?.length || 0}
                                     icon={<MdMap size={24} />}
                                     selected={!!props.selectedReports['floorPlans']}
-                                    previewImage={getDisplayUrl(props.selected2DLayouts?.[0])}
+                                    previewImage={getDisplayUrl(props.selected2DLayouts?.[props.selected2DLayouts.length - 1])}
                                     onSelectChange={(checked) => props.setSelectedReports({ ...props.selectedReports, 'floorPlans': checked })}
                                     emptyMessage="Use floor plan export in the editor to generate 2D layouts."
                                     onClick={() => { 
@@ -340,19 +243,29 @@ const ReportBuilder: React.FC<any> = (props) => {
                                         setOpenGallerySelection(true); 
                                         if (projectId) fetchAndMapAllItems(projectId);
                                     }}
+                                    onUpload={async (file) => {
+                                        const url = await uploadImageToBlob(file);
+                                        props.setSelected2DLayouts([...(props.selected2DLayouts || []), url]);
+                                        props.setSelectedReports({ ...props.selectedReports, 'floorPlans': true });
+                                    }}
                                 />
                                 <VisualSourceCard
                                     title="3D Renders"
                                     count={props.selectedRenders?.length || 0}
                                     icon={<MdViewInAr size={24} />}
                                     selected={!!props.selectedReports['renderGallery']}
-                                    previewImage={getDisplayUrl(props.selectedRenders?.[0])}
+                                    previewImage={getDisplayUrl(props.selectedRenders?.[props.selectedRenders.length - 1])}
                                     onSelectChange={(checked) => props.setSelectedReports({ ...props.selectedReports, 'renderGallery': checked })}
                                     emptyMessage="Use the renderer to get 3D visualizations for your project."
                                     onClick={() => { 
                                         setSelectionType('image_render'); 
                                         setOpenGallerySelection(true); 
                                         if (projectId) fetchAndMapAllItems(projectId);
+                                    }}
+                                    onUpload={async (file) => {
+                                        const url = await uploadImageToBlob(file);
+                                        props.setSelectedRenders([...(props.selectedRenders || []), url]);
+                                        props.setSelectedReports({ ...props.selectedReports, 'renderGallery': true });
                                     }}
                                 />
                             </Box>
@@ -362,32 +275,17 @@ const ReportBuilder: React.FC<any> = (props) => {
                             <SubLabel sublabel="Branding Assets" sx={{ fontWeight: 900, color: '#64748b', mb: 2, display: 'block', textTransform: 'uppercase' }} />
 
                             <ImageSelector
-                                label="Cover Image"
+                                label="COVER IMAGE"
                                 value={getDisplayUrl(props.branding.coverImage)}
                                 onUpload={async (f) => props.setBranding({ ...props.branding, coverImage: await uploadImageToBlob(f) })}
                                 onRemove={() => props.setBranding({ ...props.branding, coverImage: null })}
                             />
 
-                            {props.branding.coverImage && (
-                                <Box sx={{ mb: 3, p: 2, bgcolor: '#f8fafc', borderRadius: 2, border: '1px solid #e2e8f0' }}>
-                                    <CommonSelect
-                                        label="Cover Image Position"
-                                        value={props.branding.coverImagePosition || 'center'}
-                                        onChange={(e: any) => props.setBranding({ ...props.branding, coverImagePosition: e.target.value })}
-                                        options={[
-                                            { value: 'top', label: 'Top', key: 'top' },
-                                            { value: 'center', label: 'Center', key: 'center' },
-                                            { value: 'bottom', label: 'Bottom', key: 'bottom' }
-                                        ]}
-                                    />
-                                </Box>
-                            )}
-
                             <ImageSelector
-                                label="Background Pattern"
-                                value={props.branding.backgroundImage === 'blueprint' ? null : getDisplayUrl(props.branding.backgroundImage)}
+                                label="BACKGROUND PATTERN"
+                                value={getDisplayUrl(props.branding.backgroundImage)}
                                 onUpload={async (f) => props.setBranding({ ...props.branding, backgroundImage: await uploadImageToBlob(f) })}
-                                onRemove={() => props.setBranding({ ...props.branding, backgroundImage: 'blueprint' })}
+                                onRemove={() => props.setBranding({ ...props.branding, backgroundImage: '' })}
                             />
 
                         </CostLayout>
@@ -497,12 +395,7 @@ const ReportBuilder: React.FC<any> = (props) => {
                                     onChange={() => setExpandedSection(expandedSection === 'company' ? null : 'company')}
                                 >
                                     <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                        <ImageSelector
-                                            label="Company Logo"
-                                            value={getDisplayUrl(props.companyDetails.logo)}
-                                            onUpload={async (f) => props.setCompanyDetails({ ...props.companyDetails, logo: await uploadImageToBlob(f) })}
-                                            onRemove={() => props.setCompanyDetails({ ...props.companyDetails, logo: null })}
-                                        />
+
                                         <CommonTextField label="Company Name" fullWidth value={props.companyDetails.name} onChange={(e: any) => props.setCompanyDetails({ ...props.companyDetails, name: e.target.value })} />
                                         <CommonTextField label="Email Address" fullWidth value={props.companyDetails.email} onChange={(e: any) => props.setCompanyDetails({ ...props.companyDetails, email: e.target.value })} />
                                         <CommonTextField label="Phone Number" fullWidth value={props.companyDetails.phone} onChange={(e: any) => props.setCompanyDetails({ ...props.companyDetails, phone: e.target.value })} />
@@ -714,34 +607,16 @@ const ReportBuilder: React.FC<any> = (props) => {
                             >
                                 <option value="English">English</option>
                                 <option value="Hindi">Hindi</option>
+                                <option value="Arabic">Arabic</option>
+                                <option value="French">French</option>
+                                <option value="German">German</option>
+                                <option value="Spanish">Spanish</option>
                             </select>
                         </Box>
 
                         <Divider sx={{ my: 3 }} />
 
-                        {props.reportPollingStatus && props.reportPollingStatus !== 'idle' && (
-                            <Paper elevation={0} sx={{
-                                p: 2, mb: 3, borderRadius: 3,
-                                bgcolor: props.reportPollingStatus === 'completed' ? '#f0fdf4' : '#f1f5f9',
-                                border: `1px solid ${props.reportPollingStatus === 'completed' ? '#bbf7d0' : '#e2e8f0'}`
-                            }}>
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 0.5 }}>
-                                    {props.reportPollingStatus === 'completed'
-                                        ? <MdCheckCircle color="#16a34a" size={20} />
-                                        : <CircularProgress size={16} sx={{ color: '#29B0A1' }} />}
-                                    <Label
-                                        label={props.reportPollingStatus === 'processing' ? 'Processing Report...' :
-                                            props.reportPollingStatus === 'completed' ? 'âœ… Report Ready!' : 'Initializing Generation...'}
-                                        sx={{ fontSize: '13px', fontWeight: 800, color: props.reportPollingStatus === 'completed' ? '#16a34a' : '#1e293b' }}
-                                    />
-                                </Box>
-                                <SubLabel
-                                    sublabel={props.reportPollingStatus === 'completed' ? 'Your professional report is ready for download.' : 'Hang tight! Building your high-fidelity reportâ€¦'}
-                                />
-                            </Paper>
-                        )}
 
-                        <Divider sx={{ my: 3 }} />
 
                         <Stack spacing={2}>
                             <CommonButton
@@ -759,12 +634,6 @@ const ReportBuilder: React.FC<any> = (props) => {
                                 onClick={() => setShareModalOpen(true)}
                             />
 
-                            <CommonButton 
-                                name="DEBUG: COPY PAYLOAD JSON"
-                                fullWidth 
-                                onClick={props.handleCopyPayload}
-                                variant="text"
-                            />
                         </Stack>
                     </Box>
                 );
@@ -993,203 +862,5 @@ const ReportBuilder: React.FC<any> = (props) => {
 
 export default ReportBuilder;
 
-// --- Local Renderers & Components (Moved from FullCostEditRenderers) ---
-
-
-
-interface VisualSourceCardProps {
-    title: string;
-    count: number;
-    icon: React.ReactNode;
-    selected: boolean;
-    onSelectChange: (selected: boolean) => void;
-    previewImage?: string | null;
-    onClick: () => void;
-    onUpload?: (file: File) => Promise<void>;
-    emptyMessage?: string;
-}
-
-const VisualSourceCard: React.FC<VisualSourceCardProps> = ({
-    title,
-    count,
-    icon,
-    selected,
-    onSelectChange,
-    previewImage,
-    onClick,
-    onUpload,
-    emptyMessage
-}) => (
-    <Paper
-        elevation={0}
-        sx={{
-            p: 2,
-            borderRadius: 3,
-            border: `2px solid ${selected ? '#29B0A1' : '#f1f5f9'}`,
-            bgcolor: selected ? 'white' : '#f8fafc',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 1,
-            transition: 'all 0.2s',
-            position: 'relative',
-            overflow: 'hidden',
-            '&:hover': { borderColor: '#29B0A1', transform: 'translateY(-2px)' }
-        }}
-    >
-        <Box sx={{ position: 'absolute', top: 4, left: 4 }}>
-            <Checkbox
-                size="small"
-                checked={selected}
-                onChange={(e) => onSelectChange(e.target.checked)}
-                sx={{ color: '#29B0A1', '&.Mui-checked': { color: '#29B0A1' }, p: 0.5 }}
-            />
-        </Box>
-
-        <Box sx={{ width: '100%', mt: 1, cursor: 'pointer' }} onClick={onClick}>
-            {previewImage ? (
-                <Box sx={{ width: '100%', height: 60, borderRadius: 1.5, overflow: 'hidden', mb: 0.5 }}>
-                    <img src={previewImage} alt={title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                </Box>
-            ) : (
-                <Box sx={{ display: 'flex', justifyContent: 'center', mb: 1 }}>
-                    <Box sx={{ p: 1, bgcolor: selected ? '#29B0A115' : '#e2e8f0', borderRadius: '50%', color: selected ? '#29B0A1' : '#94a3b8' }}>
-                        {icon}
-                    </Box>
-                </Box>
-            )}
-            <Label label={title} sx={{ textAlign: 'center', fontWeight: 800, fontSize: '12px', color: selected ? '#1e293b' : '#64748b' }} />
-            <Box sx={{ display: 'flex', justifyContent: 'center', mt: 0.5 }}>
-                <CommonChip
-                    size="small"
-                    label={`${count} Selected`}
-                    sx={{
-                        fontSize: '9px',
-                        height: 18,
-                        fontWeight: 700,
-                        bgcolor: count > 0 ? '#29B0A115' : '#f1f5f9',
-                        color: count > 0 ? '#29B0A1' : '#94a3b8'
-                    }}
-                />
-            </Box>
-            {count === 0 && emptyMessage && (
-                <Typography sx={{ fontSize: '9px', color: '#94a3b8', mt: 1, textAlign: 'center', px: 1, fontStyle: 'italic', fontWeight: 600 }}>
-                    {emptyMessage}
-                </Typography>
-            )}
-        </Box>
-
-        {onUpload && (
-            <Box sx={{ mt: 0.5 }}>
-                <CommonButton
-                    name="+ Upload New"
-                    variant="text"
-                    onClick={() => {}} 
-                    sx={{ "& .MuiButton-root": { fontSize: '10px', textTransform: 'none', color: '#29B0A1', p: 0 } }}
-                />
-                <input
-                    id={`upload-new-${title}`}
-                    type="file"
-                    hidden
-                    accept="image/*"
-                    onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) onUpload(file);
-                    }}
-                />
-            </Box>
-        )}
-    </Paper>
-);
-
-interface ImageSelectorProps {
-    label: string;
-    value: string | null;
-    onUpload: (file: File) => Promise<void>;
-    onRemove: () => void;
-    isUploading?: boolean;
-}
-
-const ImageSelector: React.FC<ImageSelectorProps> = ({
-    label,
-    value,
-    onUpload,
-    onRemove,
-    isUploading = false
-}) => (
-    <Box sx={{ mb: 3 }}>
-        <Label label={label} sx={{ fontWeight: 800, fontSize: '11px', color: '#64748b', mb: 1.5, textTransform: 'uppercase' }} />
-        <Paper
-            elevation={0}
-            sx={{
-                p: 1.5,
-                borderRadius: 3,
-                border: '2px dashed #cbd5e1',
-                bgcolor: '#f8fafc',
-                display: 'flex',
-                alignItems: 'center',
-                flexDirection: 'column',
-                gap: 1.5,
-                transition: 'all 0.2s',
-                '&:hover': { bgcolor: '#f1f5f9' }
-            }}
-        >
-            {(isUploading || value) ? (
-                <Box sx={{
-                    width: '100%',
-                    height: 120,
-                    borderRadius: 2,
-                    bgcolor: '#e2e8f0',
-                    overflow: 'hidden',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    border: '1px solid #e2e8f0'
-                }}>
-                    {isUploading ? (
-                        <CircularProgress size={24} sx={{ color: '#29B0A1' }} />
-                    ) : (
-                        <img src={value as string} alt={label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    )}
-                </Box>
-            ) : null}
-
-            <Box sx={{ display: 'flex', gap: 1, width: '100%', justifyContent: 'center' }}>
-                <CommonButton
-                    name={value ? 'Change' : 'Upload Image'}
-                    variant="contained"
-                    disabled={isUploading}
-                    onClick={() => { document.getElementById(`selector-upload-${label}`)?.click(); }}
-                />
-                <input
-                    id={`selector-upload-${label}`}
-                    type="file"
-                    hidden
-                    accept="image/*"
-                    onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) onUpload(file);
-                    }}
-                />
-
-                {value && (
-                    <CommonTooltipWrapper title="Remove Image">
-                        <CommonIconButton
-                            onClick={onRemove}
-                            size="small"
-                            sx={{
-                                color: '#ef4444',
-                                bgcolor: '#fee2e2',
-                                borderRadius: 1.5,
-                                '&:hover': { bgcolor: '#fecaca' }
-                            }}
-                        >
-                            <MdDelete size={18} />
-                        </CommonIconButton>
-                    </CommonTooltipWrapper>
-                )}
-            </Box>
-        </Paper>
-    </Box>
-);
+// --- Local Renderers & Components (Moved to CostEstimationComponents.tsx) ---
+import { VisualSourceCard, ImageSelector } from '../CostEstimationComponents';

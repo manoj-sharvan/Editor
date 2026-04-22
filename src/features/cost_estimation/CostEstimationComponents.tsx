@@ -19,6 +19,11 @@ import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import TrendingDownIcon from "@mui/icons-material/TrendingDown";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import { Checkbox, CircularProgress } from '@mui/material';
+import CommonChip from '../../components/CommonChip';
+import CommonTooltipWrapper from '../../components/CommonTooltipWrapper';
+import CommonIconButton from '../../components/CommonIconButton';
+import { MdDelete } from 'react-icons/md';
 import { formatToTwoDecimalswithcomma } from './FullCostEditUtils';
 
 
@@ -369,4 +374,203 @@ export const CommonRecommendationCard = ({ category, title, description, color, 
           />
       )}
   </GlassCard>
+);
+
+// --- Branding & Visual Selection Components ---
+
+export interface VisualSourceCardProps {
+    title: string;
+    count: number;
+    icon: React.ReactNode;
+    selected: boolean;
+    onSelectChange: (selected: boolean) => void;
+    previewImage?: string | null;
+    onClick: () => void;
+    onUpload?: (file: File) => Promise<void>;
+    emptyMessage?: string;
+}
+
+export const VisualSourceCard: React.FC<VisualSourceCardProps> = ({
+    title,
+    count,
+    icon,
+    selected,
+    onSelectChange,
+    previewImage,
+    onClick,
+    onUpload,
+    emptyMessage
+}) => (
+    <Paper
+        elevation={0}
+        sx={{
+            p: 2,
+            borderRadius: 3,
+            border: `2px solid ${selected ? '#29B0A1' : '#f1f5f9'}`,
+            bgcolor: selected ? 'white' : '#f8fafc',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 1,
+            transition: 'all 0.2s',
+            position: 'relative',
+            overflow: 'hidden',
+            '&:hover': { borderColor: '#29B0A1', transform: 'translateY(-2px)' }
+        }}
+    >
+        <Box sx={{ position: 'absolute', top: 4, left: 4 }}>
+            <Checkbox
+                size="small"
+                checked={selected}
+                onChange={(e) => onSelectChange(e.target.checked)}
+                sx={{ color: '#29B0A1', '&.Mui-checked': { color: '#29B0A1' }, p: 0.5 }}
+            />
+        </Box>
+
+        <Box sx={{ width: '100%', mt: 1, cursor: 'pointer' }} onClick={onClick}>
+            {previewImage ? (
+                <Box sx={{ width: '100%', height: 100, borderRadius: 1.5, overflow: 'hidden', mb: 1, border: '1px solid #e2e8f0' }}>
+                    <img src={previewImage} alt={title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                </Box>
+            ) : (
+                <Box sx={{ display: 'flex', justifyContent: 'center', mb: 1.5 }}>
+                    <Box sx={{ p: 2, bgcolor: selected ? '#29B0A115' : '#f1f5f9', borderRadius: '50%', color: selected ? '#29B0A1' : '#cbd5e1' }}>
+                        {icon}
+                    </Box>
+                </Box>
+            )}
+            <Label label={title} sx={{ textAlign: 'center', fontWeight: 800, fontSize: '12px', color: selected ? '#1e293b' : '#64748b' }} />
+            <Box sx={{ display: 'flex', justifyContent: 'center', mt: 0.5 }}>
+                <CommonChip
+                    size="small"
+                    label={`${count} Selected`}
+                    sx={{
+                        fontSize: '9px',
+                        height: 18,
+                        fontWeight: 700,
+                        bgcolor: count > 0 ? '#29B0A115' : '#f1f5f9',
+                        color: count > 0 ? '#29B0A1' : '#94a3b8'
+                    }}
+                />
+            </Box>
+            {count === 0 && emptyMessage && (
+                <Typography sx={{ fontSize: '9px', color: '#94a3b8', mt: 1, textAlign: 'center', px: 1, fontStyle: 'italic', fontWeight: 600 }}>
+                    {emptyMessage}
+                </Typography>
+            )}
+        </Box>
+
+        {onUpload && (
+            <Box sx={{ mt: 0.5 }}>
+                <CommonButton
+                    name="+ Upload New"
+                    variant="text"
+                    onClick={() => document.getElementById(`upload-new-${title}`)?.click()} 
+                    sx={{ "& .MuiButton-root": { fontSize: '10px', textTransform: 'none', color: '#29B0A1', p: 0, fontWeight: 700 } }}
+                />
+                <input
+                    id={`upload-new-${title}`}
+                    type="file"
+                    hidden
+                    accept="image/*"
+                    onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) onUpload(file);
+                    }}
+                />
+            </Box>
+        )}
+    </Paper>
+);
+
+export interface ImageSelectorProps {
+    label: string;
+    value: string | null;
+    onUpload: (file: File) => Promise<void>;
+    onRemove: () => void;
+    isUploading?: boolean;
+}
+
+export const ImageSelector: React.FC<ImageSelectorProps> = ({
+    label,
+    value,
+    onUpload,
+    onRemove,
+    isUploading = false
+}) => (
+    <Box sx={{ mb: 3 }}>
+        <Label label={label} sx={{ fontWeight: 800, fontSize: '11px', color: '#64748b', mb: 1.5, textTransform: 'uppercase' }} />
+        <Paper
+            elevation={0}
+            sx={{
+                p: 1.5,
+                borderRadius: 3,
+                border: '2px dashed #cbd5e1',
+                bgcolor: '#f8fafc',
+                display: 'flex',
+                alignItems: 'center',
+                flexDirection: 'column',
+                gap: 1.5,
+                transition: 'all 0.2s',
+                '&:hover': { bgcolor: '#f1f5f9' }
+            }}
+        >
+            {(isUploading || value) ? (
+                <Box sx={{
+                    width: '100%',
+                    height: 120,
+                    borderRadius: 2,
+                    bgcolor: '#e2e8f0',
+                    overflow: 'hidden',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    border: '1px solid #e2e8f0'
+                }}>
+                    {isUploading ? (
+                        <CircularProgress size={24} sx={{ color: '#29B0A1' }} />
+                    ) : (
+                        <img src={value as string} alt={label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    )}
+                </Box>
+            ) : null}
+
+            <Box sx={{ display: 'flex', gap: 1, width: '100%', justifyContent: 'center' }}>
+                <CommonButton
+                    name={value ? 'Change' : 'Upload Image'}
+                    variant="contained"
+                    disabled={isUploading}
+                    onClick={() => { document.getElementById(`selector-upload-${label}`)?.click(); }}
+                />
+                <input
+                    id={`selector-upload-${label}`}
+                    type="file"
+                    hidden
+                    accept="image/*"
+                    onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) onUpload(file);
+                    }}
+                />
+
+                {value && (
+                    <CommonTooltipWrapper title="Remove Image">
+                        <CommonIconButton
+                            onClick={onRemove}
+                            size="small"
+                            sx={{
+                                color: '#ef4444',
+                                bgcolor: '#fee2e2',
+                                borderRadius: 1.5,
+                                '&:hover': { bgcolor: '#fecaca' }
+                            }}
+                        >
+                            <MdDelete size={18} />
+                        </CommonIconButton>
+                    </CommonTooltipWrapper>
+                )}
+            </Box>
+        </Paper>
+    </Box>
 );

@@ -25,6 +25,7 @@ interface InteriorTabProps {
   allRoomsWithCosts: any[];
   maxValue: number;
   thumbnailBlobUrls?: Record<string, string>;
+  EstimatedData?: any;
 }
 
 const InteriorTab: React.FC<InteriorTabProps> = ({
@@ -213,12 +214,12 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
           sx={{ flexGrow: 1, maxHeight: 'calc(100vh - 240px)', overflowY: 'auto', backgroundColor: '#fafafa' }}
         >
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1.5 }}>
-            {itemsInSelectedArea.map((item: any) => (
+            {itemsWithCosts.map((item: any) => (
               <CommonGalleryCard
                 key={item.id}
                 title={item.name || 'Item'}
                 isTitleShown={true}
-                imageUrl={thumbnailBlobUrls[item.id] || materialIndoorIcon}
+                imageUrl={thumbnailBlobUrls[item.id] || item.thumbnailUrl || materialIndoorIcon}
                 time={getItemRoomName(item)}
                 isMoreIcon={false}
                 onClick={() => setSelectedMaterial(item.id)}
@@ -232,7 +233,7 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
                 }}
               />
             ))}
-            {itemsInSelectedArea.length === 0 && (
+            {itemsWithCosts.length === 0 && (
               <Box sx={{ gridColumn: '1 / -1', textAlign: 'center', py: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
                 <SubLabel sublabel="Empty Inventory" sx={{ color: '#94a3b8', fontWeight: 700, fontSize: '0.9rem' }} />
                 <SubLabel sublabel="Select another room or add items" sx={{ color: '#cbd5e1', fontSize: '0.75rem' }} />
