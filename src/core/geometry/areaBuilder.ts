@@ -59,7 +59,7 @@ function signedArea(vertexIds: string[], vertices: Record<string, Vertex>): numb
     return area / 2;
 }
 
-function stableId(vertexIds: string[]): string {
+export function stableId(vertexIds: string[]): string {
     const minIdx = vertexIds.reduce((bestIdx, vid, i) => (vid < vertexIds[bestIdx] ? i : bestIdx), 0);
     const canonical = [...vertexIds.slice(minIdx), ...vertexIds.slice(0, minIdx)].join(',');
     let hash = 5381;
@@ -129,42 +129,60 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
     // Advance to the first unused color index
     while (usedColorIndices.has(nextColorIdx)) nextColorIdx++;
 
+    // Build a vertex-signature → existing area lookup so we can also match
+    // legacy areas that have UUID IDs instead of auto_ IDs.
+    // This preserves user-customised materials, labels, and colors on import.
+    const existingBySig = new Map<string, Area>();
+    for (const area of Object.values(existingAreas)) {
+        const sig = [...area.vertices].sort().join(',');
+        existingBySig.set(sig, area);
+    }
+
     detected.forEach(({ vertexIds }) => {
         const id = stableId(vertexIds);
+        // Direct match by auto_ ID
         if (existingAreas[id]) {
-            result[id] = existingAreas[id];
+            result[id] = { ...existingAreas[id], id, vertices: vertexIds };
         } else {
-            result[id] = {
-                id,
-                type: 'area',
-                visible: true,
-                selected: false,
-                prototype: 'area',
-                vertices: vertexIds,
-                holes: [],
-                misc: {},
-                properties: {
-                    height: { length: 3048 },
-                    type: 'room',
-                    label: `Room ${nextRoomNum++}`,
-                     areaColor: generateRoomColor(nextColorIdx),
-                },
-                ceiling_properties: {
-                    height :3048,
-                    isvisible: true,
-                    thickness: 152.4, // 6 inch
-                    material: { code: 'DEFAULT', color: '#ffffff', roughness: 0.8, metalness: 0, repeatX: 304.8, repeatY: 304.8 }
-                },
-                floor_properties: {
-                    isvisible: true,
-                    thickness: 20,
-                    material: { code: 'DEFAULT', color: '#ffffff', roughness: 0.8, metalness: 0, repeatX: 304.8, repeatY: 304.8,
-                        mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
-                }
-            };
-            // Advance to the next unused color index
-            nextColorIdx++;
-            while (usedColorIndices.has(nextColorIdx)) nextColorIdx++;
+            // Fallback: match by vertex signature (handles legacy UUID-keyed areas)
+            const sig = [...vertexIds].sort().join(',');
+            const legacy = existingBySig.get(sig);
+            if (legacy) {
+                // Migrate legacy area under the new stable ID, preserving all properties
+                result[id] = { ...legacy, id, vertices: vertexIds };
+            } else {
+                result[id] = {
+                    id,
+                    type: 'area',
+                    visible: true,
+                    selected: false,
+                    prototype: 'area',
+                    vertices: vertexIds,
+                    holes: [],
+                    misc: {},
+                    properties: {
+                        height: { length: 3048 },
+                        type: 'room',
+                        label: `Room ${nextRoomNum++}`,
+                         areaColor: generateRoomColor(nextColorIdx),
+                    },
+                    ceiling_properties: {
+                        height :3048,
+                        isvisible: true,
+                        thickness: 152.4, // 6 inch
+                        material: { code: 'DEFAULT', color: '#ffffff', roughness: 0.8, metalness: 0, repeatX: 304.8, repeatY: 304.8 }
+                    },
+                    floor_properties: {
+                        isvisible: true,
+                        thickness: 20,
+                        material: { code: 'DEFAULT', color: '#ffffff', roughness: 0.8, metalness: 0, repeatX: 304.8, repeatY: 304.8,
+                            mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
+                    }
+                };
+                // Advance to the next unused color index
+                nextColorIdx++;
+                while (usedColorIndices.has(nextColorIdx)) nextColorIdx++;
+            }
         }
     });
     return result;

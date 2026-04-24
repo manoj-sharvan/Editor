@@ -6,8 +6,25 @@ import { wallEngine } from './wallEngine';
 export const areaEngine = {
     recomputeAreas: (layer: Layer) => {
         const detected = detectRooms(layer.lines, layer.vertices, layer.areas);
+
+        // Build a set of vertex-set signatures for all detected rooms so we can
+        // identify legacy (non-auto_) areas that represent the same polygon.
+        // Without this, importing a project whose rooms have UUID IDs would
+        // produce duplicates: the old UUID room is kept as "manual" AND a new
+        // auto_ room is created for the same polygon.
+        const detectedVertSigs = new Set<string>();
+        for (const area of Object.values(detected)) {
+            const sig = [...area.vertices].sort().join(',');
+            detectedVertSigs.add(sig);
+        }
+
         const manual = Object.fromEntries(
-            Object.entries(layer.areas).filter(([id]) => !id.startsWith('auto_'))
+            Object.entries(layer.areas).filter(([id, area]) => {
+                if (id.startsWith('auto_')) return false; // handled by detected
+                // Skip legacy UUID areas whose vertex polygon matches a detected room
+                const sig = [...area.vertices].sort().join(',');
+                return !detectedVertSigs.has(sig);
+            })
         );
         layer.areas = { ...detected, ...manual };
     },

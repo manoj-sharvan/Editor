@@ -85,7 +85,8 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                         valid: true,
                         asset_urls: {
                             SVG_URL: asset?.svg_Url || null,
-                            GLB_File_URL: asset?.glb_Url || asset?.lowPoly_Glb || null,
+                            //GLB_File_URL: asset?.glb_Url || asset?.lowPoly_Glb || null,
+                            GLB_File_URL: asset?.lowPoly_Glb || null,
                             thumbnail_url: asset?.thumbnail_Url || null
                         },
                         slug: asset?.slug
@@ -243,12 +244,12 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                             component="img"
                             image={getFullImageUrl(model.asset3D?.thumbnail_Url)}
                             alt={label}
-                            sx={{ 
-                                maxHeight: '100%', 
-                                maxWidth: '100%', 
-                                width: 'auto', 
-                                height: 'auto', 
-                                objectFit: 'contain' 
+                            sx={{
+                                maxHeight: '100%',
+                                maxWidth: '100%',
+                                width: 'auto',
+                                height: 'auto',
+                                objectFit: 'contain'
                             }}
                         />
                     </Box>
