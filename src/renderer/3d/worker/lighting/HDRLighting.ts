@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { getKTX2Loader } from '../../../../core/engine/TextureManager';
 
 export class HDRLighting {
     private envMap: THREE.Texture | null = null;
@@ -8,6 +9,32 @@ export class HDRLighting {
     private defaultBg = new THREE.Color('#f0f0f0');
 
     async load(scene: THREE.Scene, renderer: THREE.WebGLRenderer, url: string) {
+        if (url.toLowerCase().endsWith('.ktx2')) {
+            const ktx2Loader = getKTX2Loader();
+            if (!ktx2Loader) {
+                console.warn('[HDRLighting] KTX2Loader not initialized yet');
+                return;
+            }
+
+            const pmrem = new THREE.PMREMGenerator(renderer);
+            try {
+                // KTX2Loader.loadAsync returns a CompressedTexture (texture object)
+                const ktxTex = await ktx2Loader.loadAsync(url);
+                const env = pmrem.fromEquirectangular(ktxTex).texture;
+
+                if (this.envMap) this.envMap.dispose();
+                this.envMap = env;
+                this.apply(scene);
+
+                ktxTex.dispose();
+                pmrem.dispose();
+            } catch (e) {
+                console.error('[HDRLighting] Failed to load KTX2 environment:', e);
+                pmrem.dispose();
+            }
+            return;
+        }
+
         const loader = new RGBELoader();
         const pmrem = new THREE.PMREMGenerator(renderer);
 

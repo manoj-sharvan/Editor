@@ -1,8 +1,10 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { useUIStore } from '../../../store/uiStore';
 import { useSceneStore } from '../../../store/sceneStore';
-import { ZoomIn, ZoomOut, Eye, ChevronDown, Grid3x3, Layers } from 'lucide-react';
+import { useCameraStore } from '../../../store/cameraStore';
+import { ZoomIn, ZoomOut, Eye, ChevronDown, Grid3x3, Layers, Maximize } from 'lucide-react';
 import { useTheme } from '@mui/material';
+import { getLayerBoundingBox } from '../../../core/utils/geometryUtils';
 import { internalToDisplay, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import type { VisibilitySettings, PlacementMode } from '../../../store/uiStore';
 import { formatArea } from '../../../core/utils/units';
@@ -271,12 +273,15 @@ export const CanvasControls: React.FC = () => {
     const isDark = theme.palette.mode === 'dark';
 
     const {
-        zoom, setZoom,
+        zoom, setZoom, setPan,
         rightPanelOpen,
         leftPanelOpen,
         viewMode,
-        interactionMode3D
+        interactionMode3D,
+        cameraHeight,
     } = useUIStore();
+
+    const activeLayer = useSceneStore(s => s.activeLayer);
 
     const RIGHT_PANEL_WIDTH = 290;
     const LEFT_TOOLBAR_WIDTH = 64;
@@ -289,11 +294,137 @@ export const CanvasControls: React.FC = () => {
     const isLeftDrawerOpen = (leftPanelOpen) && (viewMode === '3d' && (interactionMode3D === 'WALK' || interactionMode3D === 'RENDER'));
     const controlLeftOffset = isLeftDrawerOpen ? LEFT_PANEL_WIDTH + 16 : LEFT_TOOLBAR_WIDTH + 16;
 
-    const handleZoomIn = () => setZoom(zoom * 1.2);
-    const handleZoomOut = () => setZoom(zoom / 1.2);
+    const { fov, position, target, setCameraState, rotationY, setIsTracking } = useCameraStore();
+    const is3D = viewMode === '3d';
 
-    const isZoomInDisabled = zoom >= MAX_INTERNAL_ZOOM;
-    const isZoomOutDisabled = zoom <= MIN_INTERNAL_ZOOM;
+    const handleZoomIn = () => {
+        if (is3D) {
+            setIsTracking(true);
+            // Dolly in: move position closer to target
+            const dx = position[0] - target[0];
+            const dy = position[1] - target[1];
+            const dz = position[2] - target[2];
+            const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist < 0.5) {
+                setIsTracking(false);
+                return;
+            }
+
+            const factor = 0.8;
+            const newPos: [number, number, number] = [
+                target[0] + dx * factor,
+                target[1] + dy * factor,
+                target[2] + dz * factor
+            ];
+            setCameraState(newPos, target, fov, rotationY);
+            // Small delay to ensure bridge has sent the message before we stop "tracking"
+            setTimeout(() => setIsTracking(false), 50);
+        } else {
+            setZoom(zoom * 1.2);
+        }
+    };
+
+    const handleZoomOut = () => {
+        if (is3D) {
+            setIsTracking(true);
+            // Dolly out: move position further from target
+            const dx = position[0] - target[0];
+            const dy = position[1] - target[1];
+            const dz = position[2] - target[2];
+            const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist > 100) {
+                setIsTracking(false);
+                return;
+            }
+
+            const factor = 1.25;
+            const newPos: [number, number, number] = [
+                target[0] + dx * factor,
+                target[1] + dy * factor,
+                target[2] + dz * factor
+            ];
+            setCameraState(newPos, target, fov, rotationY);
+            // Small delay to ensure bridge has sent the message before we stop "tracking"
+            setTimeout(() => setIsTracking(false), 50);
+        } else {
+            setZoom(zoom / 1.2);
+        }
+    };
+
+    const handleFitToView = () => {
+        if (!activeLayer) return;
+        const bbox = getLayerBoundingBox(activeLayer);
+        if (!bbox) return;
+
+        const PADDING_FACTOR = 0.9; // 10% margin
+
+        if (is3D) {
+            setIsTracking(true);
+            const cx = bbox.centerX / 1000;
+            const cz = bbox.centerY / 1000;
+
+            if (interactionMode3D === 'WALK') {
+                // Human eye level at floor center
+                const eyeHeight = (cameraHeight || 1720) / 1000;
+                const cameraPos: [number, number, number] = [cx, eyeHeight, cz];
+                const targetPos: [number, number, number] = [cx + 5, eyeHeight, cz]; // Look ahead
+                setCameraState(cameraPos, targetPos, fov, 0); // Eye-level view
+            } else {
+                const targetPos: [number, number, number] = [cx, 0, cz];
+
+                // Distance logic: how far back to move to fit the plan
+                // Formula for framing a bounding sphere: dist = R / tan(fov/2)
+                const maxDimM = Math.max(bbox.width, bbox.height) / 1000;
+                const radius = maxDimM / 2;
+                const fovRad = (fov / 2) * Math.PI / 180;
+                
+                // Adjust factor to give "more room" (multiplier > 1.0)
+                const dist = (radius / Math.tan(fovRad)) * 1.5; 
+                
+                // Apply standard iso offset from target
+                // Positioned at an angle to look down onto the plan
+                const cameraPos: [number, number, number] = [
+                    cx + dist,
+                    dist * 1.2, // Slightly higher for a better overview perspective
+                    cz + dist
+                ];
+
+                setCameraState(cameraPos, targetPos, fov, rotationY);
+            }
+            setTimeout(() => setIsTracking(false), 50);
+        } else {
+            // Viewport calculation for 2D
+            const sidebarLeft = leftPanelOpen ? LEFT_PANEL_WIDTH : LEFT_TOOLBAR_WIDTH;
+            const sidebarRight = rightPanelOpen ? RIGHT_PANEL_WIDTH : 0;
+
+            const availW = window.innerWidth - sidebarLeft - sidebarRight - 80;
+            const availH = window.innerHeight - 52 - 80; // 52 is top bar, 80 total margin
+
+            const fitZoom = Math.min(availW / bbox.width, availH / bbox.height) * PADDING_FACTOR;
+
+            // Target focal point in screen coordinates (center of available space)
+            const screenCenterX = sidebarLeft + (window.innerWidth - sidebarLeft - sidebarRight) / 2;
+            const screenCenterY = 52 + (window.innerHeight - 52) / 2;
+
+            const nextPanX = screenCenterX - bbox.centerX * fitZoom;
+            const nextPanY = screenCenterY - bbox.centerY * fitZoom;
+
+            setZoom(fitZoom);
+            setPan(nextPanX, nextPanY);
+        }
+    };
+
+    const currentDist = is3D ? Math.sqrt(
+        (position[0] - target[0]) ** 2 +
+        (position[1] - target[1]) ** 2 +
+        (position[2] - target[2]) ** 2
+    ) : 0;
+
+    const isZoomInDisabled = is3D ? currentDist < 0.5 : zoom >= MAX_INTERNAL_ZOOM;
+    const isZoomOutDisabled = is3D ? currentDist > 100 : zoom <= MIN_INTERNAL_ZOOM;
+
+    // Use 11.0m as a "100%" reference distance (standard initial view)
+    const displayZoom = is3D ? Math.round((11.0 / (currentDist || 11.0)) * 100) : internalToDisplay(zoom);
 
     const zoomContainerStyle: React.CSSProperties = {
         position: 'absolute',
@@ -368,10 +499,14 @@ export const CanvasControls: React.FC = () => {
                     fontWeight: 700, fontSize: '12px', color: isDark ? '#00e5ff' : ACCENT,
                     minWidth: '42px', textAlign: 'center', fontFamily: 'Nunito, sans-serif',
                 }}>
-                    {internalToDisplay(zoom)}%
+                    {displayZoom}%
                 </div>
                 <button onClick={handleZoomIn} disabled={isZoomInDisabled} style={zoomBtnStyle(isZoomInDisabled)}>
                     <ZoomIn size={16} />
+                </button>
+                <div style={{ width: '1px', height: '16px', background: isDark ? 'rgba(0,229,255,0.1)' : '#E5E7EB', margin: '0 4px' }} />
+                <button onClick={handleFitToView} style={zoomBtnStyle(false)} title="Center to Fit">
+                    <Maximize size={15} />
                 </button>
             </div>
         </>

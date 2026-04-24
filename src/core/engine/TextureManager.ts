@@ -27,6 +27,10 @@ export function setKTX2Loader(loader: import('three/addons/loaders/KTX2Loader.js
     _ktx2Loader = loader;
 }
 
+export function getKTX2Loader(): import('three/addons/loaders/KTX2Loader.js').KTX2Loader | null {
+    return _ktx2Loader;
+}
+
 // ── URL helpers ───────────────────────────────────────────────────────────────
 
 function isKTX2(url: string): boolean {
