@@ -15,7 +15,7 @@ export const UnitConverter = {
     convertCmToMm: (project: Project): Project => {
         // if (project.unit !== 'cm' || !project.version || project.version <= EDITORVERSION) return project;
         // if (project.version && project.version == EDITORVERSION) return project;
-      return project;
+        return project;
 
         const scale = 10;
         Object.values(project.layers).forEach(layer => {
@@ -23,17 +23,17 @@ export const UnitConverter = {
         });
 
         project.unit = 'mm';
-         project.version = project.version || EDITORVERSION;
+        project.version = project.version || EDITORVERSION;
         console.log(`[UnitConverter] Project '${project.name}' converted from CM to MM`);
         return project;
     },
-    
+
     /**
      * Converts an entire project from Millimetres to Centimetres.
      */
     convertMmToCm: (project: Project): Project => {
         if (project.unit !== 'mm') return project;
-       
+
         const scale = 0.1;
         Object.values(project.layers).forEach(layer => {
             UnitConverter.processLayer(layer, scale, false);
@@ -68,7 +68,7 @@ export const UnitConverter = {
         // 4. Areas (Rooms)
         Object.values(layer.areas).forEach(area => {
             if (area.properties?.height) area.properties.height.length *= scale;
-            
+
             if (area.floor_properties) {
                 if (area.floor_properties.thickness) area.floor_properties.thickness *= scale;
                 if (area.floor_properties.height) area.floor_properties.height *= scale;
@@ -124,7 +124,7 @@ export const UnitConverter = {
             }
         });
 
-        // 7. Structures (Columns / Beams)
+        // 7. Structures (Columns / Beams / Stairs / Ramps / etc)
         if (layer.structures) {
             Object.values(layer.structures).forEach(s => {
                 s.x *= scale;
@@ -134,6 +134,32 @@ export const UnitConverter = {
                     if (s.properties.depth) s.properties.depth.length *= scale;
                     if (s.properties.height) s.properties.height.length *= scale;
                     if (s.properties.altitude) s.properties.altitude.length *= scale;
+
+                    // 7a. Ramp specific
+                    if (s.properties.run_length) s.properties.run_length.length *= scale;
+
+                    // 7b. False Ceiling specific
+                    if (s.properties.drop_height) s.properties.drop_height.length *= scale;
+
+                    // 7c. Staircase specific (Modern parametric system)
+                    if (s.properties.stair) {
+                        const stair = s.properties.stair;
+                        if (stair.total_height) stair.total_height *= scale;
+                        if (stair.width) stair.width *= scale;
+                        if (stair.spiral_radius) stair.spiral_radius *= scale;
+                        if (stair.center) {
+                            stair.center.x *= scale;
+                            stair.center.y *= scale;
+                        }
+                        if (stair.flights) {
+                            stair.flights.forEach(f => {
+                                if (f.riser_height) f.riser_height *= scale;
+                                if (f.tread_depth) f.tread_depth *= scale;
+                                if (f.width) f.width *= scale;
+                                if (f.landing_length) f.landing_length *= scale;
+                            });
+                        }
+                    }
                 }
             });
         }

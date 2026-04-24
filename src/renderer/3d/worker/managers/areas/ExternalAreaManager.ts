@@ -226,7 +226,7 @@ export class ExternalAreaManager {
         
         this.scene.add(mesh);
         this.areas.set(data.id, { mesh, data, thickness: floorThk });
-        addGlobalEdges(mesh);
+        addGlobalEdges(mesh , true);
         
         _applyTexture(mesh, floorCfg).catch(() => {});
     }
