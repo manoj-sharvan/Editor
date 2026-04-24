@@ -4824,8 +4824,10 @@ class EditorWorker {
     enterCameraStudio(): void {
         this._cameraStudioActive = true;
         if (this._cameraStudioGfx) this._cameraStudioGfx.visible = true;
-        this.renderOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderOverlay();
+            this.app.render();
+        }
     }
 
     exitCameraStudio(): void {
@@ -4835,14 +4837,18 @@ class EditorWorker {
             this._cameraStudioGfx.clear();
             this._cameraStudioGfx.visible = false;
         }
-        this.renderOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderOverlay();
+            this.app.render();
+        }
     }
 
     updateCameraPath(payload: CameraPathUpdatePayload): void {
         this._cameraPathData = payload;
-        this.renderCameraStudioOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderCameraStudioOverlay();
+            this.app.render();
+        }
     }
 
     /** Fast-path indicator update during playback — only updates camera
@@ -4853,8 +4859,10 @@ class EditorWorker {
         this._cameraPathData.cameraRotation = payload.cameraRotation;
         this._cameraPathData.cameraFov = payload.cameraFov;
         this._cameraPathData.cameraHeight = payload.cameraHeight;
-        this.renderCameraStudioOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderCameraStudioOverlay();
+            this.app.render();
+        }
     }
 
     private renderCameraStudioOverlay(): void {
