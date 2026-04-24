@@ -5,7 +5,6 @@ import {
   Box,
   IconButton,
   CircularProgress,
-  Alert,
   Fade,
 } from '@mui/material';
 
@@ -226,11 +225,8 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
         '&::-webkit-scrollbar-thumb': { background: '#29B0A1', borderRadius: '3px' },
         '&::-webkit-scrollbar-thumb:hover': { background: '#1E8C7F' },
       }}>
-        {error && (
-          <Alert severity="error" sx={{ borderRadius: 0, border: '1px solid #ef9a9a', mb: 2 }}>
-            {error}
-          </Alert>
-        )}
+        {/* Standardized notification handled by useNotificationStore.showNotification in useEffect/actions */}
+
 
         {/* STATE 1: LOADING / PROCESSING */}
         {loading ? (

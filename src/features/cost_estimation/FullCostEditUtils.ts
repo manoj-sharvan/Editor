@@ -388,8 +388,8 @@ export const calculateProjectTotals = (params: {
  */
 export const useFullCostEditValues = (open: boolean, onClose: () => void, initialProps: any = {}) => {
   // Zustand Stores
-  // Zustand Stores
   const currentUser = useAuthStore(s => s.user);
+  const authProject = useAuthStore(s => s.projectBasicDetails);
   const plannerProject = useSceneStore(s => s.project);
   const showNotification = useNotificationStore(s => s.showNotification);
 
@@ -409,7 +409,8 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   const projectId = (plannerProject as any)?.projectId || (plannerProject as any)?.id || 0;
   const location = useMemo(() => {
     const ed = EstimatedData as any;
-    return (plannerProject as any)?.projectLocation ||
+    return authProject?.projectLocation ||
+      (plannerProject as any)?.projectLocation ||
       (plannerProject as any)?.location ||
       ed?.structural_estimation?.location_analysis?.detected_location ||
       ed?.structural_estimation?.detailed_floor_plan?.projectLocation ||
@@ -417,7 +418,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       ed?.project_details?.location ||
       ed?.location ||
       "General India";
-  }, [EstimatedData, plannerProject]);
+  }, [EstimatedData, plannerProject, authProject]);
 
   const projectIdForGallery = projectId;
 
@@ -461,19 +462,19 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     renderGallery: true
   });
   const [singleReportConfig, setSingleReportConfig] = useState<any>({ type: 'boq', name: 'BOQ', template: 1, theme: 'Professional Classic', showFooter: true });
-  const [branding, setBranding] = useState<any>({ theme: 'client_presentation', language: 'english', coverImage: '', backgroundPattern: 'blueprint', renderUrl: '', planUrl: '' });
+  const [branding, setBranding] = useState<any>({ theme: 'client_presentation', language: 'English', coverImage: '', backgroundPattern: '', renderUrl: '', planUrl: '' });
   const [companyDetails, setCompanyDetails] = useState<any>(initialProps?.companyDetails || { 
-    name: 'ZLENDEO REALTY', 
+    name: currentUser?.userName || 'ZLENDEO REALTY', 
     address: '', 
-    phone: '', 
-    email: '', 
+    phone: currentUser?.phoneNumber || '', 
+    email: currentUser?.emailId || '', 
     logo: '', 
     website: '', 
-    projectName: (plannerProject as any)?.projectName || (plannerProject as any)?.name || 'URBAN VILLA PROJECT' 
   });
   const [clientDetails, setClientDetails] = useState<any>(initialProps?.clientDetails || { 
-    clientName: (plannerProject as any)?.clientName || (EstimatedData as any)?.input_summary?.client_name || 'Client Name',
-    location: location, 
+    name: '', // Maps to Client Name in UI
+    projectName: authProject?.projectName || (plannerProject as any)?.projectName || (plannerProject as any)?.name || 'URBAN VILLA PROJECT',
+    location: authProject?.projectLocation || location, 
     date: new Date().toLocaleDateString(),
     phone: (plannerProject as any)?.clientPhone || '',
     email: (plannerProject as any)?.clientEmail || ''
@@ -497,6 +498,33 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   const [activeSettingsTab, setActiveSettingsTab] = useState('BRANDING');
   const [activeSlide, setActiveSlide] = useState(0);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+
+  // Sync details when authStore or plannerProject updates
+  useEffect(() => {
+    if (currentUser) {
+      setCompanyDetails((prev: any) => ({
+        ...prev,
+        name: prev.name === 'ZLENDEO REALTY' ? (currentUser.userName || prev.name) : prev.name,
+        phone: !prev.phone ? (currentUser.phoneNumber || prev.phone) : prev.phone,
+        email: !prev.email ? (currentUser.emailId || prev.email) : prev.email,
+      }));
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (authProject) {
+      setClientDetails((prev: any) => ({
+        ...prev,
+        projectName: (prev.projectName === 'URBAN VILLA PROJECT' || !prev.projectName) ? (authProject.projectName || prev.projectName) : prev.projectName,
+        location: (prev.location === 'General India' || !prev.location || prev.location === 'Unknown') ? (authProject.projectLocation || prev.location) : prev.location
+      }));
+    } else if (plannerProject) {
+      setClientDetails((prev: any) => ({
+        ...prev,
+        projectName: (prev.projectName === 'URBAN VILLA PROJECT' || !prev.projectName) ? ((plannerProject as any).projectName || (plannerProject as any).name || prev.projectName) : prev.projectName
+      }));
+    }
+  }, [authProject, plannerProject]);
   const [isSharing, setIsSharing] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
   const [previewImage, setPreviewImage] = useState<string | null>(null);
@@ -1182,7 +1210,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       discount: discount,
       report_visuals: {
         coverImage: getFullPayloadUrl(branding.coverImage),
-        backgroundImage: getFullPayloadUrl(branding.backgroundPattern || branding.backgroundImage || 'blueprint'),
+        backgroundImage: getFullPayloadUrl(branding.backgroundPattern || branding.backgroundImage || ''),
         render_titles: renderTitles,
         render_alignments: renderAlignments,
         selectedRenderImages: selectedRenders.map(blobUrl => {
@@ -1316,9 +1344,20 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       branding: {
         ...branding,
         coverImage: getFullPayloadUrl(branding.coverImage),
-        backgroundImage: getFullPayloadUrl(branding.backgroundPattern || branding.backgroundImage || 'blueprint'),
+        backgroundImage: getFullPayloadUrl(branding.backgroundPattern || branding.backgroundImage || ''),
         planUrl: getFullPayloadUrl(branding.planUrl),
         renderUrl: getFullPayloadUrl(branding.renderUrl)
+      },
+      report_visuals: {
+        coverImage: getFullPayloadUrl(branding.coverImage),
+        backgroundImage: getFullPayloadUrl(branding.backgroundPattern || branding.backgroundImage || ''),
+        selectedRenderImages: selectedRenders.map(url => getFullPayloadUrl(url))
+      },
+      floor_plan_layouts: {
+        selected2DLayoutImages: selected2DLayouts.map((url, idx) => ({
+            name: `Floor Plan ${idx + 1}`,
+            blob_url: getFullPayloadUrl(url)
+        }))
       },
       details: projectData
     };
@@ -2441,13 +2480,14 @@ export const useCostValues = () => {
   const [selectedMaterial, setSelectedMaterial] = useState<string | null>(null);
   const [thumbnailBlobUrls, setThumbnailBlobUrls] = useState<Record<string, string>>({});
   const itemsInSelectedArea = useMemo(() => {
-    if (!activeLayer?.items || selectedObject === "all") return Object.values(activeLayer?.items || {});
+    const allItems = Object.entries(activeLayer?.items || {}).map(([id, it]: [string, any]) => ({ ...it, id }));
+    if (!activeLayer?.items || selectedObject === "all") return allItems;
     if (selectedObject === "outdoor") return outdoorItems;
     const areas = activeLayer?.areas || {};
     const area = areas[selectedObject];
     if (!area || !area.vertices) return [];
     const poly = (area.vertices || []).map((vId: string) => activeLayer.vertices?.[vId]).filter((v: any) => v).map((v: any) => ({ x: v.x, y: v.y }));
-    return Object.values(activeLayer.items || {}).filter((it: any) => isPointInPolygon({ x: it.x, y: it.y }, poly));
+    return allItems.filter((it: any) => isPointInPolygon({ x: it.x, y: it.y }, poly));
   }, [selectedObject, activeLayer, outdoorItems]);
 
   const selectedRoomName = useMemo(() => objectTypes.find(o => o.id === selectedObject)?.displayName || "Room", [selectedObject, objectTypes]);
@@ -2505,6 +2545,8 @@ export const useCostValues = () => {
           if (bUrl) setThumbnailBlobUrls(prev => ({ ...prev, [it.id]: bUrl }));
         } catch (e) {
           console.error("Failed to fetch blob for", it.id, e);
+          // Still store the raw URL as fallback so the image can render if it's public
+          setThumbnailBlobUrls(prev => ({ ...prev, [it.id]: url }));
         }
       }
     });
