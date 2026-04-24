@@ -112,7 +112,8 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
             valid: true,
             asset_urls: {
                 SVG_URL: asset3D.svg_Url || null,
-                GLB_File_URL: asset3D.glb_Url || asset3D.lowPoly_Glb || null
+                //GLB_File_URL: asset3D.glb_Url || asset3D.lowPoly_Glb || null
+                GLB_File_URL: asset3D.lowPoly_Glb || null
             },
             slug: asset3D.slug
         });
@@ -166,13 +167,13 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
 
                 {/* Right Panel: Filters and Grid */}
                 <Box sx={{ display: 'flex', flexDirection: 'column', flexGrow: 1, p: 2, overflowY: 'auto', backgroundColor: theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.2)' : '#fafafa' }}>
-                    
+
                     {/* Filters Toolbar */}
                     {false && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
                         <IconButton size="small" sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 1, width: 36, height: 36, color: theme.palette.text.secondary }}>
                             <SortIcon fontSize="small" />
                         </IconButton>
-                        
+
                         <FormControl size="small" sx={{ minWidth: 120, bgcolor: theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'white' }}>
                             <Select
                                 value="color"
