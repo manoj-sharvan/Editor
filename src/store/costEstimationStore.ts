@@ -191,10 +191,22 @@ export const useCostEstimationStore = create<CostEstimationState & CostEstimatio
 
       if (businessResult?.cost_result) {
         const base = get().data;
+        // Merge the FULL businessResult so that updated_section_totals,
+        // cost_result, grand_total, and all sub-fields are available to
+        // useCostValues in FullCostEditUtils. Previously only cost_breakdown
+        // was merged, causing updated_section_totals.materials to be ignored.
         const merged = {
           ...base,
+          // Carry over the entire recalculation response fields
+          ...businessResult,
+          // Ensure cost_breakdown is a deep merge (not overwritten wholesale)
+          cost_breakdown: {
+            ...base?.cost_breakdown,
+            ...businessResult.cost_result.breakdown
+          },
           total_overall_cost: businessResult.cost_result.grand_total,
-          cost_breakdown: { ...base?.cost_breakdown, ...businessResult.cost_result.breakdown }
+          // Explicitly preserve updated_section_totals from the new result
+          updated_section_totals: businessResult.updated_section_totals || base?.updated_section_totals,
         } as CostEstimationData;
         set({ dynamicData: merged, isDynamicActive: true, dynamicLoading: false });
       }

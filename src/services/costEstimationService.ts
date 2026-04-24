@@ -511,16 +511,21 @@ export const getReportPreviewService = async (payload: ReportPreviewRequest): Pr
   return result;
 };
 
-const BLOB_BASE_URL = 'https://zrealtystoragedev.blob.core.windows.net/';
-const SAS_TOKEN = 'sv=2022-11-02&ss=bfqt&srt=sco&sp=rwdlacupiytfx&se=2026-04-10T23:59:59Z&st=2024-04-10T00:00:00Z&spr=https&sig=...';
-const CONTAINER_PATH = 'costestiamtion/pdf%20upload%20images/';
+const BLOB_BASE_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_BLOB_BASE_URL) || 'https://zrealtystoragedev.blob.core.windows.net/';
+const SAS_TOKEN = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_BLOB_KEY) || 'sv=2022-11-02&ss=bfqt&srt=sco&sp=rwdlacupiytfx&se=2026-04-10T23:59:59Z&st=2024-04-10T00:00:00Z&spr=https&sig=...'; // Fallback if env is missing
+const CONTAINER_PATH = 'costestiamtion/image/';
 
 export const uploadImageToBlob = async (file: File): Promise<string> => {
   const sanitizedFileName = file.name.replace(/\s+/g, '_').replace(/[^a-zA-Z0-9._-]/g, '');
   const timestamp = new Date().getTime();
   const finalFileName = `${timestamp}_${sanitizedFileName}`;
-  const blobUrl = `${BLOB_BASE_URL}${CONTAINER_PATH}${finalFileName}`;
-  const uploadUrl = `${blobUrl}?${SAS_TOKEN}`;
+  
+  const base = BLOB_BASE_URL.endsWith('/') ? BLOB_BASE_URL : `${BLOB_BASE_URL}/`;
+  const blobUrl = `${base}${CONTAINER_PATH}${finalFileName}`;
+  
+  // Clean SAS token (ensure no leading ?)
+  const cleanSas = SAS_TOKEN.startsWith('?') ? SAS_TOKEN.substring(1) : SAS_TOKEN;
+  const uploadUrl = `${blobUrl}?${cleanSas}`;
 
   await axios.put(uploadUrl, file, {
     headers: { 'x-ms-blob-type': 'BlockBlob', 'Content-Type': file.type }

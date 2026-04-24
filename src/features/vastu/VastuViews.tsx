@@ -90,7 +90,7 @@ export const VastuPreview: React.FC = () => {
                     <VastuCard sx={{ textAlign: 'center', bgcolor: alpha(theme.palette.primary.main, 0.03), p: 4, mb: 1 }}>
                         <Typography variant="caption" sx={{ letterSpacing: '2px', fontWeight: 900, color: 'text.disabled', display: 'block', mb: 1 }}>VASTU SCORE</Typography>
                         <Typography variant="h2" sx={{ fontWeight: 900, color: 'primary.main', lineHeight: 1, mb: 4 }}>{vastuResult.vastu_scores?.final_score || 0}</Typography>
-                        
+
                         <Box sx={{ display: 'flex', borderTop: '1px solid #e2e8f0', pt: 3, gap: 2 }}>
                             <Box sx={{ flex: 1, textAlign: 'left' }}>
                                 <SubLabel sublabel="Compliance" sx={{ fontSize: '10px', mb: 0.8, display: 'block' }} />
@@ -221,9 +221,9 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
             <Box component="nav" sx={{ width: 340, display: { xs: 'none', md: 'block' } }}>{Sidebar}</Box>
             <Drawer variant="temporary" open={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} sx={{ display: { xs: 'block', md: 'none' }, '& .MuiDrawer-paper': { width: 340, border: 'none' } }}>{Sidebar}</Drawer>
             <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                <Box sx={{ 
-                    height: 100, px: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', 
-                    borderBottom: '1px solid #f1f5f9', bgcolor: 'white', zIndex: 10 
+                <Box sx={{
+                    height: 100, px: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    borderBottom: '1px solid #f1f5f9', bgcolor: 'white', zIndex: 10
                 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                         <Box>
@@ -234,30 +234,30 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
                         </Box>
                     </Box>
                     <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
-                        <CommonButton 
-                            variant="outlined" 
-                            startIcon={<RefreshIcon sx={{ fontSize: '20px !important' }} />} 
-                            onClick={onRetry} 
-                            name="Retry" 
-                            sx={{ 
-                                borderRadius: '40px', 
-                                border: '1.5px solid #00A99D', 
-                                color: '#00A99D', 
-                                px: 4, 
+                        <CommonButton
+                            variant="outlined"
+                            startIcon={<RefreshIcon sx={{ fontSize: '20px !important' }} />}
+                            onClick={onRetry}
+                            name="Retry"
+                            sx={{
+                                borderRadius: '40px',
+                                border: '1.5px solid #00A99D',
+                                color: '#00A99D',
+                                px: 4,
                                 py: 1,
                                 fontWeight: 800,
                                 textTransform: 'none',
                                 '&:hover': { bgcolor: alpha('#00A99D', 0.05), border: '1.5px solid #00A99D' }
-                            }} 
+                            }}
                         />
-                        <IconButton 
-                            onClick={onClose} 
-                            sx={{ 
-                                width: 44, 
-                                height: 44, 
-                                bgcolor: '#f8fafc', 
+                        <IconButton
+                            onClick={onClose}
+                            sx={{
+                                width: 44,
+                                height: 44,
+                                bgcolor: '#f8fafc',
                                 border: '1px solid #f1f5f9',
-                                borderRadius: '50%', 
+                                borderRadius: '50%',
                                 color: '#64748b',
                                 '&:hover': { bgcolor: '#f1f5f9' }
                             }}
@@ -269,7 +269,7 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
                 <Box sx={{ flex: 1, overflowY: 'auto', p: { xs: 3, md: 8 } }}>
                     <Box sx={{ maxWidth: 1240, mx: 'auto' }}>
                         <ModernReportHeader data={data} />
-                        
+
                         <VastuSection id="overview" title="Executive Overview" label="QUICK STATS">
                             <ExecutiveOverview data={data} />
                             <VastuVisualEngine data={data} _floorPlanData={floorPlanData} />
@@ -318,7 +318,7 @@ export const VastuCheckDialog: React.FC<{ open: boolean, onClose: () => void }> 
     const activeLayer = useSceneStore(s => s.activeLayer);
     const currentUser = useAuthStore(s => s.user);
     const storeProject = useAuthStore(s => s.projectBasicDetails);
-    
+
     const { data: vastuResult, loading: isLoading, runAnalysis } = useVastuAnalysis();
     const [hasAttempted, setHasAttempted] = useState(false);
 

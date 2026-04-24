@@ -285,6 +285,7 @@ const ReportHistoryTab: React.FC<{ projectId?: string | number }> = ({ projectId
     const loading = useCostEstimationStore(s => s.projectHistoryLoading);
     const error = useCostEstimationStore(s => s.projectHistoryError);
     const data = useCostEstimationStore(s => s.projectHistoryData);
+    const { showNotification } = useNotificationStore();
 
     const [analyzedHistory, setAnalyzedHistory] = useState<AnalyzedHistoryItem[]>([]);
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -347,7 +348,10 @@ const ReportHistoryTab: React.FC<{ projectId?: string | number }> = ({ projectId
                 document.body.removeChild(link);
                 setTimeout(() => URL.revokeObjectURL(blobUrl), 100);
             }
-        } catch (e) { console.error("Download failed", e); }
+        } catch (e) { 
+            console.error("Download failed", e);
+            showNotification("Failed to download PDF. Please try again.", "error");
+        }
         finally { setFetchingPdf(false); }
     };
 
@@ -361,7 +365,10 @@ const ReportHistoryTab: React.FC<{ projectId?: string | number }> = ({ projectId
                 setShareUrl(publicViewerUrl);
                 setShareDialogOpen(true);
             }
-        } catch (e) { console.error("Share failed", e); }
+        } catch (e) { 
+            console.error("Share failed", e);
+            showNotification("Failed to prepare share link. Please try again.", "error");
+        }
         finally { setFetchingShare(false); }
     };
 

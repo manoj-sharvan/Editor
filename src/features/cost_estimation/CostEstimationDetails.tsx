@@ -99,7 +99,8 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
     allRoomsWithCosts,
     subStructure,
     additionalCosts,
-    isDynamicLoading
+    isDynamicLoading,
+    thumbnailBlobUrls
   } = useCostValues();
 
   // Tab configuration
@@ -282,6 +283,7 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
               itemsWithCosts={itemsWithCosts}
               allRoomsWithCosts={allRoomsWithCosts}
               maxValue={maxValue}
+              thumbnailBlobUrls={thumbnailBlobUrls}
             />
           )}
 
