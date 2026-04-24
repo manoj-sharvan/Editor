@@ -63,7 +63,6 @@ export const VastuPreview: React.FC = () => {
         }
         if (!hasMainDoor) {
             showNotification('Please mark a Main Door in your floor plan first!', 'warning');
-            return;
         }
         const res = await runAnalysis(currentUser?.userId || 0, {
             ...storeProject,
