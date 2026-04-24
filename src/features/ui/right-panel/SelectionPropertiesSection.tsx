@@ -92,8 +92,6 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                     {(selectedType === 'wall' || selectedType === 'face') && (
                         <LinePropertiesSection
                             selectedId={selectedId!}
-                            selectedFace={selectedFace}
-                            t={t}
                             rowStyle={rowStyle}
                             labelStyle={labelStyle}
                             inputWrapperStyle={inputWrapperStyle}

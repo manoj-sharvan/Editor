@@ -13,7 +13,7 @@ export function applySoftShadows(
     options: SoftShadowOptions = {}
 ) {
     const {
-        size = 2048,
+        size = 1024,
         focus = 0.5,
     } = options;
 

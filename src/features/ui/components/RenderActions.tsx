@@ -125,7 +125,7 @@ export const RenderActions: React.FC = () => {
                 color: lighting.directionalColor ?? { r: 1, g: 1, b: 1 },
                 target: lighting.directionalTarget ?? { x: 0, y: 0, z: 0 },
                 cast_shadow: lighting.directionalCastShadow ?? true,
-                shadow_map_size: lighting.directionalShadowMapSize ?? 2048,
+                shadow_map_size: lighting.directionalShadowMapSize ?? 1024,
                 shadow_bias: lighting.directionalShadowBias ?? -0.0001
             },
             floor_plan_data: JSON.stringify(project),

@@ -85,6 +85,231 @@ export function buildWallIndex(layer: Layer): RBush<WallBox> {
     return tree;
 }
 
+export function reassignHoles(layer: Layer, oldWall: Line, newWallIds: string[]) {
+    if (!oldWall.holes || oldWall.holes.length === 0) return;
+
+    const v0 = layer.vertices[oldWall.vertices[0]];
+    const v1 = layer.vertices[oldWall.vertices[1]];
+    if (!v0 || !v1) return;
+    const oldDir = { x: v1.x - v0.x, y: v1.y - v0.y };
+    const oldLen = Math.hypot(oldDir.x, oldDir.y);
+    const ux = oldLen > 0 ? oldDir.x / oldLen : 0;
+    const uy = oldLen > 0 ? oldDir.y / oldLen : 0;
+
+    for (const holeId of oldWall.holes) {
+        const hole = layer.holes[holeId];
+        if (!hole) continue;
+
+        const hx = v0.x + ux * hole.offset;
+        const hy = v0.y + uy * hole.offset;
+
+        let bestWallId: string | null = null;
+        let bestOffset = 0;
+        let bestDist = Infinity;
+
+        for (const nwId of newWallIds) {
+            const nw = layer.lines[nwId];
+            if (!nw) continue;
+            const nv0 = layer.vertices[nw.vertices[0]];
+            const nv1 = layer.vertices[nw.vertices[1]];
+            if (!nv0 || !nv1) continue;
+
+            const ndx = nv1.x - nv0.x;
+            const ndy = nv1.y - nv0.y;
+            const nLen = Math.hypot(ndx, ndy);
+            if (nLen < 1) continue;
+
+            const nux = ndx / nLen;
+            const nuy = ndy / nLen;
+
+            const px = hx - nv0.x;
+            const py = hy - nv0.y;
+            const proj = px * nux + py * nuy;
+
+            const closestX = nv0.x + nux * Math.max(0, Math.min(nLen, proj));
+            const closestY = nv0.y + nuy * Math.max(0, Math.min(nLen, proj));
+            const dist = Math.hypot(hx - closestX, hy - closestY);
+
+            if (dist < 10 && proj >= -10 && proj <= nLen + 10) {
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestWallId = nwId;
+                    bestOffset = Math.max(0, Math.min(nLen, proj));
+                }
+            }
+        }
+
+        if (bestWallId) {
+            // Check if the new wall's direction is reversed compared to the old wall.
+            // If reversed, the door's visual orientation (hinge side, swing direction)
+            // must be compensated by toggling flipZ.
+            const nw = layer.lines[bestWallId];
+            const nv0 = layer.vertices[nw.vertices[0]];
+            const nv1 = layer.vertices[nw.vertices[1]];
+            let flipX = hole.flipX ?? false;
+            let flipZ = hole.flipZ ?? false;
+            if (nv0 && nv1) {
+                const ndx = nv1.x - nv0.x;
+                const ndy = nv1.y - nv0.y;
+                const dot = ux * ndx + uy * ndy; // positive = same dir, negative = reversed
+                if (dot < 0) {
+                    // Wall direction reversed — toggle both flips to preserve visual orientation
+                    flipX = !flipX;
+                    flipZ = !flipZ;
+                }
+            }
+            // Replace the hole object (don't mutate) so computeFloorDelta
+            // sees a new reference and includes the change in the delta patch.
+            layer.holes[holeId] = { ...hole, line: bestWallId, offset: bestOffset, flipX, flipZ };
+            const targetWall = layer.lines[bestWallId];
+            if (!targetWall.holes.includes(holeId)) {
+                targetWall.holes.push(holeId);
+            }
+        } else {
+             delete layer.holes[holeId];
+        }
+    }
+}
+
+/**
+ * Repair inconsistent hole↔wall references.
+ *
+ * Fixes three classes of corruption:
+ * 1. hole.line points to a wall that no longer exists
+ * 2. Multiple walls list the same hole in their holes[] array
+ * 3. A wall lists a hole that doesn't exist in layer.holes
+ *
+ * After this function, every hole belongs to exactly one wall,
+ * hole.line matches that wall's ID, and hole.offset is clamped
+ * to the wall's length.
+ */
+export function sanitizeHoles(layer: Layer): void {
+    // Pass 1: Build authoritative wall→holes map from wall.holes arrays.
+    // If multiple walls claim a hole, pick the one whose geometry best
+    // matches the hole's offset (or the first one if we can't tell).
+    const holeOwner = new Map<string, string>(); // holeId → wallId
+
+    for (const [wid, wall] of Object.entries(layer.lines)) {
+        if (!wall.holes || wall.holes.length === 0) continue;
+        const cleanHoles: string[] = [];
+        for (const hid of wall.holes as string[]) {
+            const hole = layer.holes[hid];
+            if (!hole) continue; // wall references non-existent hole — skip
+
+            const existing = holeOwner.get(hid);
+            if (!existing) {
+                holeOwner.set(hid, wid);
+                cleanHoles.push(hid);
+            } else {
+                // Duplicate: pick the wall where offset fits best
+                const existingWall = layer.lines[existing];
+                if (existingWall) {
+                    const ev0 = layer.vertices[existingWall.vertices[0]];
+                    const ev1 = layer.vertices[existingWall.vertices[1]];
+                    const eLen = (ev0 && ev1) ? Math.hypot(ev1.x - ev0.x, ev1.y - ev0.y) : 0;
+                    const cv0 = layer.vertices[wall.vertices[0]];
+                    const cv1 = layer.vertices[wall.vertices[1]];
+                    const cLen = (cv0 && cv1) ? Math.hypot(cv1.x - cv0.x, cv1.y - cv0.y) : 0;
+
+                    // If the hole's offset fits within this wall but not the existing owner, swap
+                    const fitsExisting = hole.offset >= 0 && hole.offset <= eLen;
+                    const fitsCurrent = hole.offset >= 0 && hole.offset <= cLen;
+
+                    if (fitsCurrent && !fitsExisting) {
+                        // Remove from previous owner
+                        const prevWall = layer.lines[existing];
+                        if (prevWall) {
+                            prevWall.holes = (prevWall.holes as string[]).filter(h => h !== hid);
+                        }
+                        holeOwner.set(hid, wid);
+                        cleanHoles.push(hid);
+                    }
+                    // else keep existing owner — don't add to this wall
+                } else {
+                    // Previous owner wall was deleted — take ownership
+                    holeOwner.set(hid, wid);
+                    cleanHoles.push(hid);
+                }
+            }
+        }
+        wall.holes = cleanHoles;
+    }
+
+    // Pass 2: Fix holes whose .line points to a deleted/wrong wall
+    // Replace hole objects (don't mutate) so computeFloorDelta detects changes.
+    for (const [hid, hole] of Object.entries(layer.holes)) {
+        const owner = holeOwner.get(hid);
+        if (!owner) {
+            // No wall claims this hole — try to find the nearest wall
+            const bestWall = findNearestWallForHole(layer, hole);
+            if (bestWall) {
+                layer.holes[hid] = { ...hole, line: bestWall.wallId, offset: bestWall.offset };
+                const w = layer.lines[bestWall.wallId];
+                if (w && !(w.holes as string[]).includes(hid)) {
+                    (w.holes as string[]).push(hid);
+                }
+            } else {
+                delete layer.holes[hid];
+            }
+            continue;
+        }
+
+        // Update hole.line and clamp offset — build replacement if anything changed
+        let newLine = hole.line;
+        let newOffset = hole.offset;
+        if (hole.line !== owner) {
+            newLine = owner;
+        }
+        const w = layer.lines[owner];
+        if (w) {
+            const wv0 = layer.vertices[w.vertices[0]];
+            const wv1 = layer.vertices[w.vertices[1]];
+            if (wv0 && wv1) {
+                const wLen = Math.hypot(wv1.x - wv0.x, wv1.y - wv0.y);
+                const hw = (hole.properties?.width?.length ?? 900) / 2;
+                newOffset = Math.max(hw, Math.min(wLen - hw, newOffset));
+            }
+        }
+        if (newLine !== hole.line || newOffset !== hole.offset) {
+            layer.holes[hid] = { ...hole, line: newLine, offset: newOffset };
+        }
+    }
+}
+
+/** Find the wall whose centerline is closest to the hole's approximate world position. */
+function findNearestWallForHole(layer: Layer, hole: any): { wallId: string; offset: number } | null {
+    // We don't know the hole's world position since its line is invalid.
+    // Try all walls and pick the one where projecting the hole's offset makes sense.
+    let bestWallId: string | null = null;
+    let bestOffset = 0;
+    let bestDist = Infinity;
+
+    for (const [wid, w] of Object.entries(layer.lines)) {
+        const v0 = layer.vertices[w.vertices[0]];
+        const v1 = layer.vertices[w.vertices[1]];
+        if (!v0 || !v1) continue;
+        const wLen = Math.hypot(v1.x - v0.x, v1.y - v0.y);
+        if (wLen < 1) continue;
+
+        // Check if hole offset is in range for this wall
+        const hw = (hole.properties?.width?.length ?? 900) / 2;
+        if (hole.offset >= hw && hole.offset <= wLen - hw) {
+            // Hole fits within this wall — prefer walls with matching thickness
+            const thickMatch = Math.abs(
+                (w.properties?.thickness?.length ?? 200) -
+                (hole.properties?.thickness?.length ?? 200)
+            );
+            if (thickMatch < bestDist) {
+                bestDist = thickMatch;
+                bestWallId = wid;
+                bestOffset = hole.offset;
+            }
+        }
+    }
+
+    return bestWallId ? { wallId: bestWallId, offset: bestOffset } : null;
+}
+
 /**
  * Merges collinear adjacent wall pairs.
  *
@@ -153,7 +378,7 @@ export function runCollinearMerge(layer: Layer, targetVertIds?: string[]): void 
                     selected: false,
                     prototype: 'wall',
                     vertices: [unique[0], unique[unique.length - 1]],
-                    holes: [...w1.holes, ...w2.holes],
+                    holes: [],
                     properties: {
                         thickness: { length: w1.properties.thickness.length },
                         height: { length: w1.properties.height.length },
@@ -166,6 +391,8 @@ export function runCollinearMerge(layer: Layer, targetVertIds?: string[]): void 
                 };
                 delete layer.lines[w1.id];
                 delete layer.lines[w2.id];
+                reassignHoles(layer, w1, [mid]);
+                reassignHoles(layer, w2, [mid]);
                 if (!Object.values(layer.lines).some(w => w.vertices.includes(vid))) {
                     delete layer.vertices[vid];
                 }
@@ -288,17 +515,21 @@ export function addWallWithIntersections(
             if (allPts[i].t - dedupPts[dedupPts.length - 1].t > 0.001) dedupPts.push(allPts[i]);
         }
         delete layer.lines[wallId];
+        const newSegments: string[] = [];
         for (let i = 0; i < dedupPts.length - 1; i++) {
             if (dedupPts[i].id === dedupPts[i + 1].id) continue;
             const sid = uuid();
             layer.lines[sid] = {
                 ...w,
                 id: sid,
+                holes: [],
                 vertices: [dedupPts[i].id, dedupPts[i + 1].id],
                 outer_properties: { material: { ...(w.outer_properties?.material ?? { code: 'DEFAULT' }) } },
                 inner_properties: { material: { ...(w.inner_properties?.material ?? { code: 'DEFAULT' }) } }
             };
+            newSegments.push(sid);
         }
+        reassignHoles(layer, w, newSegments);
     }
 
     const sortedNew = newPts.sort((a, b) => a.t - b.t).filter((p, i, a) => i === 0 || Math.abs(p.t - a[i - 1].t) > 0.001);
@@ -345,6 +576,9 @@ export function addWallWithIntersections(
         for (const job of jobs) involvedVertIds.push(job.splitVid);
     }
     runCollinearMerge(layer, involvedVertIds);
+
+    // Repair any inconsistent hole↔wall references from splits/merges
+    sanitizeHoles(layer);
 }
 
 /**
@@ -500,14 +734,19 @@ export function resolveWallIntersections(layer: Layer, movedVertexIds: string[])
         if (dedupPts.length < 3) continue; // no actual splits needed
 
         delete layer.lines[wallId];
+        const newSegments: string[] = [];
         for (let i = 0; i < dedupPts.length - 1; i++) {
             if (dedupPts[i].id === dedupPts[i + 1].id) continue;
-            // Skip if this sub-segment already exists
-            const dup = Object.values(layer.lines).some(existing =>
+            // Skip if this sub-segment already exists — but still
+            // include the existing wall ID so reassignHoles can find it.
+            const existingWall = Object.values(layer.lines).find(existing =>
                 (existing.vertices[0] === dedupPts[i].id && existing.vertices[1] === dedupPts[i + 1].id) ||
                 (existing.vertices[0] === dedupPts[i + 1].id && existing.vertices[1] === dedupPts[i].id)
             );
-            if (dup) continue;
+            if (existingWall) {
+                newSegments.push(existingWall.id);
+                continue;
+            }
             const sid = uuid();
             layer.lines[sid] = {
                 ...w,
@@ -517,7 +756,9 @@ export function resolveWallIntersections(layer: Layer, movedVertexIds: string[])
                 outer_properties: { material: { ...(w.outer_properties?.material ?? { code: 'DEFAULT' }) } },
                 inner_properties: { material: { ...(w.inner_properties?.material ?? { code: 'DEFAULT' }) } }
             };
+            newSegments.push(sid);
         }
+        reassignHoles(layer, w, newSegments);
     }
 
     // 5. Clean up degenerate walls again
@@ -527,6 +768,9 @@ export function resolveWallIntersections(layer: Layer, movedVertexIds: string[])
 
     // 6. Targeted collinear merge
     runCollinearMerge(layer, [...movedSet]);
+
+    // 7. Repair any inconsistent hole↔wall references from splits/merges
+    sanitizeHoles(layer);
 }
 
 export function lOff(w: Line) {

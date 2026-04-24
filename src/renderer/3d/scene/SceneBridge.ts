@@ -24,6 +24,7 @@ import { useUIStore } from '../../../store/uiStore';
 import { useCameraStore } from '../../../store/cameraStore';
 import { RenderWorkerManager } from '../core/RenderWorkerManager';
 import { computeJoins, lOff, rOff } from '../../../core/geometry/wallGeometry';
+import { calculateInnerPolygon } from '../../../core/geometry/polygonUtils';
 
 import type {
     WireWall, WireItem, WireArea, WireStructure, SceneUpdatePayload,
@@ -160,10 +161,41 @@ function areaToWire(id: string, area: Area, layer: Layer, layerAltitude: number)
     const vids = area.vertices;
     if (!vids || vids.length < 3) return null;
 
-    const perimeter: number[] = [];
+    const rawPerimeter: {x: number, y: number}[] = [];
     for (const vid of vids) {
         const v = layer.vertices[vid];
-        if (v) perimeter.push(v.x, v.y);
+        if (v) rawPerimeter.push({ x: v.x, y: v.y });
+    }
+    if (rawPerimeter.length < 3) return null;
+
+    const edgeThicknesses: number[] = [];
+    for (let i = 0; i < vids.length; i++) {
+        const v1 = vids[i];
+        const v2 = vids[(i + 1) % vids.length];
+        
+        let wallThickness = 200; // default
+        const lineKeys = Object.keys(layer.lines);
+        for (let j = 0; j < lineKeys.length; j++) {
+            const line = layer.lines[lineKeys[j]];
+            if ((line.vertices[0] === v1 && line.vertices[1] === v2) ||
+                (line.vertices[0] === v2 && line.vertices[1] === v1)) {
+                wallThickness = line.properties?.thickness?.length ?? 200;
+                break;
+            }
+        }
+        edgeThicknesses.push(wallThickness / 2);
+    }
+
+    let finalPoints = rawPerimeter;
+    try {
+        finalPoints = calculateInnerPolygon(rawPerimeter, edgeThicknesses);
+    } catch (e) {
+        console.warn('[SceneBridge] Failed to calculate inner polygon for area', id, e);
+    }
+
+    const perimeter: number[] = [];
+    for (const pt of finalPoints) {
+        perimeter.push(pt.x, pt.y);
     }
     if (perimeter.length < 6) return null;
 
@@ -494,7 +526,7 @@ export class SceneBridge {
         const areas: Record<string, Area> = {};
         const externalAreas: Record<string, any> = {};
         const structures: Record<string, any> = {};
-        
+
         const layerByEntity: Record<string, Layer> = {};
 
         for (const layerId in project.layers) {

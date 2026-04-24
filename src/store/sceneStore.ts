@@ -11,6 +11,7 @@ import { historyStore } from './historyStore';
 import { v4 as uuid } from 'uuid';
 import { generateStressTestFloor } from '../core/utils/stressTest';
 import { UnitConverter } from '../core/utils/unitConversion';
+import { sanitizeHoles } from '../core/geometry/wallGeometry';
 import { useUIStore } from './uiStore';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -547,6 +548,11 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     importProject: (p: Project) => {
         // Convert CM → MM if needed
         UnitConverter.convertCmToMm(p);
+
+        // Repair any corrupted hole↔wall references in all layers
+        for (const layer of Object.values(p.layers)) {
+            sanitizeHoles(layer as Layer);
+        }
 
         const floorId = p.selectedLayer || Object.keys(p.layers)[0];
         set({

@@ -70,6 +70,12 @@ export const wallEngine = {
     deleteWall: (layer: Layer, id: string) => {
         const w = layer.lines[id];
         if (!w) return;
+
+        if(w.holes && w.holes.length>0) {
+            for(const holeId of w.holes) {
+                delete layer.holes[holeId];
+            }
+        }
         // Capture vertex IDs before deleting — these are the only vertices
         // that could become collinear-mergeable after this wall is removed.
         const affectedVerts = [...w.vertices];
