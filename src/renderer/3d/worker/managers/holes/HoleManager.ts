@@ -166,7 +166,7 @@ export class HoleManager {
         list.push(group);
         this.wallHoleModels.set(wallId, list);
 
-        addGlobalEdges(group);
+        addGlobalEdges(group , false);
 
         // Restore highlight state if this hole was already selected or hovered
         if (this._selectHoleId === hole.id) {

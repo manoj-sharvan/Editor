@@ -100,8 +100,8 @@ export const useAuthStore = create<AuthState>()((set) => ({
     setAuth: (data, isViewMode = false) => {
         const { accessToken, refreshToken, ...user } = data;
         if (!isViewMode) {
-            setCookie('accessToken', accessToken);
-            setCookie('refreshToken', refreshToken);
+            // setCookie('accessToken', accessToken);
+            // setCookie('refreshToken', refreshToken);
         }
         set({ user: user as AuthUser, accessToken, refreshToken, isAuthenticated: true, isViewMode });
     },

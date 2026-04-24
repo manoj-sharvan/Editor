@@ -157,7 +157,7 @@ export class ItemManager {
             
             // Add global edges to the base detail level
             if (lod.levels.length > 0) {
-               addGlobalEdges(lod.levels[0].object);
+               addGlobalEdges(lod.levels[0].object , false);
             }
 
             // Apply persisted material overrides to the VISIBLE clone (not the cache original)

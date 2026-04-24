@@ -734,7 +734,7 @@ export class StructureManager {
         this.scene.add(group);
         this.groups.set(data.id, group);
 
-        addGlobalEdges(group);
+        addGlobalEdges(group , true);
 
         if (this._selectStructureId === data.id) {
             this._selectBoxHelper.setFromObject(group);

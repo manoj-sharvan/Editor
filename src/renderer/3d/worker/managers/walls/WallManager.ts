@@ -98,7 +98,7 @@ export class WallManager {
 
         this.scene.add(mesh);
         this.walls.set(data.id, mesh);
-        addGlobalEdges(mesh);
+        addGlobalEdges(mesh , true);
         
         if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
 
@@ -130,7 +130,7 @@ export class WallManager {
                 mesh.userData.edges.material.dispose();
                 delete mesh.userData.edges;
             }
-            addGlobalEdges(mesh);
+            addGlobalEdges(mesh , true);
 
             if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
         }
