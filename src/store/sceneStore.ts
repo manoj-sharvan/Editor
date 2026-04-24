@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure, ProjectTool } from '../core/models/Scene';
+import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure, ProjectTool, Vertex } from '../core/models/Scene';
 import type { MaterialConfig } from '../core/models/Item';
 import type { HoleMaterialConfig } from '../core/models/Hole';
 import { wallEngine } from '../core/engine/wallEngine';
@@ -12,6 +12,7 @@ import { v4 as uuid } from 'uuid';
 import { generateStressTestFloor } from '../core/utils/stressTest';
 import { UnitConverter } from '../core/utils/unitConversion';
 import { sanitizeHoles } from '../core/geometry/wallGeometry';
+import { stableId } from '../core/geometry/areaBuilder';
 import { useUIStore } from './uiStore';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -286,68 +287,86 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             cloned.order = maxOrder + 1;
             cloned.altitude = cloned.order * defaultWallHeight;
 
-            // Generate new IDs for all sub-entities to prevent collisions
-            const remapRecord = <T extends { id: string }>(rec: Record<string, T>): Record<string, T> => {
-                const result: Record<string, T> = {};
-                const idMap: Record<string, string> = {};
-                for (const [oldId, entity] of Object.entries(rec)) {
-                    const nid = uuid();
-                    idMap[oldId] = nid;
-                    result[nid] = { ...entity, id: nid };
-                }
-                return result;
-            };
-
-            cloned.vertices = remapRecord(cloned.vertices);
-            // Build vertex ID map for wall vertex references
+            // Build maps for all entities
             const vertexIdMap: Record<string, string> = {};
-            const srcVertexIds = Object.keys(source.vertices);
-            const clonedVertexIds = Object.keys(cloned.vertices);
-            srcVertexIds.forEach((oldId, i) => { vertexIdMap[oldId] = clonedVertexIds[i]; });
-
-            // Remap lines with updated vertex references
-            const newLines: Record<string, Line> = {};
-            for (const [, line] of Object.entries(source.lines)) {
+            const newVertices: Record<string, Vertex> = {};
+            for (const [oldId, vertex] of Object.entries(cloned.vertices)) {
                 const nid = uuid();
+                vertexIdMap[oldId] = nid;
+                newVertices[nid] = { ...vertex, id: nid };
+            }
+            cloned.vertices = newVertices;
+
+            const holeIdMap: Record<string, string> = {};
+            for (const oldId of Object.keys(cloned.holes)) {
+                holeIdMap[oldId] = uuid();
+            }
+
+            const lineIdMap: Record<string, string> = {};
+            const newLines: Record<string, Line> = {};
+            for (const [oldId, line] of Object.entries(cloned.lines)) {
+                const nid = uuid();
+                lineIdMap[oldId] = nid;
                 newLines[nid] = {
-                    ...JSON.parse(JSON.stringify(line)),
+                    ...line,
                     id: nid,
-                    vertices: line.vertices.map(v => vertexIdMap[v] || v),
+                    vertices: line.vertices.map((v: string) => vertexIdMap[v] || v),
+                    holes: (line.holes as string[] || []).map((h: string) => holeIdMap[h] || h),
                 };
             }
             cloned.lines = newLines;
 
-            // Build line ID map
-            const lineIdMap: Record<string, string> = {};
-            const srcLineIds = Object.keys(source.lines);
-            const clonedLineIds = Object.keys(cloned.lines);
-            srcLineIds.forEach((oldId, i) => { lineIdMap[oldId] = clonedLineIds[i]; });
-
-            // Remap holes with updated line references
             const newHoles: Record<string, Hole> = {};
-            for (const [, hole] of Object.entries(source.holes)) {
-                const nid = uuid();
+            for (const [oldId, hole] of Object.entries(cloned.holes)) {
+                const nid = holeIdMap[oldId];
                 newHoles[nid] = {
-                    ...JSON.parse(JSON.stringify(hole)),
+                    ...hole,
                     id: nid,
                     line: lineIdMap[hole.line] || hole.line,
                 };
             }
             cloned.holes = newHoles;
 
-            // Remap areas with updated vertex references
             const newAreas: Record<string, Area> = {};
-            for (const [, area] of Object.entries(source.areas)) {
-                const nid = uuid();
+            for (const [oldId, area] of Object.entries(cloned.areas)) {
+                const mappedVertices = area.vertices.map((v: string) => vertexIdMap[v] || v);
+                const nid = oldId.startsWith('auto_') ? stableId(mappedVertices) : uuid();
                 newAreas[nid] = {
-                    ...JSON.parse(JSON.stringify(area)),
+                    ...area,
                     id: nid,
-                    vertices: area.vertices.map(v => vertexIdMap[v] || v),
+                    vertices: mappedVertices,
                 };
             }
             cloned.areas = newAreas;
 
-            cloned.items = remapRecord(cloned.items);
+            const newItems: Record<string, Item> = {};
+            for (const [, item] of Object.entries(cloned.items)) {
+                const nid = uuid();
+                newItems[nid] = { ...item, id: nid };
+            }
+            cloned.items = newItems;
+
+            const newStructures: Record<string, Structure> = {};
+            for (const [, structure] of Object.entries(cloned.structures || {})) {
+                const nid = uuid();
+                const newStruct = { ...structure, id: nid };
+                if (newStruct.parentId && lineIdMap[newStruct.parentId]) {
+                    newStruct.parentId = lineIdMap[newStruct.parentId];
+                }
+                newStructures[nid] = newStruct;
+            }
+            cloned.structures = newStructures;
+
+            const newExternalAreas: Record<string, ExternalArea> = {};
+            for (const [, extArea] of Object.entries(cloned.externalAreas || {})) {
+                const nid = uuid();
+                newExternalAreas[nid] = {
+                    ...extArea,
+                    id: nid,
+                    vertices: (extArea.vertices || []).map((v: string) => vertexIdMap[v] || v),
+                };
+            }
+            cloned.externalAreas = newExternalAreas;
 
             const nextProject = {
                 ...state.project,
