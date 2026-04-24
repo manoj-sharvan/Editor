@@ -3080,16 +3080,27 @@ class EditorWorker {
         this.drawStartX = endX;
         this.drawStartY = endY;
 
-        // Auto-pan viewport to center on the new endpoint so the draw chain
-        // continues from a visible position. Without this, far-away endpoints
-        // (e.g. 750 ft) leave the draw start off-screen which blanks the canvas.
+        // Auto-pan viewport ONLY if the new endpoint is outside the visible
+        // area. For small/medium lines the endpoint is already on-screen and
+        // centering the view would cause a jarring, confusing jump. For very
+        // large lines (e.g. 750 ft) the endpoint lands off-screen, which would
+        // blank the canvas — so we pan in that case.
         const rw = this.app.renderer.width || 1920;
         const rh = this.app.renderer.height || 1080;
-        this.ui.panX = rw / 2 - endX * this.ui.zoom;
-        this.ui.panY = rh / 2 - endY * this.ui.zoom;
-        this.updateTransform();
-        this.dirtyGrid = true;
-        this.syncUIToMain(true);
+        const screenEndX = endX * this.ui.zoom + this.ui.panX;
+        const screenEndY = endY * this.ui.zoom + this.ui.panY;
+        // Use a 15% inset so we pan slightly before the point hits the very edge
+        const marginX = rw * 0.15;
+        const marginY = rh * 0.15;
+        const isOffScreen = screenEndX < marginX || screenEndX > rw - marginX
+            || screenEndY < marginY || screenEndY > rh - marginY;
+        if (isOffScreen) {
+            this.ui.panX = rw / 2 - endX * this.ui.zoom;
+            this.ui.panY = rh / 2 - endY * this.ui.zoom;
+            this.updateTransform();
+            this.dirtyGrid = true;
+            this.syncUIToMain(true);
+        }
 
         // Clear drawing dimension since the segment is committed
         self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });

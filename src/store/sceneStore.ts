@@ -14,6 +14,8 @@ import { UnitConverter } from '../core/utils/unitConversion';
 import { sanitizeHoles } from '../core/geometry/wallGeometry';
 import { stableId } from '../core/geometry/areaBuilder';
 import { useUIStore } from './uiStore';
+import { useNotificationStore } from './notificationStore';
+import { MSG_NOT_ENOUGH_SPACE } from '../core/constants/uiConstants';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // NOTE: computeJoins has been EVICTED from the main thread.
@@ -463,7 +465,17 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     updateHoleMaterialOverride: (holeId, meshName, config) =>
         get().mutate((f) => holeEngine.updateMaterialOverride(f, holeId, meshName, config)),
     deleteHole: (wid, hid) => get().mutate((f) => holeEngine.deleteHole(f, wid, hid)),
-    copyHole: (id) => get().mutate((f) => holeEngine.copyHole(f, id)),
+    copyHole: (id) => get().mutate((f) => {
+        const result = holeEngine.copyHole(f, id);
+        if (result === null) {
+            // Deferred so the toast fires after mutate() completes its synchronous set()
+            setTimeout(() => {
+                useNotificationStore.getState().showNotification(
+                    MSG_NOT_ENOUGH_SPACE, 'warning', 4000
+                );
+            }, 0);
+        }
+    }),
     lockHole: (id) => get().mutate((f) => {
         const hole = f.holes[id];
         if (hole) holeEngine.updateHole(f, id, { isLock: !hole.isLock });
