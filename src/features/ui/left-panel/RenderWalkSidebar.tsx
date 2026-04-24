@@ -3,16 +3,16 @@ import { Box, Typography } from '@mui/material';
 import { Settings2, Settings as GearIcon, CheckCircle2, Lock, Crown, Image as ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
 import { useUserFeatureStore } from '../../../store/userFeatureStore.ts';
-import { 
-    IMAGE_RENDERING_DRAFT, 
-    IMAGE_RENDERING_HD, 
-    IMAGE_RENDERING_FULLHD, 
-    IMAGE_RENDERING_QUADHD, 
-    IMAGE_RENDERING_2K, 
-    IMAGE_RENDERING_4K, 
-    IMAGE_RENDERING_6K, 
-    IMAGE_RENDERING_8K, 
-    IMAGE_RENDERING_12K 
+import {
+    IMAGE_RENDERING_DRAFT,
+    IMAGE_RENDERING_HD,
+    IMAGE_RENDERING_FULLHD,
+    IMAGE_RENDERING_QUADHD,
+    IMAGE_RENDERING_2K,
+    IMAGE_RENDERING_4K,
+    IMAGE_RENDERING_6K,
+    IMAGE_RENDERING_8K,
+    IMAGE_RENDERING_12K
 } from '../../../core/constants/featureConstants.ts';
 import { CollapsibleSection } from '../right-panel/CollapsibleSection';
 import { lt, dk } from '../right-panel/theme';
@@ -20,27 +20,30 @@ import { lt, dk } from '../right-panel/theme';
 // ── Mock Environment Data ─────────────────────────────────────────────────────
 
 const ENVIRONMENTS = [
-    { id: 'env_sky', name: 'Skyscraper', thumb: 'https://images.unsplash.com/photo-1428366890462-dd4baecf492b?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_08_1k.hdr' },
-    { id: 'env_dt', name: 'Downtown', thumb: 'https://images.unsplash.com/photo-1546436836-07a91091f160?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/noon_grass_1k.hdr' },
-    { id: 'env_dtn', name: 'Downtown Night', thumb: 'https://images.unsplash.com/photo-1477414348463-c0eb7f1359b6?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/shanghai_bund_1k.hdr' },
-    { id: 'env_lawn', name: 'Lawn', thumb: 'https://images.unsplash.com/photo-1558904541-efa8fced62cc?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/noon_grass_1k.hdr' },
-    { id: 'env_town', name: 'Town', thumb: 'https://images.unsplash.com/photo-1514565131-fce0801e5785?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/venice_sunset_1k.hdr' },
-    { id: 'env_wild', name: 'Wilderness', thumb: 'https://images.unsplash.com/photo-1501854140801-50d01698950b?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/autoshop_01_1k.hdr' },
+    {
+        id: 'env_day_sky',
+        name: 'Clear Day Sky',
+        thumb: 'https://images.unsplash.com/photo-1513002749550-c59d786b8e6c?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60',
+        hdrUrl: '/src/3D_hdr/daysky.ktx2'
+    },
+    {
+        id: 'env_studio',
+        name: 'Studio Neutral',
+        thumb: 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60',
+        hdrUrl: '/src/3D_hdr/daysky.ktx2' // Using same asset as template
+    },
     { id: 'env_sea', name: 'Seascape', thumb: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?ixlib=rb-1.2.1&auto=format&fit=crop&w=400&q=60', hdrUrl: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/vignaioli_night_1k.hdr' }
 ];
 
 // ── Environment Section ───────────────────────────────────────────────────────
 
 const EnvironmentPanel: React.FC<{ t: any }> = ({ t }) => {
-    const appTheme = useUIStore(s => s.theme);
     const envUrl = useUIStore(s => s.envUrl);
     const envEnabled = useUIStore(s => s.envEnabled);
     const envBackground = useUIStore(s => s.envBackground);
     const setEnvUrl = useUIStore(s => s.setEnvUrl);
     const setEnvEnabled = useUIStore(s => s.setEnvEnabled);
     const setEnvBackground = useUIStore(s => s.setEnvBackground);
-
-    const [tab, setTab] = useState<'public' | 'uploads'>('public');
 
     const handleSelect = (url: string) => {
         setEnvUrl(url);
@@ -49,37 +52,14 @@ const EnvironmentPanel: React.FC<{ t: any }> = ({ t }) => {
 
     return (
         <Box>
-            {/* Header Tabs */}
-            <Box sx={{ display: 'flex', mb: 2, bgcolor: t.toggleBg, borderRadius: '6px', p: 0.5, border: `1px solid ${t.border}` }}>
-                <Box
-                    onClick={() => setTab('public')}
-                    sx={{
-                        flex: 1, py: 1, textAlign: 'center', borderRadius: '4px', cursor: 'pointer',
-                        bgcolor: tab === 'public' ? t.accent : 'transparent',
-                        color: tab === 'public' ? '#fff' : t.textMuted,
-                        fontSize: '11.5px', fontWeight: 700, transition: 'all 0.2s',
-                        '&:hover': { color: tab === 'public' ? '#fff' : t.headerColor }
-                    }}
-                >
-                    Public library
-                </Box>
-                <Box
-                    onClick={() => setTab('uploads')}
-                    sx={{
-                        flex: 1, py: 1, textAlign: 'center', borderRadius: '4px', cursor: 'pointer',
-                        bgcolor: tab === 'uploads' ? t.accent : 'transparent',
-                        color: tab === 'uploads' ? '#fff' : t.textMuted,
-                        fontSize: '11.5px', fontWeight: 700, transition: 'all 0.2s',
-                        '&:hover': { color: tab === 'uploads' ? '#fff' : t.headerColor }
-                    }}
-                >
-                    Uploads
-                </Box>
-            </Box>
+            <Typography sx={{ fontSize: '11px', fontWeight: 700, color: t.textMuted, mb: 1.5, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                Curated Environments
+            </Typography>
 
             {/* Grid */}
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 12px' }}>
                 {ENVIRONMENTS.map(env => {
+                    // Check ID instead of URL to allow same asset for multiple entries during dev
                     const isSelected = envUrl === env.hdrUrl;
                     return (
                         <Box key={env.id} onClick={() => handleSelect(env.hdrUrl)} sx={{ cursor: 'pointer', position: 'relative' }}>
@@ -102,20 +82,6 @@ const EnvironmentPanel: React.FC<{ t: any }> = ({ t }) => {
                         </Box>
                     );
                 })}
-                {/* More / Upload Box */}
-                <Box sx={{ cursor: 'pointer', display: 'flex', flexDirection: 'column' }}>
-                    <Box sx={{
-                        width: '100%', aspectRatio: '16/10', borderRadius: '4px',
-                        border: `1px dashed ${t.border}`, display: 'flex', flexDirection: 'column',
-                        alignItems: 'center', justifyContent: 'center', gap: 0.5,
-                        bgcolor: t.toggleBg,
-                        transition: 'all 0.2s',
-                        '&:hover': { bgcolor: appTheme === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)', borderColor: t.accent }
-                    }}>
-                        <Typography sx={{ fontSize: '11px', color: t.floorItemText, fontWeight: 600 }}>More</Typography>
-                        <ImageIcon size={18} color={t.textMuted} />
-                    </Box>
-                </Box>
             </Box>
 
             {/* HDR Toggles */}

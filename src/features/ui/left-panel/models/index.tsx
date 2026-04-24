@@ -37,6 +37,7 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
         totalModels,
         isModelsLoading,
         currentPage,
+        searchQuery,
         setSearchQuery,
         setPage,
         loadCategories,
@@ -46,7 +47,7 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
     const { setPreviewItemAndTool } = useUIStore();
 
     // Local state for debounced search
-    const [searchValue, setSearchValue] = useState('');
+    const [searchValue, setSearchValue] = useState(searchQuery || '');
     const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Initial load
@@ -167,7 +168,7 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                 <Box sx={{ display: 'flex', flexDirection: 'column', flexGrow: 1, p: 2, overflowY: 'auto', backgroundColor: theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.2)' : '#fafafa' }}>
                     
                     {/* Filters Toolbar */}
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+                    {false && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
                         <IconButton size="small" sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 1, width: 36, height: 36, color: theme.palette.text.secondary }}>
                             <SortIcon fontSize="small" />
                         </IconButton>
@@ -208,7 +209,7 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
                         <IconButton size="small" sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 1, width: 36, height: 36, color: theme.palette.text.secondary }}>
                             <FilterIcon fontSize="small" />
                         </IconButton>
-                    </Box>
+                    </Box>}
 
                     {/* Loading State or Models Grid */}
                     {isModelsLoading && models.length === 0 ? (
