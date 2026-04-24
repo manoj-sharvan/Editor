@@ -350,7 +350,7 @@ const ReportHistoryTab: React.FC<{ projectId?: string | number }> = ({ projectId
             }
         } catch (e) { 
             console.error("Download failed", e);
-            showNotification("Failed to download PDF. Please try again.", "error");
+            showNotification("Report file not found. Please regenerate.", "error");
         }
         finally { setFetchingPdf(false); }
     };
@@ -367,7 +367,7 @@ const ReportHistoryTab: React.FC<{ projectId?: string | number }> = ({ projectId
             }
         } catch (e) { 
             console.error("Share failed", e);
-            showNotification("Failed to prepare share link. Please try again.", "error");
+            showNotification("Error generating share link", "error");
         }
         finally { setFetchingShare(false); }
     };

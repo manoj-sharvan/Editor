@@ -43,6 +43,7 @@ export const VastuPreview: React.FC = () => {
     const storeProject = useAuthStore(s => s.projectBasicDetails);
 
     const { data: vastuResult, loading, runAnalysis } = useVastuAnalysis();
+    const showNotification = useNotificationStore(s => s.showNotification);
 
     const hasMainDoor = useMemo(() => {
         const layer = getNormalizedLayer(activeLayer);
@@ -56,7 +57,14 @@ export const VastuPreview: React.FC = () => {
     }, [activeLayer]);
 
     const handleCheckVastu = async () => {
-        if (!activeLayer || !storeProject) return;
+        if (!storeProject) {
+            showNotification('No project data available', 'error');
+            return;
+        }
+        if (!hasMainDoor) {
+            showNotification('Please mark a Main Door in your floor plan first!', 'warning');
+            return;
+        }
         const res = await runAnalysis(currentUser?.userId || 0, {
             ...storeProject,
             buildingLayoutJson: activeLayer

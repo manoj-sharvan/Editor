@@ -659,7 +659,6 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                             e.stopPropagation();
                             
                             const el = e.target;
-                            console.log('PDF Element Clicked:', el);
                             
                             const selector = getCssPath(el);
                             const computed = window.getComputedStyle(el);
@@ -692,7 +691,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
     useEffect(() => {
         const handleMessage = (event: MessageEvent) => {
             if (event.data?.type === 'report-element-click' && isEditable) {
-                console.log('Parent received click event:', event.data);
+
                 if (onElementClick) {
                     onElementClick(event.data);
                 }

@@ -952,7 +952,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(finalState));
 
-    showNotification("Changes Saved to ZLESTORE!", 'success');
+    showNotification("Changes Saved!", 'success');
     onClose();
   }, [STORAGE_KEY, materials, rccMaterials, structureDetails, finishes, plumbing, electrical, carpentry, subStructure, additionalCosts, openings, modifiedSections, discount, customPerSqft, branding, companyDetails, clientDetails, customNotes, milestones, reportTypesOrder, selectedReports, userOverridesMapping, singleReportConfig, showNotification, onClose]);
 
@@ -964,7 +964,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     setDiscount({ type: 'flat', value: 0 });
     setCustomPerSqft(null);
     setModifiedSections(new Set());
-    showNotification('ZLESTORE Cleared & Reset to Defaults', 'info');
+    showNotification('Reset to Defaults', 'info');
   }, [STORAGE_KEY, clearDynamicCostState, showNotification]);
 
   // Auto-save to Temporary Store (ZLESTORE) on any change
@@ -1428,7 +1428,6 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
         userId: Number(currentUser?.userId || 0),
         reportConfig: payload
       });
-      console.log("Report preview response:", response);
       if (response && response.html) {
         setPreviewHtml(response.html);
       } else if (typeof response === 'string' && response.trim().startsWith('<')) {
@@ -1649,6 +1648,8 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
           pollingTimerRef.current = null;
         }
 
+        showNotification("Report Exported!", "success");
+
         // Auto-trigger the download
         setTimeout(() => {
           handleDownloadPdf();
@@ -1673,13 +1674,27 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   useEffect(() => {
     if (dynamicCostStart?.cost_result) {
       setModifiedSections(new Set());
+      showNotification("Cost estimation recalculated!", "success");
     }
-  }, [dynamicCostStart]);
+  }, [dynamicCostStart, showNotification]);
 
   useEffect(() => {
     if (!open && !wasSavedRef.current) clearDynamicCostState();
     if (!open) wasSavedRef.current = false;
   }, [open, clearDynamicCostState]);
+
+  useEffect(() => {
+    if (generateReportError) {
+      const isQuotaError = generateReportError.toLowerCase().includes('quota') || 
+                          generateReportError.toLowerCase().includes('limit');
+      if (isQuotaError) {
+        showNotification("Estimation limit reached for your current plan.", 'warning');
+      } else {
+        showNotification(generateReportError, 'error');
+      }
+      clearGenerateReportState();
+    }
+  }, [generateReportError, showNotification, clearGenerateReportState]);
 
 
   useEffect(() => {
@@ -1876,11 +1891,6 @@ export const dispatchCostEstimation = async (buildingLayout: any, latitude: numb
   };
 
   try {
-    console.log('=== COST ESTIMATION PAYLOAD ===');
-    console.log('projectBasicDetails:', projectBasicDetails);
-    console.log('userId:', payload.UserId);
-    console.log('lat/lon:', payload.Latitude, payload.Longitude);
-    console.log('===============================');
 
     return await costEstimationService.getCostEstimationService(payload);
   } catch (error: any) {
