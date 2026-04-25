@@ -2465,7 +2465,8 @@ class EditorWorker {
         }
 
         // ── Dimension annotation hover detection (skip during drawing/dragging) ──
-        if (!this.isDrawingOrDragging && this.dimensions.length > 0 && !(this.ui.tool === 'dimension' && this.dimDrawP1)) {
+        const isOtherDrawToolDimHover = this.ui.tool !== 'select' && this.ui.tool !== 'pan' && this.ui.tool !== 'dimension';
+        if (!isOtherDrawToolDimHover && !this.isDrawingOrDragging && this.dimensions.length > 0 && !(this.ui.tool === 'dimension' && this.dimDrawP1)) {
             const prevHovered = this.dimHoveredId;
             this.dimHoveredId = this.dimensionAnnotationHitTest(unsnapped.x, unsnapped.y);
             if (this.dimHoveredId !== prevHovered) {
@@ -2567,7 +2568,7 @@ class EditorWorker {
             const midY = (dp1y + dp2y) / 2;
             const labelDist = Math.hypot(px - midX, py - midY);
             const labelRadius = 30 / this.ui.zoom;
-            if (labelDist < labelRadius) d = Math.min(d, labelDist * 0.5); // favor label clicks
+            if (labelDist < labelRadius) d = Math.min(d, labelDist * 0.05); // favor label clicks and guarantee it passes the 3/zoom threshold
 
             if (d < threshold && d < bestDist) {
                 bestDist = d;
@@ -3344,7 +3345,8 @@ class EditorWorker {
         // ── Universal dimension annotation click (skip during drawing/dragging) ────────
         // If user clicks on a placed dimension annotation, select it, show
         // context menu + edit input, and start drag for moving.
-        if (!this.isDrawingOrDragging && this.dimensions.length > 0 && e.button === 0) {
+        const isOtherDrawToolDimClick = this.ui.tool !== 'select' && this.ui.tool !== 'pan' && this.ui.tool !== 'dimension';
+        if (!isOtherDrawToolDimClick && !this.isDrawingOrDragging && this.dimensions.length > 0 && e.button === 0) {
             // Skip if dimension tool is actively drawing (handled separately below)
             const isDimDrawing = this.ui.tool === 'dimension' && this.dimDrawP1;
             if (!isDimDrawing) {
