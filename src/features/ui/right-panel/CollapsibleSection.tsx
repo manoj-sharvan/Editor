@@ -29,8 +29,16 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
                 position: 'relative'
             }}
         >
-            <button
+           <div
+                role="button"
+                tabIndex={0}
                 onClick={(e) => { e.stopPropagation(); setIsOpen(!isOpen); }}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setIsOpen(!isOpen);
+                    }
+                }}
                 style={{
                     width: '100%',
                     background: 'transparent',
@@ -76,7 +84,7 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
                         }}
                     />
                 )}
-            </button>
+            </div>
             {isOpen && (
                 <div
                     style={{

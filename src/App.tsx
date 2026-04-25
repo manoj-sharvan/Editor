@@ -384,6 +384,15 @@ const App: React.FC = () => {
     // Auto detection hook
     useAutoAreaDetection();
 
+
+      useEffect(() => {
+        if (viewMode === '2d') {
+            const currentShowAll = useSceneStore.getState().project.showAllFloors;
+            if (currentShowAll) {
+                useSceneStore.getState().toggleShowAllFloors();
+            }
+        }
+    }, [viewMode]);
     // Global Undo/Redo Keyboard Shortcuts
     useEffect(() => {
         const handleGlobalKeyDown = (e: KeyboardEvent) => {

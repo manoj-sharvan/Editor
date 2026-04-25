@@ -1,7 +1,7 @@
 export const API_ENDPOINTS = {
     MODELS: {
         GET_CATEGORIES: '/CategoryMaster/GetAllCategories',
-        GET_MODELS: '/AssetMaster/GetAllActiveAssetMapping',
+        GET_MODELS: '/AssetMaster/GetAllActiveAssetMapping?RegionId=0',
     },
     // Add other module endpoints here
     AUTH: {

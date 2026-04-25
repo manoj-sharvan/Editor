@@ -186,8 +186,8 @@ export class WorkerLightingManager {
 
         if (isEdit) {
             renderer.outputColorSpace = THREE.SRGBColorSpace;
-            renderer.toneMapping = THREE.NoToneMapping;
-            renderer.toneMappingExposure = 1.0;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 0.8;
             renderer.shadowMap.enabled = false;
              // 🔥 CRITICAL: Reduce GPU load
             //    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1));
