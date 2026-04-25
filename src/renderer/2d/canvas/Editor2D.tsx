@@ -585,24 +585,45 @@ export const Editor2D: React.FC = () => {
                             }
                             if (vmSnapId && vmSnapId !== vmId && layer.vertices[vmSnapId]) {
                                 // Merge dragged vertex into snapped vertex
-                                for (const w of Object.values(layer.lines)) {
-                                    if (w.vertices[0] === vmId) w.vertices[0] = vmSnapId;
-                                    if (w.vertices[1] === vmId) w.vertices[1] = vmSnapId;
+                                for (const [wid, w] of Object.entries(layer.lines)) {
+                                    const v0 = w.vertices[0] === vmId ? vmSnapId : w.vertices[0];
+                                    const v1 = w.vertices[1] === vmId ? vmSnapId : w.vertices[1];
+                                    if (v0 !== w.vertices[0] || v1 !== w.vertices[1]) {
+                                        layer.lines[wid] = { ...w, vertices: [v0, v1] };
+                                    }
                                 }
                                 delete layer.vertices[vmId];
-                                // Remove duplicate walls (same vertex pair)
+                                // Remove duplicate walls (same vertex pair), transferring holes
                                 const seen = new Set<string>();
+                                const wallByKey = new Map<string, any>();
                                 for (const [wid, w] of Object.entries(layer.lines)) {
                                     const key = [w.vertices[0], w.vertices[1]].sort().join('|');
-                                    if (seen.has(key)) { delete layer.lines[wid]; } else { seen.add(key); }
+                                    if (seen.has(key)) {
+                                        // Transfer holes from duplicate to surviving wall
+                                        const survivor = wallByKey.get(key);
+                                        if (survivor && w.holes?.length) {
+                                            for (const hid of w.holes) {
+                                                if (!(survivor.holes as string[]).includes(hid)) {
+                                                    (survivor.holes as string[]).push(hid);
+                                                    if (layer.holes[hid]) {
+                                                        layer.holes[hid] = { ...layer.holes[hid], line: survivor.id };
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        delete layer.lines[wid];
+                                    } else {
+                                        seen.add(key);
+                                        wallByKey.set(key, w);
+                                    }
                                 }
                                 // Remove degenerate walls (same start and end)
                                 for (const [wid, w] of Object.entries(layer.lines)) {
                                     if (w.vertices[0] === w.vertices[1]) delete layer.lines[wid];
                                 }
-                                resolveWallIntersections(layer, [vmSnapId]);
+                                resolveWallIntersections(layer, [vmSnapId], [vmSnapId]);
                             } else if (layer.vertices[vmId]) {
-                                resolveWallIntersections(layer, [vmId]);
+                                resolveWallIntersections(layer, [vmId], [vmId]);
                             }
                             // Recompute areas in the same mutation so detectRooms sees updated topology
                             areaEngine.recomputeAreas(layer);
@@ -622,7 +643,8 @@ export const Editor2D: React.FC = () => {
                                     layer.vertices[m.id] = { ...layer.vertices[m.id], x: m.x, y: m.y };
                                 }
                             }
-                            resolveWallIntersections(layer, vertexMoves.map((m: any) => m.id));
+                            const moveIds = vertexMoves.map((m: any) => m.id);
+                            resolveWallIntersections(layer, moveIds, moveIds);
                             // Recompute areas in the same mutation
                             areaEngine.recomputeAreas(layer);
                         });

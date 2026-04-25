@@ -2465,7 +2465,8 @@ class EditorWorker {
         }
 
         // ── Dimension annotation hover detection (skip during drawing/dragging) ──
-        if (!this.isDrawingOrDragging && this.dimensions.length > 0 && !(this.ui.tool === 'dimension' && this.dimDrawP1)) {
+        const isOtherDrawToolDimHover = this.ui.tool !== 'select' && this.ui.tool !== 'pan' && this.ui.tool !== 'dimension';
+        if (!isOtherDrawToolDimHover && !this.isDrawingOrDragging && this.dimensions.length > 0 && !(this.ui.tool === 'dimension' && this.dimDrawP1)) {
             const prevHovered = this.dimHoveredId;
             this.dimHoveredId = this.dimensionAnnotationHitTest(unsnapped.x, unsnapped.y);
             if (this.dimHoveredId !== prevHovered) {
@@ -2567,7 +2568,7 @@ class EditorWorker {
             const midY = (dp1y + dp2y) / 2;
             const labelDist = Math.hypot(px - midX, py - midY);
             const labelRadius = 30 / this.ui.zoom;
-            if (labelDist < labelRadius) d = Math.min(d, labelDist * 0.5); // favor label clicks
+            if (labelDist < labelRadius) d = Math.min(d, labelDist * 0.05); // favor label clicks and guarantee it passes the 3/zoom threshold
 
             if (d < threshold && d < bestDist) {
                 bestDist = d;
@@ -3080,16 +3081,27 @@ class EditorWorker {
         this.drawStartX = endX;
         this.drawStartY = endY;
 
-        // Auto-pan viewport to center on the new endpoint so the draw chain
-        // continues from a visible position. Without this, far-away endpoints
-        // (e.g. 750 ft) leave the draw start off-screen which blanks the canvas.
+        // Auto-pan viewport ONLY if the new endpoint is outside the visible
+        // area. For small/medium lines the endpoint is already on-screen and
+        // centering the view would cause a jarring, confusing jump. For very
+        // large lines (e.g. 750 ft) the endpoint lands off-screen, which would
+        // blank the canvas — so we pan in that case.
         const rw = this.app.renderer.width || 1920;
         const rh = this.app.renderer.height || 1080;
-        this.ui.panX = rw / 2 - endX * this.ui.zoom;
-        this.ui.panY = rh / 2 - endY * this.ui.zoom;
-        this.updateTransform();
-        this.dirtyGrid = true;
-        this.syncUIToMain(true);
+        const screenEndX = endX * this.ui.zoom + this.ui.panX;
+        const screenEndY = endY * this.ui.zoom + this.ui.panY;
+        // Use a 15% inset so we pan slightly before the point hits the very edge
+        const marginX = rw * 0.15;
+        const marginY = rh * 0.15;
+        const isOffScreen = screenEndX < marginX || screenEndX > rw - marginX
+            || screenEndY < marginY || screenEndY > rh - marginY;
+        if (isOffScreen) {
+            this.ui.panX = rw / 2 - endX * this.ui.zoom;
+            this.ui.panY = rh / 2 - endY * this.ui.zoom;
+            this.updateTransform();
+            this.dirtyGrid = true;
+            this.syncUIToMain(true);
+        }
 
         // Clear drawing dimension since the segment is committed
         self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
@@ -3333,7 +3345,8 @@ class EditorWorker {
         // ── Universal dimension annotation click (skip during drawing/dragging) ────────
         // If user clicks on a placed dimension annotation, select it, show
         // context menu + edit input, and start drag for moving.
-        if (!this.isDrawingOrDragging && this.dimensions.length > 0 && e.button === 0) {
+        const isOtherDrawToolDimClick = this.ui.tool !== 'select' && this.ui.tool !== 'pan' && this.ui.tool !== 'dimension';
+        if (!isOtherDrawToolDimClick && !this.isDrawingOrDragging && this.dimensions.length > 0 && e.button === 0) {
             // Skip if dimension tool is actively drawing (handled separately below)
             const isDimDrawing = this.ui.tool === 'dimension' && this.dimDrawP1;
             if (!isDimDrawing) {
@@ -4813,8 +4826,10 @@ class EditorWorker {
     enterCameraStudio(): void {
         this._cameraStudioActive = true;
         if (this._cameraStudioGfx) this._cameraStudioGfx.visible = true;
-        this.renderOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderOverlay();
+            this.app.render();
+        }
     }
 
     exitCameraStudio(): void {
@@ -4824,14 +4839,18 @@ class EditorWorker {
             this._cameraStudioGfx.clear();
             this._cameraStudioGfx.visible = false;
         }
-        this.renderOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderOverlay();
+            this.app.render();
+        }
     }
 
     updateCameraPath(payload: CameraPathUpdatePayload): void {
         this._cameraPathData = payload;
-        this.renderCameraStudioOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderCameraStudioOverlay();
+            this.app.render();
+        }
     }
 
     /** Fast-path indicator update during playback — only updates camera
@@ -4842,8 +4861,10 @@ class EditorWorker {
         this._cameraPathData.cameraRotation = payload.cameraRotation;
         this._cameraPathData.cameraFov = payload.cameraFov;
         this._cameraPathData.cameraHeight = payload.cameraHeight;
-        this.renderCameraStudioOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderCameraStudioOverlay();
+            this.app.render();
+        }
     }
 
     private renderCameraStudioOverlay(): void {
