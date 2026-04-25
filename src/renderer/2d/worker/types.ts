@@ -30,7 +30,8 @@ export type WorkerMessageType =
     | 'ENTER_CAMERA_STUDIO'     // main → worker: enable camera path overlay mode
     | 'EXIT_CAMERA_STUDIO'      // main → worker: disable camera path overlay mode
     | 'CAMERA_PATH_UPDATE'          // main → worker: update lens paths to draw
-    | 'CAMERA_INDICATOR_UPDATE';   // main → worker: fast camera indicator position update
+    | 'CAMERA_INDICATOR_UPDATE'   // main → worker: fast camera indicator position update
+    | 'FIT_TO_VIEW';             // main → worker: center plan in viewport
 
 // ─── Outbound (Worker → Main) ─────────────────────────────────────────────────
 export type WorkerOutboundType =

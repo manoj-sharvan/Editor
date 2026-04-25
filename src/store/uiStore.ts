@@ -465,44 +465,69 @@ export const useUIStore = create<UIStore>((set) => ({
     setActivePopoverId: (id) => set({ activePopoverId: id }),
     setIsDraggingModel: (v) => set({ isDraggingModel: v }),
     setPreviewItem: (p) => set({ previewItem: p }),
-    setPreviewItemAndTool: (p) => set(() => {
-        if (p && p.slug === 'hole') {
-            // Detect hole subtype from name/type for correct 2D rendering
-            const nameLabel = `${p.name || ''}`.toLowerCase();
-            let holeType: 'door' | 'window' | 'sliding' | 'opening' = 'door';
-            let toolType: Tool2D = 'door';
-            if (nameLabel.includes('opening')) {
-                holeType = 'opening';
-                toolType = 'door';
-            } else if (nameLabel.includes('sliding')) {
-                holeType = 'sliding';
-                toolType = 'door';
-            } else if (nameLabel.includes('window')) {
-                holeType = 'window';
-                toolType = 'window';
-            }
-            return {
-                previewItem: null,
-                tool: toolType,
-                previewHole: {
-                    wallId: null,
-                    offset: 0,
-                    valid: true,
-                    type: holeType,
-                    width: p.width,
-                    height: p.height,
-                    thickness: p.depth,
-                    angle: 0,
-                    wallLen: 0,
-                    assetId: p.assetId,
-                    name: p.name,
-                    asset_urls: p.asset_urls,
-                    altitude: p.altitude
+    setPreviewItemAndTool: (p) =>
+        set(() => {
+            if (p && p.slug === "hole") {
+                // Robust hole detection matching existing editor (HoleShapes.tsx lines 31-37).
+                // Uses both name AND physical dimensions to classify the hole type.
+                const nameLabel = `${p.name || ""}`.toLowerCase();
+                const height = p.height ?? 0; // mm
+                const altitude = p.altitude ?? 0; // mm
+
+                const isOpening = nameLabel.includes("opening");
+                const isSlidingDoor = nameLabel.includes("sliding");
+                const isWindow =
+                    (nameLabel.includes("window") || (height > 0 && altitude > 300)) &&
+                    !isOpening;
+                const isDoorPhysical = height >= 1800 && altitude <= 300;
+                const isDoor =
+                    (nameLabel.includes("door") || isDoorPhysical) &&
+                    !isOpening &&
+                    !isSlidingDoor &&
+                    !nameLabel.includes("window");
+
+                const isActualHole = isOpening || isSlidingDoor || isWindow || isDoor;
+
+                if (isActualHole) {
+                    let holeType: "door" | "window" | "sliding" | "opening" = "door";
+                    let toolType: Tool2D = "door";
+                    if (isOpening) {
+                        holeType = "opening";
+                        toolType = "door";
+                    } else if (isSlidingDoor) {
+                        holeType = "sliding";
+                        toolType = "door";
+                    } else if (isWindow) {
+                        holeType = "window";
+                        toolType = "window";
+                    } else {
+                        holeType = "door";
+                        toolType = "door";
+                    }
+                    return {
+                        previewItem: null,
+                        tool: toolType,
+                        previewHole: {
+                            wallId: null,
+                            offset: 0,
+                            valid: true,
+                            type: holeType,
+                            width: p.width,
+                            height: p.height,
+                            thickness: p.depth,
+                            angle: 0,
+                            wallLen: 0,
+                            assetId: p.assetId,
+                            name: p.name,
+                            asset_urls: p.asset_urls,
+                            altitude: p.altitude,
+                        },
+                    };
                 }
-            };
-        }
-        return { previewItem: p, tool: 'item', previewHole: null };
-    }),
+            }
+            // Non-hole items (furniture, fixtures, bathroom, ventilator, etc.)
+            return { previewItem: p, tool: "item", previewHole: null };
+        }),
     setPreviewStructure: (p) => set({ previewStructure: p }),
     setPreviewStructureAndTool: (structureType, stairSubtype) => {
         // Build default dimensions based on structure type

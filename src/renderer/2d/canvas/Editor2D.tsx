@@ -831,6 +831,11 @@ export const Editor2D: React.FC = () => {
                             payload: { Dimension: {}, GridLine: {} }
                         });
                     }
+                    // Center the 2D view on the imported project's plan.
+                    // Small delay so the PATCH_FLOOR with new geometry is processed first.
+                    setTimeout(() => {
+                        workerRef.current?.postMessage({ type: 'FIT_TO_VIEW' });
+                    }, 150);
                 }
             }
 
@@ -1175,7 +1180,7 @@ export const Editor2D: React.FC = () => {
         };
     }, []);
 
-    // ── 5b. WSAD / Arrow key panning ─────────────────────────────────────────
+    // ── 5b. WSAD / Arrow key panning + selected entity nudge ────────────────
     useEffect(() => {
         const handlePanKey = (e: KeyboardEvent) => {
             // Do not pan the 2D minimap with WASD if we are in 3D View (where WASD navigates the 3D scene)
@@ -1188,6 +1193,44 @@ export const Editor2D: React.FC = () => {
             const isDrawingInput = target.hasAttribute('data-drawing-input');
             if (!isDrawingInput && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
                 return;
+            }
+
+            const isArrowKey = e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+
+            // ── Selected entity nudge (item / structure) — Arrow keys only ──
+            // When an item or structure is selected, arrow keys move the entity
+            // instead of panning the editor. Matches existing 3D editor behavior.
+            if (isArrowKey) {
+                const ui = useUIStore.getState();
+                const { selectedType, selectedId } = ui;
+                if ((selectedType === 'item' || selectedType === 'structure') && selectedId) {
+                    const layer = useSceneStore.getState().activeLayer;
+                    const entity = selectedType === 'item'
+                        ? layer.items[selectedId]
+                        : layer.structures?.[selectedId];
+                    // Skip locked entities
+                    if (!entity || (entity as any).isLock) return;
+
+                    e.preventDefault();
+                    // Increment in mm: 10mm (1cm) default, 100mm with Shift
+                    const inc = e.shiftKey ? 100 : 10;
+                    let dxItem = 0;
+                    let dyItem = 0;
+                    switch (e.key) {
+                        case 'ArrowUp': dyItem = -inc; break;
+                        case 'ArrowDown': dyItem = inc; break;
+                        case 'ArrowLeft': dxItem = -inc; break;
+                        case 'ArrowRight': dxItem = inc; break;
+                    }
+                    const newX = (entity as any).x + dxItem;
+                    const newY = (entity as any).y + dyItem;
+                    if (selectedType === 'item') {
+                        useSceneStore.getState().updateItem(selectedId, { x: newX, y: newY });
+                    } else {
+                        useSceneStore.getState().updateStructure(selectedId, { x: newX, y: newY });
+                    }
+                    return;
+                }
             }
 
             const step = 30;
