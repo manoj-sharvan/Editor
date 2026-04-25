@@ -32,7 +32,8 @@ export const API_ENDPOINTS = {
         APPLY_DYNAMIC: 'RoomInspirations/getDynamicRoomInspiration' // Based on user description
     },
     SUBSCRIPTION: {
-        GET_USER_FEATURES: (userId: number) => `/UserSubscription/user-subscriptions/${userId}/features`
+        GET_USER_FEATURES: (userId: number) => `/UserSubscription/user-subscriptions/${userId}/features`,
+        GET_ACTIVE_SUBSCRIPTION: (userId: number) => `/UserSubscription/user-subscriptions/active/${userId}`
     },
     PROJECT: {
         UPLOAD_GALLERY: '/Project/UploadProjectGallery',

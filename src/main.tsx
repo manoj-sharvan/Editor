@@ -44,7 +44,7 @@ const AuthGuard = ({ children }: { children: React.ReactNode }) => {
     const initializeAuth = async () => {
       try {
         // Secondary check: token from URL query params. Primary: token in cookies.
-        const userToken = useAuthStore.getState().accessToken || getCookie('accessToken') || tokenQuery;
+        const userToken =  getCookie('accessToken') || tokenQuery || useAuthStore.getState().accessToken ;
         console.log(userToken ,  useAuthStore.getState() , getCookie('accessToken') );
         
         if (!userToken) {
