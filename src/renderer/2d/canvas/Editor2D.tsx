@@ -1054,6 +1054,15 @@ export const Editor2D: React.FC = () => {
         return () => obs.disconnect();
     }, []);
 
+    // ── 4b. Re-center 2D view when switching back from 3D ──────────────────
+    useEffect(() => {
+        if (viewMode === '2d') {
+            setTimeout(() => {
+                workerRef.current?.postMessage({ type: 'FIT_TO_VIEW' });
+            }, 50);
+        }
+    }, [viewMode]);
+
     // ── 5. Event Proxy with rAF pointermove gate ────────────────────────────
     useEffect(() => {
         const canvas = canvasRef.current;
