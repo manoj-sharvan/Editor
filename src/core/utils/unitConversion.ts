@@ -163,5 +163,15 @@ export const UnitConverter = {
                 }
             });
         }
+
+         // 8. External Areas (Balconies / Patios)
+        if (layer.externalAreas) {
+            Object.values(layer.externalAreas).forEach(ea => {
+                if (ea.properties) {
+                    if (ea.properties.height) ea.properties.height.length *= scale;
+                    if (ea.properties.thickness) ea.properties.thickness.length *= scale;
+                }
+            });
+        }
     }
 };
