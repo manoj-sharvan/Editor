@@ -206,7 +206,7 @@ export class WorkerLightingManager {
                 applySoftShadows(renderer, this.scene, camera, { size: 35, focus: 0.5, samples: 16 });
                 console.log('[WorkerLightingManager] Activated High Quality Soft Shadows');
             }
-
+ 
             // Performance Monitor: Track FPS and downgrade shadows if needed.
             if (delta > 0) {
                 this.frameCount++;
