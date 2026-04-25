@@ -68,7 +68,7 @@ api.interceptors.response.use(
             isRefreshing = true;
 
             try {
-                const { refreshToken } = useAuthStore.getState() || getCookie('refreshToken');
+                const refreshToken = getCookie('refreshToken') || useAuthStore.getState().refreshToken;
                 if (!refreshToken) throw new Error('No refresh token available');
 
                 const response = await axios.post(`${api.defaults.baseURL}/Login/RefreshToken`, { refreshToken });
@@ -78,7 +78,7 @@ api.interceptors.response.use(
                 useAuthStore.getState().setTokens(newAccessToken, newRefreshToken);
                 api.defaults.headers.common['Authorization'] = `Bearer ${newAccessToken}`;
                 originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-
+                 
                 processQueue(null, newAccessToken);
                 return api(originalRequest);
             } catch (err) {

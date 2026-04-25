@@ -110,7 +110,8 @@ function _processEdgeQueue() {
     }
 }
 
-export function addGlobalEdges(obj: THREE.Object3D): void {
+export function addGlobalEdges(obj: THREE.Object3D , isenable : boolean ): void {
+    if(!isenable) return;
     obj.traverse(child => {
         const mesh = child as THREE.Mesh;
         if (mesh.isMesh && !mesh.userData.edges) {
