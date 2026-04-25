@@ -831,6 +831,11 @@ export const Editor2D: React.FC = () => {
                             payload: { Dimension: {}, GridLine: {} }
                         });
                     }
+                    // Center the 2D view on the imported project's plan.
+                    // Small delay so the PATCH_FLOOR with new geometry is processed first.
+                    setTimeout(() => {
+                        workerRef.current?.postMessage({ type: 'FIT_TO_VIEW' });
+                    }, 150);
                 }
             }
 
@@ -1053,15 +1058,6 @@ export const Editor2D: React.FC = () => {
         if (containerRef.current) obs.observe(containerRef.current);
         return () => obs.disconnect();
     }, []);
-
-    // ── 4b. Re-center 2D view when switching back from 3D ──────────────────
-    useEffect(() => {
-        if (viewMode === '2d') {
-            setTimeout(() => {
-                workerRef.current?.postMessage({ type: 'FIT_TO_VIEW' });
-            }, 50);
-        }
-    }, [viewMode]);
 
     // ── 5. Event Proxy with rAF pointermove gate ────────────────────────────
     useEffect(() => {

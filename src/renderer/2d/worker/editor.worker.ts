@@ -574,7 +574,6 @@ class EditorWorker {
     // ─────────────────────────────────────────────────────────────────────
     public fitToView() {
         if (!this.pixiReady) {
-            // Buffer the request — will be executed after init or next applyPatch
             this._pendingFitToView = true;
             return;
         }
@@ -620,17 +619,15 @@ class EditorWorker {
         const centerY = (minY + maxY) / 2;
         if (bboxW <= 0 || bboxH <= 0) return;
 
-        const PADDING = 0.9;
         const canvasW = this.app.screen.width;
         const canvasH = this.app.screen.height;
 
-        const fitZoom = Math.min(canvasW / bboxW, canvasH / bboxH) * PADDING;
+        // Use 100% zoom (BASE_ZOOM) and center the plan
+        const zoom = BASE_ZOOM;
+        const panX = canvasW / 2 - centerX * zoom;
+        const panY = canvasH / 2 - centerY * zoom;
 
-        // Center of the canvas element (worker-local coordinates)
-        const panX = canvasW / 2 - centerX * fitZoom;
-        const panY = canvasH / 2 - centerY * fitZoom;
-
-        this.ui.zoom = Math.min(Math.max(fitZoom, MIN_INTERNAL_ZOOM), MAX_INTERNAL_ZOOM);
+        this.ui.zoom = zoom;
         this.ui.panX = panX;
         this.ui.panY = panY;
         this.updateTransform();
@@ -1014,7 +1011,7 @@ class EditorWorker {
         }
         this.renderAll();
 
-        // Execute any buffered fit-to-view request
+        // Execute buffered fit-to-view (data arrives via PATCH_FLOOR before init completes)
         if (this._pendingFitToView && Object.keys(this.activeLayer.vertices).length > 0) {
             this._pendingFitToView = false;
             this._executeFitToView();
@@ -1116,7 +1113,8 @@ class EditorWorker {
 
         this.renderChangedEntities(patch);
 
-        // Execute any buffered fit-to-view after geometry arrives
+        // If init() completed but PATCH_FLOOR with project data arrived after,
+        // execute the buffered fit-to-view now.
         if (this._pendingFitToView && Object.keys(this.activeLayer.vertices).length > 0) {
             this._pendingFitToView = false;
             this._executeFitToView();
