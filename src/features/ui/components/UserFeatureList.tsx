@@ -23,7 +23,7 @@ import { useAuthStore } from '../../../store/authStore.ts';
 export const UserFeatureList: React.FC = () => {
   const theme = useTheme();
   const { user } = useAuthStore();
-  const { featureStatus, loading } = useUserFeatureStore();
+  const { featureStatus, loading, activePlan } = useUserFeatureStore();
 
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
 
@@ -40,7 +40,7 @@ export const UserFeatureList: React.FC = () => {
 
   if (loading || !user) return null;
 
-  const planName = user.accountType || 'Basic Plan';
+  const planName = activePlan?.planName || user.accountType || 'Basic Plan';
 
 
 

@@ -569,6 +569,74 @@ class EditorWorker {
     }
 
     // ─────────────────────────────────────────────────────────────────────
+    // FIT_TO_VIEW — compute zoom & pan to center the plan in the viewport.
+    // Runs entirely inside the worker (avoids main↔worker sync races).
+    // ─────────────────────────────────────────────────────────────────────
+    public fitToView() {
+        if (!this.pixiReady) {
+            this._pendingFitToView = true;
+            return;
+        }
+        this._executeFitToView();
+    }
+
+    private _pendingFitToView = false;
+
+    private _executeFitToView() {
+        if (!this.pixiReady) return;
+
+        // Compute bounding box from all vertices + structures + items
+        const verts = Object.values(this.activeLayer.vertices) as { x: number; y: number }[];
+        if (verts.length === 0) return;
+
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const v of verts) {
+            if (v.x < minX) minX = v.x;
+            if (v.x > maxX) maxX = v.x;
+            if (v.y < minY) minY = v.y;
+            if (v.y > maxY) maxY = v.y;
+        }
+        for (const s of Object.values(this.activeLayer.structures || {}) as any[]) {
+            const hw = (s.properties?.width?.length || 0) / 2;
+            const hd = (s.properties?.depth?.length || 0) / 2;
+            if (s.x - hw < minX) minX = s.x - hw;
+            if (s.x + hw > maxX) maxX = s.x + hw;
+            if (s.y - hd < minY) minY = s.y - hd;
+            if (s.y + hd > maxY) maxY = s.y + hd;
+        }
+        for (const i of Object.values(this.activeLayer.items || {}) as any[]) {
+            const hw = (i.properties?.width?.length || 0) / 2;
+            const hd = (i.properties?.depth?.length || 0) / 2;
+            if (i.x - hw < minX) minX = i.x - hw;
+            if (i.x + hw > maxX) maxX = i.x + hw;
+            if (i.y - hd < minY) minY = i.y - hd;
+            if (i.y + hd > maxY) maxY = i.y + hd;
+        }
+
+        const bboxW = maxX - minX;
+        const bboxH = maxY - minY;
+        const centerX = (minX + maxX) / 2;
+        const centerY = (minY + maxY) / 2;
+        if (bboxW <= 0 || bboxH <= 0) return;
+
+        const canvasW = this.app.screen.width;
+        const canvasH = this.app.screen.height;
+
+        // Use 100% zoom (BASE_ZOOM) and center the plan
+        const zoom = BASE_ZOOM;
+        const panX = canvasW / 2 - centerX * zoom;
+        const panY = canvasH / 2 - centerY * zoom;
+
+        this.ui.zoom = zoom;
+        this.ui.panX = panX;
+        this.ui.panY = panY;
+        this.updateTransform();
+        this.dirtyGrid = true;
+        this.renderFrame();
+        this.syncUIToMain(true); // force-sync back to main-thread store
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
     // Handlers
     // ─────────────────────────────────────────────────────────────────────
 
@@ -942,6 +1010,12 @@ class EditorWorker {
             this.pendingResize = null;
         }
         this.renderAll();
+
+        // Execute buffered fit-to-view (data arrives via PATCH_FLOOR before init completes)
+        if (this._pendingFitToView && Object.keys(this.activeLayer.vertices).length > 0) {
+            this._pendingFitToView = false;
+            this._executeFitToView();
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -1038,6 +1112,13 @@ class EditorWorker {
         }
 
         this.renderChangedEntities(patch);
+
+        // If init() completed but PATCH_FLOOR with project data arrived after,
+        // execute the buffered fit-to-view now.
+        if (this._pendingFitToView && Object.keys(this.activeLayer.vertices).length > 0) {
+            this._pendingFitToView = false;
+            this._executeFitToView();
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -1510,7 +1591,7 @@ class EditorWorker {
         for (const [id, entry] of this.areaPool) {
             const area = this.activeLayer.areas[id];
             if (!area || !entry.label) continue;
-            updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.activeLayer.lines, this.ui.areaVisibility, this.ui.unit as any);
+            updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.activeLayer.lines, this.ui.areaVisibility, this.ui.unit as any, this.ui.zoom);
         }
         // Refresh external area labels (redraw to update font sizes and visibility)
         for (const [id] of this.externalAreaPool) {
@@ -2465,7 +2546,8 @@ class EditorWorker {
         }
 
         // ── Dimension annotation hover detection (skip during drawing/dragging) ──
-        if (!this.isDrawingOrDragging && this.dimensions.length > 0 && !(this.ui.tool === 'dimension' && this.dimDrawP1)) {
+        const isOtherDrawToolDimHover = this.ui.tool !== 'select' && this.ui.tool !== 'pan' && this.ui.tool !== 'dimension';
+        if (!isOtherDrawToolDimHover && !this.isDrawingOrDragging && this.dimensions.length > 0 && !(this.ui.tool === 'dimension' && this.dimDrawP1)) {
             const prevHovered = this.dimHoveredId;
             this.dimHoveredId = this.dimensionAnnotationHitTest(unsnapped.x, unsnapped.y);
             if (this.dimHoveredId !== prevHovered) {
@@ -2567,7 +2649,7 @@ class EditorWorker {
             const midY = (dp1y + dp2y) / 2;
             const labelDist = Math.hypot(px - midX, py - midY);
             const labelRadius = 30 / this.ui.zoom;
-            if (labelDist < labelRadius) d = Math.min(d, labelDist * 0.5); // favor label clicks
+            if (labelDist < labelRadius) d = Math.min(d, labelDist * 0.05); // favor label clicks and guarantee it passes the 3/zoom threshold
 
             if (d < threshold && d < bestDist) {
                 bestDist = d;
@@ -3080,16 +3162,27 @@ class EditorWorker {
         this.drawStartX = endX;
         this.drawStartY = endY;
 
-        // Auto-pan viewport to center on the new endpoint so the draw chain
-        // continues from a visible position. Without this, far-away endpoints
-        // (e.g. 750 ft) leave the draw start off-screen which blanks the canvas.
+        // Auto-pan viewport ONLY if the new endpoint is outside the visible
+        // area. For small/medium lines the endpoint is already on-screen and
+        // centering the view would cause a jarring, confusing jump. For very
+        // large lines (e.g. 750 ft) the endpoint lands off-screen, which would
+        // blank the canvas — so we pan in that case.
         const rw = this.app.renderer.width || 1920;
         const rh = this.app.renderer.height || 1080;
-        this.ui.panX = rw / 2 - endX * this.ui.zoom;
-        this.ui.panY = rh / 2 - endY * this.ui.zoom;
-        this.updateTransform();
-        this.dirtyGrid = true;
-        this.syncUIToMain(true);
+        const screenEndX = endX * this.ui.zoom + this.ui.panX;
+        const screenEndY = endY * this.ui.zoom + this.ui.panY;
+        // Use a 15% inset so we pan slightly before the point hits the very edge
+        const marginX = rw * 0.15;
+        const marginY = rh * 0.15;
+        const isOffScreen = screenEndX < marginX || screenEndX > rw - marginX
+            || screenEndY < marginY || screenEndY > rh - marginY;
+        if (isOffScreen) {
+            this.ui.panX = rw / 2 - endX * this.ui.zoom;
+            this.ui.panY = rh / 2 - endY * this.ui.zoom;
+            this.updateTransform();
+            this.dirtyGrid = true;
+            this.syncUIToMain(true);
+        }
 
         // Clear drawing dimension since the segment is committed
         self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
@@ -3333,7 +3426,8 @@ class EditorWorker {
         // ── Universal dimension annotation click (skip during drawing/dragging) ────────
         // If user clicks on a placed dimension annotation, select it, show
         // context menu + edit input, and start drag for moving.
-        if (!this.isDrawingOrDragging && this.dimensions.length > 0 && e.button === 0) {
+        const isOtherDrawToolDimClick = this.ui.tool !== 'select' && this.ui.tool !== 'pan' && this.ui.tool !== 'dimension';
+        if (!isOtherDrawToolDimClick && !this.isDrawingOrDragging && this.dimensions.length > 0 && e.button === 0) {
             // Skip if dimension tool is actively drawing (handled separately below)
             const isDimDrawing = this.ui.tool === 'dimension' && this.dimDrawP1;
             if (!isDimDrawing) {
@@ -4813,8 +4907,10 @@ class EditorWorker {
     enterCameraStudio(): void {
         this._cameraStudioActive = true;
         if (this._cameraStudioGfx) this._cameraStudioGfx.visible = true;
-        this.renderOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderOverlay();
+            this.app.render();
+        }
     }
 
     exitCameraStudio(): void {
@@ -4824,14 +4920,18 @@ class EditorWorker {
             this._cameraStudioGfx.clear();
             this._cameraStudioGfx.visible = false;
         }
-        this.renderOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderOverlay();
+            this.app.render();
+        }
     }
 
     updateCameraPath(payload: CameraPathUpdatePayload): void {
         this._cameraPathData = payload;
-        this.renderCameraStudioOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderCameraStudioOverlay();
+            this.app.render();
+        }
     }
 
     /** Fast-path indicator update during playback — only updates camera
@@ -4842,8 +4942,10 @@ class EditorWorker {
         this._cameraPathData.cameraRotation = payload.cameraRotation;
         this._cameraPathData.cameraFov = payload.cameraFov;
         this._cameraPathData.cameraHeight = payload.cameraHeight;
-        this.renderCameraStudioOverlay();
-        this.app.render();
+        if (this.pixiReady && this.app) {
+            this.renderCameraStudioOverlay();
+            this.app.render();
+        }
     }
 
     private renderCameraStudioOverlay(): void {
@@ -5725,6 +5827,8 @@ class EditorWorker {
         nameLabel.text = `${areaLabel}\n${areaText}`;
         nameLabel.position.set(cx, cy);
         nameLabel.anchor.set(0.5);
+        // Update font size based on current zoom
+        nameLabel.style.fontSize = 14 / z;
 
         // ── Per-edge dimension text labels ──
         // Draw these as separate Text objects parented to the label container
@@ -5977,7 +6081,7 @@ class EditorWorker {
             this.areasC.addChild(lbl as any);
             entry.label = lbl as unknown as Container;
         }
-        updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.activeLayer.lines, this.ui.areaVisibility, this.ui.unit as any);
+        updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.activeLayer.lines, this.ui.areaVisibility, this.ui.unit as any, this.ui.zoom);
 
         // Keep ceiling overlay in sync if active
         if (this.ui.placementMode === 'CEILING') {
@@ -8775,6 +8879,9 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
                 break;
             case 'CAMERA_INDICATOR_UPDATE':
                 editor.updateCameraIndicator(e.data.payload);
+                break;
+            case 'FIT_TO_VIEW':
+                editor.fitToView();
                 break;
         }
     } catch (err) {

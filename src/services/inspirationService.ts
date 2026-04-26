@@ -32,10 +32,10 @@ export const inspirationService = {
         }
     },
 
-    fetchStylesByAdmin: async (page: number, pageSize: number): Promise<InspirationStyle[]> => {
+    fetchStylesByAdmin: async (page: number, pageSize: number , RegionId? : number): Promise<InspirationStyle[]> => {
         try {
             const response = await api.get<InspirationStyle[]>(API_ENDPOINTS.INSPIRATIONS.GET_STYLES, {
-                params: { page, pageSize }
+                params: { page, pageSize , RegionId : RegionId || 0 }
             });
             // return Array.isArray(response) ? response : (response as any)?.data || [];
             return Array.isArray(response) ? response : (response as any)?.styleList || [];

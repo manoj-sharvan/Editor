@@ -16,7 +16,7 @@ const DEFAULT_COLOR = '#dde0e3';
  */
 export function createMaterial(cfg: MatCfg, doubleSide: boolean = false): THREE.MeshStandardMaterial {
     return new THREE.MeshStandardMaterial({
-        color: cfg.color || DEFAULT_COLOR,
+        color: cfg.color ? (cfg.color.startsWith('#') ? cfg.color : `#${cfg.color}`) : DEFAULT_COLOR,
         // roughness: cfg.roughness ?? 0.1,
         roughness: 0.1, 
         metalness: cfg.metalness ?? 0.0,
@@ -65,7 +65,7 @@ export async function applyTexture(
         if (material instanceof THREE.MeshStandardMaterial) {
             material.map = tex;
             // Respect the material color as a tint, even with a texture
-            if (cfg.color) material.color.set(cfg.color);
+             if (cfg.color) material.color.set(cfg.color.startsWith('#') ? cfg.color : `#${cfg.color}`);
             else material.color.set(0xffffff);
             material.needsUpdate = true;
         }

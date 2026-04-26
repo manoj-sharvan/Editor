@@ -585,24 +585,45 @@ export const Editor2D: React.FC = () => {
                             }
                             if (vmSnapId && vmSnapId !== vmId && layer.vertices[vmSnapId]) {
                                 // Merge dragged vertex into snapped vertex
-                                for (const w of Object.values(layer.lines)) {
-                                    if (w.vertices[0] === vmId) w.vertices[0] = vmSnapId;
-                                    if (w.vertices[1] === vmId) w.vertices[1] = vmSnapId;
+                                for (const [wid, w] of Object.entries(layer.lines)) {
+                                    const v0 = w.vertices[0] === vmId ? vmSnapId : w.vertices[0];
+                                    const v1 = w.vertices[1] === vmId ? vmSnapId : w.vertices[1];
+                                    if (v0 !== w.vertices[0] || v1 !== w.vertices[1]) {
+                                        layer.lines[wid] = { ...w, vertices: [v0, v1] };
+                                    }
                                 }
                                 delete layer.vertices[vmId];
-                                // Remove duplicate walls (same vertex pair)
+                                // Remove duplicate walls (same vertex pair), transferring holes
                                 const seen = new Set<string>();
+                                const wallByKey = new Map<string, any>();
                                 for (const [wid, w] of Object.entries(layer.lines)) {
                                     const key = [w.vertices[0], w.vertices[1]].sort().join('|');
-                                    if (seen.has(key)) { delete layer.lines[wid]; } else { seen.add(key); }
+                                    if (seen.has(key)) {
+                                        // Transfer holes from duplicate to surviving wall
+                                        const survivor = wallByKey.get(key);
+                                        if (survivor && w.holes?.length) {
+                                            for (const hid of w.holes) {
+                                                if (!(survivor.holes as string[]).includes(hid)) {
+                                                    (survivor.holes as string[]).push(hid);
+                                                    if (layer.holes[hid]) {
+                                                        layer.holes[hid] = { ...layer.holes[hid], line: survivor.id };
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        delete layer.lines[wid];
+                                    } else {
+                                        seen.add(key);
+                                        wallByKey.set(key, w);
+                                    }
                                 }
                                 // Remove degenerate walls (same start and end)
                                 for (const [wid, w] of Object.entries(layer.lines)) {
                                     if (w.vertices[0] === w.vertices[1]) delete layer.lines[wid];
                                 }
-                                resolveWallIntersections(layer, [vmSnapId]);
+                                resolveWallIntersections(layer, [vmSnapId], [vmSnapId]);
                             } else if (layer.vertices[vmId]) {
-                                resolveWallIntersections(layer, [vmId]);
+                                resolveWallIntersections(layer, [vmId], [vmId]);
                             }
                             // Recompute areas in the same mutation so detectRooms sees updated topology
                             areaEngine.recomputeAreas(layer);
@@ -622,7 +643,8 @@ export const Editor2D: React.FC = () => {
                                     layer.vertices[m.id] = { ...layer.vertices[m.id], x: m.x, y: m.y };
                                 }
                             }
-                            resolveWallIntersections(layer, vertexMoves.map((m: any) => m.id));
+                            const moveIds = vertexMoves.map((m: any) => m.id);
+                            resolveWallIntersections(layer, moveIds, moveIds);
                             // Recompute areas in the same mutation
                             areaEngine.recomputeAreas(layer);
                         });
@@ -784,15 +806,16 @@ export const Editor2D: React.FC = () => {
         // without going through React's render cycle.
         const prevFloorRef = { current: useSceneStore.getState().activeLayer };
         const prevSelectedRef = { current: useSceneStore.getState().project.selectedLayer };
-        const prevProjectRef = { current: useSceneStore.getState().project };
+        const prevProjectIdRef = { current: useSceneStore.getState().project.id };
 
         const unsubFloor = useSceneStore.subscribe((state) => {
             const newFloor: Layer = state.activeLayer;
             const prevFloor: Layer = prevFloorRef.current;
 
-            // Detect project import (project reference changed entirely)
-            if (state.project !== prevProjectRef.current) {
-                prevProjectRef.current = state.project;
+            // Detect project import (project id changed — mutate() preserves id,
+            // only importProject() sets a completely new project with a different id)
+            if (state.project.id !== prevProjectIdRef.current) {
+                prevProjectIdRef.current = state.project.id;
                 const worker = workerRef.current;
                 if (worker) {
                     // Load overlay data from the active layer of the imported project
@@ -809,6 +832,11 @@ export const Editor2D: React.FC = () => {
                             payload: { Dimension: {}, GridLine: {} }
                         });
                     }
+                    // Center the 2D view on the imported project's plan.
+                    // Small delay so the PATCH_FLOOR with new geometry is processed first.
+                    setTimeout(() => {
+                        workerRef.current?.postMessage({ type: 'FIT_TO_VIEW' });
+                    }, 150);
                 }
             }
 
@@ -850,6 +878,16 @@ export const Editor2D: React.FC = () => {
 
             worker.postMessage({ type: 'PATCH_FLOOR', payload: patch });
         });
+        // On initial mount, if the project was already loaded (e.g. from API)
+        // before this component mounted, the subscription above won't fire.
+        // Send FIT_TO_VIEW so the plan is centered on first render.
+        const initialLayer = useSceneStore.getState().activeLayer;
+        if (initialLayer && Object.keys(initialLayer.vertices).length > 0) {
+            setTimeout(() => {
+                workerRef.current?.postMessage({ type: 'FIT_TO_VIEW' });
+            }, 200);
+        }
+
         return () => unsubFloor();
     }, []);
 
@@ -1153,7 +1191,7 @@ export const Editor2D: React.FC = () => {
         };
     }, []);
 
-    // ── 5b. WSAD / Arrow key panning ─────────────────────────────────────────
+    // ── 5b. WSAD / Arrow key panning + selected entity nudge ────────────────
     useEffect(() => {
         const handlePanKey = (e: KeyboardEvent) => {
             // Do not pan the 2D minimap with WASD if we are in 3D View (where WASD navigates the 3D scene)
@@ -1166,6 +1204,44 @@ export const Editor2D: React.FC = () => {
             const isDrawingInput = target.hasAttribute('data-drawing-input');
             if (!isDrawingInput && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
                 return;
+            }
+
+            const isArrowKey = e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+
+            // ── Selected entity nudge (item / structure) — Arrow keys only ──
+            // When an item or structure is selected, arrow keys move the entity
+            // instead of panning the editor. Matches existing 3D editor behavior.
+            if (isArrowKey) {
+                const ui = useUIStore.getState();
+                const { selectedType, selectedId } = ui;
+                if ((selectedType === 'item' || selectedType === 'structure') && selectedId) {
+                    const layer = useSceneStore.getState().activeLayer;
+                    const entity = selectedType === 'item'
+                        ? layer.items[selectedId]
+                        : layer.structures?.[selectedId];
+                    // Skip locked entities
+                    if (!entity || (entity as any).isLock) return;
+
+                    e.preventDefault();
+                    // Increment in mm: 10mm (1cm) default, 100mm with Shift
+                    const inc = e.shiftKey ? 100 : 10;
+                    let dxItem = 0;
+                    let dyItem = 0;
+                    switch (e.key) {
+                        case 'ArrowUp': dyItem = -inc; break;
+                        case 'ArrowDown': dyItem = inc; break;
+                        case 'ArrowLeft': dxItem = -inc; break;
+                        case 'ArrowRight': dxItem = inc; break;
+                    }
+                    const newX = (entity as any).x + dxItem;
+                    const newY = (entity as any).y + dyItem;
+                    if (selectedType === 'item') {
+                        useSceneStore.getState().updateItem(selectedId, { x: newX, y: newY });
+                    } else {
+                        useSceneStore.getState().updateStructure(selectedId, { x: newX, y: newY });
+                    }
+                    return;
+                }
             }
 
             const step = 30;

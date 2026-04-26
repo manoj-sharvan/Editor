@@ -166,7 +166,8 @@ export function updateAreaLabel(
     vertices: Record<string, Vertex>,
     lines: Record<string, Line>,
     areaVis: 'area' | 'length-width',
-    unit: Unit
+    unit: Unit,
+    zoom?: number
 ): void {
     const verts = area.vertices.map((vid) => vertices[vid]).filter(Boolean) as Vertex[];
     if (verts.length < 1) return;
@@ -202,6 +203,11 @@ export function updateAreaLabel(
     nameLabel.text = textStr;
     nameLabel.position.set(c.x, c.y);
     nameLabel.anchor.set(0.5);
+
+    // Update font size based on current zoom so labels stay readable
+    if (zoom && zoom > 0) {
+        nameLabel.style.fontSize = 14 / zoom;
+    }
 }
 
 /**
