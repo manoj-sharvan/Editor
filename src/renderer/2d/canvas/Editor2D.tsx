@@ -806,15 +806,16 @@ export const Editor2D: React.FC = () => {
         // without going through React's render cycle.
         const prevFloorRef = { current: useSceneStore.getState().activeLayer };
         const prevSelectedRef = { current: useSceneStore.getState().project.selectedLayer };
-        const prevProjectRef = { current: useSceneStore.getState().project };
+        const prevProjectIdRef = { current: useSceneStore.getState().project.id };
 
         const unsubFloor = useSceneStore.subscribe((state) => {
             const newFloor: Layer = state.activeLayer;
             const prevFloor: Layer = prevFloorRef.current;
 
-            // Detect project import (project reference changed entirely)
-            if (state.project !== prevProjectRef.current) {
-                prevProjectRef.current = state.project;
+            // Detect project import (project id changed — mutate() preserves id,
+            // only importProject() sets a completely new project with a different id)
+            if (state.project.id !== prevProjectIdRef.current) {
+                prevProjectIdRef.current = state.project.id;
                 const worker = workerRef.current;
                 if (worker) {
                     // Load overlay data from the active layer of the imported project
@@ -877,6 +878,16 @@ export const Editor2D: React.FC = () => {
 
             worker.postMessage({ type: 'PATCH_FLOOR', payload: patch });
         });
+        // On initial mount, if the project was already loaded (e.g. from API)
+        // before this component mounted, the subscription above won't fire.
+        // Send FIT_TO_VIEW so the plan is centered on first render.
+        const initialLayer = useSceneStore.getState().activeLayer;
+        if (initialLayer && Object.keys(initialLayer.vertices).length > 0) {
+            setTimeout(() => {
+                workerRef.current?.postMessage({ type: 'FIT_TO_VIEW' });
+            }, 200);
+        }
+
         return () => unsubFloor();
     }, []);
 

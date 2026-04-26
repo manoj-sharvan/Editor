@@ -192,10 +192,11 @@ function handleInit(payload: InitPayload): void {
     renderer.setPixelRatio(Math.min(safeDpr || 1, 2));
     renderer.setSize(size.width, size.height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.shadowMap.enabled = false;
+    renderer.setClearColor(0xf0f0f0, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.8;
+    renderer.toneMappingExposure = 1.0;
 
     workerAssetCache.setRenderer(renderer);
     setKTX2Loader(workerAssetCache.getKTX2Loader());
@@ -1094,14 +1095,30 @@ function handleInput(payload: InputEventPayload): void {
 
         case 'WHEEL': {
             if (camMgr.orbitEnabled) {
-                // Orbit zoom (reduced sensitivity for smoother control)
-                const delta = (payload.deltaY ?? 0) * 0.001;
-                camMgr.orbit.spherical.radius = Math.max(1, Math.min(100, camMgr.orbit.spherical.radius * (1 + delta)));
+                // ✅ deltaMode-aware zoom: trackpads use DOM_DELTA_PIXEL (0) with small values,
+                // mice use DOM_DELTA_LINE (1) with values ~3, DOM_DELTA_PAGE (2) is rare.
+                // Normalise so both feel equally smooth.
+                const deltaMode = (payload as any).deltaMode ?? 0;
+                const rawDelta = payload.deltaY ?? 0;
+                const normDelta = deltaMode === 1 ? rawDelta * 30   // line-based mouse
+                                : deltaMode === 2 ? rawDelta * 300  // page-based (rare)
+                                : rawDelta;                          // pixel-based trackpad
+
+                // Exponential zoom: small steps near the target, larger steps further away.
+                // Clamped to [0.01, 0.15] per-event to prevent lurch from big deltaY bursts.
+                const zoomFactor = THREE.MathUtils.clamp(normDelta * 0.001, -0.15, 0.15);
+                camMgr.orbit.spherical.radius = THREE.MathUtils.clamp(
+                    camMgr.orbit.spherical.radius * (1 + zoomFactor),
+                    1, 100,
+                );
             } else if (camMgr.topEnabled) {
-                // Top view zoom (ortho frustum scale)
+                // Top view zoom (ortho frustum scale) — same deltaMode normalisation
+                const deltaMode = (payload as any).deltaMode ?? 0;
+                const rawDelta = payload.deltaY ?? 0;
+                const normDelta = deltaMode === 1 ? rawDelta * 30 : deltaMode === 2 ? rawDelta * 300 : rawDelta;
+                const zoomFactor = THREE.MathUtils.clamp(normDelta * 0.001, -0.15, 0.15);
                 const topCam = camMgr.topCamera;
-                const factor = 1 + (payload.deltaY ?? 0) * 0.001;
-                const h = topCam.top * factor;
+                const h = THREE.MathUtils.clamp(topCam.top * (1 + zoomFactor), 1, 200);
                 const aspect = (canvasRect.width / canvasRect.height) || 1;
                 topCam.top = h;
                 topCam.bottom = -h;

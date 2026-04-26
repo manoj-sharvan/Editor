@@ -4,8 +4,13 @@ import { applyItemMaterialOverrides  } from '../common/MaterialUtils';
 import { sc, addGlobalEdges } from '../common/Utils';
 import type { WireItem, WireEntityUpdate } from '../../protocol';
 
-const LOD_PROXY_DIST = 12;  // metres
-const LOD_HIDE_DIST = 45;   // metres
+const LOD_PROXY_DIST = 12;  // metres — switch to proxy box when no LOD1
+const LOD_HIDE_DIST = 45;   // metres — hide entirely beyond this distance
+
+// Pre-allocated reusable helpers to avoid GC pressure in hot paths
+const _tempBox = new THREE.Box3();
+const _tempSize = new THREE.Vector3();
+const _tempCenter = new THREE.Vector3();
 
 export class ItemManager {
     private items = new Map<string, THREE.LOD>();
@@ -35,7 +40,11 @@ export class ItemManager {
     }
 
     updateLOD(camera: THREE.Camera): void {
-        this.items.forEach(lod => lod.update(camera));
+        // THREE.LOD.update() is cheap (just sets visibility flags based on distance)
+        // but creating iterators has overhead — forEach is fine here
+        this.items.forEach(lod => {
+            if (lod.visible) lod.update(camera);
+        });
     }
 
     setItemHover(itemId: string | null): void {
@@ -129,6 +138,10 @@ export class ItemManager {
         lod.rotation.set(data.rotation[0], data.rotation[1], data.rotation[2]);
         lod.scale.set(data.scale[0], data.scale[1], data.scale[2]);
         lod.userData = { ...data };
+        // ✅ Disable frustum culling on the LOD container itself — THREE.LOD's bounding
+        // sphere is often empty until GLB loads, causing premature culling during the
+        // placeholder phase and abrupt pop-in when cameras orbit near items.
+        lod.frustumCulled = false;
         lod.add(placeholder);
 
         this.scene.add(lod);
@@ -148,16 +161,29 @@ export class ItemManager {
             this._hoverBoxHelper.update();
         }
 
-        workerAssetCache.load(data.glbUrl).then((model: THREE.Object3D) => {
+        if (!data.glbUrl) return;
+
+        const baseUrl = data.glbUrl;
+        const lod0Url = baseUrl.replace(/\.glb$/, '_LOD0.glb');
+        const lod1Url = baseUrl.replace(/\.glb$/, '_LOD1.glb');
+
+        const loadLOD0 = workerAssetCache.load(lod0Url).catch(() => workerAssetCache.load(baseUrl));
+        const loadLOD1 = workerAssetCache.load(lod1Url).catch(() => null);
+
+        Promise.all([loadLOD0, loadLOD1]).then(([lod0, lod1]) => {
             if (this.items.get(data.id) !== lod) return;
+            
             lod.remove(placeholder);
             phGeo.dispose();
             phMat.dispose();
-            this._attachLODLevels(lod, model, data);
+
+            if (!lod0) return;
+
+            this._attachLODLevels(lod, lod0, lod1, data);
             
-            // Add global edges to the base detail level
+            // Add global edges to the base detail level (LOD0)
             if (lod.levels.length > 0) {
-               addGlobalEdges(lod.levels[0].object , false);
+               addGlobalEdges(lod.levels[0].object, false);
             }
 
             // Apply persisted material overrides to the VISIBLE clone (not the cache original)
@@ -170,74 +196,84 @@ export class ItemManager {
         });
     }
 
-    private _attachLODLevels(lod: THREE.LOD, model: THREE.Object3D, data: WireItem): void {
+    private _attachLODLevels(lod: THREE.LOD, lod0: THREE.Object3D, lod1: THREE.Object3D | null, data: WireItem): void {
         const sc_ = (mm: number) => mm / 1000;
 
         const tW = Math.max(sc_(data.itemWidth), 0.001);
         const tD = Math.max(sc_(data.itemDepth), 0.001);
         const tH = Math.max(sc_(data.itemHeight), 0.001);
 
-        model.scale.set(1, 1, 1);
-        model.position.set(0, 0, 0);
-        model.updateMatrixWorld(true);
+        lod0.scale.set(1, 1, 1);
+        lod0.position.set(0, 0, 0);
+        lod0.updateMatrixWorld(true);
 
-        const bbox = new THREE.Box3().setFromObject(model);
-        if (bbox.isEmpty()) bbox.setFromObject(model);
+        // Use pre-allocated helpers to avoid GC pressure when many items load simultaneously
+        _tempBox.setFromObject(lod0);
+        if (_tempBox.isEmpty()) _tempBox.expandByObject(lod0);
 
-        const size = new THREE.Vector3(); bbox.getSize(size);
-        const center = new THREE.Vector3(); bbox.getCenter(center);
+        _tempBox.getSize(_tempSize);
+        _tempBox.getCenter(_tempCenter);
+        const minY = _tempBox.min.y;
 
-        model.userData.rawSize = size.clone();
-        model.userData.rawCenter = center.clone();
-        model.userData.rawMinY = bbox.min.y;
+        // ✅ Store raw bbox on lod0 *before* cloning — used by updateItem for rescaling
+        lod0.userData.rawSize = _tempSize.clone();
+        lod0.userData.rawCenter = _tempCenter.clone();
+        lod0.userData.rawMinY = minY;
 
-        // ── Deep-clone model + materials per-instance ──────────────────────
-        // WorkerAssetCache returns the SAME Object3D for the same URL.
-        // If we add it directly, all items with the same GLB share material
-        // instances — a material change on item A immediately corrupts item B.
-        // We clone the hierarchy and clone every material so each LOD level
-        // owns independent material instances.
-        const cloned = model.clone(true);     // clone geometry refs (shared is fine)
-        cloned.userData = { ...model.userData }; // preserve rawSize / rawCenter
+        const sx = _tempSize.x > 0.0001 ? tW / _tempSize.x : 1;
+        const sy = _tempSize.y > 0.0001 ? tH / _tempSize.y : 1;
+        const sz = _tempSize.z > 0.0001 ? tD / _tempSize.z : 1;
 
-        // Recompute bbox on clone (clone resets transforms)
-        cloned.scale.set(1, 1, 1);
-        cloned.position.set(0, 0, 0);
-        cloned.updateMatrixWorld(true);
-
-        // Use the already-computed bbox/size from the original
-        cloned.traverse(obj => {
+        // ── LOD0: High Detail ──────────────────────────────────────────────
+        const cloned0 = lod0.clone(true);
+        cloned0.userData = { ...lod0.userData };
+        cloned0.scale.set(sx, sy, sz);
+        cloned0.position.set(-_tempCenter.x * sx, -minY * sy, -_tempCenter.z * sz);
+        cloned0.frustumCulled = false;
+        
+        cloned0.traverse(obj => {
             const m = obj as THREE.Mesh;
-            if (!m.isMesh) return;
-            // Clone material(s) so this instance owns them exclusively
-            if (Array.isArray(m.material)) {
-                m.material = m.material.map((mat: THREE.Material) => mat.clone());
-            } else if (m.material) {
-                m.material = (m.material as THREE.Material).clone();
+            if (m.isMesh) {
+                if (Array.isArray(m.material)) m.material = m.material.map(mat => mat.clone());
+                else if (m.material) m.material = (m.material as THREE.Material).clone();
+                m.castShadow = true; m.receiveShadow = true;
             }
-            m.castShadow = true;
-            m.receiveShadow = true;
         });
+        lod.addLevel(cloned0, 0);
 
-        const sx = size.x > 0.0001 ? tW / size.x : 1;
-        const sy = size.y > 0.0001 ? tH / size.y : 1;
-        const sz = size.z > 0.0001 ? tD / size.z : 1;
+        // ── LOD1: Medium Detail (if available) ──────────────────────────────
+        if (lod1) {
+            const cloned1 = lod1.clone(true);
+            cloned1.scale.set(sx, sy, sz);
+            cloned1.position.set(-_tempCenter.x * sx, -minY * sy, -_tempCenter.z * sz);
+            cloned1.frustumCulled = false;
+            cloned1.traverse(obj => {
+                const m = obj as THREE.Mesh;
+                if (m.isMesh) {
+                    // ✅ Also clone LOD1 materials to prevent shared material state
+                    if (Array.isArray(m.material)) m.material = m.material.map(mat => mat.clone());
+                    else if (m.material) m.material = (m.material as THREE.Material).clone();
+                    m.castShadow = true; m.receiveShadow = true;
+                }
+            });
+            lod.addLevel(cloned1, 8); // Switch to LOD1 at 8m
+        }
 
-        cloned.scale.set(sx, sy, sz);
-        cloned.position.set(-center.x * sx, -bbox.min.y * sy, -center.z * sz);
-        cloned.userData.rawSize = size.clone();
-        cloned.userData.rawCenter = center.clone();
-        cloned.userData.rawMinY = bbox.min.y;
-
-        lod.addLevel(cloned, 0);
-
+        // ── Proxy: Cheap box fallback at distance ─────────────────────────
         const proxyGeo = new THREE.BoxGeometry(tW, tH, tD);
         const proxyMat = new THREE.MeshStandardMaterial({ color: 0xc8b89a, roughness: 0.9 });
         const proxy = new THREE.Mesh(proxyGeo, proxyMat);
         proxy.position.set(0, tH / 2, 0);
-        lod.addLevel(proxy, LOD_PROXY_DIST);
+        proxy.castShadow = false; // proxies don't need to cast shadows
+        proxy.receiveShadow = true;
+        // ✅ Record level index of the proxy so updateItem can find it regardless of LOD1
+        const proxyLevelDist = lod1 ? 24 : LOD_PROXY_DIST;
+        lod.addLevel(proxy, proxyLevelDist);
 
         lod.addLevel(new THREE.Object3D(), LOD_HIDE_DIST);
+
+        // ✅ Store how many levels precede the proxy (used by updateItem)
+        lod.userData._proxyLevelIndex = lod.levels.length - 2; // proxy is second-to-last
     }
 
     updateItem(update: WireEntityUpdate): void {
@@ -265,6 +301,7 @@ export class ItemManager {
             const tD = Math.max(sc_(data.itemDepth), 0.001);
             const tH = Math.max(sc_(data.itemHeight), 0.001);
 
+            // ✅ Rescale LOD0 (and LOD1 if present) using stored raw bbox data
             if (lod.levels.length > 0) {
                 const model = lod.levels[0].object;
                 const size = model.userData.rawSize as THREE.Vector3 | undefined;
@@ -278,17 +315,25 @@ export class ItemManager {
 
                     model.scale.set(sx, sy, sz);
                     model.position.set(-center.x * sx, -minY * sy, -center.z * sz);
+
+                    // Also rescale LOD1 if it exists (same scale factors, shares bbox)
+                    if (lod.levels.length > 1 && lod.userData._proxyLevelIndex > 1) {
+                        const lod1model = lod.levels[1].object;
+                        lod1model.scale.set(sx, sy, sz);
+                        lod1model.position.set(-center.x * sx, -minY * sy, -center.z * sz);
+                    }
                 }
             }
 
-            if (lod.levels.length > 1) {
-                const proxy = lod.levels[1].object as THREE.Mesh;
+            // ✅ Find proxy using stored index — not a hardcoded level[1] which breaks with LOD1
+            const proxyIdx = lod.userData._proxyLevelIndex as number | undefined;
+            if (proxyIdx !== undefined && lod.levels[proxyIdx]) {
+                const proxy = lod.levels[proxyIdx].object as THREE.Mesh;
                 if (proxy.geometry) proxy.geometry.dispose();
                 proxy.geometry = new THREE.BoxGeometry(tW, tH, tD);
                 proxy.position.set(0, tH / 2, 0);
             }
 
-            // Also update hover/select box helpers if this item is currently selected
             if (this._selectItemId === update.id) this._selectBoxHelper.update();
             if (this._hoverItemId === update.id) this._hoverBoxHelper.update();
         }
@@ -310,7 +355,8 @@ export class ItemManager {
         const lod = this.items.get(id);
         if (!lod) return;
         this.scene.remove(lod);
-        this.disposeObject(lod);
+        // ✅ Dispose each LOD level explicitly (LOD container traverse misses child level objects)
+        lod.levels.forEach(({ object }) => this.disposeObject(object));
         this.items.delete(id);
     }
 
@@ -318,6 +364,7 @@ export class ItemManager {
         this.items.forEach(lod => {
             this.scene.remove(lod);
             lod.levels.forEach(({ object }) => this.disposeObject(object));
+            lod.levels.length = 0;
         });
         this.items.clear();
         this._hoverItemId = null;
