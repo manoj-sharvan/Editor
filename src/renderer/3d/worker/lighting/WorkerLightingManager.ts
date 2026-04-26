@@ -19,12 +19,16 @@ const MAX_ACTIVE_LIGHTS_RENDER = 8;
 const MAX_DIST_IN_VIEW = 80;
 const BASE_INTENSITY = 8;
 
+// Pre-allocated module-level helpers — never recreated per frame
 const _frustum = new THREE.Frustum();
 const _projMatrix = new THREE.Matrix4();
 const _tempPos = new THREE.Vector3();
 const _tempSunDir = new THREE.Vector3();
 
-interface PointLightEntry { light: THREE.PointLight; dist: number; index: number }
+// LightScore holds per-frame sorting data without mutating the stable assetLights array.
+// scoredDistSq = realDistSq with 4x penalty for out-of-frustum lights (stays in sq space).
+// realDistSq is the true squared distance without any penalty, used for intensity falloff.
+interface LightScore { idx: number; scoredDistSq: number; realDistSq: number; }
 
 export class WorkerLightingManager {
     private scene: THREE.Scene;
@@ -33,7 +37,8 @@ export class WorkerLightingManager {
     private hdr: HDRLighting;
 
     private assetLights: THREE.PointLight[] = [];
-    private distCache: PointLightEntry[] = [];
+    // Per-frame score buffer — rebuilt every _cullAssetLights call, never sorted in-place on assetLights
+    private _lightScores: LightScore[] = [];
 
     private mode: InteractionMode3D = 'EDIT';
     private timeOfDay: 'day' | 'night' = 'day';
@@ -133,7 +138,8 @@ export class WorkerLightingManager {
             group.add(pl);
             return pl;
         });
-        this.distCache = this.assetLights.map((_, i) => ({ light: this.assetLights[i], dist: Infinity, index: i }));
+        // Pre-size the score buffer — avoids GC churn when scene has many lights
+        this._lightScores = this.assetLights.map((_, i) => ({ idx: i, scoredDistSq: Infinity, realDistSq: Infinity }));
     }
 
     tick(delta: number, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer): void {
@@ -186,18 +192,13 @@ export class WorkerLightingManager {
 
         if (isEdit) {
             renderer.outputColorSpace = THREE.SRGBColorSpace;
-            renderer.toneMapping = THREE.ACESFilmicToneMapping;
-            renderer.toneMappingExposure = 0.8;
-            renderer.shadowMap.enabled = false;
-             // 🔥 CRITICAL: Reduce GPU load
-            //    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1));
+            // Edit mode: hide all asset lights — they must not bleed into the edit view
+            this._hideAllAssetLights();
             // Skip soft shadows / perf monitor in edit mode
             this.frameCount = 0;
             this.fpsStats = [];
         } else {
             renderer.outputColorSpace = THREE.SRGBColorSpace;
-            renderer.toneMapping = THREE.ACESFilmicToneMapping;
-            renderer.toneMappingExposure = 0.8;
             renderer.shadowMap.enabled = true;
             // Apply Soft Shadows on first run or when switching back from edit mode
             if (!this.shadowReady || this.perfStatus === 'init') {
@@ -206,7 +207,7 @@ export class WorkerLightingManager {
                 applySoftShadows(renderer, this.scene, camera, { size: 35, focus: 0.5, samples: 16 });
                 console.log('[WorkerLightingManager] Activated High Quality Soft Shadows');
             }
- 
+
             // Performance Monitor: Track FPS and downgrade shadows if needed.
             if (delta > 0) {
                 this.frameCount++;
@@ -235,7 +236,6 @@ export class WorkerLightingManager {
 
             this.realLights.update(
                 this.timeOfDay,
-                renderer,
                 this.sunAzimuth,
                 this.sunAltitude,
                 this.envEnabled
@@ -266,57 +266,89 @@ export class WorkerLightingManager {
         }
     }
 
+    /** Force all asset lights off — called in edit mode and when globalScale == 0 */
+    private _hideAllAssetLights(): void {
+        for (let i = 0; i < this.assetLights.length; i++) {
+            this.assetLights[i].visible = false;
+        }
+    }
+
     private _cullAssetLights(camera: THREE.PerspectiveCamera): void {
         const num = this.assetLights.length;
         if (num === 0) return;
 
+        const isNight = this.timeOfDay === 'night';
+        // Day mode: all lights completely off. Night mode: on only if user enabled nightLight.
+        const globalScale = isNight ? (this.nightLightOn ? this.assetLightIntensity : 0.0) : 0.0;
+
+        // ✅ Fast path: if globalScale == 0, hide everything immediately and return.
+        // This avoids frustum/distance math cost when lights are known to be off.
+        if (globalScale <= 0) {
+            this._hideAllAssetLights();
+            return;
+        }
+
         const limit = this.mode === 'RENDER' ? MAX_ACTIVE_LIGHTS_RENDER : MAX_ACTIVE_LIGHTS_WALK;
 
+        // Build frustum from current camera
         _projMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
         _frustum.setFromProjectionMatrix(_projMatrix);
 
-        // Correctly update distances using the light reference inside distCache (since distCache is sorted/shuffled)
+        // ✅ Step 1: Score every light — real distSq stored, scored distSq used for sort priority.
+        // Out-of-frustum lights get 4× scored distSq so they sort behind in-view lights.
+        // Both values stay in squared space; sqrt only happens once for each winner in Step 3.
         for (let i = 0; i < num; i++) {
-            const entry = this.distCache[i];
-            const l = entry.light;
+            const l = this.assetLights[i];
             l.getWorldPosition(_tempPos);
             const distSq = _tempPos.distanceToSquared(camera.position);
             const inView = _frustum.containsPoint(_tempPos);
-            entry.dist = inView ? distSq : distSq * 4;
-            entry.index = i;
+            this._lightScores[i].idx = i;
+            this._lightScores[i].realDistSq = distSq;                        // ✅ true distance
+            this._lightScores[i].scoredDistSq = inView ? distSq : distSq * 4; // penalty for sort only
         }
 
-        const sortLimit = Math.min(num, limit + 4);
-        for (let i = 0; i < sortLimit; i++) {
-            let min = i;
+        // ✅ Step 2: Partial selection-sort to identify the `limit` nearest lights.
+        // Only sort the first (limit) entries — O(num * limit) not O(num²).
+        // We sort _lightScores (which is reset fresh each frame), NOT assetLights.
+        const sortCount = Math.min(num, limit);
+        for (let i = 0; i < sortCount; i++) {
+            let minIdx = i;
             for (let j = i + 1; j < num; j++) {
-                if (this.distCache[j].dist < this.distCache[min].dist) min = j;
+                if (this._lightScores[j].scoredDistSq < this._lightScores[minIdx].scoredDistSq) {
+                    minIdx = j;
+                }
             }
-            if (min !== i) {
-                const tmp = this.distCache[i];
-                this.distCache[i] = this.distCache[min];
-                this.distCache[min] = tmp;
+            if (minIdx !== i) {
+                const tmp = this._lightScores[i];
+                this._lightScores[i] = this._lightScores[minIdx];
+                this._lightScores[minIdx] = tmp;
             }
         }
 
-        const isNight = this.timeOfDay === 'night';
-        // Day mode: completely off (0.0). Night mode: on if user enabled.
-        const globalScale = isNight ? (this.nightLightOn ? this.assetLightIntensity : 0.0) : 0.0;
-
-        // Calculate color from temperature (Kelvin)
+        // Calculate color from temperature (Kelvin) — done once per tick
         this._tempColor.set(this._kelvinToHex(this.assetLightTemperature));
 
+        // ✅ Step 3: Activate the nearest `limit` lights, deactivate the rest.
+        // Use realDistSq stored in Step 1 — no second getWorldPosition() call needed.
         for (let i = 0; i < num; i++) {
-            const entry = this.distCache[i];
-            const light = entry.light;
-            const dist = Math.sqrt(entry.dist);
+            const score = this._lightScores[i];
+            const light = this.assetLights[score.idx];
 
-            if (i < limit && dist < MAX_DIST_IN_VIEW && globalScale > 0) {
-                light.visible = true;
-                light.color.copy(this._tempColor);
-                const decay = Math.max(0, 1 - (dist / MAX_DIST_IN_VIEW));
-                light.intensity = BASE_INTENSITY * globalScale * Math.pow(decay, 2);
+            if (i < limit) {
+                const realDist = Math.sqrt(score.realDistSq);
+
+                if (realDist < MAX_DIST_IN_VIEW) {
+                    // LOD-style quadratic intensity falloff: strong near, fades toward horizon
+                    const proximity = 1 - realDist / MAX_DIST_IN_VIEW; // 1.0 at 0m → 0.0 at MAX_DIST
+                    light.visible = true;
+                    light.color.copy(this._tempColor);
+                    light.intensity = BASE_INTENSITY * globalScale * (proximity * proximity);
+                } else {
+                    // Beyond max range — disable even if within the active limit
+                    light.visible = false;
+                }
             } else {
+                // Outside the active limit — always off
                 light.visible = false;
             }
         }

@@ -48,7 +48,6 @@ export class RealisticLighting {
 
     update(
         timeOfDay: string,
-        renderer: THREE.WebGLRenderer,
         azimuth: number,
         altitude: number,
         envEnabled: boolean = false
@@ -91,8 +90,8 @@ export class RealisticLighting {
             this.hemi.groundColor.set(0x888866);
         }
 
-        // 🎯 Exposure control
-        renderer.toneMappingExposure = isNight ? 0.5 : 0.8;
+        // 🎯 Exposure control removed per request
+        // renderer.toneMappingExposure = isNight ? 0.5 : 0.8;
     }
 
     getSun() { return this.sun; }

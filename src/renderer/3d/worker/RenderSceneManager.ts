@@ -41,6 +41,7 @@ export class RenderSceneManager {
 
     updateLOD(camera: THREE.Camera): void {
         this.itemManager.updateLOD(camera);
+        this.holeManager.updateLOD(camera);
     }
 
     updateVisibility(camera: THREE.Camera): void {

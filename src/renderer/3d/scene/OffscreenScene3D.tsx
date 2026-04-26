@@ -318,15 +318,24 @@ export const OffscreenScene3D: React.FC = () => {
             activePointers.set(e.pointerId, { x, y });
 
             if (activePointers.size === 1) {
+                // ✅ Throttle to one message per animation frame — prevents flooding the
+                // worker with hundreds of pointer-move messages per second (especially
+                // on 120Hz displays) which caused orbit/pan lag under heavy asset load.
                 if (pendingMove) return;
                 pendingMove = true;
-                requestAnimationFrame(() => { pendingMove = false; });
-                send({
-                    eventType: 'POINTER_MOVE', x, y,
-                    button: -1, buttons: e.buttons,
-                    shiftKey: e.shiftKey, ctrlKey: e.ctrlKey,
-                    gizmoMode: gizmoModeRef.current,
-                    gizmoAxis: getGizmoAxisForWorker()
+                const snapX = x, snapY = y, snapButtons = e.buttons;
+                const snapShift = e.shiftKey, snapCtrl = e.ctrlKey;
+                const snapGizmoMode = gizmoModeRef.current;
+                const snapGizmoAxis = getGizmoAxisForWorker();
+                requestAnimationFrame(() => {
+                    pendingMove = false;
+                    send({
+                        eventType: 'POINTER_MOVE', x: snapX, y: snapY,
+                        button: -1, buttons: snapButtons,
+                        shiftKey: snapShift, ctrlKey: snapCtrl,
+                        gizmoMode: snapGizmoMode,
+                        gizmoAxis: snapGizmoAxis
+                    });
                 });
 
             } else if (activePointers.size >= 2) {
@@ -383,6 +392,7 @@ export const OffscreenScene3D: React.FC = () => {
                 x: e.clientX - rect.left,
                 y: e.clientY - rect.top,
                 deltaY: e.deltaY,
+                deltaMode: e.deltaMode, // ✅ 0=pixel, 1=line, 2=page — needed for smooth zoom normalisation
                 button: 0, buttons: 0
             });
         };
@@ -570,9 +580,7 @@ export const OffscreenScene3D: React.FC = () => {
 
             {/* DOM overlay — position/rotation gizmo */}
             {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && !isCameraStudioOpen && <GizmoHUD />}
-
-            {/* DOM overlay — 3D Viewport Controls */}
-            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && !isCameraStudioOpen && <ViewportGizmoHUD />}
+            <ViewportGizmoHUD />
             {/* Placement mode overlay: crosshair + "Press R to rotate / Esc to cancel" hint */}
             {placementActive && viewMode === '3d' && !isMaterialEditorOpen && !isCameraStudioOpen && (
                 <div style={{
