@@ -479,20 +479,19 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                     <div style="margin-bottom: 40px; display: flex; justify-content: space-between; align-items: flex-end;">
                         <div>
                              <h1 style="margin: 0; font-family: ${branding?.font || 'Helvetica'}; color: ${branding?.primaryColor || '#1e293b'}; font-weight: 900; font-size: 32px; letter-spacing: -1px; text-transform: uppercase;">3D VISUALIZATIONS</h1>
-                             <p style="margin: 5px 0 0 0; font-family: ${branding?.font || 'Helvetica'}; color: #64748b; font-weight: 700; font-size: 14px;">High-Fidelity Renders for ${content.projectName || 'Project'}</p>
                         </div>
                         <div style="background: ${branding?.primaryColor || '#29B0A1'}; height: 4px; width: 80px;"></div>
                     </div>
                     
-                    <div style="flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-content: start;">
+                    <div style="flex: 1; display: flex; flex-direction: column; gap: 30px; justify-content: center;">
                         ${allRenders.map((rawUrl: string, idx: number) => {
                 const displayUrl = content.imageBlobs?.[rawUrl] || getFullImageUrl(rawUrl);
 
                 return `
-                                <div style="width: 100%; border: 1.5px solid #f1f5f9; border-radius: 12px; overflow: hidden; background: #fafafa; padding: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
-                                    <img src="${displayUrl}" style="width: 100%; height: 180px; object-fit: cover; border-radius: 8px; display: block;" />
-                                    <div style="margin-top: 10px; text-align: center; font-family: ${branding?.font || 'Helvetica'}; font-weight: 800; font-size: 10px; color: #475569; text-transform: uppercase;">
-                                        Visual Perspective ${idx + 1}
+                                <div style="width: 100%; border: 1.5px solid #f1f5f9; border-radius: 12px; overflow: hidden; background: #fafafa; padding: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
+                                    <img src="${displayUrl}" style="width: 100%; height: auto; object-fit: contain; max-height: 700px; border-radius: 8px; display: block;" />
+                                    <div style="margin-top: 15px; text-align: center; font-family: ${branding?.font || 'Helvetica'}; font-weight: 800; font-size: 12px; color: #475569; text-transform: uppercase; letter-spacing: 1px;">
+                                        ${content?.renderTitles?.[rawUrl] || `Visual Perspective ${idx + 1}`}
                                     </div>
                                 </div>
                             `;
@@ -505,11 +504,19 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                     </div>
                 </div>
             `;
-            // Insert after floor plan if exists, otherwise at index 1 or 2
-            const insertIdx = orderedPages.findIndex(p => p.includes('floor-plan-page'));
-            if (insertIdx !== -1) orderedPages.splice(insertIdx + 1, 0, renderPage);
-            else if (orderedPages.length > 1) orderedPages.splice(2, 0, renderPage);
-            else orderedPages.push(renderPage);
+            // Insert at the "last before" section (right before the final section)
+            const finalIdx = orderedPages.findIndex(p => 
+                p.includes('data-section="final"') || 
+                p.includes('id="section_final"') || 
+                p.includes('id="final"') || 
+                p.includes('class="final-page"')
+            );
+            
+            if (finalIdx !== -1) {
+                orderedPages.splice(finalIdx, 0, renderPage);
+            } else {
+                orderedPages.push(renderPage);
+            }
         }
 
 
@@ -659,7 +666,6 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
                             e.stopPropagation();
                             
                             const el = e.target;
-                            console.log('PDF Element Clicked:', el);
                             
                             const selector = getCssPath(el);
                             const computed = window.getComputedStyle(el);
@@ -692,7 +698,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
     useEffect(() => {
         const handleMessage = (event: MessageEvent) => {
             if (event.data?.type === 'report-element-click' && isEditable) {
-                console.log('Parent received click event:', event.data);
+
                 if (onElementClick) {
                     onElementClick(event.data);
                 }
