@@ -463,18 +463,18 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   });
   const [singleReportConfig, setSingleReportConfig] = useState<any>({ type: 'boq', name: 'BOQ', template: 1, theme: 'Professional Classic', showFooter: true });
   const [branding, setBranding] = useState<any>({ theme: 'client_presentation', language: 'English', coverImage: '', backgroundPattern: '', renderUrl: '', planUrl: '' });
-  const [companyDetails, setCompanyDetails] = useState<any>(initialProps?.companyDetails || { 
-    name: currentUser?.userName || 'ZLENDEO REALTY', 
-    address: '', 
-    phone: currentUser?.phoneNumber || '', 
-    email: currentUser?.emailId || '', 
-    logo: '', 
-    website: '', 
+  const [companyDetails, setCompanyDetails] = useState<any>(initialProps?.companyDetails || {
+    name: currentUser?.userName || 'ZLENDEO REALTY',
+    address: '',
+    phone: currentUser?.phoneNumber || '',
+    email: currentUser?.emailId || '',
+    logo: '',
+    website: '',
   });
-  const [clientDetails, setClientDetails] = useState<any>(initialProps?.clientDetails || { 
+  const [clientDetails, setClientDetails] = useState<any>(initialProps?.clientDetails || {
     name: '', // Maps to Client Name in UI
     projectName: authProject?.projectName || (plannerProject as any)?.projectName || (plannerProject as any)?.name || 'URBAN VILLA PROJECT',
-    location: authProject?.projectLocation || location, 
+    location: authProject?.projectLocation || location,
     date: new Date().toLocaleDateString(),
     phone: (plannerProject as any)?.clientPhone || '',
     email: (plannerProject as any)?.clientEmail || ''
@@ -1351,12 +1351,15 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
       report_visuals: {
         coverImage: getFullPayloadUrl(branding.coverImage),
         backgroundImage: getFullPayloadUrl(branding.backgroundPattern || branding.backgroundImage || ''),
-        selectedRenderImages: selectedRenders.map(url => getFullPayloadUrl(url))
+        selectedRenderImages: selectedRenders.map((url, idx) => ({
+          name: renderTitles[url] || `3D Render ${idx + 1}`,
+          blob_url: getFullPayloadUrl(url)
+        }))
       },
       floor_plan_layouts: {
         selected2DLayoutImages: selected2DLayouts.map((url, idx) => ({
-            name: `Floor Plan ${idx + 1}`,
-            blob_url: getFullPayloadUrl(url)
+          name: `Floor Plan ${idx + 1}`,
+          blob_url: getFullPayloadUrl(url)
         }))
       },
       details: projectData
@@ -1685,13 +1688,14 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
 
   useEffect(() => {
     if (generateReportError) {
-      const isQuotaError = generateReportError.toLowerCase().includes('quota') || 
-                          generateReportError.toLowerCase().includes('limit');
+      const isQuotaError = generateReportError.toLowerCase().includes('quota') ||
+        generateReportError.toLowerCase().includes('limit');
       if (isQuotaError) {
         showNotification("Estimation limit reached for your current plan.", 'warning');
       } else {
         showNotification(generateReportError, 'error');
       }
+      setReportPollingStatus('error');
       clearGenerateReportState();
     }
   }, [generateReportError, showNotification, clearGenerateReportState]);
