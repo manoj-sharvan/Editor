@@ -285,7 +285,16 @@ export const useVastuAnalysis = () => {
         } catch (error: any) {
             const msg = error?.message || 'Failed to analyze floor plan';
             setError(msg);
-            showNotification(msg, 'error');
+            
+            const isQuotaError = msg.toLowerCase().includes('quota') || 
+                               msg.toLowerCase().includes('limit') || 
+                               error?.response?.status === 429;
+
+            if (isQuotaError) {
+                showNotification("vastu analysis limit reached for your current plan.", 'warning');
+            } else {
+                showNotification(msg, 'error');
+            }
             return null;
         } finally {
             setLoading(false);

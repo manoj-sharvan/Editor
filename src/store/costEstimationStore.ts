@@ -228,6 +228,9 @@ export const useCostEstimationStore = create<CostEstimationState & CostEstimatio
     set({ generateReportLoading: true, generateReportSuccess: false, generateReportError: null });
     try {
       const resp = await costEstimationService.generateAdvancedReportService(payload);
+      if (!resp) {
+        throw new Error('Report generation returned empty data');
+      }
       set({ 
         generatedReportData: resp, 
         generateReportSuccess: true, 

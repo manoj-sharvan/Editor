@@ -88,7 +88,15 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
       }
     } catch (error: any) {
       console.error('[LiveCostEstimator] Calculation failed:', error);
-      showNotification('Failed to update cost estimation. Please check your connection.', 'error');
+      const isQuotaError = error?.message?.toLowerCase().includes('quota') || 
+                          error?.message?.toLowerCase().includes('limit') ||
+                          error?.response?.status === 429;
+      
+      if (isQuotaError) {
+        showNotification("Estimation limit reached for your current plan.", 'warning');
+      } else {
+        showNotification('Failed to update cost estimation. Please check your connection.', 'error');
+      }
     } finally {
       if (typeof setLoading === 'function') setLoading(false);
     }

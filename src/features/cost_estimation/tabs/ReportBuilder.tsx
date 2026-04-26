@@ -108,8 +108,9 @@ const ReportBuilder: React.FC<any> = (props) => {
         grandTotal: props.totals?.grandTotal || 0,
         selectedRenders: props.selectedRenders,
         selectedFloorPlans: props.selected2DLayouts,
+        renderTitles: props.renderTitles,
         imageBlobs: props.imageBlobs
-    }), [props.companyDetails, props.clientDetails, props.quotationDetails, props.totals, props.totalAreaSqft, props.selectedRenders, props.selected2DLayouts, props.imageBlobs]);
+    }), [props.companyDetails, props.clientDetails, props.quotationDetails, props.totals, props.totalAreaSqft, props.selectedRenders, props.selected2DLayouts, props.renderTitles, props.imageBlobs]);
 
     const visibleSections = useMemo(() => {
         return Object.keys(props.selectedReports).filter(key => props.selectedReports[key]);
@@ -582,7 +583,7 @@ const ReportBuilder: React.FC<any> = (props) => {
                 );
 
             case 4: // EXPORT
-                const isGenerating = props.generateReportLoading || (props.reportPollingStatus && !['idle', 'completed'].includes(props.reportPollingStatus));
+                const isGenerating = props.generateReportLoading || (props.reportPollingStatus && !['idle', 'completed', 'error'].includes(props.reportPollingStatus));
                 return (
                     <Box sx={{ p: 3 }}>
                         <Box sx={{ fontWeight: 800, mb: 2, display: 'flex', alignItems: 'center', gap: 1.5, fontSize: '1.25rem' }}>
