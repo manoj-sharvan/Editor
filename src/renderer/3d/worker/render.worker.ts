@@ -194,8 +194,8 @@ function handleInit(payload: InitPayload): void {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.enabled = false;
-    renderer.toneMapping = THREE.NoToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.8;
 
     workerAssetCache.setRenderer(renderer);
     setKTX2Loader(workerAssetCache.getKTX2Loader());

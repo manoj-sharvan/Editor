@@ -570,9 +570,7 @@ export const OffscreenScene3D: React.FC = () => {
 
             {/* DOM overlay — position/rotation gizmo */}
             {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && !isCameraStudioOpen && <GizmoHUD />}
-
-            {/* DOM overlay — 3D Viewport Controls */}
-            {viewMode === '3d' && interactionMode === 'EDIT' && !isMaterialEditorOpen && !isCameraStudioOpen && <ViewportGizmoHUD />}
+            <ViewportGizmoHUD />
             {/* Placement mode overlay: crosshair + "Press R to rotate / Esc to cancel" hint */}
             {placementActive && viewMode === '3d' && !isMaterialEditorOpen && !isCameraStudioOpen && (
                 <div style={{
