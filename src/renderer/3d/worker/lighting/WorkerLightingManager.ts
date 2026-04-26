@@ -186,8 +186,8 @@ export class WorkerLightingManager {
 
         if (isEdit) {
             renderer.outputColorSpace = THREE.SRGBColorSpace;
-            renderer.toneMapping = THREE.NoToneMapping;
-            renderer.toneMappingExposure = 1.0;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 0.8;
             renderer.shadowMap.enabled = false;
              // 🔥 CRITICAL: Reduce GPU load
             //    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1));
@@ -206,7 +206,7 @@ export class WorkerLightingManager {
                 applySoftShadows(renderer, this.scene, camera, { size: 35, focus: 0.5, samples: 16 });
                 console.log('[WorkerLightingManager] Activated High Quality Soft Shadows');
             }
-
+ 
             // Performance Monitor: Track FPS and downgrade shadows if needed.
             if (delta > 0) {
                 this.frameCount++;

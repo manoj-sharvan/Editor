@@ -72,7 +72,7 @@ function useFloorPlanData() {
     const updateLayer = useSceneStore(s => s.updateLayer);
     const toggleShowAllFloors = useSceneStore(s => s.toggleShowAllFloors);
     const unit = useUIStore(s => s.unit);
-
+    const viewMode = useUIStore(s => s.viewMode);
     const sortedLayers = useMemo(() =>
         Object.values(layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
         [layers]
@@ -90,6 +90,7 @@ function useFloorPlanData() {
         updateLayer,
         toggleShowAllFloors,
         unit,
+           viewMode,
     };
 }
 
@@ -98,7 +99,7 @@ function useFloorPlanData() {
 const BottomVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
-    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer, showAllFloors, toggleShowAllFloors } = useFloorPlanData();
+    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer, showAllFloors, toggleShowAllFloors, viewMode } = useFloorPlanData();
 
     const activeLayer = layers[selectedLayer];
     const floorLabel = activeLayer ? getFloorDisplayName(activeLayer.name) : 'GF';
@@ -151,10 +152,18 @@ const BottomVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
                         <div style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                             Floors
                         </div>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '10px', fontWeight: 600, color: '#6B7280', cursor: 'pointer' }}>
-                            <input 
+<label 
+                            title={viewMode === '2d' ? 'Show All is only available in 3D mode' : ''}
+                            style={{ 
+                                display: 'flex', alignItems: 'center', gap: 4, 
+                                fontSize: '10px', fontWeight: 600, color: '#6B7280', 
+                                cursor: viewMode === '2d' ? 'not-allowed' : 'pointer',
+                                opacity: viewMode === '2d' ? 0.5 : 1
+                            }}
+                        >                            <input 
                                 type="checkbox"
                                 checked={showAllFloors}
+                                  disabled={viewMode === '2d'}
                                 onChange={toggleShowAllFloors}
                                 style={{ accentColor: ACCENT, margin: 0, width: 12, height: 12 }}
                             />
@@ -533,7 +542,7 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
     const {
         layers, selectedLayer, showAllFloors, sortedLayers,
         setActiveLayer, addLayer, deleteLayer, duplicateLayer,
-        updateLayer, toggleShowAllFloors,
+        updateLayer, toggleShowAllFloors,viewMode
     } = useFloorPlanData();
 
     const deleteArea = useSceneStore(s => s.deleteArea);
@@ -576,9 +585,18 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
             {/* Header Controls */}
             <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #f3f4f6' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, color: '#6B7280', cursor: 'pointer' }}>
-                        <input
+ <label 
+                        title={viewMode === '2d' ? 'Show All is only available in 3D mode' : ''}
+                        style={{ 
+                            display: 'flex', alignItems: 'center', gap: 6, 
+                            fontSize: 12, fontWeight: 500, color: '#6B7280', 
+                            cursor: viewMode === '2d' ? 'not-allowed' : 'pointer',
+                            opacity: viewMode === '2d' ? 0.5 : 1
+                        }}
+                    >
+                                                <input
                             type="checkbox"
+                                    disabled={viewMode === '2d'}
                             checked={showAllFloors}
                             onChange={toggleShowAllFloors}
                             style={{ accentColor: ACCENT }}

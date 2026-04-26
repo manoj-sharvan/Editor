@@ -158,8 +158,21 @@ function handleInit(payload: InitPayload): void {
         renderer = new THREE.WebGLRenderer({
             canvas,
             antialias,
-            powerPreference: 'high-performance',
+            powerPreference: 'default',
         });
+
+        canvas.addEventListener('webglcontextlost', (e: any) => {
+            e.preventDefault();
+            console.warn('[render.worker] WebGL Context Lost. Pausing render loop.');
+            running = false;
+        }, false);
+
+        canvas.addEventListener('webglcontextrestored', () => {
+            console.log('[render.worker] WebGL Context Restored. Re-initializing engine...');
+            // Force re-init of all managers with the same payload
+            handleInit(payload);
+        }, false);
+
     } catch (err: any) {
         send({
             type: 'ERROR',

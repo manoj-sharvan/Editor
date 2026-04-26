@@ -14,7 +14,7 @@ const api: AxiosInstance = axios.create({
 // Request Interceptor: Attach tokens and log requests if necessary
 api.interceptors.request.use(
     (config: InternalAxiosRequestConfig) => {
-        const token = useAuthStore.getState().accessToken;
+        const token = getCookie('accessToken') ||  useAuthStore.getState().accessToken;
         
         if (token && config.headers) {
             config.headers.Authorization = `Bearer ${token}`;
