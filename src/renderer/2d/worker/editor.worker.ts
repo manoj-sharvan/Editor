@@ -513,7 +513,15 @@ class EditorWorker {
         previewStructure: null,
         editor2DMode: 'draw',
         placementMode: 'FLOOR',
-        viewMode: '2d'
+        viewMode: '2d',
+        visibilitySettings: {
+            floor: true,
+            ceiling: true,
+            wall: true,
+            furniture: true,
+            dimensions: true,
+            externalArea: true,
+        }
     };
 
     private pixiReady = false;
@@ -1172,10 +1180,45 @@ class EditorWorker {
         const prevUnit = this.ui.unit;
         const prevMode = this.ui.editor2DMode;
         const prevPlacementMode = this.ui.placementMode;
+        const prevVisibility = this.ui.visibilitySettings ? { ...this.ui.visibilitySettings } : null;
 
         Object.assign(this.ui, patch);
 
         if (!this.pixiReady) return;
+
+        // ── Show/Hide visibility settings changed — toggle container visibility ──
+        if (patch.visibilitySettings && this.ui.visibilitySettings) {
+            const vis = this.ui.visibilitySettings;
+            const changed = !prevVisibility ||
+                vis.floor !== prevVisibility.floor ||
+                vis.ceiling !== prevVisibility.ceiling ||
+                vis.wall !== prevVisibility.wall ||
+                vis.furniture !== prevVisibility.furniture ||
+                vis.dimensions !== prevVisibility.dimensions ||
+                vis.externalArea !== prevVisibility.externalArea;
+
+            if (changed) {
+                this.areasC.visible = vis.floor;
+                this.wallsC.visible = vis.wall;
+                this.vertsC.visible = vis.wall;
+                this.itemsC.visible = vis.furniture;
+                this.ceilingItemsC.visible = vis.furniture;
+                this.structuresC.visible = vis.furniture;
+                this.dimLabelsC.visible = vis.dimensions;
+                this.externalAreasC.visible = vis.externalArea;
+                // Ceiling overlay respects both placement mode AND visibility
+                this.ceilingOverlayC.visible = vis.ceiling && this.ui.placementMode === 'CEILING';
+                // Sync showDimensions with visibility setting so external area edge labels update
+                this.ui.showDimensions = vis.dimensions;
+                // Redraw external areas so their inline edge dimensions reflect the new setting
+                if (!prevVisibility || vis.dimensions !== prevVisibility.dimensions) {
+                    for (const [id] of this.externalAreaPool) {
+                        this.redrawExternalArea(id);
+                    }
+                }
+                this.app.render();
+            }
+        }
 
         // Placement mode switch (FLOOR ↔ CEILING): selective update only
         // Only re-sync ceiling overlay + items (for interactivity); skip walls/areas/grid
@@ -5686,16 +5729,26 @@ class EditorWorker {
         const verts = (ea.vertices as string[]).map((vid: string) => this.activeLayer.vertices[vid]).filter(Boolean);
         if (verts.length < 3) return;
         const isSelected = this.ui.selectedId === id;
-        const colorHex = (ea.material?.color as string) || '#8B9A46';
+        const isPresentationMode = this.ui.editor2DMode === 'presentation';
+        const hasTexture = !!ea.material?.mapUrl;
+        // In Draw mode, when a texture is applied the material color is #ffffff (texture tint).
+        // Use the default external area color instead so it doesn't appear white on canvas.
+        const defaultEAColor = '#8B9A46';
+        const colorHex = isPresentationMode
+            ? ((ea.material?.color as string) || defaultEAColor)
+            : (hasTexture ? defaultEAColor : ((ea.material?.color as string) || defaultEAColor));
         const color = parseInt(colorHex.replace('#', ''), 16);
         const z = this.ui.zoom;
 
         // ── Fill polygon ──
+        const hasExistingTexture = !!entry.texContainer;
+        const willLoadTexture = isPresentationMode && !!ea.material?.mapUrl;
+        const fillAlpha = (hasExistingTexture || willLoadTexture) ? 0 : (isSelected ? 0.55 : 0.4);
         entry.gfx.beginPath();
         entry.gfx.moveTo(verts[0].x, verts[0].y);
         for (let i = 1; i < verts.length; i++) entry.gfx.lineTo(verts[i].x, verts[i].y);
         entry.gfx.closePath();
-        entry.gfx.fill({ color, alpha: isSelected ? 0.55 : 0.4 });
+        entry.gfx.fill({ color, alpha: fillAlpha });
         entry.gfx.stroke({ color: isSelected ? 0x4CAF50 : 0x5F8A8B, width: (isSelected ? 3 : 1.5) / z });
         // Corner dots — small by default (looks like lines joined), highlighted on hover/selection
         const isHovered = this.hoveredExternalAreaId === id;
@@ -5710,6 +5763,133 @@ class EditorWorker {
                 entry.gfx.circle(v.x, v.y, 3 / z).stroke({ color: 0x5F8A8B, width: 1 / z });
             }
             // When not hovered or selected: no dots drawn — lines look joined
+        }
+
+        // ── Presentation mode: load external area material texture ──────
+        const rawEAMapUrl = ea.material?.mapUrl;
+        if (isPresentationMode && rawEAMapUrl) {
+            const url = getFullImageUrl(rawEAMapUrl);
+
+            if (entry.__texUrl !== url) {
+                if (entry.texContainer) {
+                    entry.texContainer.destroy({ children: true });
+                    entry.texContainer = null;
+                }
+                entry.__texUrl = url;
+
+                let texturePromise: Promise<Texture>;
+                const cached = this.textureCache.get(url);
+                if (cached) {
+                    texturePromise = cached instanceof Texture ? Promise.resolve(cached) : cached;
+                } else {
+                    const txId = 'ea_' + id + '_' + url;
+                    texturePromise = new Promise<Texture>((resolve, reject) => {
+                        this.pendingImages.set(txId, { resolve, reject });
+                        self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
+                    });
+                    this.textureCache.set(url, texturePromise);
+                }
+
+                texturePromise.then((texture: Texture) => {
+                    const currentEntry = this.externalAreaPool.get(id);
+                    if (!currentEntry || currentEntry.__texUrl !== url) return;
+                    if (this.ui.editor2DMode !== 'presentation') return;
+
+                    const currentEA = this.activeLayer.externalAreas?.[id];
+                    if (!currentEA) return;
+
+                    const pts = (currentEA.vertices as string[])
+                        .map((vid: string) => this.activeLayer.vertices[vid])
+                        .filter(Boolean);
+                    if (pts.length < 3) return;
+
+                    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                    for (const p of pts) {
+                        if (p.x < minX) minX = p.x;
+                        if (p.y < minY) minY = p.y;
+                        if (p.x > maxX) maxX = p.x;
+                        if (p.y > maxY) maxY = p.y;
+                    }
+                    const bw = maxX - minX;
+                    const bh = maxY - minY;
+                    if (bw <= 0 || bh <= 0) return;
+
+                    const maskGfx = new Graphics();
+                    maskGfx.moveTo(pts[0].x, pts[0].y);
+                    for (let i = 1; i < pts.length; i++) maskGfx.lineTo(pts[i].x, pts[i].y);
+                    maskGfx.closePath();
+                    maskGfx.fill({ color: 0xffffff });
+
+                    const repeatX = currentEA.material?.repeatX ?? currentEA.material?.repeat?.[0] ?? 1000;
+                    const repeatY = currentEA.material?.repeatY ?? currentEA.material?.repeat?.[1] ?? 1000;
+                    const ts = new TilingSprite({
+                        texture,
+                        width: bw,
+                        height: bh,
+                        tileScale: { x: repeatX / texture.width, y: repeatY / texture.height },
+                    });
+                    ts.position.set(minX, minY);
+                    ts.alpha = 0.85;
+
+                    const texC = new Container();
+                    texC.addChild(ts);
+                    texC.mask = maskGfx;
+                    texC.addChild(maskGfx);
+
+                    const gfxIndex = this.externalAreasC.getChildIndex(currentEntry.gfx);
+                    this.externalAreasC.addChildAt(texC, gfxIndex);
+                    currentEntry.texContainer = texC;
+
+                    // Redraw polygon with reduced alpha so texture shows through
+                    currentEntry.gfx.clear();
+                    currentEntry.gfx.beginPath();
+                    currentEntry.gfx.moveTo(pts[0].x, pts[0].y);
+                    for (let i = 1; i < pts.length; i++) currentEntry.gfx.lineTo(pts[i].x, pts[i].y);
+                    currentEntry.gfx.closePath();
+                    currentEntry.gfx.fill({ color: 0xffffff, alpha: 0.0 });
+                    currentEntry.gfx.stroke({ color: isSelected ? 0x4CAF50 : 0x5F8A8B, width: (isSelected ? 3 : 1.5) / this.ui.zoom });
+
+                    this.scheduleRender(true);
+                }).catch(() => { /* keep flat color fallback */ });
+            } else if (entry.texContainer) {
+                // URL unchanged but vertices or repeat values may have changed — update geometry
+                const texC = entry.texContainer;
+                const ts = texC.children[0] as TilingSprite;
+                const maskGfx = texC.children[1] as Graphics;
+
+                if (ts && maskGfx) {
+                    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                    for (const v of verts) {
+                        if (v.x < minX) minX = v.x;
+                        if (v.y < minY) minY = v.y;
+                        if (v.x > maxX) maxX = v.x;
+                        if (v.y > maxY) maxY = v.y;
+                    }
+                    const bw = maxX - minX;
+                    const bh = maxY - minY;
+
+                    // Update TilingSprite position, size, and tile scale
+                    ts.position.set(minX, minY);
+                    ts.width = bw;
+                    ts.height = bh;
+                    const repeatX = ea.material?.repeatX ?? ea.material?.repeat?.[0] ?? 1000;
+                    const repeatY = ea.material?.repeatY ?? ea.material?.repeat?.[1] ?? 1000;
+                    ts.tileScale.set(repeatX / ts.texture.width, repeatY / ts.texture.height);
+
+                    // Rebuild mask polygon
+                    maskGfx.clear();
+                    maskGfx.moveTo(verts[0].x, verts[0].y);
+                    for (let i = 1; i < verts.length; i++) maskGfx.lineTo(verts[i].x, verts[i].y);
+                    maskGfx.closePath();
+                    maskGfx.fill({ color: 0xffffff });
+                }
+            }
+        } else {
+            if (entry.texContainer) {
+                entry.texContainer.destroy({ children: true });
+                entry.texContainer = null;
+                entry.__texUrl = null;
+            }
         }
 
         // ── Edge dimension labels (offset outward with leader lines) ──
@@ -5821,7 +6001,7 @@ class EditorWorker {
             rawArea -= verts[j].x * verts[i].y;
         }
         const areaMm2 = Math.abs(rawArea / 2);
-        const areaLabel = ea.properties?.label || 'External Area';
+        const areaLabel = ea.properties?.label || 'Site Area';
         const areaText = formatArea(areaMm2, this.ui.unit as Unit);
         const nameLabel = entry.label.children[0] as Text;
         nameLabel.text = `${areaLabel}\n${areaText}`;
@@ -5886,6 +6066,7 @@ class EditorWorker {
         if (!entry) return;
         entry.gfx.destroy();
         entry.label?.destroy();
+        if (entry.texContainer) entry.texContainer.destroy({ children: true });
         this.externalAreaPool.delete(id);
     }
 
@@ -5906,6 +6087,7 @@ class EditorWorker {
             lines: this.activeLayer.lines,
             isSelected: this.ui.selectedId === id, zoom: this.ui.zoom,
             editor2DMode: this.ui.editor2DMode,
+            textureApplied: !!entry.texContainer,
         });
 
         // ── Presentation mode: load floor material texture ──────────────
@@ -5972,12 +6154,13 @@ class EditorWorker {
                     maskGfx.fill({ color: 0xffffff });
 
                     // Create tiling sprite for repeating texture
-                    const tileSize = 1000; // 1 meter tile in mm
+                    const repeatX = currentArea.floor_properties?.material?.repeatX ?? 1000;
+                    const repeatY = currentArea.floor_properties?.material?.repeatY ?? 1000;
                     const ts = new TilingSprite({
                         texture,
                         width: bw,
                         height: bh,
-                        tileScale: { x: tileSize / texture.width, y: tileSize / texture.height },
+                        tileScale: { x: repeatX / texture.width, y: repeatY / texture.height },
                     });
                     ts.position.set(minX, minY);
                     ts.alpha = 0.85;
@@ -6008,6 +6191,43 @@ class EditorWorker {
                 }).catch(() => {
                     // Failed to load — keep the flat color fallback
                 });
+            } else if (entry.texContainer) {
+                // URL unchanged but vertices or repeat values may have changed — update geometry
+                const texC = entry.texContainer;
+                const ts = texC.children[0] as TilingSprite;
+                const maskGfx = texC.children[1] as Graphics;
+
+                if (ts && maskGfx) {
+                    const pts = area.vertices
+                        .map((vid: string) => this.activeLayer.vertices[vid])
+                        .filter(Boolean);
+                    if (pts.length >= 3) {
+                        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                        for (const p of pts) {
+                            if (p.x < minX) minX = p.x;
+                            if (p.y < minY) minY = p.y;
+                            if (p.x > maxX) maxX = p.x;
+                            if (p.y > maxY) maxY = p.y;
+                        }
+                        const bw = maxX - minX;
+                        const bh = maxY - minY;
+
+                        // Update TilingSprite position, size, and tile scale
+                        ts.position.set(minX, minY);
+                        ts.width = bw;
+                        ts.height = bh;
+                        const repeatX = area.floor_properties?.material?.repeatX ?? 1000;
+                        const repeatY = area.floor_properties?.material?.repeatY ?? 1000;
+                        ts.tileScale.set(repeatX / ts.texture.width, repeatY / ts.texture.height);
+
+                        // Rebuild mask polygon
+                        maskGfx.clear();
+                        maskGfx.moveTo(pts[0].x, pts[0].y);
+                        for (let i = 1; i < pts.length; i++) maskGfx.lineTo(pts[i].x, pts[i].y);
+                        maskGfx.closePath();
+                        maskGfx.fill({ color: 0xffffff });
+                    }
+                }
             }
         } else {
             // Not in presentation mode or no mapUrl — clean up texture if present
@@ -6020,8 +6240,8 @@ class EditorWorker {
 
         // ── Presentation mode: render custom shapes on floor ──────────────
         if (isPresentationMode && isFloorVisible && area.floor_properties?.customShapes && area.floor_properties.customShapes.length > 0) {
-            // Generate a hash of custom shapes to detect changes
-            const shapesHash = area.floor_properties.customShapes.map((s: CustomShape) => `${s.id}:${s.points.length}:${s.material?.color}`).join('|');
+            // Generate a hash of custom shapes to detect changes (include mapUrl so texture changes trigger re-render)
+            const shapesHash = area.floor_properties.customShapes.map((s: CustomShape) => `${s.id}:${s.points.length}:${s.material?.color}:${s.material?.mapUrl}`).join('|');
 
             if (entry.__customShapesHash !== shapesHash) {
                 // Clean up previous custom shapes container
@@ -6034,25 +6254,105 @@ class EditorWorker {
                 // Render each custom shape
                 const customShapesC = new Container();
                 for (const shape of area.floor_properties.customShapes) {
-                    const shapeGfx = new Graphics();
+                    if (shape.points.length < 3) continue;
 
-                    // Draw the shape polygon
-                    if (shape.points.length >= 3) {
+                    const shapeMapUrl = shape.material?.mapUrl;
+
+                    if (shapeMapUrl) {
+                        // Texture rendering for custom shape (same TilingSprite + mask pattern)
+                        const url = getFullImageUrl(shapeMapUrl);
+                        let texturePromise: Promise<Texture>;
+                        const cached = this.textureCache.get(url);
+                        if (cached) {
+                            texturePromise = cached instanceof Texture ? Promise.resolve(cached) : cached;
+                        } else {
+                            const txId = 'cshape_' + id + '_' + shape.id + '_' + url;
+                            texturePromise = new Promise<Texture>((resolve, reject) => {
+                                this.pendingImages.set(txId, { resolve, reject });
+                                self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
+                            });
+                            this.textureCache.set(url, texturePromise);
+                        }
+
+                        // Capture shape data for async callback
+                        const shapePoints = shape.points.slice();
+                        const shapeColor = shape.material?.color ? parseInt(shape.material.color.replace('#', ''), 16) : 0x1a2a4a;
+                        const shapeId = shape.id;
+                        const areaId = id;
+                        const parentContainer = customShapesC;
+
+                        // Draw immediate color fallback
+                        const fallbackGfx = new Graphics();
+                        fallbackGfx.moveTo(shapePoints[0].x, shapePoints[0].y);
+                        for (let i = 1; i < shapePoints.length; i++) fallbackGfx.lineTo(shapePoints[i].x, shapePoints[i].y);
+                        fallbackGfx.closePath();
+                        fallbackGfx.fill({ color: shapeColor, alpha: 0.65 });
+                        parentContainer.addChild(fallbackGfx);
+
+                        texturePromise.then((texture: Texture) => {
+                            const currentEntry = this.areaPool.get(areaId);
+                            if (!currentEntry || currentEntry.__customShapesHash !== shapesHash) return;
+                            if (this.ui.editor2DMode !== 'presentation') return;
+
+                            // Compute bounding box
+                            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                            for (const p of shapePoints) {
+                                if (p.x < minX) minX = p.x;
+                                if (p.y < minY) minY = p.y;
+                                if (p.x > maxX) maxX = p.x;
+                                if (p.y > maxY) maxY = p.y;
+                            }
+                            const bw = maxX - minX;
+                            const bh = maxY - minY;
+                            if (bw <= 0 || bh <= 0) return;
+
+                            // Create mask from shape polygon
+                            const maskGfx = new Graphics();
+                            maskGfx.moveTo(shapePoints[0].x, shapePoints[0].y);
+                            for (let i = 1; i < shapePoints.length; i++) maskGfx.lineTo(shapePoints[i].x, shapePoints[i].y);
+                            maskGfx.closePath();
+                            maskGfx.fill({ color: 0xffffff });
+
+                            // Create tiling sprite
+                            const csRepeatX = shape.material?.repeatX ?? 1000;
+                            const csRepeatY = shape.material?.repeatY ?? 1000;
+                            const ts = new TilingSprite({
+                                texture,
+                                width: bw,
+                                height: bh,
+                                tileScale: { x: csRepeatX / texture.width, y: csRepeatY / texture.height },
+                            });
+                            ts.position.set(minX, minY);
+                            ts.alpha = 0.85;
+
+                            const texC = new Container();
+                            texC.addChild(ts);
+                            texC.mask = maskGfx;
+                            texC.addChild(maskGfx);
+
+                            // Replace the fallback color fill with textured version
+                            const fallbackIdx = parentContainer.getChildIndex(fallbackGfx);
+                            parentContainer.removeChildAt(fallbackIdx);
+                            fallbackGfx.destroy();
+                            parentContainer.addChildAt(texC, fallbackIdx);
+
+                            this.scheduleRender(true);
+                        }).catch(() => {
+                            // Keep fallback color
+                        });
+                    } else {
+                        // No texture — flat color fill
+                        const shapeGfx = new Graphics();
                         shapeGfx.moveTo(shape.points[0].x, shape.points[0].y);
                         for (let i = 1; i < shape.points.length; i++) {
                             shapeGfx.lineTo(shape.points[i].x, shape.points[i].y);
                         }
                         shapeGfx.closePath();
 
-                        // Apply color fill
                         const shapeColor = shape.material?.color ? parseInt(shape.material.color.replace('#', ''), 16) : 0x1a2a4a;
                         shapeGfx.fill({ color: shapeColor, alpha: 0.65 });
-
-                        // Draw border
-                        shapeGfx.stroke({ color: 0x00d4ff, width: 0.5 });
+                        customShapesC.addChild(shapeGfx);
                     }
-
-                    customShapesC.addChild(shapeGfx);
                 }
 
                 // Insert custom shapes container just after texture (or base area if no texture)
@@ -6112,7 +6412,8 @@ class EditorWorker {
      */
     private syncCeilingOverlay() {
         const isCeiling = this.ui.placementMode === 'CEILING';
-        this.ceilingOverlayC.visible = isCeiling;
+        const ceilingVisible = this.ui.visibilitySettings ? this.ui.visibilitySettings.ceiling : true;
+        this.ceilingOverlayC.visible = isCeiling && ceilingVisible;
 
         if (isCeiling) {
             // Rebuild overlay for every area

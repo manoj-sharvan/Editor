@@ -5,6 +5,7 @@ import type { LineMaterial } from '../../../core/models/Line';
 import type { Line } from '../../../core/models/Line';
 import type { AreaMaterialConfig } from '../../../core/models/Area';
 import type { Area } from '../../../core/models/Area';
+import type { ExternalAreaMaterialConfig } from '../../../core/models/ExternalArea';
 import type { TextureLibraryItem, WallSide, EditorMode, TextureTab } from '../shared/editorTypes';
 import { calculateInnerPolygon } from '../../../core/geometry/polygonUtils';
 import type { Point2D } from '../../../core/geometry/polygonUtils';
@@ -30,6 +31,30 @@ import { CurrentTextureIndicator } from './CurrentTextureIndicator';
 import { useFloorDrawingMode } from './useFloorDrawingMode';
 import { Edit as EditIcon, Delete as DeleteIcon, DragIndicator as DragIndicatorIcon } from '@mui/icons-material';
 
+/** Normalize ExternalAreaMaterialConfig to AreaMaterialConfig for editing.
+ *  Handles legacy `repeat: [x,y]` → `repeatX/repeatY` migration and ensures `code` exists. */
+function normalizeExternalMaterial(ext: ExternalAreaMaterialConfig): AreaMaterialConfig {
+    const color = ext.color ? (ext.color.startsWith('#') ? ext.color : `#${ext.color}`) : DEFAULT_WALL_COLOR_HASH;
+    return {
+        code: ext.code ?? (ext.mapUrl ? MATERIAL_CODE_TEXTURE : MATERIAL_CODE_DEFAULT),
+        color,
+        mapUrl: ext.mapUrl ?? undefined,
+        normalUrl: ext.normalUrl,
+        roughnessUrl: ext.roughnessUrl,
+        metalnessUrl: ext.metalnessUrl,
+        aoUrl: ext.aoUrl,
+        emissionUrl: ext.emissionUrl,
+        displacementUrl: ext.displacementUrl,
+        roughness: ext.roughness,
+        metalness: ext.metalness,
+        opacity: ext.opacity,
+        repeatX: ext.repeatX ?? ext.repeat?.[0] ?? DEFAULT_REPEAT_MM,
+        repeatY: ext.repeatY ?? ext.repeat?.[1] ?? DEFAULT_REPEAT_MM,
+        rotation: ext.rotation,
+        flipY: ext.flipY,
+    };
+}
+
 interface MaterialEditorProps {
     elementId: string;
     /** When provided (3D), side is fixed; when null (2D), user picks side in left panel */
@@ -49,20 +74,24 @@ interface MaterialEditorProps {
 export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ elementId, side: sideProp, onClose, editorMode = 'wall' }) => {
     const isFloor = editorMode === 'floor';
     const isCeiling = editorMode === 'ceiling';
-    /** True for floor or ceiling — both are polygon-based surface editors */
-    const isSurface = isFloor || isCeiling;
-    /** Property key to read/write on the Area object */
+    const isExternalArea = editorMode === 'external_area';
+    /** True for floor, ceiling, or external_area — all are polygon-based surface editors */
+    const isSurface = isFloor || isCeiling || isExternalArea;
+    /** Property key to read/write on the Area object (not used for external_area) */
     const surfaceKey = isCeiling ? 'ceiling_properties' : 'floor_properties';
 
     // Wall data
     const wallElement = useSceneStore(useCallback(s => isSurface ? null : s.activeLayer.lines[elementId], [elementId, isSurface]));
     // Floor/Ceiling data
-    const areaElement = useSceneStore(useCallback(s => isSurface ? s.activeLayer.areas[elementId] : null, [elementId, isSurface]));
+    const areaElement = useSceneStore(useCallback(s => (isSurface && !isExternalArea) ? s.activeLayer.areas[elementId] : null, [elementId, isSurface, isExternalArea]));
+    // External Area data
+    const externalAreaElement = useSceneStore(useCallback(s => isExternalArea ? s.activeLayer.externalAreas[elementId] : null, [elementId, isExternalArea]));
 
     const vertices = useSceneStore(s => s.activeLayer.vertices);
     const allLines = useSceneStore(s => s.activeLayer.lines);
     const updateWall = useSceneStore(s => s.updateWall);
     const updateArea = useSceneStore(s => s.updateArea);
+    const updateExternalArea = useSceneStore(s => s.updateExternalArea);
     const unit = useUIStore(s => s.unit);
 
     // 2D mode: user picks side in left panel (internal state)
@@ -75,37 +104,46 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
     // ── Floor/Ceiling drawing mode ──
     const floorPolygon = useMemo<Point2D[]>(() => {
-        if (!isSurface || !areaElement) return [];
+        if (!isSurface) return [];
+        const sourceElement = isExternalArea ? externalAreaElement : areaElement;
+        if (!sourceElement) return [];
         const pts: Point2D[] = [];
-        for (const vid of areaElement.vertices) {
+        for (const vid of sourceElement.vertices) {
             const v = vertices[vid];
             if (v) pts.push({ x: v.x, y: v.y });
         }
         return pts;
-    }, [isSurface, areaElement, vertices]);
+    }, [isSurface, isExternalArea, areaElement, externalAreaElement, vertices]);
 
     // Compute half-wall-thickness per edge for floor rendering
     const floorEdgeThicknesses = useMemo<number[]>(() => {
-        if (!isSurface || !areaElement) return [];
+        if (!isSurface) return [];
+        const sourceElement = isExternalArea ? externalAreaElement : areaElement;
+        if (!sourceElement) return [];
         const thicknesses: number[] = [];
-        const areaVerts = areaElement.vertices;
+        const areaVerts = sourceElement.vertices;
         for (let i = 0; i < areaVerts.length; i++) {
-            const v1 = areaVerts[i];
-            const v2 = areaVerts[(i + 1) % areaVerts.length];
-            // Find the wall (line) connecting these two vertices
-            let wallThickness = DEFAULT_EDGE_HALF_THICKNESS_MM * 2;
-            for (const lineId of Object.keys(allLines)) {
-                const line = allLines[lineId];
-                if ((line.vertices[0] === v1 && line.vertices[1] === v2) ||
-                    (line.vertices[0] === v2 && line.vertices[1] === v1)) {
-                    wallThickness = line.properties?.thickness?.length ?? (DEFAULT_EDGE_HALF_THICKNESS_MM * 2);
-                    break;
+            if (isExternalArea) {
+                // External areas don't have surrounding walls — use minimal inset
+                thicknesses.push(DEFAULT_EDGE_HALF_THICKNESS_MM);
+            } else {
+                const v1 = areaVerts[i];
+                const v2 = areaVerts[(i + 1) % areaVerts.length];
+                // Find the wall (line) connecting these two vertices
+                let wallThickness = DEFAULT_EDGE_HALF_THICKNESS_MM * 2;
+                for (const lineId of Object.keys(allLines)) {
+                    const line = allLines[lineId];
+                    if ((line.vertices[0] === v1 && line.vertices[1] === v2) ||
+                        (line.vertices[0] === v2 && line.vertices[1] === v1)) {
+                        wallThickness = line.properties?.thickness?.length ?? (DEFAULT_EDGE_HALF_THICKNESS_MM * 2);
+                        break;
+                    }
                 }
+                thicknesses.push(wallThickness / 2);
             }
-            thicknesses.push(wallThickness / 2);
         }
         return thicknesses;
-    }, [isSurface, areaElement, allLines]);
+    }, [isSurface, isExternalArea, areaElement, externalAreaElement, allLines]);
 
     // Compute the inner floor polygon (inset from wall centerlines by half wall thickness + safety margin)
     // This matches the existing project's calculateInnerPolygonPointsWithIndividualThicknesses
@@ -126,18 +164,25 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     }, [isSurface, wallElement]);
 
     const storeSurfaceMaterial = useMemo<AreaMaterialConfig | null>(() => {
-        if (!isSurface || !areaElement) return null;
+        if (!isSurface) return null;
+        if (isExternalArea) {
+            if (!externalAreaElement) return null;
+            return normalizeExternalMaterial(externalAreaElement.material);
+        }
+        if (!areaElement) return null;
         return { ...areaElement[surfaceKey].material };
-    }, [isSurface, areaElement, surfaceKey]);
+    }, [isSurface, isExternalArea, areaElement, externalAreaElement, surfaceKey]);
 
     const storeSurfaceShapes = useMemo<import('../../../core/models/Area').CustomShape[]>(() => {
-        if (!isSurface || !areaElement) return [];
+        if (!isSurface) return [];
+        if (isExternalArea) return []; // External areas don't support custom shapes
+        if (!areaElement) return [];
         return (areaElement[surfaceKey].customShapes ?? []).map(s => ({
             ...s,
             points: s.points.map(p => ({ ...p })),
             material: s.material ? { ...s.material } : undefined,
         }));
-    }, [isSurface, areaElement, surfaceKey]);
+    }, [isSurface, isExternalArea, areaElement, surfaceKey]);
 
     const [draftWallMaterials, setDraftWallMaterials] = useState<{ inner: LineMaterial; outer: LineMaterial } | null>(null);
     const [draftSurfaceMaterial, setDraftSurfaceMaterial] = useState<AreaMaterialConfig | null>(null);
@@ -431,19 +476,26 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     const handleFinish = useCallback(() => {
         if (isSurface) {
             if (draftSurfaceMaterial) {
-                updateArea(elementId, {
-                    [surfaceKey]: {
-                        material: draftSurfaceMaterial,
-                        customShapes: draftSurfaceShapes,
-                    },
-                } as Partial<Area>);
+                if (isExternalArea) {
+                    // Save directly — ExternalAreaMaterialConfig now has all fields
+                    updateExternalArea(elementId, {
+                        material: draftSurfaceMaterial as unknown as ExternalAreaMaterialConfig,
+                    } as any);
+                } else {
+                    updateArea(elementId, {
+                        [surfaceKey]: {
+                            material: draftSurfaceMaterial,
+                            customShapes: draftSurfaceShapes,
+                        },
+                    } as Partial<Area>);
+                }
             }
         } else if (draftWallMaterials) {
             updateWall(elementId, { inner_properties: { material: draftWallMaterials.inner } } as Partial<Line>);
             updateWall(elementId, { outer_properties: { material: draftWallMaterials.outer } } as Partial<Line>);
         }
         onClose();
-    }, [isSurface, draftSurfaceMaterial, draftSurfaceShapes, draftWallMaterials, updateArea, updateWall, elementId, surfaceKey, onClose]);
+    }, [isSurface, isExternalArea, draftSurfaceMaterial, draftSurfaceShapes, draftWallMaterials, updateArea, updateExternalArea, updateWall, elementId, surfaceKey, onClose]);
 
     const handleCancel = useCallback(() => {
         onClose();
@@ -474,7 +526,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         return () => window.removeEventListener('keydown', handleKey, true);
     }, [isSurface, floorDrawing]);
 
-    const element = isSurface ? areaElement : wallElement;
+    const element = isExternalArea ? externalAreaElement : (isSurface ? areaElement : wallElement);
     if (!element) {
         return (
             <div style={overlayStyle} onClick={handleCancel}>
@@ -506,7 +558,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 >
                     <CurrentTextureIndicator
                         material={currentMaterial}
-                        sideLabel={isSurface ? editorMode : activeSide}
+                        sideLabel={isSurface ? (isExternalArea ? "Site Area" : editorMode) : activeSide}
+
                     />
 
                     {/* Floating Draw button — floor mode only */}
@@ -550,7 +603,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     )}
                     <MaterialEditorCanvas
                         element={isSurface ? undefined : wallElement!}
-                        area={isSurface ? areaElement! : undefined}
+                        area={isSurface ? (isExternalArea ? externalAreaElement as any : areaElement!) : undefined}
                         vertices={vertices}
                         unit={unit}
                         side={activeSide}
@@ -622,7 +675,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 {/* Right Panel */}
                 <MaterialEditorRightPanel
                     element={isSurface ? undefined : wallElement!}
-                    area={isSurface ? areaElement! : undefined}
+                    area={isSurface ? (isExternalArea ? externalAreaElement as any : areaElement!) : undefined}
                     vertices={vertices}
                     unit={unit}
                     side={activeSide}

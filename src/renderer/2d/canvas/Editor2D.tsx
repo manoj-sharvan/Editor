@@ -224,6 +224,7 @@ export const Editor2D: React.FC = () => {
                 editor2DMode: initUIObj.editor2DMode,
                 placementMode: initUIObj.placementMode,
                 viewMode: initUIObj.viewMode,
+                visibilitySettings: initUIObj.visibilitySettings,
             }
         });
 
@@ -924,7 +925,8 @@ export const Editor2D: React.FC = () => {
                     name: state.previewItem.name || 'UNKNOWN_NAME_CACHE_BUSTED'
                 } : null,
                 previewHole: state.previewHole ? { ...state.previewHole } : null,
-                previewStructure: state.previewStructure ? { ...state.previewStructure } : null
+                previewStructure: state.previewStructure ? { ...state.previewStructure } : null,
+                visibilitySettings: state.visibilitySettings,
             };
             worker.postMessage({ type: 'PATCH_UI', payload: patch });
         });
