@@ -681,6 +681,12 @@ class EditorWorker {
     // hide the "Press shift key" tooltip for the rest of that session.
     private _orthoShiftUsedOnce = false;
 
+    // Sticky ortho-mode lock. Toggled on each Shift keydown while a drawing
+    // tool (wall / external_area / measure / dimension) is active. Cleared on
+    // Escape and when a drawing session ends/cancels. When true, ortho snap
+    // behaves as if Shift were held — without the user needing to hold it.
+    private _orthoLocked = false;
+
     // ── Measure tool state ──────────────────────────────────────────────────
     private measureStart: { x: number; y: number } | null = null;
     private measureEnd: { x: number; y: number } | null = null;
@@ -1429,6 +1435,7 @@ class EditorWorker {
         // Reset ortho-tooltip suppression for the new/cleared drawing session
         if (id === undefined) {
             this._orthoShiftUsedOnce = false;
+            this._orthoLocked = false;
         }
 
         // When the chain ends (room completed or cancelled), clear the stale
@@ -1646,21 +1653,42 @@ class EditorWorker {
     // DOM events — main dispatcher
     // ─────────────────────────────────────────────────────────────────────
     private lastPointerEvent: DomEventPayload | null = null;
+    // Tracks the previous Shift keydown state so we can detect the rising
+    // edge (false→true) and toggle the sticky ortho lock exactly once per
+    // physical key press, regardless of OS auto-repeat behavior.
+    private _shiftDownPrev = false;
 
     public handleEvent(e: DomEventPayload) {
         if (!this.pixiReady) return;
 
         if (e.type === 'keydown' || e.type === 'keyup') {
+            const shiftNow = !!e.shiftKey;
+            const shiftRisingEdge = e.type === 'keydown' && shiftNow && !this._shiftDownPrev;
+
             // When Shift is pressed while wall or external_area tool is active,
             // permanently suppress the ortho tooltip for the rest of this session.
-            if (e.type === 'keydown' && e.shiftKey) {
+            if (shiftRisingEdge) {
                 const isWallTool = this.ui.tool === 'wall';
                 const isEATool = this.ui.tool === 'external_area';
+                const isMeasure = this.ui.tool === 'measure';
+                const isDim = this.ui.tool === 'dimension';
                 if (isWallTool || isEATool) {
                     // Set flag BEFORE re-evaluating pointer so the tooltip is hidden immediately
                     this._orthoShiftUsedOnce = true;
                 }
+                // Toggle sticky ortho lock on each fresh Shift press for drawing tools.
+                if (isWallTool || isEATool || isMeasure || isDim) {
+                    this._orthoLocked = !this._orthoLocked;
+                }
             }
+
+            // Update edge tracker (keyup always clears; keydown sets to current shift state)
+            if (e.type === 'keyup') {
+                this._shiftDownPrev = false;
+            } else {
+                this._shiftDownPrev = shiftNow;
+            }
+
             if (this.lastPointerEvent) {
                 // Instantly re-evaluate the last pointer position with the new modifier key state
                 this.lastPointerEvent.shiftKey = e.shiftKey;
@@ -1751,7 +1779,10 @@ class EditorWorker {
             const absDy = Math.abs(dy);
             const ORTHO_TOLERANCE = 15 / this.ui.zoom;
 
-            if (e.shiftKey) {
+            // Effective Shift = real Shift held OR sticky ortho lock active.
+            const orthoForce = !!e.shiftKey || this._orthoLocked;
+
+            if (orthoForce) {
                 if (absDx < absDy) {
                     raw.x = orthoStartX!;
                     orthoGuide = { type: 'extension-x', wallId: '', start: { x: orthoStartX!, y: orthoStartY! }, end: { x: orthoStartX!, y: raw.y }, point: { x: orthoStartX!, y: raw.y } } as any;
@@ -2187,16 +2218,21 @@ class EditorWorker {
                 this.activeLayer
             );
 
-            // Re-use computeItemSnapping for magnetic rotation/snapping to walls
+            // Re-use computeItemSnapping for magnetic position snapping to walls.
+            // We intentionally KEEP the item's existing rotation: forcing a
+            // wall-perpendicular angle on every drag would override the user's
+            // explicit orientation (e.g. a curtain the user flipped horizontal
+            // would jump back to vertical the moment it neared a wall).
             const snap = computeItemSnapping(
                 pos.x, pos.y, item.rotation || 0, d, this.activeLayer as any, false, nearWalls);
 
+            const preservedRotation = item.rotation ?? 0;
             this.activeLayer.items[this.dragState.id] = {
-                ...item, x: snap.x, y: snap.y, rotation: snap.rotation
+                ...item, x: snap.x, y: snap.y, rotation: preservedRotation
             };
             self.postMessage({
                 type: 'COMMIT_ITEM_MOVE',
-                payload: { id: this.dragState.id, x: snap.x, y: snap.y, rotation: snap.rotation, done: false }
+                payload: { id: this.dragState.id, x: snap.x, y: snap.y, rotation: preservedRotation, done: false }
             });
             this.redrawItem(this.dragState.id);
             this.renderOverlay();
@@ -3138,6 +3174,29 @@ class EditorWorker {
     // Confirm drawing length — place endpoint at exact distance
     // ─────────────────────────────────────────────────────────────────────
     public handleConfirmDrawingLength(lengthMm: number) {
+        // ── Dimension tool: lock P2 along current direction at typed distance ──
+        // Phase 2 of the dimension tool: P1 is set, user is dragging out P2.
+        // When they confirm a typed length, we pin P2 at exactly that distance
+        // along the current cursor direction and advance to phase 3 (offset).
+        if (this.ui.tool === 'dimension' && this.dimDrawP1 && !this.dimDrawP2) {
+            const dx = this.mouse.x - this.dimDrawP1.x;
+            const dy = this.mouse.y - this.dimDrawP1.y;
+            const currentLen = Math.hypot(dx, dy);
+            if (currentLen < 0.01) return;
+
+            const ux = dx / currentLen;
+            const uy = dy / currentLen;
+            const endX = this.dimDrawP1.x + ux * lengthMm;
+            const endY = this.dimDrawP1.y + uy * lengthMm;
+
+            this.dimDrawP2 = { x: endX, y: endY };
+            this.dimDrawOffset = 0;
+            // Clear the live input so the user can place the offset with mouse.
+            self.postMessage({ type: 'DIMENSION_TOOL_INPUT_CLEAR' });
+            this.renderOverlay();
+            return;
+        }
+
         // ── External area tool: add a point at the exact typed distance ──
         if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) {
             const lastPt = this.externalAreaPoints[this.externalAreaPoints.length - 1];
@@ -3177,6 +3236,12 @@ class EditorWorker {
         const endX = this.drawStartX + ux * lengthMm;
         const endY = this.drawStartY + uy * lengthMm;
 
+        // Save current on-screen mouse so we can restore after committing
+        // the off-screen endpoint (avoids stale off-screen mouse causing
+        // a blank preview frame before the next pointermove).
+        const savedMouseX = this.mouse.x;
+        const savedMouseY = this.mouse.y;
+
         // Update mouse position to exact endpoint
         this.mouse.x = endX;
         this.mouse.y = endY;
@@ -3191,40 +3256,53 @@ class EditorWorker {
             }
         }
 
-        // Commit the wall with exact endpoint
+        // Determine whether the typed endpoint lands off-screen. For
+        // small/medium values it stays on-screen, so we keep the chain
+        // going as before. For very large values it falls outside the
+        // viewport — continuing the chain from there would leave a stale
+        // off-screen drawStart and blank the canvas on the next move,
+        // so we end the chain instead.
+        const rw = this.app.renderer.width || 1920;
+        const rh = this.app.renderer.height || 1080;
+        const screenEndX = endX * this.ui.zoom + this.ui.panX;
+        const screenEndY = endY * this.ui.zoom + this.ui.panY;
+        const endpointOffScreen = screenEndX < 0 || screenEndX > rw
+            || screenEndY < 0 || screenEndY > rh;
+
+        // Commit the wall with exact endpoint. Pass endChain=true only
+        // when the endpoint is off-screen so the main thread doesn't echo
+        // DRAW_START back and resume the chain from an invisible anchor.
         self.postMessage({
             type: 'COMMIT_WALL',
             payload: {
                 startId: this.drawStartId,
                 x: endX, y: endY,
                 existingVertId: nearbyVertId,
+                endChain: endpointOffScreen,
             }
         });
 
-        // Continue draw chain from the new endpoint
-        this.drawStartX = endX;
-        this.drawStartY = endY;
-
-        // Auto-pan viewport ONLY if the new endpoint is outside the visible
-        // area. For small/medium lines the endpoint is already on-screen and
-        // centering the view would cause a jarring, confusing jump. For very
-        // large lines (e.g. 750 ft) the endpoint lands off-screen, which would
-        // blank the canvas — so we pan in that case.
-        const rw = this.app.renderer.width || 1920;
-        const rh = this.app.renderer.height || 1080;
-        const screenEndX = endX * this.ui.zoom + this.ui.panX;
-        const screenEndY = endY * this.ui.zoom + this.ui.panY;
-        // Use a 15% inset so we pan slightly before the point hits the very edge
-        const marginX = rw * 0.15;
-        const marginY = rh * 0.15;
-        const isOffScreen = screenEndX < marginX || screenEndX > rw - marginX
-            || screenEndY < marginY || screenEndY > rh - marginY;
-        if (isOffScreen) {
-            this.ui.panX = rw / 2 - endX * this.ui.zoom;
-            this.ui.panY = rh / 2 - endY * this.ui.zoom;
-            this.updateTransform();
-            this.dirtyGrid = true;
-            this.syncUIToMain(true);
+        // End the draw chain here — do NOT continue drawing from the typed
+        // endpoint. For large typed lengths the endpoint can land off-screen,
+        // and continuing the chain from an off-screen drawStart causes the
+        // canvas to render incorrectly (blank) on the next mouse move. Per
+        // product requirement: "no need to take the pointer end point" — the
+        // user explicitly clicks again where they want the next segment.
+        if (endpointOffScreen) {
+            this.drawStartId = undefined;
+            this.drawStartX = undefined;
+            this.drawStartY = undefined;
+            this.justCancelledChain = true;
+            // Restore mouse to its previous on-screen position so any render
+            // that happens before the next pointermove uses a sane value.
+            this.mouse.x = savedMouseX;
+            this.mouse.y = savedMouseY;
+            self.postMessage({ type: 'END_CHAIN' });
+        } else {
+            // On-screen endpoint: keep the chain alive — main thread will
+            // echo DRAW_START to update drawStartId via COMMIT_WALL handler.
+            this.drawStartX = endX;
+            this.drawStartY = endY;
         }
 
         // Clear drawing dimension since the segment is committed
@@ -3235,6 +3313,10 @@ class EditorWorker {
     }
 
     public handleEscape() {
+        // Always clear the sticky ortho lock on Escape — regardless of which
+        // tool/branch handles the rest of the cancel logic below.
+        this._orthoLocked = false;
+
         // ── Measure tool: clear measurement on Escape ──
         if (this.ui.tool === 'measure' && (this.measureStart || this.measureFinalized)) {
             this.measureStart = null;
@@ -4442,7 +4524,9 @@ class EditorWorker {
             const struct = this.activeLayer.structures?.[this.ui.selectedId];
             if (struct && !struct.isLock) {
                 const bounds = this.getStructureLocalBounds(struct);
-                const bcx = (bounds.minX + bounds.maxX) / 2;
+                const fx = struct.flipX ? -1 : 1;
+                const fz = struct.flipZ ? -1 : 1;
+                const bcx = ((bounds.minX + bounds.maxX) / 2) * fx;
                 const sx = struct.x ?? 0;
                 const sy = struct.y ?? 0;
                 const rot = struct.rotation ?? 0;
@@ -4450,14 +4534,16 @@ class EditorWorker {
                 const sinR = Math.sin(rot);
                 const handleOffset = 30 / z;
 
-                // Rotation handle (top-center above bounding box)
-                const rhx = sx + bcx * cosR - (bounds.minY - handleOffset) * sinR;
-                const rhy = sy + bcx * sinR + (bounds.minY - handleOffset) * cosR;
+                // Rotation handle: above the visually-topmost edge of the box
+                const topY = Math.min(bounds.minY * fz, bounds.maxY * fz);
+                const rotLocalY = topY - handleOffset;
+                const rhx = sx + bcx * cosR - rotLocalY * sinR;
+                const rhy = sy + bcx * sinR + rotLocalY * cosR;
                 if (Math.hypot(x - rhx, y - rhy) <= handleRadius) {
                     return { type: 'structure_rotate', id: this.ui.selectedId };
                 }
 
-                // Corner resize handles
+                // Corner resize handles (mirrored to match the flipped overlay)
                 const corners = [
                     { lx: bounds.minX, ly: bounds.minY, side: 'top-left' },
                     { lx: bounds.maxX, ly: bounds.minY, side: 'top-right' },
@@ -4465,8 +4551,10 @@ class EditorWorker {
                     { lx: bounds.minX, ly: bounds.maxY, side: 'bottom-left' },
                 ];
                 for (const c of corners) {
-                    const cx = sx + c.lx * cosR - c.ly * sinR;
-                    const cy = sy + c.lx * sinR + c.ly * cosR;
+                    const lx = c.lx * fx;
+                    const ly = c.ly * fz;
+                    const cx = sx + lx * cosR - ly * sinR;
+                    const cy = sy + lx * sinR + ly * cosR;
                     if (Math.hypot(x - cx, y - cy) <= handleRadius) {
                         return { type: 'structure_resize', id: this.ui.selectedId, handleSide: c.side };
                     }
@@ -4562,8 +4650,12 @@ class EditorWorker {
             const dy = y - sy;
             const cos = Math.cos(-rot);
             const sin = Math.sin(-rot);
-            const lx = dx * cos - dy * sin;
-            const ly = dx * sin + dy * cos;
+            let lx = dx * cos - dy * sin;
+            let ly = dx * sin + dy * cos;
+            // Mirror the picked point into pre-flip local space so the
+            // bounds check matches the visually-flipped geometry.
+            if (struct.flipX) lx = -lx;
+            if (struct.flipZ) ly = -ly;
             const bounds = this.getStructureLocalBounds(struct);
             if (lx >= bounds.minX && lx <= bounds.maxX && ly >= bounds.minY && ly <= bounds.maxY) {
                 return { type: 'structure', id: structId };
@@ -7851,6 +7943,12 @@ class EditorWorker {
                 const rot = struct.rotation ?? 0;
                 const cosR = Math.cos(rot);
                 const sinR = Math.sin(rot);
+                // Mirror local coordinates to match the structure's own
+                // container scale, so the selection outline / handles flip
+                // with the geometry instead of staying around the original
+                // (un-flipped) bounding box.
+                const fx = struct.flipX ? -1 : 1;
+                const fz = struct.flipZ ? -1 : 1;
 
                 const STRUCT_COLOR = 0x29B0A1;
 
@@ -7859,10 +7957,14 @@ class EditorWorker {
                     { lx: bounds.minX, ly: bounds.minY }, { lx: bounds.maxX, ly: bounds.minY },
                     { lx: bounds.maxX, ly: bounds.maxY }, { lx: bounds.minX, ly: bounds.maxY },
                 ];
-                const worldCorners = corners.map(c => ({
-                    x: sx + c.lx * cosR - c.ly * sinR,
-                    y: sy + c.lx * sinR + c.ly * cosR,
-                }));
+                const worldCorners = corners.map(c => {
+                    const lx = c.lx * fx;
+                    const ly = c.ly * fz;
+                    return {
+                        x: sx + lx * cosR - ly * sinR,
+                        y: sy + lx * sinR + ly * cosR,
+                    };
+                });
                 this.overlayGfx.moveTo(worldCorners[0].x, worldCorners[0].y);
                 for (let ci = 1; ci <= worldCorners.length; ci++) {
                     const c = worldCorners[ci % worldCorners.length];
@@ -7873,13 +7975,20 @@ class EditorWorker {
                 if (!struct.isLock) {
                     const handleRadius = 6 / z;
 
-                    // Rotation handle above top-center
+                    // Rotation handle above the visible top-center of the
+                    // box. Flipping mirrors bounds around the origin, so the
+                    // visible top in local space is always the smaller of
+                    // (minY*fz, maxY*fz). We extend further outward from
+                    // there so the handle sits outside the box regardless of
+                    // flip state.
                     const handleOffset = 30 / z;
-                    const bcx = (bounds.minX + bounds.maxX) / 2;
-                    const topCenterX = sx + bcx * cosR - bounds.minY * sinR;
-                    const topCenterY = sy + bcx * sinR + bounds.minY * cosR;
-                    const rotHandleX = sx + bcx * cosR - (bounds.minY - handleOffset) * sinR;
-                    const rotHandleY = sy + bcx * sinR + (bounds.minY - handleOffset) * cosR;
+                    const bcx = ((bounds.minX + bounds.maxX) / 2) * fx;
+                    const topY = Math.min(bounds.minY * fz, bounds.maxY * fz);
+                    const topCenterX = sx + bcx * cosR - topY * sinR;
+                    const topCenterY = sy + bcx * sinR + topY * cosR;
+                    const rotLocalY = topY - handleOffset;
+                    const rotHandleX = sx + bcx * cosR - rotLocalY * sinR;
+                    const rotHandleY = sy + bcx * sinR + rotLocalY * cosR;
                     this.overlayGfx.moveTo(topCenterX, topCenterY).lineTo(rotHandleX, rotHandleY)
                         .stroke({ color: STRUCT_COLOR, width: 1 / z });
                     this.overlayGfx.circle(rotHandleX, rotHandleY, handleRadius)
@@ -7955,10 +8064,14 @@ class EditorWorker {
                     // Live dimension label is now handled by DrawingDimensionInput over HTML.
                 }
 
-                // Ortho Drawing Tooltip — hide once Shift has been used this session
-                if (!this._orthoShiftUsedOnce) {
+                // Ortho Drawing Tooltip — toggles between enable / disable hints
+                // based on the sticky ortho lock state.
+                {
+                    const orthoText = this._orthoLocked
+                        ? 'Press shift again to disable ortho'
+                        : 'Press shift key to enable Orthodrawing';
                     this.drawTooltipPill({
-                        text: 'Press shift key to enable Orthodrawing',
+                        text: orthoText,
                         cx: cursorWorld.x, cy: cursorWorld.y, z: this.ui.zoom,
                         bgColor: 0x4A90E2, bgAlpha: 0.95,
                     });
@@ -8435,10 +8548,13 @@ class EditorWorker {
                 });
             }
 
-            // Ortho Drawing Tooltip for External Areas — hide once Shift has been used this session
-            if (!this._orthoShiftUsedOnce) {
+            // Ortho Drawing Tooltip for External Areas — toggles between enable / disable.
+            {
+                const orthoText = this._orthoLocked
+                    ? 'Press shift again to disable ortho'
+                    : 'Press shift key to enable Orthodrawing';
                 this.drawTooltipPill({
-                    text: 'Press shift key to enable Orthodrawing',
+                    text: orthoText,
                     cx: cursorWorld.x, cy: cursorWorld.y, z: this.ui.zoom,
                     bgColor: 0x4A90E2, bgAlpha: 0.95,
                 });

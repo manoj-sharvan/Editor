@@ -12,7 +12,6 @@ import { DimensionEditOverlay } from '../components/DimensionEditOverlay';
 import { HoleDimensionEditOverlay } from '../components/HoleDimensionEditOverlay';
 import { DrawingDimensionInput } from '../components/DrawingDimensionInput';
 import { CameraOverlay2D } from '../components/CameraOverlay2D';
-import { formatDimension } from '../../../core/utils/units';
 // import { ZoomControls2D } from '../components/ZoomControls2D';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -117,7 +116,7 @@ export const Editor2D: React.FC = () => {
     const [dimAnnotEdit, setDimAnnotEdit] = useState<{ dimId: string; lengthMm: number; screenMidX: number; screenMidY: number; wallAngle: number } | null>(null);
 
     // ── Dimension tool live input state ───────────────────────────────────────
-    const [dimToolInput, setDimToolInput] = useState<{ lengthMm: number; screenMidX: number; screenMidY: number; wallAngle: number } | null>(null);
+    const [dimToolInput, setDimToolInput] = useState<{ lengthMm: number; screenMidX: number; screenMidY: number; wallAngle: number; initialDigit?: string } | null>(null);
 
     // Scene store — subscribe directly (no activeJoins subscription)
     const addWallSmart = useSceneStore(s => s.addWallSmart);
@@ -244,7 +243,7 @@ export const Editor2D: React.FC = () => {
                 case 'COMMIT_WALL': {
                     // Worker signals: a wall point was clicked. Create vertex + wall on main.
                     const st = useUIStore.getState();
-                    const { startId, x, y, existingVertId } = data.payload;
+                    const { startId, x, y, existingVertId, endChain } = data.payload;
 
                     // Resolve or create the end vertex
                     let endId = existingVertId as string | undefined;
@@ -271,10 +270,15 @@ export const Editor2D: React.FC = () => {
                     // ✅ Critical: tell the worker the new draw-chain start vertex.
                     // Without this, drawStartId stays undefined on every click
                     // and addWallSmart is never called on subsequent clicks.
-                    workerRef.current?.postMessage({
-                        type: 'DRAW_START',
-                        payload: { startId: endId, x, y }
-                    });
+                    // Skip when endChain=true (e.g. typed-length commit) — the
+                    // worker explicitly wants the chain to terminate so the
+                    // user can click a new start point.
+                    if (!endChain) {
+                        workerRef.current?.postMessage({
+                            type: 'DRAW_START',
+                            payload: { startId: endId, x, y }
+                        });
+                    }
                     workerRef.current?.postMessage({ type: 'FORCE_RENDER' });
                     break;
                 }
@@ -1125,7 +1129,7 @@ export const Editor2D: React.FC = () => {
         };
 
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Shift') {
+            if (e.key === 'Shift' && !e.repeat) {
                 worker.postMessage({ type: 'DOM_EVENT', payload: { type: 'keydown', shiftKey: true, clientX: 0, clientY: 0 } });
             }
         };
@@ -1181,15 +1185,15 @@ export const Editor2D: React.FC = () => {
         events.forEach(ev => canvas.addEventListener(ev, proxy as EventListener, { passive: false }));
         canvas.addEventListener('dragover', handleDragOver);
         canvas.addEventListener('drop', handleDrop);
-        window.addEventListener('keydown', handleKeyDown);
-        window.addEventListener('keyup', handleKeyUp);
+        window.addEventListener('keydown', handleKeyDown, true);
+        window.addEventListener('keyup', handleKeyUp, true);
 
         return () => {
             events.forEach(ev => canvas.removeEventListener(ev, proxy as EventListener));
             canvas.removeEventListener('dragover', handleDragOver);
             canvas.removeEventListener('drop', handleDrop);
-            window.removeEventListener('keydown', handleKeyDown);
-            window.removeEventListener('keyup', handleKeyUp);
+            window.removeEventListener('keydown', handleKeyDown, true);
+            window.removeEventListener('keyup', handleKeyUp, true);
         };
     }, []);
 
@@ -1294,6 +1298,11 @@ export const Editor2D: React.FC = () => {
                     workerRef.current?.postMessage({ type: 'ESCAPE_KEY' });
                     return;
                 }
+                if (dimToolInput) {
+                    setDimToolInput(null);
+                    workerRef.current?.postMessage({ type: 'ESCAPE_KEY' });
+                    return;
+                }
                 workerRef.current?.postMessage({ type: 'ESCAPE_KEY' });
                 return;
             }
@@ -1304,7 +1313,7 @@ export const Editor2D: React.FC = () => {
                 return;
             }
 
-            // Forward digit keys during wall drawing to trigger floating input
+            // Forward digit keys during wall or dimension drawing to trigger floating input
             const currentTool = useUIStore.getState().tool;
             if (/^\d$/.test(e.key) && currentTool === 'wall') {
                 setDrawingDimension(prev => {
@@ -1314,10 +1323,18 @@ export const Editor2D: React.FC = () => {
                     return prev;
                 });
             }
+            if (/^\d$/.test(e.key) && currentTool === 'dimension') {
+                setDimToolInput(prev => {
+                    if (prev) {
+                        return { ...prev, initialDigit: e.key };
+                    }
+                    return prev;
+                });
+            }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [dimensionEdit, drawingDimension]);
+    }, [dimensionEdit, drawingDimension, dimToolInput]);
 
     // ── Close grid line context menu on outside click or tool change ──────
     useEffect(() => {
@@ -1702,34 +1719,21 @@ export const Editor2D: React.FC = () => {
                 </div>
             )}
 
-            {/* ── Dimension Tool Live Input Label ── */}
+            {/* ── Dimension Tool Live Input (editable during phase 2 drawing) ── */}
             {dimToolInput && (
-                <div
-                    style={{
-                        position: 'fixed',
-                        left: dimToolInput.screenMidX,
-                        top: dimToolInput.screenMidY - 30,
-                        transform: 'translate(-50%, -50%)',
-                        zIndex: 4000,
-                        borderRadius: 4,
-                        padding: '3px 10px',
-                        border: '1.5px solid #29B0A1',
-                        backgroundColor: 'white',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                        pointerEvents: 'none',
-                        whiteSpace: 'nowrap',
+                <DrawingDimensionInput
+                    lengthMm={dimToolInput.lengthMm}
+                    screenX={dimToolInput.screenMidX}
+                    screenY={dimToolInput.screenMidY}
+                    wallAngle={dimToolInput.wallAngle}
+                    unit={unit}
+                    initialDigit={dimToolInput.initialDigit}
+                    onConfirm={handleDrawingLengthConfirm}
+                    onCancel={() => {
+                        setDimToolInput(null);
+                        workerRef.current?.postMessage({ type: 'ESCAPE_KEY' });
                     }}
-                >
-                    <span style={{ color: '#29B0A1', fontWeight: 600, fontSize: 13, fontFamily: 'Inter, sans-serif' }}>
-                        {formatDimension(dimToolInput.lengthMm, unit as any)}
-                    </span>
-                    <span style={{ color: '#666', fontWeight: 600, fontSize: 11, marginLeft: 2 }}>
-                        {unit === 'mm' ? 'mm' : unit === 'cm' ? 'cm' : unit === 'm' ? 'm' : unit === 'ft' ? 'ft' : unit === 'inch' ? 'in' : 'mm'}
-                    </span>
-                </div>
+                />
             )}
         </div>
     );
