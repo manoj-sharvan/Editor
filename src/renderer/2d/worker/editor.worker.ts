@@ -677,10 +677,6 @@ class EditorWorker {
     // External Area draw state
     private externalAreaPoints: Array<{ x: number; y: number; id?: string }> = [];
 
-    // Ortho tooltip suppression — once the user presses Shift during a drawing session,
-    // hide the "Press shift key" tooltip for the rest of that session.
-    private _orthoShiftUsedOnce = false;
-
     // Sticky ortho-mode lock. Toggled on each Shift keydown while a drawing
     // tool (wall / external_area / measure / dimension) is active. Cleared on
     // Escape and when a drawing session ends/cancels. When true, ortho snap
@@ -1434,7 +1430,6 @@ class EditorWorker {
         if (id !== undefined) this.justCancelledChain = false;
         // Reset ortho-tooltip suppression for the new/cleared drawing session
         if (id === undefined) {
-            this._orthoShiftUsedOnce = false;
             this._orthoLocked = false;
         }
 
@@ -1672,10 +1667,6 @@ class EditorWorker {
                 const isEATool = this.ui.tool === 'external_area';
                 const isMeasure = this.ui.tool === 'measure';
                 const isDim = this.ui.tool === 'dimension';
-                if (isWallTool || isEATool) {
-                    // Set flag BEFORE re-evaluating pointer so the tooltip is hidden immediately
-                    this._orthoShiftUsedOnce = true;
-                }
                 // Toggle sticky ortho lock on each fresh Shift press for drawing tools.
                 if (isWallTool || isEATool || isMeasure || isDim) {
                     this._orthoLocked = !this._orthoLocked;
@@ -1695,11 +1686,6 @@ class EditorWorker {
                 this.handleEvent(this.lastPointerEvent);
             }
             return;
-        }
-
-        // Belt-and-suspenders: also detect Shift held during any pointer event while drawing
-        if (e.shiftKey && (this.ui.tool === 'wall' || this.ui.tool === 'external_area')) {
-            this._orthoShiftUsedOnce = true;
         }
 
         if (e.type === 'pointermove' || e.type === 'pointerdown' || e.type === 'pointerup') {
@@ -3401,7 +3387,6 @@ class EditorWorker {
         } else if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) {
             // Cancel in-progress external area drawing
             this.externalAreaPoints = [];
-            this._orthoShiftUsedOnce = false;
             self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
             this.renderOverlay();
             self.postMessage({ type: 'CANCEL_DRAW' });
@@ -6369,7 +6354,6 @@ class EditorWorker {
                         // Capture shape data for async callback
                         const shapePoints = shape.points.slice();
                         const shapeColor = shape.material?.color ? parseInt(shape.material.color.replace('#', ''), 16) : 0x1a2a4a;
-                        const shapeId = shape.id;
                         const areaId = id;
                         const parentContainer = customShapesC;
 
