@@ -99,6 +99,14 @@ export interface WireItem {
     layerAltitude?: number;
 }
 
+/** Custom shape drawn on a floor or ceiling surface */
+export interface WireCustomShape {
+    id: string;
+    /** Perimeter vertices in mm [x0,y0, x1,y1 …] */
+    perimeter: number[];
+    material?: WireMatConfig;
+}
+
 /** Area (floor/ceiling slab) entity */
 export interface WireArea {
     id: string;
@@ -113,7 +121,12 @@ export interface WireArea {
     ceilVisible?: boolean;
     floorMaterial?: any;
     ceilMaterial?: any;
+    customFloorShapes?: WireCustomShape[];
+    customCeilShapes?: WireCustomShape[];
+    floorHoles?: number[][]; // Array of hole perimeters [x0,y0, x1,y1 ...] in mm
+    ceilHoles?: number[][];
     layerAltitude?: number;
+    showAllFloors?: boolean;
 }
 
 /** Structure material config */

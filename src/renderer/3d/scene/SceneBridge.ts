@@ -156,12 +156,38 @@ function itemToWire(id: string, item: Item, layerAltitude: number): WireItem {
     };
 }
 
-function areaToWire(id: string, area: Area, layer: Layer, layerAltitude: number): WireArea | null {
+function getFloorOpeningPerimeter(s: any): number[] {
+    const w = s.properties?.width?.length ?? 1000;
+    const d = s.properties?.depth?.length ?? 1000;
+    const cx = s.x;
+    const cy = s.y;
+    const rot = s.rotation ?? 0;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+
+    // 4 corners of the structure rectangle
+    const points = [
+        [-w / 2, -d / 2],
+        [w / 2, -d / 2],
+        [w / 2, d / 2],
+        [-w / 2, d / 2]
+    ];
+
+    const perimeter: number[] = [];
+    for (const pt of points) {
+        const rx = pt[0] * cos - pt[1] * sin;
+        const ry = pt[0] * sin + pt[1] * cos;
+        perimeter.push(cx + rx, cy + ry);
+    }
+    return perimeter;
+}
+
+function areaToWire(id: string, area: Area, layer: Layer, layerAltitude: number, project: any): WireArea | null {
     // Area.vertices is the enclosing vertex id array
     const vids = area.vertices;
     if (!vids || vids.length < 3) return null;
 
-    const rawPerimeter: {x: number, y: number}[] = [];
+    const rawPerimeter: { x: number, y: number }[] = [];
     for (const vid of vids) {
         const v = layer.vertices[vid];
         if (v) rawPerimeter.push({ x: v.x, y: v.y });
@@ -172,7 +198,7 @@ function areaToWire(id: string, area: Area, layer: Layer, layerAltitude: number)
     for (let i = 0; i < vids.length; i++) {
         const v1 = vids[i];
         const v2 = vids[(i + 1) % vids.length];
-        
+
         let wallThickness = 200; // default
         const lineKeys = Object.keys(layer.lines);
         for (let j = 0; j < lineKeys.length; j++) {
@@ -199,6 +225,53 @@ function areaToWire(id: string, area: Area, layer: Layer, layerAltitude: number)
     }
     if (perimeter.length < 6) return null;
 
+    const mapCustomShapes = (shapes?: any[]) => {
+        if (!shapes || shapes.length === 0) return undefined;
+        return shapes.map(s => {
+            const sp: number[] = [];
+            for (const pt of s.points) {
+                sp.push(pt.x, pt.y);
+            }
+            return {
+                id: s.id,
+                perimeter: sp,
+                material: s.material
+            };
+        });
+    };
+
+    const floorHoles: number[][] = [];
+    if (layer.structures) {
+        for (const sid in layer.structures) {
+            const s = layer.structures[sid];
+            if (s.structure_type === 'flooropening') {
+                floorHoles.push(getFloorOpeningPerimeter(s));
+            }
+        }
+    }
+
+    const ceilHoles: number[][] = [];
+    if (project.showAllFloors) {
+        // Find layer immediately above
+        let layerAbove: Layer | null = null;
+        for (const lid in project.layers) {
+            const l = project.layers[lid];
+            if (l.order > layer.order) {
+                if (!layerAbove || l.order < layerAbove.order) {
+                    layerAbove = l;
+                }
+            }
+        }
+        if (layerAbove && layerAbove.structures) {
+            for (const sid in layerAbove.structures) {
+                const s = layerAbove.structures[sid];
+                if (s.structure_type === 'flooropening') {
+                    ceilHoles.push(getFloorOpeningPerimeter(s));
+                }
+            }
+        }
+    }
+
     return {
         id,
         type: 'area',
@@ -211,7 +284,12 @@ function areaToWire(id: string, area: Area, layer: Layer, layerAltitude: number)
         ceilVisible: area.ceiling_properties?.isvisible !== false,
         floorMaterial: area.floor_properties?.material,
         ceilMaterial: area.ceiling_properties?.material,
+        customFloorShapes: mapCustomShapes(area.floor_properties?.customShapes),
+        customCeilShapes: mapCustomShapes(area.ceiling_properties?.customShapes),
+        floorHoles,
+        ceilHoles,
         layerAltitude,
+        showAllFloors: project.showAllFloors,
     };
 }
 
@@ -294,6 +372,7 @@ export class SceneBridge {
     private prevAreas: Record<string, Area> = {};
     private prevExternalAreas: Record<string, any> = {};
     private prevStructures: Record<string, any> = {};
+    private prevStructureLayerIds: Record<string, string> = {}; // tracks which layer each structure is on
     private prevWallTransparency: boolean = false;
     private prevActiveLayerId: string = '';
     private prevShowAllFloors: boolean = false;
@@ -631,6 +710,43 @@ export class SceneBridge {
             }
         }
 
+        // ── Structure Change Tracking (For Holes) ─────────────────────────────
+        const changedStructureLayers = new Set<string>();
+        for (const id in structures) {
+            if (structures[id] !== this.prevStructures[id]) {
+                const s = structures[id];
+                if (s.structure_type === 'flooropening') {
+                    const layer = layerByEntity[id];
+                    if (layer) changedStructureLayers.add(layer.id);
+                }
+            }
+        }
+        // Detect deleted floor openings — structure is already removed from project.layers
+        // so we use prevStructureLayerIds to find which layer it was on.
+        for (const id in this.prevStructures) {
+            if (!structures[id]) {
+                const s = this.prevStructures[id];
+                if (s.structure_type === 'flooropening') {
+                    const storedLayerId = this.prevStructureLayerIds[id];
+                    if (storedLayerId) {
+                        changedStructureLayers.add(storedLayerId);
+                    } else {
+                        // Fallback: mark all layers as changed
+                        for (const lid in project.layers) changedStructureLayers.add(lid);
+                    }
+                }
+            }
+        }
+        // Update layer tracking for all current structures
+        for (const id in structures) {
+            const layer = layerByEntity[id];
+            if (layer) this.prevStructureLayerIds[id] = layer.id;
+        }
+        // Clean up tracking for removed structures
+        for (const id in this.prevStructureLayerIds) {
+            if (!structures[id]) delete this.prevStructureLayerIds[id];
+        }
+
         // ── Walls ────────────────────────────────────────────────────────────
         prevWallIds.forEach(id => { if (!nextWallIds.has(id)) removes.push(id); });
 
@@ -719,10 +835,25 @@ export class SceneBridge {
                 (vid: string) => vertices[vid] !== this.prevVertices[vid],
             ) === true;
 
-            if (areaChanged || vertexChanged || altForced.has(id)) {
-                const layer = layerByEntity[id];
+            const layer = layerByEntity[id];
+            let structureChanged = false;
+            if (layer && changedStructureLayers.has(layer.id)) {
+                structureChanged = true;
+            }
+            if (showAll && layer) {
+                // Check if layer above had a structure change
+                for (const lid of changedStructureLayers) {
+                    const l = project.layers[lid];
+                    if (l && l.order > layer.order) {
+                        structureChanged = true;
+                        break;
+                    }
+                }
+            }
+
+            if (areaChanged || vertexChanged || altForced.has(id) || structureChanged) {
                 const layerAlt = showAll ? (layer.altitude ?? 0) : 0;
-                const wire = areaToWire(id, area, layer, layerAlt);
+                const wire = areaToWire(id, area, layer, layerAlt, project);
                 if (!wire) return;
                 if (prevAreaIds.has(id)) updates.push({ id, changes: wire });
                 else adds.push(wire);
