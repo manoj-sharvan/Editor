@@ -35,7 +35,7 @@
 
 import * as THREE from 'three';
 import type { WireArea, WireEntityUpdate, WireMatConfig as MatCfg } from '../../protocol';
-import { sc, addGlobalEdges } from '../common/Utils';
+import { sc } from '../common/Utils';
 import { applyTexture } from '../common/MaterialUtils';
 import { workerTextureCache } from '../common/WorkerTextureCache';
 
@@ -45,19 +45,13 @@ const FLOOR_DEFAULT_COLOR = '#c8b89a';
 const CEIL_DEFAULT_COLOR = '#f2f0ed';
 const SIDE_COLOR = '#f5f5f5';
 
-// Shared white side material — one instance, never disposed (zero overhead)
-const _sideMat = new THREE.MeshStandardMaterial({
-    color: SIDE_COLOR,
-    roughness: 0.95,
-    metalness: 0.0,
-    side: THREE.DoubleSide,
-});
-
 // ── Runtime entry per area ────────────────────────────────────────────────────
 
 interface AreaEntry {
     floor: THREE.Mesh | null;
     ceil: THREE.Mesh | null;
+    customFloorMeshes: THREE.Mesh[];
+    customCeilMeshes: THREE.Mesh[];
     data: WireArea;          // authoritative snapshot for visibility / rebuild
     ceilBottomY: number;            // world-space Y of ceiling bottom face (metres)
     floorThickness: number;            // metres
@@ -73,14 +67,14 @@ function _parseColor(c?: string): string {
 }
 
 /** Transient solid-color material — replaced asynchronously with the texture. */
-function _colorMat(cfg: MatCfg, isCeil: boolean): THREE.MeshStandardMaterial {
+function _colorMat(cfg: MatCfg, isCeil: boolean, showAllFloors: boolean = false): THREE.MeshStandardMaterial {
     return new THREE.MeshStandardMaterial({
         color: _parseColor(cfg?.color) || (isCeil ? CEIL_DEFAULT_COLOR : FLOOR_DEFAULT_COLOR),
         roughness: cfg?.roughness ?? 0.88,
         metalness: cfg?.metalness ?? 0.0,
         opacity: cfg?.opacity ?? 1,
         transparent: (cfg?.opacity ?? 1) < 1,
-        side: THREE.FrontSide,
+        side: showAllFloors ? THREE.DoubleSide : THREE.FrontSide,
     });
 }
 
@@ -104,18 +98,54 @@ function _buildSlabGeo(
     perimeter: number[],  // flat [x0,z0,x1,z1…] in mm
     thickness: number,    // metres
     isFloor: boolean,
+    holes?: number[][]    // array of hole perimeters [x0,z0...] in mm
 ): THREE.BufferGeometry {
+    const xs: number[] = [];
+    const zs: number[] = [];
+
+    // 1. Add contour
     const n = perimeter.length / 2;
-    const xs: number[] = new Array(n);
-    const zs: number[] = new Array(n);
     for (let i = 0; i < n; i++) {
-        xs[i] = sc(perimeter[i * 2]);
-        zs[i] = sc(perimeter[i * 2 + 1]);
+        xs.push(sc(perimeter[i * 2]));
+        zs.push(sc(perimeter[i * 2 + 1]));
     }
+
+    // 2. Add holes — ONLY those whose centroid falls inside this area's perimeter.
+    //    Holes from other rooms (passed via SceneBridge) must be skipped or they
+    //    generate floating shaft-wall geometry outside this slab.
+    const holeShapes: THREE.Vector2[][] = [];
+    let vertexCount = n;
+
+    // Build a quick contour for point-in-polygon test (xs/zs already populated for contour)
+    const perimContour = Array.from({ length: n }, (_, i) => new THREE.Vector2(xs[i], zs[i]));
+
+    if (holes) {
+        for (const h of holes) {
+            const hn = h.length / 2;
+            // Compute hole centroid in metres
+            let hcx = 0, hcz = 0;
+            for (let i = 0; i < h.length; i += 2) { hcx += sc(h[i]); hcz += sc(h[i + 1]); }
+            hcx /= hn; hcz /= hn;
+            // Skip holes from other rooms
+            if (!_pointInPolygon(hcx, hcz, perimContour)) continue;
+
+            const hContour: THREE.Vector2[] = [];
+            for (let i = 0; i < hn; i++) {
+                const hx = sc(h[i * 2]);
+                const hz = sc(h[i * 2 + 1]);
+                xs.push(hx);
+                zs.push(hz);
+                hContour.push(new THREE.Vector2(hx, hz));
+            }
+            holeShapes.push(hContour);
+            vertexCount += hn;
+        }
+    }
+
 
     // Compute local bounding origin so texture perfectly anchors to the room corner
     let xMin = xs[0], zMin = zs[0];
-    for (let i = 1; i < n; i++) {
+    for (let i = 1; i < vertexCount; i++) {
         if (xs[i] < xMin) xMin = xs[i];
         if (zs[i] < zMin) zMin = zs[i];
     }
@@ -132,19 +162,18 @@ function _buildSlabGeo(
     const faceVtxStart = 0;
     const contour = [];
     for (let i = 0; i < n; i++) {
-        verts.push(xs[i], faceY, zs[i]);
-        norms.push(0, normY, 0);
-        // Map UVs in physical scale but anchored to the room's local origin.
-        // This ensures the paving / material starts cleanly at the corner exactly!
-        uvs.push(
-            xs[i] - xMin,
-            zs[i] - zMin,
-        );
         contour.push(new THREE.Vector2(xs[i], zs[i]));
     }
 
+    for (let i = 0; i < vertexCount; i++) {
+        verts.push(xs[i], faceY, zs[i]);
+        norms.push(0, normY, 0);
+        // Map UVs in physical scale but anchored to the room's local origin.
+        uvs.push(xs[i] - xMin, zs[i] - zMin);
+    }
+
     const faceIdxStart = 0;
-    const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+    const faces = THREE.ShapeUtils.triangulateShape(contour, holeShapes);
     for (const face of faces) {
         let a = face[0], b = face[1], c = face[2];
 
@@ -172,10 +201,11 @@ function _buildSlabGeo(
     }
     const faceIdxCount = idx.length - faceIdxStart;
 
-    // ── Group 1: Side edges ───────────────────────────────────────────────
+    // Group 1: Perimeter edge walls + hole shaft walls (both driven by slab thickness)
     const sideIdxStart = idx.length;
-    let vi = n;   // next vertex slot
+    let vi = vertexCount;   // next vertex slot after face vertices
 
+    // 1. Outer perimeter edges — show slab depth based on floor/ceil thickness
     for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         const x0 = xs[i], z0 = zs[i];
@@ -185,22 +215,33 @@ function _buildSlabGeo(
         const nx_ = dz / len, nz_ = -dx / len;   // outward wall normal
 
         const s = vi;
-        verts.push(
-            x0, 0, z0,
-            x1, 0, z1,
-            x1, thickness, z1,
-            x0, thickness, z0,
-        );
-        norms.push(
-            nx_, 0, nz_,
-            nx_, 0, nz_,
-            nx_, 0, nz_,
-            nx_, 0, nz_,
-        );
+        verts.push(x0, 0, z0, x1, 0, z1, x1, thickness, z1, x0, thickness, z0);
+        norms.push(nx_, 0, nz_, nx_, 0, nz_, nx_, 0, nz_, nx_, 0, nz_);
         uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
         idx.push(s, s + 1, s + 2, s, s + 2, s + 3);
         vi += 4;
     }
+
+    // 2. Hole shaft walls — iterate holeShapes (already filtered by centroid-in-polygon)
+    for (const hContour of holeShapes) {
+        const hn = hContour.length;
+        for (let i = 0; i < hn; i++) {
+            const j = (i + 1) % hn;
+            const x0 = hContour[i].x, z0 = hContour[i].y;
+            const x1 = hContour[j].x, z1 = hContour[j].y;
+            const dx = x1 - x0, dz = z1 - z0;
+            const len = Math.sqrt(dx * dx + dz * dz) || 1;
+            const nx_ = -dz / len, nz_ = dx / len; // inward normal
+
+            const s = vi;
+            verts.push(x0, 0, z0, x1, 0, z1, x1, thickness, z1, x0, thickness, z0);
+            norms.push(nx_, 0, nz_, nx_, 0, nz_, nx_, 0, nz_, nx_, 0, nz_);
+            uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+            idx.push(s, s + 1, s + 2, s, s + 2, s + 3);
+            vi += 4;
+        }
+    }
+
     const sideIdxCount = idx.length - sideIdxStart;
 
     const geo = new THREE.BufferGeometry();
@@ -215,17 +256,114 @@ function _buildSlabGeo(
     return geo;
 }
 
+/** Ray-casting point-in-polygon test in 2D (XZ plane, Vector2 used as x,z) */
+function _pointInPolygon(px: number, pz: number, poly: THREE.Vector2[]): boolean {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i].x, zi = poly[i].y;
+        const xj = poly[j].x, zj = poly[j].y;
+        if (((zi > pz) !== (zj > pz)) && (px < (xj - xi) * (pz - zi) / (zj - zi) + xi)) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
+/** Build a flat face geometry without side edges, for custom shapes */
+function _buildFlatGeo(
+    perimeter: number[],
+    faceY: number,
+    normY: number,
+    holes?: number[][]
+): THREE.BufferGeometry {
+    const n = perimeter.length / 2;
+    const xs: number[] = new Array(n);
+    const zs: number[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+        xs[i] = sc(perimeter[i * 2]);
+        zs[i] = sc(perimeter[i * 2 + 1]);
+    }
+
+    let xMin = xs[0], zMin = zs[0];
+    for (let i = 1; i < n; i++) {
+        if (xs[i] < xMin) xMin = xs[i];
+        if (zs[i] < zMin) zMin = zs[i];
+    }
+
+    const verts: number[] = [];
+    const norms: number[] = [];
+    const uvs: number[] = [];
+    const idx: number[] = [];
+
+    // Build contour and push vertices in order
+    const contour: THREE.Vector2[] = [];
+    for (let i = 0; i < n; i++) {
+        verts.push(xs[i], faceY, zs[i]);
+        norms.push(0, normY, 0);
+        uvs.push(xs[i] - xMin, zs[i] - zMin);
+        contour.push(new THREE.Vector2(xs[i], zs[i]));
+    }
+
+    // Hole vertices pushed AFTER contour so indices are sequential
+    // CRITICAL: Only include holes whose centroid is INSIDE this shape's contour.
+    // Holes outside the contour cause triangulateShape to produce degenerate "star" geometry.
+    const holeShapes: THREE.Vector2[][] = [];
+    if (holes) {
+        for (const h of holes) {
+            const hn = h.length / 2;
+            let hcx = 0, hcz = 0;
+            for (let i = 0; i < h.length; i += 2) { hcx += sc(h[i]); hcz += sc(h[i + 1]); }
+            hcx /= hn; hcz /= hn;
+            if (!_pointInPolygon(hcx, hcz, contour)) continue; // skip holes outside this shape
+
+            const hContour: THREE.Vector2[] = [];
+            for (let i = 0; i < h.length; i += 2) {
+                const hx = sc(h[i]);
+                const hz = sc(h[i + 1]);
+                hContour.push(new THREE.Vector2(hx, hz));
+                verts.push(hx, faceY, hz);
+                norms.push(0, normY, 0);
+                uvs.push(hx - xMin, hz - zMin);
+            }
+            holeShapes.push(hContour);
+        }
+    }
+
+    const faces = THREE.ShapeUtils.triangulateShape(contour, holeShapes);
+    for (const face of faces) {
+        let a = face[0], b = face[1], c = face[2];
+        // Winding check using verts[] directly — works for both contour and hole indices
+        const ax = verts[a * 3], az = verts[a * 3 + 2];
+        const bx = verts[b * 3], bz = verts[b * 3 + 2];
+        const cx = verts[c * 3], cz = verts[c * 3 + 2];
+        const realNormY = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+        const needsSwap = normY > 0 ? (realNormY < 0) : (realNormY > 0);
+        if (needsSwap) { const tmp = b; b = c; c = tmp; }
+        idx.push(a, b, c);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(norms), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
+    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+    geo.addGroup(0, idx.length, 0);
+    geo.computeBoundingSphere();
+    geo.computeBoundingBox();
+    return geo;
+}
+
 // ── Async texture application ─────────────────────────────────────────────────
 
-async function _applyTexture(mesh: THREE.Mesh | null, cfg: MatCfg, isCeil: boolean): Promise<void> {
+async function _applyTexture(mesh: THREE.Mesh | null, cfg: MatCfg, isCeil: boolean, isCustomShape = false): Promise<void> {
     if (!mesh) return;
     const url = cfg?.mapUrl ?? null;
 
-    // Floors with no mapUrl get the default stone-paving pattern
-    if (!url && !isCeil) {
+    // Floors with no mapUrl get the default stone-paving pattern (except custom shapes which can just be a color)
+    if (!url && !isCeil && !isCustomShape) {
         const mats = mesh.material as THREE.MeshStandardMaterial[];
         if (!Array.isArray(mats)) return;
-        
+
         // Convert mm scale to tiling frequency (repetitions per metre)
         const rx = 1000 / (cfg?.repeatX || 1000);
         const ry = 1000 / (cfg?.repeatY || 1000);
@@ -277,11 +415,9 @@ export class AreaManager {
         // ── Floor ─────────────────────────────────────────────────────────
         let floorMesh: THREE.Mesh | null = null;
         if (data.floorVisible !== false) {
-            const geo = _buildSlabGeo(data.perimeter, floorThk, true);
-            const mats: THREE.Material[] = [
-                _colorMat(floorCfg, false),   // group 0 — primary top face
-                _sideMat,                      // group 1 — side edges
-            ];
+            const geo = _buildSlabGeo(data.perimeter, floorThk, true, data.floorHoles);
+            const mat = _colorMat(floorCfg, false, data.showAllFloors);
+            const mats: THREE.Material[] = [mat, mat]; // same material for face and hole shaft walls
             floorMesh = new THREE.Mesh(geo, mats);
             floorMesh.position.y = layerAlt;
             floorMesh.receiveShadow = true;
@@ -290,7 +426,8 @@ export class AreaManager {
             floorMesh.userData = { areaId: data.id, isFloor: true };
             floorMesh.frustumCulled = false;
             this.scene.add(floorMesh);
-            addGlobalEdges(floorMesh , true);
+            // Note: No addGlobalEdges on slab — EdgesGeometry on composite slab+hole geometry
+            // generates unwanted outline boxes around each hole's vertical side walls.
             // Async — swap colour placeholder for actual texture
             _applyTexture(floorMesh, floorCfg, false).catch(() => {/* logged inside */ });
         }
@@ -298,30 +435,81 @@ export class AreaManager {
         // ── Ceiling ───────────────────────────────────────────────────────
         let ceilMesh: THREE.Mesh | null = null;
         if (data.ceilVisible !== false) {
-            const geo = _buildSlabGeo(data.perimeter, ceilThk, false);
-            const mats: THREE.Material[] = [
-                _colorMat(ceilCfg, true),    // group 0 — primary bottom face
-                _sideMat,                     // group 1 — side edges
-            ];
+            const geo = _buildSlabGeo(data.perimeter, ceilThk, false, data.ceilHoles);
+            const mat = _colorMat(ceilCfg, true, data.showAllFloors);
+            const mats: THREE.Material[] = [mat, mat]; // same material for face and hole shaft walls
             ceilMesh = new THREE.Mesh(geo, mats);
             ceilMesh.position.y = ceilY + layerAlt;
             ceilMesh.castShadow = true;
             ceilMesh.receiveShadow = true;
             // Force shadow casting from the culled top-down perspective to ensure rooms are perfectly shaded indoors
             (ceilMesh.material as THREE.Material[]).forEach(m => {
-                 m.shadowSide = THREE.DoubleSide;
+                m.shadowSide = THREE.DoubleSide;
             });
             ceilMesh.name = `area-ceil-${data.id}`;
             ceilMesh.userData = { areaId: data.id, isFloor: false };
             ceilMesh.frustumCulled = false;
             this.scene.add(ceilMesh);
-            addGlobalEdges(ceilMesh , true);
+            // Note: No addGlobalEdges on slab — EdgesGeometry on composite slab+hole geometry
+            // generates unwanted outline boxes around each hole's vertical side walls.
             _applyTexture(ceilMesh, ceilCfg, true).catch(() => {/* logged inside */ });
+        }
+
+        // ── Custom Floor Shapes ───────────────────────────────────────────
+        const customFloorMeshes: THREE.Mesh[] = [];
+        if (data.floorVisible !== false && data.customFloorShapes && data.customFloorShapes.length > 0) {
+            let fIdx = 0;
+            for (const shape of data.customFloorShapes) {
+                const off = 0.002 + (fIdx * 0.001);
+                const geo = _buildFlatGeo(shape.perimeter, floorThk + off, 1, data.floorHoles);
+                const mat = _colorMat(shape.material ?? {}, false, data.showAllFloors);
+                mat.polygonOffset = true;
+                mat.polygonOffsetFactor = -1;
+                mat.polygonOffsetUnits = -1;
+                const mesh = new THREE.Mesh(geo, [mat]);
+                mesh.position.y = layerAlt;
+                mesh.receiveShadow = true;
+                mesh.name = `area-floor-shape-${data.id}-${shape.id}`;
+                mesh.userData = { areaId: data.id, shapeId: shape.id, isFloor: true, isCustomShape: true, noEdges: true };
+                mesh.frustumCulled = false;
+                this.scene.add(mesh);
+                customFloorMeshes.push(mesh);
+                _applyTexture(mesh, shape.material ?? {}, false, true).catch(() => { });
+                fIdx++;
+            }
+        }
+
+        // ── Custom Ceiling Shapes ─────────────────────────────────────────
+        const customCeilMeshes: THREE.Mesh[] = [];
+        if (data.ceilVisible !== false && data.customCeilShapes && data.customCeilShapes.length > 0) {
+            let cIdx = 0;
+            for (const shape of data.customCeilShapes) {
+                const off = -0.002 - (cIdx * 0.001);
+                const geo = _buildFlatGeo(shape.perimeter, off, -1, data.ceilHoles);
+                const mat = _colorMat(shape.material ?? {}, true, data.showAllFloors);
+                mat.polygonOffset = true;
+                mat.polygonOffsetFactor = -1;
+                mat.polygonOffsetUnits = -1;
+                mat.shadowSide = THREE.DoubleSide;
+                const mesh = new THREE.Mesh(geo, [mat]);
+                mesh.position.y = ceilY + layerAlt;
+                mesh.receiveShadow = true;
+                mesh.castShadow = true;
+                mesh.name = `area-ceil-shape-${data.id}-${shape.id}`;
+                mesh.userData = { areaId: data.id, shapeId: shape.id, isFloor: false, isCustomShape: true, noEdges: true };
+                mesh.frustumCulled = false;
+                this.scene.add(mesh);
+                customCeilMeshes.push(mesh);
+                _applyTexture(mesh, shape.material ?? {}, true, true).catch(() => { });
+                cIdx++;
+            }
         }
 
         this.areas.set(data.id, {
             floor: floorMesh,
             ceil: ceilMesh,
+            customFloorMeshes,
+            customCeilMeshes,
             data,
             ceilBottomY: ceilY,
             floorThickness: floorThk,
@@ -346,7 +534,11 @@ export class AreaManager {
             ch.ceilingThickness !== undefined ||
             ch.roomHeight !== undefined ||
             ch.floorVisible !== undefined ||
-            ch.ceilVisible !== undefined;
+            ch.ceilVisible !== undefined ||
+            ch.customFloorShapes !== undefined ||
+            ch.customCeilShapes !== undefined ||
+            ch.floorHoles !== undefined ||
+            ch.ceilHoles !== undefined;
 
         if (needsRebuild) {
             this.removeArea(update.id);
@@ -380,6 +572,8 @@ export class AreaManager {
         if (ch.visible !== undefined) {
             if (entry.floor) entry.floor.visible = visible && (merged.floorVisible !== false);
             if (entry.ceil) entry.ceil.visible = visible && (merged.ceilVisible !== false);
+            for (const m of entry.customFloorMeshes) m.visible = visible && (merged.floorVisible !== false);
+            for (const m of entry.customCeilMeshes) m.visible = visible && (merged.ceilVisible !== false);
         }
 
         entry.data = merged;
@@ -395,14 +589,26 @@ export class AreaManager {
             this.scene.remove(entry.floor);
             entry.floor.geometry.dispose();
             const mats = entry.floor.material as THREE.Material[];
-            // mats[0] is a per-area instance; mats[1] is the shared _sideMat singleton
-            if (mats[0] && mats[0] !== _sideMat) mats[0].dispose();
+            // Dispose both primary face mat (mats[0]) and hole shaft mat (mats[1]) — both are per-area instances now
+            mats.forEach(m => m?.dispose());
+        }
+        for (const m of entry.customFloorMeshes) {
+            this.scene.remove(m);
+            m.geometry.dispose();
+            const mats = m.material as THREE.Material[];
+            if (mats[0]) mats[0].dispose();
         }
         if (entry.ceil) {
             this.scene.remove(entry.ceil);
             entry.ceil.geometry.dispose();
             const mats = entry.ceil.material as THREE.Material[];
-            if (mats[0] && mats[0] !== _sideMat) mats[0].dispose();
+            mats.forEach(m => m?.dispose());
+        }
+        for (const m of entry.customCeilMeshes) {
+            this.scene.remove(m);
+            m.geometry.dispose();
+            const mats = m.material as THREE.Material[];
+            if (mats[0]) mats[0].dispose();
         }
         this.areas.delete(id);
     }
@@ -424,19 +630,24 @@ export class AreaManager {
     updateVisibility(camera: THREE.Camera): void {
         const camY = camera.position.y;
         this.areas.forEach((entry) => {
-            const { floor, ceil, data, ceilBottomY, ceilThickness } = entry;
+            const { floor, ceil, customFloorMeshes, customCeilMeshes, data, ceilBottomY, ceilThickness } = entry;
             const baseVisible = data.visible !== false;
             const layerAlt = sc(data.layerAltitude ?? 0);
+            const showAll = data.showAllFloors === true;
 
             if (floor) {
-                // Floor faces up — hide when camera is below ground level
-                floor.visible = baseVisible && data.floorVisible !== false && camY > layerAlt - 0.3;
+                // Floor faces up — hide when camera is below ground level, UNLESS showAllFloors is true
+                const fv = baseVisible && data.floorVisible !== false && (showAll || camY > layerAlt - 0.3);
+                floor.visible = fv;
+                for (const m of customFloorMeshes) m.visible = fv;
             }
 
             if (ceil) {
-                // Ceiling faces down — hide when camera is above the ceiling-top plane
+                // Ceiling faces down — hide when camera is above the ceiling-top plane, UNLESS showAllFloors is true
                 const ceilTopY = ceilBottomY + ceilThickness + layerAlt;
-                ceil.visible = baseVisible && data.ceilVisible !== false && camY < ceilTopY + 0.1;
+                const cv = baseVisible && data.ceilVisible !== false && (showAll || camY < ceilTopY + 0.1);
+                ceil.visible = cv;
+                for (const m of customCeilMeshes) m.visible = cv;
             }
         });
     }
@@ -445,7 +656,9 @@ export class AreaManager {
         const meshes: THREE.Mesh[] = [];
         this.areas.forEach((entry) => {
             if (entry.floor && entry.floor.visible) meshes.push(entry.floor);
+            for (const m of entry.customFloorMeshes) if (m.visible) meshes.push(m);
             if (entry.ceil && entry.ceil.visible) meshes.push(entry.ceil);
+            for (const m of entry.customCeilMeshes) if (m.visible) meshes.push(m);
         });
         return meshes;
     }

@@ -105,7 +105,7 @@ async function applyStructTexture(
                     (mat as any)[slotKey] = pbrTex;
                     mat.needsUpdate = true;
                 })
-                .catch(() => {});
+                .catch(() => { });
         }
     } catch {
         // texture load failed — keep solid color
@@ -128,7 +128,7 @@ async function applyGroupTextures(
             const childMats = Array.isArray(child.material) ? child.material : [child.material];
             const matName = (childMats[0] as THREE.MeshStandardMaterial)?.name;
             if (child.name !== partName && matName !== partName) return;
-            applyStructTexture(child, cfg, 0).catch(() => {});
+            applyStructTexture(child, cfg, 0).catch(() => { });
         });
     }
 }
@@ -178,13 +178,13 @@ function buildStraightFlight(
         const idx = geo.index;
         const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
         const cb = new THREE.Vector3(), ab = new THREE.Vector3();
-        
+
         const count = idx ? idx.count : pos.count;
         for (let i = 0; i < count; i += 3) {
             const a = idx ? idx.getX(i) : i;
             const b = idx ? idx.getX(i + 1) : i + 1;
             const c = idx ? idx.getX(i + 2) : i + 2;
-            
+
             vA.fromBufferAttribute(pos, a); vB.fromBufferAttribute(pos, b); vC.fromBufferAttribute(pos, c);
             cb.subVectors(vC, vB); ab.subVectors(vA, vB); cb.cross(ab).normalize();
             const matIdx = Math.abs(cb.x) > 0.5 ? 0 : (cb.y > 0.01 || cb.z > 0.01 ? 1 : 2);
@@ -281,11 +281,15 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
 
         // ── Floor Opening ─────────────────────────────────────────────────────
         case 'flooropening': {
-            const geo = new THREE.PlaneGeometry(w, d);
-            const mat = new THREE.MeshBasicMaterial({ color: 0x111111, side: THREE.DoubleSide });
+            // Invisible thin plate for raycasting selection only.
+            // Must be named 'invisible-raycast-box' with noEdges=true so the
+            // edge renderer skips it and no wireframe box appears in the scene.
+            const geo = new THREE.BoxGeometry(w, sc(20), d);
+            const mat = new THREE.MeshBasicMaterial({ visible: false });
             const mesh = new THREE.Mesh(geo, mat);
-            mesh.rotation.x = -Math.PI / 2;
-            mesh.position.y = 0.005; // just above floor
+            mesh.name = 'invisible-raycast-box';
+            mesh.userData.noEdges = true;
+            mesh.position.y = 0; // centered at floor level
             group.add(mesh);
             break;
         }
@@ -641,7 +645,7 @@ export class StructureManager {
 
     constructor(scene: THREE.Scene) {
         this.scene = scene;
-        
+
         [this._hoverBoxHelper, this._selectBoxHelper].forEach(bh => {
             bh.visible = false;
             const mat = bh.material as THREE.LineBasicMaterial;
@@ -734,7 +738,7 @@ export class StructureManager {
         this.scene.add(group);
         this.groups.set(data.id, group);
 
-        addGlobalEdges(group , true);
+        addGlobalEdges(group, true);
 
         if (this._selectStructureId === data.id) {
             this._selectBoxHelper.setFromObject(group);
@@ -749,7 +753,7 @@ export class StructureManager {
 
         // Async textures
         if (data.materials) {
-            applyGroupTextures(group, data.materials).catch(() => {});
+            applyGroupTextures(group, data.materials).catch(() => { });
         }
     }
 
@@ -805,8 +809,8 @@ export class StructureManager {
         // Y-axis comes from data.rotation (degrees → radians, negated convention)
         // X and Z axes come from rotationX / rotationZ (radians, stored as-is)
         const radY = -(data.rotation ?? 0);
-        const radX =  (data.rotationX ?? 0);
-        const radZ =  (data.rotationZ ?? 0);
+        const radX = (data.rotationX ?? 0);
+        const radZ = (data.rotationZ ?? 0);
         group.rotation.set(radX, radY, radZ);
     }
 

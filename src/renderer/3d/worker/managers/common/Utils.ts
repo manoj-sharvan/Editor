@@ -78,7 +78,7 @@ function _processEdgeQueue() {
         _isProcessingEdges = false;
         return;
     }
-    
+
     // Process edges for a maximum of 5ms to prevent frame drops / freezing
     const start = performance.now();
     while (_edgeQueue.length > 0 && performance.now() - start < 5) {
@@ -94,7 +94,7 @@ function _processEdgeQueue() {
             edges.matrixAutoUpdate = false;
             edges.castShadow = false;
             edges.receiveShadow = false;
-            
+
             mesh.add(edges);
             mesh.userData.edges = edges;
         } catch (e) {
@@ -110,14 +110,16 @@ function _processEdgeQueue() {
     }
 }
 
-export function addGlobalEdges(obj: THREE.Object3D , isenable : boolean ): void {
-    if(!isenable) return;
+export function addGlobalEdges(obj: THREE.Object3D, isenable: boolean): void {
+    if (!isenable) return;
     obj.traverse(child => {
         const mesh = child as THREE.Mesh;
         if (mesh.isMesh && !mesh.userData.edges) {
             // Ignore placeholder or proxy geometries which we don't want edges on
             if (mesh.name === 'item-placeholder' || mesh.parent?.name.startsWith('proxy')) return;
-            
+            // Ignore utility meshes explicitly tagged to skip edges
+            if (mesh.userData.noEdges || mesh.name === 'invisible-raycast-box') return;
+
             // Critical Performance Guard: Do not compute edges for complex models (e.g. furniture)
             const positionAttr = mesh.geometry?.attributes?.position;
             if (positionAttr && positionAttr.count > 5000) {
