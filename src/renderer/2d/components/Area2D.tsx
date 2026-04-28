@@ -39,8 +39,8 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
     gfx.clear();
 
     const baseColorStr = editor2DMode === 'presentation'
-        ? (area.floor_properties?.material?.color || area.properties?.areaColor || '#1a2a4a')
-        : (area.properties?.areaColor || area.floor_properties?.material?.color || '#1a2a4a');
+        ? (area.floor_properties?.material?.color || '#1a2a4a')
+        : (area.properties?.areaColor || '#1a2a4a');
     const fillColor = parseInt(baseColorStr.replace('#', ''), 16);
     const strokeColor = isSelected ? 0x00d4ff : 0x2a4a6a;
     const sw = (isSelected ? 3 : 1) / zoom;

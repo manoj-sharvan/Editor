@@ -175,8 +175,9 @@ function buildHoleMenu(actions: ReturnType<typeof useEntityActions>): MenuConfig
 function buildExternalAreaMenu(actions: ReturnType<typeof useEntityActions>): MenuConfig {
     const locked = actions.lock?.label === 'Unlock';
     return {
-        title: 'External Area',
-        editorLabel: '',
+        title: 'Site Area',
+        editorLabel: 'Site Editor',
+        editorAction: actions.externalAreaEditor,
         buttons: [
             <MenuButton key="copy" icon={<DuplicateIcon />} label="Duplicate" onClick={actions.copy?.handler ?? (() => { })} disabled={actions.copy?.disabled} />,
             <MenuButton

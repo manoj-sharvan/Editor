@@ -14,7 +14,7 @@ export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
 export type PlacementMode = 'FLOOR' | 'CEILING';
 export type Editor2DMode = 'draw' | 'presentation';
 export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'structure' | 'hole' | 'external_area' | null;
-export type EditorDialogType = 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'structure_editor' | 'replace_model' | null;
+export type EditorDialogType = 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'structure_editor' | 'replace_model' | 'external_area_editor' | null;
 export type SaveStatus = 'SAVED' | 'DIRTY' | 'SAVING' | 'ERROR';
 
 export interface RenderLoaderState {
@@ -35,6 +35,7 @@ export interface VisibilitySettings {
     wall: boolean;
     furniture: boolean;
     dimensions: boolean;
+    externalArea: boolean;
 }
 
 interface UIStore {
@@ -343,6 +344,7 @@ export const useUIStore = create<UIStore>((set) => ({
         wall: true,
         furniture: true,
         dimensions: true,
+        externalArea: true,
     },
     lineVisibility: 'both',
     areaVisibility: 'area',

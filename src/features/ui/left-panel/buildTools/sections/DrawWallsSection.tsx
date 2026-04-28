@@ -35,7 +35,7 @@ export const DrawWallsSection: React.FC<DrawWallsSectionProps> = ({ onClose }) =
                 /> */}
                 <PopoverItem
                     icon={<DrawWallIcon />}
-                    label="Draw External Area"
+                    label="Site Area"
                     onClick={() => { setTool('external_area'); onClose(); }}
                 />
             </PopoverGrid>

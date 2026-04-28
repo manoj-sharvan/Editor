@@ -138,20 +138,103 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
         existingBySig.set(sig, area);
     }
 
+    // Build a geometric signature (centroid + signed area) for every existing
+    // area. When a neighbouring room is drawn that shares a wall, an extra
+    // T-junction vertex is inserted into this room's `vertices[]`, which
+    // changes both its `stableId` and its sorted-vertex signature — but the
+    // polygon's centroid and area remain effectively identical. Matching on
+    // those two scalars lets us preserve the original area's id/label/color.
+    type GeomSig = { area: Area; cx: number; cy: number; signedArea: number };
+    const existingGeom: GeomSig[] = [];
+    for (const area of Object.values(existingAreas)) {
+        const verts = area.vertices.map(vid => vertices[vid]).filter(Boolean);
+        if (verts.length < 3) continue;
+        let sa = 0, cx = 0, cy = 0;
+        for (let i = 0; i < verts.length; i++) {
+            const v0 = verts[i];
+            const v1 = verts[(i + 1) % verts.length];
+            const cross = v0.x * v1.y - v1.x * v0.y;
+            sa += cross;
+            cx += (v0.x + v1.x) * cross;
+            cy += (v0.y + v1.y) * cross;
+        }
+        sa *= 0.5;
+        if (Math.abs(sa) < 1e-3) continue;
+        cx /= (6 * sa);
+        cy /= (6 * sa);
+        existingGeom.push({ area, cx, cy, signedArea: sa });
+    }
+
+    // Compute centroid + signed area for a detected face's vertex IDs.
+    const computeGeom = (vertexIds: string[]): { cx: number; cy: number; sa: number } | null => {
+        const verts = vertexIds.map(vid => vertices[vid]).filter(Boolean);
+        if (verts.length < 3) return null;
+        let sa = 0, cx = 0, cy = 0;
+        for (let i = 0; i < verts.length; i++) {
+            const v0 = verts[i];
+            const v1 = verts[(i + 1) % verts.length];
+            const cross = v0.x * v1.y - v1.x * v0.y;
+            sa += cross;
+            cx += (v0.x + v1.x) * cross;
+            cy += (v0.y + v1.y) * cross;
+        }
+        sa *= 0.5;
+        if (Math.abs(sa) < 1e-3) return null;
+        return { cx: cx / (6 * sa), cy: cy / (6 * sa), sa };
+    };
+
+    // Track which existing areas have already been claimed by a detected face
+    // so two faces never end up sharing the same identity.
+    const claimedExistingIds = new Set<string>();
+
     detected.forEach(({ vertexIds }) => {
         const id = stableId(vertexIds);
         // Direct match by auto_ ID
-        if (existingAreas[id]) {
+        if (existingAreas[id] && !claimedExistingIds.has(id)) {
             result[id] = { ...existingAreas[id], id, vertices: vertexIds };
-        } else {
-            // Fallback: match by vertex signature (handles legacy UUID-keyed areas)
-            const sig = [...vertexIds].sort().join(',');
-            const legacy = existingBySig.get(sig);
-            if (legacy) {
-                // Migrate legacy area under the new stable ID, preserving all properties
-                result[id] = { ...legacy, id, vertices: vertexIds };
-            } else {
-                result[id] = {
+            claimedExistingIds.add(id);
+            return;
+        }
+
+        // Fallback 1: match by vertex signature (handles legacy UUID-keyed areas).
+        const sig = [...vertexIds].sort().join(',');
+        const legacy = existingBySig.get(sig);
+        if (legacy && !claimedExistingIds.has(legacy.id)) {
+            // Migrate legacy area under the new stable ID, preserving all properties
+            result[id] = { ...legacy, id, vertices: vertexIds };
+            claimedExistingIds.add(legacy.id);
+            return;
+        }
+
+        // Fallback 2: match by polygon geometry (centroid + signed area).
+        // This handles the case where a neighbouring room insertion added a
+        // T-junction vertex onto this room's shared wall — the vertex IDs no
+        // longer match but the polygon footprint is essentially unchanged.
+        const newGeom = computeGeom(vertexIds);
+        if (newGeom) {
+            // Tolerances: 1mm centroid drift, 0.1% relative area drift.
+            const CENTROID_TOL = 1.0;
+            const AREA_REL_TOL = 0.001;
+            let bestMatch: GeomSig | null = null;
+            let bestDist = Infinity;
+            for (const g of existingGeom) {
+                if (claimedExistingIds.has(g.area.id)) continue;
+                const areaRel = Math.abs(g.signedArea - newGeom.sa) / Math.max(Math.abs(g.signedArea), 1);
+                if (areaRel > AREA_REL_TOL) continue;
+                const d = Math.hypot(g.cx - newGeom.cx, g.cy - newGeom.cy);
+                if (d > CENTROID_TOL) continue;
+                if (d < bestDist) { bestDist = d; bestMatch = g; }
+            }
+            if (bestMatch) {
+                // Reuse the existing area's identity and properties under the new ID.
+                result[id] = { ...bestMatch.area, id, vertices: vertexIds };
+                claimedExistingIds.add(bestMatch.area.id);
+                return;
+            }
+        }
+
+        // No match — this is a genuinely new room.
+        result[id] = {
                     id,
                     type: 'area',
                     visible: true,
@@ -179,11 +262,9 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
                             mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg" }
                     }
                 };
-                // Advance to the next unused color index
-                nextColorIdx++;
-                while (usedColorIndices.has(nextColorIdx)) nextColorIdx++;
-            }
-        }
+        // Advance to the next unused color index
+        nextColorIdx++;
+        while (usedColorIndices.has(nextColorIdx)) nextColorIdx++;
     });
     return result;
 }

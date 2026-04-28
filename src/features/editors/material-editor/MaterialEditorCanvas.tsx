@@ -103,7 +103,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     onEdgeDragMove,
     onEdgeDragEnd,
 }) => {
-    const isFloor = editorMode === 'floor' || editorMode === 'ceiling';
+    const isFloor = editorMode === 'floor' || editorMode === 'ceiling' || editorMode === 'external_area';
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const stateRef = useRef({ zoom: 1, panX: 0, panY: 0 });

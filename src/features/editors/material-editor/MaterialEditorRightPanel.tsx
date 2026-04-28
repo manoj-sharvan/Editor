@@ -38,7 +38,7 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     allLines,
     editorMode = 'wall',
 }) => {
-    const isFloor = editorMode === 'floor';
+    const isFloor = editorMode === 'floor' || editorMode === 'ceiling' || editorMode === 'external_area';
 
     // ── Wall info ──
     const widthLabel = useMemo(() => {

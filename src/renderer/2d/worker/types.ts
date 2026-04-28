@@ -211,6 +211,14 @@ export interface PatchUIPayload {
     previewItem?: any;
     previewHole?: any;
     previewStructure?: any;
+    visibilitySettings?: {
+        floor: boolean;
+        ceiling: boolean;
+        wall: boolean;
+        furniture: boolean;
+        dimensions: boolean;
+        externalArea: boolean;
+    };
 }
 
 // ─── Legacy (kept for type compat — remove after full migration) ──────────────

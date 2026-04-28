@@ -54,15 +54,16 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
 
     const hasSelection = selectedId !== null && selectedType !== null;
 
+    const getTitle = () => {
+        if (!hasSelection) return 'VERTEX PROPERTIES';
+        if (selectedType === 'face') return `FACE: ${selectedFace?.toUpperCase()}`;
+        if (selectedType === 'external_area') return 'SITE AREA PROPERTIES';
+        return `${selectedType?.toUpperCase()} PROPERTIES`;
+    };
+
     return (
         <CollapsibleSection
-            title={
-                hasSelection
-                    ? (selectedType === 'face'
-                        ? `FACE: ${selectedFace?.toUpperCase()}`
-                        : `${selectedType?.toUpperCase()} PROPERTIES`)
-                    : 'VERTEX PROPERTIES'
-            }
+            title={getTitle()}
             icon={<Settings size={14} />}
             defaultOpen={true}
             t={t}
@@ -77,16 +78,18 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                         }}>
                             ID: {selectedId?.slice(0, 8)}
                         </span>
-                        <button
-                            onClick={handleDelete}
-                            style={{
-                                background: '#FEF2F2', color: '#EF4444', border: '1px solid #FECACA',
-                                padding: '4px 8px', borderRadius: '6px', fontSize: '10px', cursor: 'pointer',
-                                display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600
-                            }}
-                        >
-                            <Trash2 size={10} /> Delete
-                        </button>
+                        {selectedType !== 'vertex' && (
+                            <button
+                                onClick={handleDelete}
+                                style={{
+                                    background: '#FEF2F2', color: '#EF4444', border: '1px solid #FECACA',
+                                    padding: '4px 8px', borderRadius: '6px', fontSize: '10px', cursor: 'pointer',
+                                    display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600
+                                }}
+                            >
+                                <Trash2 size={10} /> Delete
+                            </button>
+                        )}
                     </div>
 
                     {(selectedType === 'wall' || selectedType === 'face') && (
