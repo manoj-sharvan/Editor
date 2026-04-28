@@ -260,6 +260,11 @@ interface UIStore {
     openEditorDialog: (type: UIStore['editorDialog']['type'], entityId: string, side?: 'inner' | 'outer') => void;
     closeEditorDialog: () => void;
 
+    // Replace model panel state (floating, not an editor dialog)
+    replaceModelPanel: { open: boolean; holeId: string | null };
+    openReplaceModelPanel: (holeId: string) => void;
+    closeReplaceModelPanel: () => void;
+
     // Material editor closing transition state
     materialEditorClosing: boolean;
     setMaterialEditorClosing: (v: boolean) => void;
@@ -575,6 +580,14 @@ export const useUIStore = create<UIStore>((set) => ({
     closeEditorDialog: () => set({
         editorDialog: { type: null, entityId: null, side: null }
     }),
+    replaceModelPanel: { open: false, holeId: null },
+    openReplaceModelPanel: (holeId) => set({
+        replaceModelPanel: { open: true, holeId },
+        // Clear selection UI so toolbars don't linger
+        floatingToolbar: { type: null, position: null, entityId: null },
+    }),
+    closeReplaceModelPanel: () => set({ replaceModelPanel: { open: false, holeId: null } }),
+
     materialEditorClosing: false,
     setMaterialEditorClosing: (v) => set({ materialEditorClosing: v }),
     setSaveStatus: (v) => set({ saveStatus: v }),
