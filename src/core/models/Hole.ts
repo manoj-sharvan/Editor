@@ -39,6 +39,7 @@ export interface Hole extends BaseElement {
     flipX: boolean;  // ✅ No horizontal flip
     flipZ: boolean;  // ✅ Vertical flip (mirror up/down)
     properties: HoleProperties;
+    is_maindoor?: boolean;
     asset_urls?: {
         assetId_3D?: number;
         SVG_URL?: string | null;
