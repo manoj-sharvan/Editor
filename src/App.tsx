@@ -28,6 +28,7 @@ import { NetworkStatus } from './features/ui/components/NetworkStatus';
 import { VideoStudioManager } from './features/video-render/VideoStudioManager';
 import { VideoViewportLayer } from './features/video-render/components/VideoViewportLayer';
 import { DirectionIndicatorOverlay } from './features/ui/components/DirectionIndicatorOverlay';
+import { SaveAsInspirationFeature } from './features/saveasinspiration';
 
 import './styles/global.css';
 import './styles/editor.css';
@@ -547,6 +548,7 @@ const App: React.FC = () => {
                     showOnlineStatus={showBackOnline}
                 />
 
+                <SaveAsInspirationFeature />
                 <GalleryModal />
             </div>
         </ThemeProvider>
