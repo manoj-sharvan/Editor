@@ -77,11 +77,22 @@ export const VideoStudioManager: React.FC = () => {
 
         try {
             const project = useSceneStore.getState().project;
+
+            // Fetch full lighting settings from the 3D render worker (same source as image render flow)
+            let lightingSettings: any = {};
+            try {
+                const renderData = await RenderWorkerManager.requestRenderData();
+                lightingSettings = renderData?.lighting || {};
+            } catch (err) {
+                console.warn('[CameraStudio] Failed to fetch lighting settings, using empty defaults:', err);
+            }
+
             const exportData = createCompleteExportData(
                 lenses,
                 currentCameraState!,
                 lightingMode,
                 JSON.stringify(project),
+                lightingSettings,
             );
 
             setRenderLoader({ step: 'RENDER' });
