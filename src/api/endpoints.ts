@@ -29,7 +29,9 @@ export const API_ENDPOINTS = {
         GET_STYLES: '/StyleMaster/GetAllStyleByAdmin',
         GET_GLOBAL: '/Inspiration/GetAllActiveInspirations',
         GET_MY: '/Inspiration/GetMyInspirations',
-        APPLY_DYNAMIC: 'RoomInspirations/getDynamicRoomInspiration' // Based on user description
+        APPLY_DYNAMIC: 'RoomInspirations/getDynamicRoomInspiration', // Based on user description
+        CREATE_STYLE_BY_USER: '/StyleMaster/CreateStyleByUser',
+        GET_STYLE_BY_USER: '/StyleMaster/GetStyleByUser',
     },
     SUBSCRIPTION: {
         GET_USER_FEATURES: (userId: number) => `/UserSubscription/user-subscriptions/${userId}/features`,
@@ -50,10 +52,10 @@ export const API_ENDPOINTS = {
         GET_ALL: '/Project/GetAllFloorPlanBluePrints',
     },
     NOTIFICATION: {
-        GET_UNREAD:      (userId: number) => `/Notification/GetUnreadNotifications/${userId}`,
-        GET_ALL:         (userId: number) => `/Notification/GetAllNotificationsByUserId/${userId}`,
-        MARK_AS_READ:    '/Notification/MarkNotificationAsRead',
-        MARK_ALL_AS_READ:'/Notification/MarkAllNotificationsAsRead',
+        GET_UNREAD: (userId: number) => `/Notification/GetUnreadNotifications/${userId}`,
+        GET_ALL: (userId: number) => `/Notification/GetAllNotificationsByUserId/${userId}`,
+        MARK_AS_READ: '/Notification/MarkNotificationAsRead',
+        MARK_ALL_AS_READ: '/Notification/MarkAllNotificationsAsRead',
         GENERATE_4K_VIDEO: '/Project/generate4KVideoRendering',
         GET_VIDEO_URLS_BY_ID: '/Project/getProjectVideoUrlsById',
         GET_VIDEO_URLS_BY_USER: '/Project/getProjectVideoUrlsByUser',

@@ -16,10 +16,12 @@ import {
     SwapHorizOutlined as ReplaceIcon,
     ChevronRight as ChevronIcon,
     AutoAwesome as SparkleIcon,
+    CollectionsOutlined as CollectionsIcon,
 } from '@mui/icons-material';
 
 import { useUIStore } from '../../store/uiStore';
 import { useInspirationStore } from '../../store/inspirationStore';
+import { useSaveInspirationStore } from '../saveasinspiration/saveInspirationStore';
 import { useWallSelectState } from '../../renderer/3d/scene/wallSelectState';
 import { useEntityActions, type EntityType, type EntityAction } from '../../hooks/useEntityActions';
 
@@ -127,6 +129,14 @@ function buildFloorMenu(actions: ReturnType<typeof useEntityActions>, placementM
                 onClick={() => {
                     useUIStore.getState().setActivePopoverId('ai-inspiration');
                     useInspirationStore.getState().setTargetAreaId(entityId);
+                }}
+            />,
+            <MenuButton
+                key="save-insp"
+                icon={<CollectionsIcon />}
+                label="Save as Inspiration"
+                onClick={() => {
+                    useSaveInspirationStore.getState().openSaveInspiration(entityId);
                 }}
             />,
             <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => { })} />,

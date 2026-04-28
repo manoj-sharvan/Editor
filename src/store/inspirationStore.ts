@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { inspirationService, type InspirationStyle, type RoomType } from '../services/inspirationService';
+import { useAuthStore } from './authStore';
 
 interface InspirationStoreState {
     roomTypes: RoomType[];
@@ -81,8 +82,20 @@ export const useInspirationStore = create<InspirationStoreState>((set, get) => (
                     activeList = await inspirationService.fetchGlobalInspirations();
                     set({ allGlobalInspirations: activeList });
                 } else {
-                    activeList = await inspirationService.fetchMyInspirations();
-                    set({ allMyInspirations: activeList });
+                    const user = useAuthStore.getState().user;
+                    if (user && user.userId) {
+                        activeList = await inspirationService.fetchMyInspirations();
+                        set({ allMyInspirations: activeList });
+                    } else {
+                        // If we're in the 'my' section but no user is found, reset results and stop loading
+                        set({ 
+                            inspirations: [], 
+                            allMyInspirations: [], 
+                            totalInspirations: 0, 
+                            isInspirationsLoading: false 
+                        });
+                        return;
+                    }
                 }
             }
 
