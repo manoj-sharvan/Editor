@@ -12,7 +12,7 @@ export class EditLighting {
         this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 0.4);
 
         // Add a simple Sun for Edit mode to provide depth and contrast
-        this.sun = new THREE.DirectionalLight(0xffffff, 1.2);
+        this.sun = new THREE.DirectionalLight(0xffffff, 3);
         this.sun.position.set(50, 100, 50);
         this.sun.castShadow = true;
         this.sun.shadow.mapSize.set(1024, 1024);

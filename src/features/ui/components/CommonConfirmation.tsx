@@ -72,7 +72,7 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
         >
             <DialogTitle sx={{ m: 0, p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}>
                 <AlertCircle size={24} color={getSeverityColor()} />
-                <Typography variant="h6" sx={{ fontWeight: 800, fontFamily: 'Nunito, sans-serif' }}>
+                <Typography component="span" variant="h6" sx={{ fontWeight: 800, fontFamily: 'Nunito, sans-serif' }}>
                     {title}
                 </Typography>
                 <IconButton

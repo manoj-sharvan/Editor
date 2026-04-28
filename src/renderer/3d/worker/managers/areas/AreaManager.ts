@@ -67,14 +67,17 @@ function _parseColor(c?: string): string {
 }
 
 /** Transient solid-color material — replaced asynchronously with the texture. */
-function _colorMat(cfg: MatCfg, isCeil: boolean, showAllFloors: boolean = false): THREE.MeshStandardMaterial {
+function _colorMat(cfg: MatCfg, isCeil: boolean, _showAllFloors: boolean = false): THREE.MeshStandardMaterial {
     return new THREE.MeshStandardMaterial({
         color: _parseColor(cfg?.color) || (isCeil ? CEIL_DEFAULT_COLOR : FLOOR_DEFAULT_COLOR),
         roughness: cfg?.roughness ?? 0.88,
         metalness: cfg?.metalness ?? 0.0,
         opacity: cfg?.opacity ?? 1,
         transparent: (cfg?.opacity ?? 1) < 1,
-        side: showAllFloors ? THREE.DoubleSide : THREE.FrontSide,
+        // DoubleSide: perimeter edge walls are vertical quads — from some camera angles
+        // the outward normal faces away (back face) and gets culled with FrontSide.
+        // DoubleSide ensures thickness edges are visible from all viewing directions.
+        side: THREE.DoubleSide,
     });
 }
 
@@ -244,13 +247,43 @@ function _buildSlabGeo(
 
     const sideIdxCount = idx.length - sideIdxStart;
 
+    // Group 2 (ceiling only): Top face at Y=thickness — visible from above (Show All Floors).
+    // Keeps Group 0 (bottom, Y=0) intact for inside-room view.
+    let topIdxStart = 0, topIdxCount = 0;
+    if (!isFloor) {
+        topIdxStart = idx.length;
+        const topBase = verts.length / 3; // vertex offset for top face copies
+
+        // Duplicate the face vertices at Y=thickness with upward normals
+        for (let i = 0; i < vertexCount; i++) {
+            verts.push(xs[i], thickness, zs[i]);
+            norms.push(0, 1, 0);
+            uvs.push(xs[i] - xMin, zs[i] - zMin);
+        }
+
+        // Reuse same triangulation but flip winding for +Y normal (upward)
+        for (const face of faces) {
+            let a = face[0], b = face[1], c = face[2];
+            const v1x = xs[b] - xs[a], v1z = zs[b] - zs[a];
+            const v2x = xs[c] - xs[a], v2z = zs[c] - zs[a];
+            const realNormY = v1z * v2x - v1x * v2z;
+            // Swap to ensure +Y (upward) normal
+            if (realNormY < 0) { b = face[2]; c = face[1]; }
+            idx.push(topBase + a, topBase + b, topBase + c);
+        }
+        topIdxCount = idx.length - topIdxStart;
+    }
+
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(norms), 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
     geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
-    geo.addGroup(faceIdxStart, faceIdxCount, 0);   // primary face
+    geo.addGroup(faceIdxStart, faceIdxCount, 0);   // primary face (floor-top or ceil-bottom)
     geo.addGroup(sideIdxStart, sideIdxCount, 1);   // side edges
+    if (!isFloor && topIdxCount > 0) {
+        geo.addGroup(topIdxStart, topIdxCount, 2); // ceiling top face (Group 2)
+    }
     geo.computeBoundingSphere();
     geo.computeBoundingBox();
     return geo;
@@ -437,7 +470,8 @@ export class AreaManager {
         if (data.ceilVisible !== false) {
             const geo = _buildSlabGeo(data.perimeter, ceilThk, false, data.ceilHoles);
             const mat = _colorMat(ceilCfg, true, data.showAllFloors);
-            const mats: THREE.Material[] = [mat, mat]; // same material for face and hole shaft walls
+            // mats[0] = bottom face, mats[1] = side edges, mats[2] = top face (Group 2)
+            const mats: THREE.Material[] = [mat, mat, mat];
             ceilMesh = new THREE.Mesh(geo, mats);
             ceilMesh.position.y = ceilY + layerAlt;
             ceilMesh.castShadow = true;
@@ -561,6 +595,7 @@ export class AreaManager {
             mats[0].dispose();
             const newMat = _colorMat(merged.ceilMaterial ?? {}, true);
             (mats as THREE.Material[])[0] = newMat;
+            (mats as THREE.Material[])[2] = newMat; // keep Group 2 (top face) in sync
             _applyTexture(entry.ceil, merged.ceilMaterial ?? {}, true).catch(() => { });
         }
 

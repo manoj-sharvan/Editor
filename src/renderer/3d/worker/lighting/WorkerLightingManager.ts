@@ -266,6 +266,40 @@ export class WorkerLightingManager {
         }
     }
 
+    /**
+     * Lightweight tick used exclusively during screenshot capture.
+     * Skips the shadow-compilation guard (which can early-return and leave the
+     * scene unlighted) and goes straight to applying lighting so the captured
+     * frame matches the live display.
+     */
+    tickForScreenshot(camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer): void {
+        const isEdit = this.mode === 'EDIT';
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+        if (isEdit) {
+            this._hideAllAssetLights();
+        } else {
+            this.realLights.update(
+                this.timeOfDay,
+                this.sunAzimuth,
+                this.sunAltitude,
+                this.envEnabled
+            );
+            const sun = this.realLights.getSun();
+            if (sun.visible && sun.intensity > 0) {
+                const phi = THREE.MathUtils.degToRad(90 - this.sunAltitude);
+                const theta = THREE.MathUtils.degToRad(this.sunAzimuth);
+                _tempSunDir.setFromSphericalCoords(1, phi, theta);
+                sun.position.copy(camera.position).addScaledVector(_tempSunDir, 80);
+                sun.target.position.copy(camera.position);
+                sun.target.updateMatrixWorld();
+                sun.shadow.camera.updateProjectionMatrix();
+            }
+            this._cullAssetLights(camera);
+        }
+    }
+
+
     /** Force all asset lights off — called in edit mode and when globalScale == 0 */
     private _hideAllAssetLights(): void {
         for (let i = 0; i < this.assetLights.length; i++) {
