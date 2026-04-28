@@ -39,12 +39,12 @@ export const areaEngine = {
             prototype: 'area',
             vertices: vertexIds,
             holes: [],
-            misc : {},
+            misc: {},
             properties: {
                 height: { length: 3048 },
                 type,
                 label,
-                 areaColor: '#ffffff',
+                areaColor: '#ffffff',
             },
             ceiling_properties: {
                 isvisible: true,
@@ -215,7 +215,7 @@ export const areaEngine = {
                 height: { length: 0 },
                 thickness: { length: 20 },
                 type: 'patio',
-                label: 'External Area',
+                label: 'Site Area',
                 ...properties
             },
             material: {

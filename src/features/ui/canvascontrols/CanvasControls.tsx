@@ -54,6 +54,7 @@ const VisibilityToggle: React.FC = () => {
         { key: 'wall', label: 'Wall' },
         { key: 'furniture', label: 'Furniture' },
         { key: 'dimensions', label: 'Dimensions' },
+        { key: 'externalArea', label: 'Site Area' },
     ];
 
     return (
@@ -377,10 +378,10 @@ export const CanvasControls: React.FC = () => {
                 const maxDimM = Math.max(bbox.width, bbox.height) / 1000;
                 const radius = maxDimM / 2;
                 const fovRad = (fov / 2) * Math.PI / 180;
-                
+
                 // Adjust factor to give "more room" (multiplier > 1.0)
-                const dist = (radius / Math.tan(fovRad)) * 1.5; 
-                
+                const dist = (radius / Math.tan(fovRad)) * 1.5;
+
                 // Apply standard iso offset from target
                 // Positioned at an angle to look down onto the plan
                 const cameraPos: [number, number, number] = [

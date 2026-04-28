@@ -3,17 +3,26 @@ import type { BaseElement } from "./BaseElement";
 
 
 export interface ExternalAreaMaterialConfig {
+    code?: string;
+    color?: string; // hex string, e.g., "#8c6969"
+    mapUrl?: string | null;
+    normalUrl?: string;
+    roughnessUrl?: string;
+    metalnessUrl?: string;
+    aoUrl?: string;
+    emissionUrl?: string;
+    displacementUrl?: string;
     roughness?: number;
     metalness?: number;
     opacity?: number;
-    color?: string; // hex string, e.g., "8c6969"
-
-    textureId?: number | null;
-    mapUrl?: string | null;
-
-    repeat?: [number, number];
+    repeatX?: number;
+    repeatY?: number;
     rotation?: number;
     flipY?: boolean;
+
+    // Legacy fields (kept for backward compat with older data)
+    textureId?: number | null;
+    repeat?: [number, number];
 }
 
 

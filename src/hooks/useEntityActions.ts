@@ -171,6 +171,11 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
             actions.copy = { handler: () => copyExternalArea(entityId), label: 'Duplicate', disabled: locked };
             actions.lock = { handler: () => lockExternalArea(entityId), label: locked ? 'Unlock' : 'Lock' };
             actions.delete = { handler: () => { deleteExternalArea(entityId); dismiss(); }, label: 'Delete', disabled: locked };
+            actions.externalAreaEditor = {
+                handler: () => openEditorDialog('external_area_editor', entityId),
+                label: 'Material Editor',
+                disabled: locked,
+            };
         }
 
         // ── Structure actions ─────────────────────────────────────────────
