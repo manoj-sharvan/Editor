@@ -47,6 +47,7 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
     const clearSelection = useUIStore(s => s.clearSelection);
     const hideFloatingToolbar = useUIStore(s => s.hideFloatingToolbar);
     const openEditorDialog = useUIStore(s => s.openEditorDialog);
+    const openReplaceModelPanel = useUIStore(s => s.openReplaceModelPanel);
     const selectedFace = useUIStore(s => s.selectedFace);
 
     // Reactive entity data for conditional logic (lock/visibility state)
@@ -143,7 +144,7 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
             const hole = entityData as any;
             const locked = hole?.isLock ?? false;
             actions.replaceModel = {
-                handler: () => openEditorDialog('replace_model', entityId),
+                handler: () => openReplaceModelPanel(entityId),
                 label: 'Replace',
             };
             actions.center = { handler: () => centerHole(entityId), label: 'Center' };
@@ -202,5 +203,5 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
         deleteHole, copyHole, lockHole, flipHoleHorizontal, flipHoleVertical, centerHole,
         copyExternalArea, lockExternalArea, deleteExternalArea,
         copyStructure, flipStructureHorizontal, flipStructureVertical, lockStructure, deleteStructure,
-        openEditorDialog, selectedFace]);
+        openEditorDialog, openReplaceModelPanel, selectedFace]);
 }

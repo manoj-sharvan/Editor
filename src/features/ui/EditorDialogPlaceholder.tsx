@@ -15,7 +15,6 @@ const dialogTitles: Record<string, string> = {
     ceiling_editor: 'Ceiling Editor',
     material_editor: 'Material Editor',
     structure_editor: 'Structure Editor',
-    replace_model: 'Replace Model',
     external_area_editor: 'Site Area Editor',
 };
 
