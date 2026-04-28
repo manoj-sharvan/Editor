@@ -234,6 +234,7 @@ export function createCompleteExportData(
   currentCameraState: CameraState,
   lightingMode: 'day' | 'night',
   floorPlanData?: any,
+  lightingSettings?: any,
 ): any {
   const videoAnimation = convertLensesToVideoAnimation(lenses, currentCameraState);
 
@@ -242,18 +243,20 @@ export function createCompleteExportData(
     units: 'cm',
     coordinate_system: 'threejs_rh_y_up',
     target_coordinate_system: 'unreal_lh_z_up',
+    // Full lighting settings object (mirrors image render `_lightingSettings`)
+    _lightingSettings: lightingSettings ?? {},
     // Top-level lighting fields (aligned with existing project backend contract)
     ambient_light: {
       intensity: lightingMode === 'night' ? 0.1 : 0.5,
     },
     directional_light: {
-      intensity: lightingMode === 'night' ? 0.0 : 1.5,
-      position: { x: 5, y: 10, z: 5 },
-      color: { r: 1, g: 1, b: 1 },
-      target: { x: 0, y: 0, z: 0 },
-      cast_shadow: false,
-      shadow_map_size: 512,
-      shadow_bias: 0,
+      intensity: lightingSettings.directional ?? 3.0,
+      position: lightingSettings.directionalPosition ?? { x: 0, y: 100, z: 0 },
+      color: lightingSettings.directionalColor ?? { r: 1, g: 1, b: 1 },
+      target: lightingSettings.directionalTarget ?? { x: 0, y: 0, z: 0 },
+      cast_shadow: lightingSettings.directionalCastShadow ?? true,
+      shadow_map_size: lightingSettings.directionalShadowMapSize ?? 1024,
+      shadow_bias: lightingSettings.directionalShadowBias ?? -0.0001
     },
     day_render: lightingMode === 'day',
     night_render: lightingMode === 'night',
