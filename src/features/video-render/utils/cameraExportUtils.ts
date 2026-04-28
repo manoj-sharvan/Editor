@@ -66,23 +66,29 @@ function toFixed4(n: number): number {
  */
 export function convertLensesToVideoAnimation(
   lenses: Lens[],
-  currentCameraState: CameraState,
+  currentCameraState: CameraState | null | undefined,
   fps: number = EXPORT_FPS,
   maxDurationSeconds: number = 30,
 ): VideoAnimationExport {
+  const safeCameraState = currentCameraState || (lenses.length > 0 ? getCameraStateAtT(lenses, 0).cameraState : {
+    position: { x: 0, y: 1500, z: 0 },
+    lookAt: { x: 0, y: 1500, z: -1 },
+    fov: 50
+  });
+
   const totalDuration = lenses.reduce((acc, l) => acc + l.duration, 0);
   const durationSeconds = Math.min(totalDuration, maxDurationSeconds);
   const totalFrames = Math.round(durationSeconds * fps);
 
   const defaultPosition = {
-    x: currentCameraState.position.x * EXPORT_SCALE,
-    y: currentCameraState.position.y * EXPORT_SCALE,
-    z: currentCameraState.position.z * EXPORT_SCALE,
+    x: safeCameraState.position.x * EXPORT_SCALE,
+    y: safeCameraState.position.y * EXPORT_SCALE,
+    z: safeCameraState.position.z * EXPORT_SCALE,
   };
   const defaultLookAt = {
-    x: currentCameraState.lookAt.x * EXPORT_SCALE,
-    y: currentCameraState.lookAt.y * EXPORT_SCALE,
-    z: currentCameraState.lookAt.z * EXPORT_SCALE,
+    x: safeCameraState.lookAt.x * EXPORT_SCALE,
+    y: safeCameraState.lookAt.y * EXPORT_SCALE,
+    z: safeCameraState.lookAt.z * EXPORT_SCALE,
   };
 
   // Calculate drift direction for cinematic yaw assist
@@ -172,7 +178,7 @@ export function convertLensesToVideoAnimation(
       position: { x: toFixed4(defaultPosition.x), y: toFixed4(defaultPosition.y), z: toFixed4(defaultPosition.z) },
       target: { x: toFixed4(defaultLookAt.x), y: toFixed4(defaultLookAt.y), z: toFixed4(defaultLookAt.z) },
       rotation: { x: toFixed4(rotation.x + Math.PI / 2), y: toFixed4(rotation.z), z: toFixed4(rotation.y) },
-      fov: currentCameraState.fov,
+      fov: safeCameraState.fov,
       unreal_position: { x: toFixed4(defaultPosition.x), y: toFixed4(defaultPosition.z), z: toFixed4(defaultPosition.y) },
       unreal_rotation: { roll: 0, pitch: 0, yaw: 0 },
       threejs_camera_data: {
@@ -180,21 +186,21 @@ export function convertLensesToVideoAnimation(
         lookAt: { x: toFixed4(defaultLookAt.x), y: toFixed4(defaultLookAt.y), z: toFixed4(defaultLookAt.z) },
         quaternion: { x: toFixed4(quaternion.x), y: toFixed4(quaternion.y), z: toFixed4(quaternion.z), w: toFixed4(quaternion.w) },
         euler: { x: toFixed4(rotation.x), y: toFixed4(rotation.y), z: toFixed4(rotation.z) },
-        fov: currentCameraState.fov,
+        fov: safeCameraState.fov,
       },
     });
   }
 
   // Current camera state for threejs_camera section
   const posM = {
-    x: currentCameraState.position.x * EXPORT_SCALE,
-    y: currentCameraState.position.y * EXPORT_SCALE,
-    z: currentCameraState.position.z * EXPORT_SCALE,
+    x: safeCameraState.position.x * EXPORT_SCALE,
+    y: safeCameraState.position.y * EXPORT_SCALE,
+    z: safeCameraState.position.z * EXPORT_SCALE,
   };
   const lookAtM = {
-    x: currentCameraState.lookAt.x * EXPORT_SCALE,
-    y: currentCameraState.lookAt.y * EXPORT_SCALE,
-    z: currentCameraState.lookAt.z * EXPORT_SCALE,
+    x: safeCameraState.lookAt.x * EXPORT_SCALE,
+    y: safeCameraState.lookAt.y * EXPORT_SCALE,
+    z: safeCameraState.lookAt.z * EXPORT_SCALE,
   };
   const { euler: camRotation } = getCameraRotationData(posM, lookAtM);
 
@@ -206,7 +212,7 @@ export function convertLensesToVideoAnimation(
     video_animation: {
       duration_seconds: durationSeconds,
       fps,
-      fov: currentCameraState.fov,
+      fov: safeCameraState.fov,
       keyframes,
     },
     threejs_camera: {
@@ -219,7 +225,7 @@ export function convertLensesToVideoAnimation(
         yaw: toFixed4(Math.atan2(dX, -dZ) * (180 / Math.PI)),
         roll: 0.0,
       },
-      fov: currentCameraState.fov,
+      fov: safeCameraState.fov,
       near: 0.1,
       far: 450,
     },
@@ -231,7 +237,7 @@ export function convertLensesToVideoAnimation(
  */
 export function createCompleteExportData(
   lenses: Lens[],
-  currentCameraState: CameraState,
+  currentCameraState: CameraState | null | undefined,
   lightingMode: 'day' | 'night',
   floorPlanData?: any,
   lightingSettings?: any,
