@@ -20,6 +20,7 @@ import { useAutoAreaDetection } from './hooks/useAutoAreaDetection';
 import { FloatingToolbar } from './features/ui/EntityToolbar';
 import { popUndo, popRedo, suppressScenePush, unsuppressScenePush } from './store/actionStack';
 import { EditorDialogPlaceholder } from './features/ui/EditorDialogPlaceholder';
+import { ReplaceModelPanel } from './features/editors/replace-modal/ReplaceModelEditor';
 import { CommonToaster } from './features/ui/components/CommonToaster';
 import RenderLoader from './features/ui/components/RenderLoader';
 import { NetworkStatus } from './features/ui/components/NetworkStatus';
@@ -386,7 +387,7 @@ const App: React.FC = () => {
     useAutoAreaDetection();
 
 
-      useEffect(() => {
+    useEffect(() => {
         if (viewMode === '2d') {
             const currentShowAll = useSceneStore.getState().project.showAllFloors;
             if (currentShowAll) {
@@ -527,12 +528,13 @@ const App: React.FC = () => {
 
                     {!isMaterialEditorOpen && !isCameraStudioOpen && <FloatingToolbar />}
                     <EditorDialogPlaceholder />
+                    <ReplaceModelPanel />
                     {!isMaterialEditorOpen && <RightPanel />}
                 </main>
 
-                
 
-                {!isMaterialEditorOpen && (viewMode === "3d" && interactionMode3D === 'RENDER')  && <RenderActions />}
+
+                {!isMaterialEditorOpen && (viewMode === "3d" && interactionMode3D === 'RENDER') && <RenderActions />}
                 {!isMaterialEditorOpen && !isCameraStudioOpen && <StatusBar />}
 
                 {/* Global Toasters / Loaders */}
