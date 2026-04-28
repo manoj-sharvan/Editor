@@ -9,6 +9,7 @@ import {
 import { Collections, SearchOff } from '@mui/icons-material';
 import CommonDialog from '../../../components/CommonDialog';
 import { useGalleryStore } from '../../../store/galleryStore';
+import { getFullImageUrl } from '../../../core/utils/imageUtils';
 
 interface GalleryPickerDialogProps {
     open: boolean;
@@ -103,7 +104,7 @@ const GalleryPickerDialog: React.FC<GalleryPickerDialogProps> = ({
                                     {paginatedItems.map((item) => (
                                         <ImageCard key={item.id} onClick={() => onSelect(item.url)}>
                                             <img
-                                                src={item.url}
+                                                src={getFullImageUrl(item.thumbnailUrl)}
                                                 alt={item.name}
                                                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                             />

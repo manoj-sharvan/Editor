@@ -20,10 +20,13 @@ const MAX_DIST_IN_VIEW = 80;
 const BASE_INTENSITY = 8;
 
 // Pre-allocated module-level helpers — never recreated per frame
-const _frustum = new THREE.Frustum();
+const _frustum    = new THREE.Frustum();
 const _projMatrix = new THREE.Matrix4();
-const _tempPos = new THREE.Vector3();
+const _tempPos    = new THREE.Vector3();
 const _tempSunDir = new THREE.Vector3();
+// Edit-mode camera look-at helpers (ground-plane ray-cast)
+const _camDir    = new THREE.Vector3();
+const _editTarget = new THREE.Vector3();
 
 // LightScore holds per-frame sorting data without mutating the stable assetLights array.
 // scoredDistSq = realDistSq with 4x penalty for out-of-frustum lights (stays in sq space).
@@ -197,6 +200,25 @@ export class WorkerLightingManager {
             // Skip soft shadows / perf monitor in edit mode
             this.frameCount = 0;
             this.fpsStats = [];
+
+            // Move sun + fill to follow the camera's look-at point on the ground plane.
+            // Cost: ~6 float ops + 1 matrix update, gated by a threshold in editLights.tick().
+            // shadowMap is disabled in edit mode so there is NO shadow re-render overhead.
+            camera.getWorldDirection(_camDir);
+            if (_camDir.y < -0.01 && camera.position.y > 0) {
+                // Ray-cast camera direction onto Y = 0 ground plane
+                const t = -camera.position.y / _camDir.y;
+                if (t > 0 && t < 1000) {
+                    _editTarget.copy(camera.position).addScaledVector(_camDir, t);
+                    _editTarget.y = 0;
+                } else {
+                    _editTarget.set(camera.position.x, 0, camera.position.z);
+                }
+            } else {
+                // Camera looking up or nearly horizontal — just use XZ of camera position
+                _editTarget.set(camera.position.x, 0, camera.position.z);
+            }
+            this.editLights.tick(_editTarget);
         } else {
             renderer.outputColorSpace = THREE.SRGBColorSpace;
             renderer.shadowMap.enabled = true;
