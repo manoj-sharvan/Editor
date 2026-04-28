@@ -48,9 +48,9 @@ export const inspirationService = {
         return inspirationService.fetchStylesByAdmin(1, 100);
     },
 
-    fetchMyInspirations: async (): Promise<InspirationStyle[]> => {
+    fetchMyInspirations: async (userId: number): Promise<InspirationStyle[]> => {
         try {
-            const response = await api.get<any>(API_ENDPOINTS.INSPIRATIONS.GET_MY);
+            const response = await api.get<any>(API_ENDPOINTS.INSPIRATIONS.GET_MY(userId));
             return response.data || response || [];
         } catch (error) {
             throw error;

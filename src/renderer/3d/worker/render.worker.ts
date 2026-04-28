@@ -520,12 +520,33 @@ function handleRenderControl(payload: RenderControlPayload): void {
             (cam as any).setViewOffset(width, height, offsetX, offsetY, clearAreaWidth, clearAreaHeight);
         }
 
-        const rt = new THREE.WebGLRenderTarget(clearAreaWidth, clearAreaHeight);
+        // Create render target with sRGB color space so readRenderTargetPixels()
+        // captures gamma-corrected values that match the on-screen display.
+        const rt = new THREE.WebGLRenderTarget(clearAreaWidth, clearAreaHeight, {
+            type: THREE.UnsignedByteType,
+            colorSpace: THREE.SRGBColorSpace,
+        });
         renderer.setRenderTarget(rt);
 
-        // Ensure lighting is ticked for this camera state
-        lightingManager?.tick(0, cam as any, renderer);
+        // Preserve current tone mapping settings so screenshot matches live view
+        const savedToneMapping = renderer.toneMapping;
+        const savedExposure = renderer.toneMappingExposure;
+        const savedOutputColorSpace = renderer.outputColorSpace;
+
+        // Apply same tone mapping + sRGB output as the display pipeline
+        renderer.toneMapping = savedToneMapping; // keep as-is
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+        // Use tickForScreenshot — skips the shadow-compilation guard in tick()
+        // which can early-return and leave lights un-updated (causing dark screenshots).
+        lightingManager?.tickForScreenshot(cam as THREE.PerspectiveCamera, renderer);
         renderer.render(sceneManager!.scene, cam);
+
+        // Restore renderer state
+        renderer.outputColorSpace = savedOutputColorSpace;
+        renderer.toneMapping = savedToneMapping;
+        renderer.toneMappingExposure = savedExposure;
+
 
         // Restore camera
         if (clearAreaPercentage < 100) {

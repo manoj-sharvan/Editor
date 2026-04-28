@@ -148,6 +148,20 @@ export const RenderActions: React.FC = () => {
         return canvas.toDataURL('image/png');
     };
 
+    /** DEV-ONLY: instantly downloads the screenshot locally so you can inspect it
+     *  without uploading to any server. Stripped out in production builds. */
+    const devDownloadScreenshot = (dataURL: string | null, label = 'screenshot') => {
+        if (!import.meta.env.DEV || !dataURL) return;
+        const ts = new Date().toISOString().replace(/[:.]/g, '-');
+        const a = document.createElement('a');
+        a.href = dataURL;
+        a.download = `zlendo-${label}-${ts}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        console.info(`[DEV] Screenshot downloaded: ${a.download} (${Math.round(dataURL.length / 1024)} KB)`);
+    };
+
     const handleConfirmRender = async () => {
         const type = confirmState.type;
         if (!type || !user?.userId || !projectBasicDetails?.projectId) return;
@@ -172,6 +186,7 @@ export const RenderActions: React.FC = () => {
 
                     setRenderLoader({ step: 'RENDER' });
                     const dataURL = await processScreenshotToDataURL(shot);
+                    devDownloadScreenshot(dataURL, 'draft-render');
                     const featureCode = featureStatusMap[FEATURE.IMAGE_RENDERING_DRAFT]?.featureCode;
                     if (dataURL) {
                         await RenderService.uploadScreenshot(projectIdStr, user.userId, dataURL ,
@@ -217,6 +232,7 @@ export const RenderActions: React.FC = () => {
 
                 setRenderLoader({ step: 'RENDER' });
                 const dataURL = await processScreenshotToDataURL(shot);
+                devDownloadScreenshot(dataURL, 'ai-render');
 
                 if (dataURL) {
                     setRenderLoader({ step: 'AI_RENDER' });
