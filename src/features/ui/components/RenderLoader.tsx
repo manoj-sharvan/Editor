@@ -62,7 +62,7 @@ const PlaceholderIcon = styled(Box)`
   animation: ${pulseAnimation} 2s ease-in-out infinite;
 `;
 
-const StepItem = styled(Box)<{ active?: boolean; completed?: boolean }>`
+const StepItem = styled(Box)<{ $active?: boolean; $completed?: boolean }>`
     display: flex;
     align-items: center;
     gap: 16px;
@@ -70,9 +70,9 @@ const StepItem = styled(Box)<{ active?: boolean; completed?: boolean }>`
     border-radius: 12px;
     transition: all 0.3s ease;
     width: 280px;
-    background: ${props => props.active ? 'rgba(41, 176, 161, 0.08)' : 'transparent'};
-    opacity: ${props => (props.active || props.completed) ? 1 : 0.4};
-    border: 1px solid ${props => props.active ? 'rgba(41, 176, 161, 0.2)' : 'transparent'};
+    background: ${props => props.$active ? 'rgba(41, 176, 161, 0.08)' : 'transparent'};
+    opacity: ${props => (props.$active || props.$completed) ? 1 : 0.4};
+    border: 1px solid ${props => props.$active ? 'rgba(41, 176, 161, 0.2)' : 'transparent'};
 `;
 
 export type RenderStep = 'SCREENSHOT' | 'RENDER' | 'AI_RENDER';
@@ -133,7 +133,7 @@ const RenderLoader: React.FC<RenderLoaderProps> = ({
                     const Icon = step.icon;
 
                     return (
-                        <StepItem key={step.id} active={status === 'active'} completed={status === 'completed'}>
+                        <StepItem key={step.id} $active={status === 'active'} $completed={status === 'completed'}>
                             <Box sx={{ 
                                 width: 32, 
                                 height: 32, 

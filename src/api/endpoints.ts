@@ -28,7 +28,7 @@ export const API_ENDPOINTS = {
         GET_ROOM_TYPES: '/RoomMaster/GetActiveRoomType',
         GET_STYLES: '/StyleMaster/GetAllStyleByAdmin',
         GET_GLOBAL: '/Inspiration/GetAllActiveInspirations',
-        GET_MY: '/Inspiration/GetMyInspirations',
+        GET_MY: (userId: number) => `/StyleMaster/GetStyleByUser?userId=${userId}`,
         APPLY_DYNAMIC: 'RoomInspirations/getDynamicRoomInspiration', // Based on user description
         CREATE_STYLE_BY_USER: '/StyleMaster/CreateStyleByUser',
         GET_STYLE_BY_USER: '/StyleMaster/GetStyleByUser',

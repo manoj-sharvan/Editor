@@ -81,10 +81,10 @@ export class RealisticLighting {
             this.hemi.groundColor.set(0x111111);
         } else {
             // ☀️ DAY MODE
-            this.sun.intensity = 3;
+            this.sun.intensity = envEnabled ? 0 : 4;
             // Only show Sky if Environment is DISABLED
             this.sky.visible = !isNight && !envEnabled; 
-            this.hemi.intensity = 0.6;
+            this.hemi.intensity = envEnabled ? 0 : 0.6;
 
             this.hemi.color.set(0xffffff);
             this.hemi.groundColor.set(0x888866);

@@ -62,20 +62,24 @@ export const useInspirationStore = create<InspirationStoreState>((set, get) => (
     },
 
     loadInspirations: async () => {
-        const { 
-            selectedSection, 
-            selectedRoomTypeId, 
-            searchQuery, 
-            currentPage, 
-            perPage, 
-            allGlobalInspirations,
-            allMyInspirations
-        } = get();
-        
+        // Read state FRESH inside the function — not at call time — so we always see
+        // the latest selectedSection / allMyInspirations after setSelectedSection clears them.
+        const getState = () => get();
+
         try {
-            let activeList = selectedSection === 'global' ? allGlobalInspirations : allMyInspirations;
-            
-            // Initial fetch if empty
+            const {
+                selectedSection,
+                selectedRoomTypeId,
+                searchQuery,
+                currentPage,
+                perPage,
+                allGlobalInspirations,
+                allMyInspirations,
+            } = getState();
+
+            let activeList: any[] = selectedSection === 'global' ? allGlobalInspirations : allMyInspirations;
+
+            // Fetch from API if the active list is empty
             if (activeList.length === 0) {
                 set({ isInspirationsLoading: true });
                 if (selectedSection === 'global') {
@@ -83,36 +87,30 @@ export const useInspirationStore = create<InspirationStoreState>((set, get) => (
                     set({ allGlobalInspirations: activeList });
                 } else {
                     const user = useAuthStore.getState().user;
-                    if (user && user.userId) {
-                        activeList = await inspirationService.fetchMyInspirations();
+                    if (user?.userId) {
+                        activeList = await inspirationService.fetchMyInspirations(user.userId);
                         set({ allMyInspirations: activeList });
                     } else {
-                        // If we're in the 'my' section but no user is found, reset results and stop loading
-                        set({ 
-                            inspirations: [], 
-                            allMyInspirations: [], 
-                            totalInspirations: 0, 
-                            isInspirationsLoading: false 
-                        });
+                        set({ inspirations: [], allMyInspirations: [], totalInspirations: 0, isInspirationsLoading: false });
                         return;
                     }
                 }
             }
 
-            // Client side filtering
-            let filtered = activeList.filter(i => i.isActive);
+            // isActive filter only for global — user's own designs don't need this gate
+            let filtered: any[] = selectedSection === 'global'
+                ? activeList.filter(i => i.isActive)
+                : [...activeList];
 
             if (selectedRoomTypeId) {
-                // Check if the style rules include this room type
-                // Note: The rule check depends on how room_id relates to roomTypeId
-                filtered = filtered.filter(i => 
+                filtered = filtered.filter(i =>
                     i.rules?.some((r: any) => r.room_id === selectedRoomTypeId)
                 );
             }
 
             if (searchQuery) {
                 const lowerQ = searchQuery.toLowerCase();
-                filtered = filtered.filter(i => 
+                filtered = filtered.filter(i =>
                     i.name?.toLowerCase().includes(lowerQ) ||
                     i.description?.toLowerCase().includes(lowerQ)
                 );
@@ -129,8 +127,27 @@ export const useInspirationStore = create<InspirationStoreState>((set, get) => (
         }
     },
 
+
     setSelectedSection: (section) => {
-        set({ selectedSection: section, currentPage: 1, selectedRoomTypeId: null });
+        // Immediately clear the displayed list + set loading so UI doesn't show stale results
+        if (section === 'my') {
+            set({
+                selectedSection: section,
+                currentPage: 1,
+                selectedRoomTypeId: null,
+                allMyInspirations: [],   // force re-fetch
+                inspirations: [],        // clear stale global items immediately
+                isInspirationsLoading: true,
+            });
+        } else {
+            set({
+                selectedSection: section,
+                currentPage: 1,
+                selectedRoomTypeId: null,
+                inspirations: [],
+                isInspirationsLoading: true,
+            });
+        }
         get().loadInspirations();
     },
 
