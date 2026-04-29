@@ -1,7 +1,8 @@
 import React from 'react';
 import {
-    Box, Typography, IconButton, Button, TextField, Radio, alpha, styled, useTheme, Dialog, Paper
+    Box, Typography, IconButton, TextField, Radio, alpha, styled, useTheme, Dialog, Paper
 } from '@mui/material';
+import CommonButton from '../../components/CommonButton';
 import {
     Close as CloseIcon,
     Save as SaveIcon,
@@ -62,6 +63,7 @@ export interface CanvasProps {
     visibilityAnchorEl: any;
     setVisibilityAnchorEl: (el: any) => void;
     totalArea: string;
+    isSidebarOpen: boolean;
 }
 export interface SidebarProps {
     STYLES: StyleConfig[];
@@ -223,10 +225,11 @@ export const GeneratorSettingsDialog: React.FC<{
                         </Box>
                     </SettingCard>
                 </Box>
-                <Button
+                <CommonButton
                     fullWidth
                     variant="contained"
                     onClick={onClose}
+                    name="Done"
                     sx={{
                         bgcolor: TEAL,
                         color: theme.palette.primary.contrastText,
@@ -237,9 +240,7 @@ export const GeneratorSettingsDialog: React.FC<{
                         boxShadow: 'none',
                         '&:hover': { bgcolor: TEAL_DARK, boxShadow: 'none' }
                     }}
-                >
-                    Done
-                </Button>
+                />
             </Box>
         </Dialog>
     );
@@ -251,7 +252,8 @@ export const SavePlanDialog: React.FC<{
     onSave: () => void;
     planName: string;
     setPlanName: (v: string) => void;
-}> = ({ open, onClose, onSave, planName, setPlanName }) => {
+    loading?: boolean;
+}> = ({ open, onClose, onSave, planName, setPlanName, loading = false }) => {
     const theme = useTheme();
     const TEAL = theme.palette.primary.main;
     const TEAL_DARK = theme.palette.primary.dark;
@@ -281,22 +283,24 @@ export const SavePlanDialog: React.FC<{
                     }}
                 />
                 <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 2, alignItems: 'center' }}>
-                    <Button
+                    <CommonButton
                         onClick={onClose}
+                        name="Cancel"
                         sx={{
                             textTransform: 'none',
-                            color: TEAL,
+                            background: theme.palette.action.disabledBackground,
+                            color: theme.palette.text.disabled,
                             fontWeight: 700,
-                            '&:hover': { background: TEAL + '0a' }
+                            px: 3,
                         }}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
+                    />
+                    <CommonButton
                         variant="contained"
                         onClick={onSave}
-                        disabled={!planName.trim()}
-                        startIcon={<SaveIcon />}
+                        disabled={!planName.trim() || loading}
+                        loading={loading}
+                        startIcon={!loading ? <SaveIcon /> : undefined}
+                        name={loading ? 'Saving...' : 'Save'}
                         sx={{
                             textTransform: 'none',
                             background: planName.trim() ? TEAL : theme.palette.action.disabledBackground,
@@ -309,9 +313,7 @@ export const SavePlanDialog: React.FC<{
                             '&:hover': { background: TEAL_DARK, boxShadow: 'none' },
                             '&.Mui-disabled': { background: theme.palette.action.disabledBackground, color: theme.palette.text.disabled }
                         }}
-                    >
-                        Save
-                    </Button>
+                    />
                 </Box>
             </Box>
         </Paper>
@@ -331,14 +333,14 @@ export const GalleryDialog: React.FC<{
 
     return (
         <>
-            <Paper 
-                elevation={0} 
-                sx={{ 
-                    position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', 
-                    width: 520, maxHeight: '80vh', borderRadius: '24px', overflow: 'hidden', 
-                    zIndex: 11000, boxShadow: '0 12px 40px rgba(0,0,0,0.15)', 
-                    display: open ? 'flex' : 'none', flexDirection: 'column', 
-                    bgcolor: theme.palette.background.paper 
+            <Paper
+                elevation={0}
+                sx={{
+                    position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+                    width: 520, maxHeight: '80vh', borderRadius: '24px', overflow: 'hidden',
+                    zIndex: 11000, boxShadow: '0 12px 40px rgba(0,0,0,0.15)',
+                    display: open ? 'flex' : 'none', flexDirection: 'column',
+                    bgcolor: theme.palette.background.paper
                 }}
             >
                 <Box sx={{ p: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: `1px solid ${theme.palette.divider}` }}>
@@ -356,25 +358,25 @@ export const GalleryDialog: React.FC<{
                     ) : blueprints.length > 0 ? (
                         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 2 }}>
                             {blueprints.map((plan, idx) => (
-                                <Box 
-                                    key={plan.id || idx} 
+                                <Box
+                                    key={plan.id || idx}
                                     onClick={() => setSelectedImage(getFullImageUrl(plan.imageUrl))}
-                                    sx={{ 
-                                        borderRadius: '16px', border: `1.5px solid ${theme.palette.divider}`, 
+                                    sx={{
+                                        borderRadius: '16px', border: `1.5px solid ${theme.palette.divider}`,
                                         overflow: 'hidden', transition: 'all 0.2s', cursor: 'pointer',
                                         '&:hover': { borderColor: TEAL, transform: 'translateY(-2px)', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' },
                                         '&:hover .preview-overlay': { opacity: 1 }
                                     }}
                                 >
                                     <Box sx={{ height: 160, bgcolor: theme.palette.grey[100], position: 'relative', overflow: 'hidden' }}>
-                                        <img 
-                                            src={getFullImageUrl(plan.imageUrl)} 
-                                            alt={plan.bluePrintName} 
-                                            style={{ width: '100%', height: '100%', objectFit: 'contain' }} 
+                                        <img
+                                            src={getFullImageUrl(plan.imageUrl)}
+                                            alt={plan.bluePrintName}
+                                            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                                             crossOrigin="anonymous"
                                         />
-                                        <Box className="preview-overlay" sx={{ 
-                                            position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, 
+                                        <Box className="preview-overlay" sx={{
+                                            position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
                                             bgcolor: 'rgba(0,0,0,0.4)', opacity: 0, transition: '0.2s',
                                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                                             color: '#fff', fontWeight: 600
@@ -403,24 +405,23 @@ export const GalleryDialog: React.FC<{
                 </Box>
 
                 <Box sx={{ p: 3, pt: 1 }}>
-                    <Button
+                    <CommonButton
                         variant="contained"
                         fullWidth
                         onClick={onClose}
+                        name="Close"
                         sx={{
-                            textTransform: 'none', background: TEAL, color: '#fff', 
+                            textTransform: 'none', background: TEAL, color: '#fff',
                             fontWeight: 700, py: 1.5, borderRadius: '15px', boxShadow: 'none',
                             '&:hover': { background: TEAL_DARK, boxShadow: 'none' }
                         }}
-                    >
-                        Close
-                    </Button>
+                    />
                 </Box>
             </Paper>
 
             {/* Image Preview Overlay Modal */}
-            <Dialog 
-                open={!!selectedImage} 
+            <Dialog
+                open={!!selectedImage}
                 onClose={() => setSelectedImage(null)}
                 maxWidth="xl"
                 fullWidth
@@ -434,26 +435,26 @@ export const GalleryDialog: React.FC<{
                 }}
             >
                 <Box sx={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', height: '90vh' }}>
-                    <IconButton 
+                    <IconButton
                         onClick={() => setSelectedImage(null)}
-                        sx={{ 
-                            position: 'absolute', top: 0, right: 0, 
-                            bgcolor: 'rgba(255,255,255,0.9)', 
+                        sx={{
+                            position: 'absolute', top: 0, right: 0,
+                            bgcolor: 'rgba(255,255,255,0.9)',
                             '&:hover': { bgcolor: '#fff' },
                             zIndex: 10
                         }}
                     >
                         <CloseIcon />
                     </IconButton>
-                    <img 
-                        src={selectedImage || ''} 
+                    <img
+                        src={selectedImage || ''}
                         alt="Zoomed Floorplan"
-                        style={{ 
-                            maxWidth: '100%', maxHeight: '100%', 
-                            objectFit: 'contain', 
+                        style={{
+                            maxWidth: '100%', maxHeight: '100%',
+                            objectFit: 'contain',
                             borderRadius: '12px',
                             boxShadow: '0 8px 32px rgba(0,0,0,0.3)'
-                        }} 
+                        }}
                     />
                 </Box>
             </Dialog>

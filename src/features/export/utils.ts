@@ -65,10 +65,10 @@ function fetchSvgContent(svgUrl: string): Promise<string | null> {
 function transformSvg(svgContent: string, style: StyleConfig, itemColor?: string): string {
     if (!svgContent) return '';
 
-    // Color transformation
+    // Color transformation (preserving none, transparent, and url references)
     let modifiedSvg = svgContent
-        .replace(/fill="[^"]*"/g, `fill="${itemColor || style.furnitureFill || '#bbb'}"`)
-        .replace(/stroke="[^"]*"/g, `stroke="${style.furnitureStroke || '#777'}"`);
+        .replace(/fill="(?!none|transparent|url)([^"]*)"/gi, `fill="${itemColor || style.furnitureFill || '#bbb'}"`)
+        .replace(/stroke="(?!none|transparent|url)([^"]*)"/gi, `stroke="${style.furnitureStroke || '#777'}"`);
 
     // ViewBox fix
     if (!modifiedSvg.includes('viewBox')) {
@@ -189,32 +189,72 @@ export async function generateSVG(
 
     // --- Walls and Openings ---
     Object.values(lines as Record<string, any>).forEach((wall) => {
-        if (!wall.visible) return;
+        if (wall.visible === false) return;
         const lineHoles: Record<string, Hole> = {};
         if (showDoors && holes) Object.entries(holes as Record<string, Hole>).forEach(([hid, h]) => { if (h.line === wall.id) lineHoles[hid] = h; });
         const rd = computeWallRender(wall as Line, vertices, lines as Record<string, Line>, joins, lineHoles);
         rd.chunks.forEach((chunk) => {
             const p = chunk.pts;
-            svg += `<path d="M ${p[0]} ${p[1]} L ${p[2]} ${p[3]} L ${p[4]} ${p[5]} L ${p[6]} ${p[7]} Z" fill="${style.wallFill}" stroke="${style.wallStroke || 'none'}" stroke-width="15"/>`;
+            svg += `<path d="M ${p[0]} ${p[1]} L ${p[2]} ${p[3]} L ${p[4]} ${p[5]} L ${p[6]} ${p[7]} Z" fill="${style.wallFill || '#000'}" stroke="${style.wallStroke || 'none'}" stroke-width="${style.id === 'cad' ? 8 : 25}"/>`;
         });
         if (showDoors) {
             rd.holes.forEach((h: any) => {
-                const originalHole = holes?.[h.id], cx = (h.topL.x + h.topR.x) / 2, cy = (h.topL.y + h.topR.y) / 2;
+                const originalHole = holes?.[h.id];
+                // True centre = midpoint of all 4 corners (centred on wall thickness)
+                const cx = (h.topL.x + h.topR.x + h.botL.x + h.botR.x) / 4;
+                const cy = (h.topL.y + h.topR.y + h.botL.y + h.botR.y) / 4;
                 const holeThickness = Math.hypot(h.topL.x - h.botL.x, h.topL.y - h.botL.y);
                 const isWindow = originalHole?.type?.toLowerCase().includes('window') || originalHole?.name?.toLowerCase().includes('window');
                 svg += `<g data-hole-id="${h.id}" style="cursor: pointer; pointer-events: all;" transform="translate(${cx}, ${cy}) rotate(${(h.angle * 180) / Math.PI})">`;
-                svg += isWindow ? renderWindowSVG({ ...h, thickness: holeThickness, originalHole }, style) : renderDoorSVG({ ...h, thickness: holeThickness, originalHole }, style);
+                svg += isWindow ? renderWindowSVG({ ...h, thickness: holeThickness, originalHole }) : renderDoorSVG({ ...h, thickness: holeThickness, originalHole });
                 svg += `</g>`;
             });
         }
     });
 
-    svg += `<g fill="${style.wallFill}">`;
+    // --- Vertex Junction Fill (convex hull of exact miter corners) ---
+    // For each vertex where 2+ walls meet, collect the actual miter corner
+    // points from the joins map and fill their convex hull. This eliminates
+    // white gaps at wall junctions without any circular artifacts.
+    const convexHull = (pts: { x: number; y: number }[]): { x: number; y: number }[] => {
+        if (pts.length < 3) return pts;
+        const sorted = [...pts].sort((a, b) => a.x !== b.x ? a.x - b.x : a.y - b.y);
+        const lower: { x: number; y: number }[] = [];
+        for (const p of sorted) {
+            while (lower.length >= 2 && ((lower[lower.length - 1].x - lower[lower.length - 2].x) * (p.y - lower[lower.length - 2].y) - (lower[lower.length - 1].y - lower[lower.length - 2].y) * (p.x - lower[lower.length - 2].x)) <= 0) lower.pop();
+            lower.push(p);
+        }
+        const upper: { x: number; y: number }[] = [];
+        for (let i = sorted.length - 1; i >= 0; i--) {
+            const p = sorted[i];
+            while (upper.length >= 2 && ((upper[upper.length - 1].x - upper[upper.length - 2].x) * (p.y - upper[upper.length - 2].y) - (upper[upper.length - 1].y - upper[upper.length - 2].y) * (p.x - upper[upper.length - 2].x)) <= 0) upper.pop();
+            upper.push(p);
+        }
+        lower.pop(); upper.pop();
+        return [...lower, ...upper];
+    };
+
+    svg += `<g fill="${style.wallFill || '#000000'}">`;
     Object.keys(vertices).forEach(vid => {
-        const conns = Object.values(lines as Record<string, any>).filter((w) => w.visible && w.vertices.includes(vid));
+        const conns = Object.values(lines as Record<string, any>).filter((w) => w.visible !== false && w.vertices.includes(vid));
         if (conns.length < 2) return;
-        const th = conns.reduce((acc, w) => acc + (w.properties?.thickness?.length ?? 200), 0) / conns.length;
-        svg += `<circle cx="${vertices[vid].x}" cy="${vertices[vid].y}" r="${th / 1.6}"/>`;
+
+        // Collect all exact miter corner points for this vertex from the joins map
+        const cornerPts: { x: number; y: number }[] = [];
+        conns.forEach((w: any) => {
+            const join = joins.get(w.id);
+            if (!join) return;
+            const isStart = w.vertices[0] === vid;
+            const side = isStart ? join.start : join.end;
+            cornerPts.push(side.left, side.right);
+        });
+
+        if (cornerPts.length < 3) return;
+
+        const hull = convexHull(cornerPts);
+        if (hull.length < 3) return;
+        const d = hull.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ') + ' Z';
+        svg += `<path d="${d}"/>`;
     });
     svg += `</g>`;
 
@@ -275,14 +315,13 @@ export async function generateSVG(
         const scaleFactor = Math.min(1.2, Math.max(0.65, Math.sqrt(areaVal) / 450));
         const nameFontSize = 300 * scaleFactor;
         const areaFontSize = 270 * scaleFactor;
-        const orangeColor = '#FF510E';
-
+        const labelColor = '#FF510E';
         if (areaVal < 100000 && scaleFactor < 0.6) return;
         if (placedLabels.some(pl => pl.text === label && Math.hypot(pl.x - center.x, pl.y - center.y) < 800)) return;
         placedLabels.push({ x: center.x, y: center.y, text: label });
 
-        svg += `<text x="${center.x}" y="${center.y - 50 * scaleFactor}" font-family='"Times New Roman", serif' font-size="${nameFontSize}" font-weight="800" fill="${orangeColor}" text-anchor="middle" style="user-select: none;">${label}</text>`;
-        svg += `<text x="${center.x}" y="${center.y + (nameFontSize / 1.5) + (120 * scaleFactor)}" font-family='"Times New Roman", serif' font-size="${areaFontSize}" font-weight="750" fill="${orangeColor}" text-anchor="middle" style="user-select: none;">${subLabel}</text>`;
+        svg += `<text x="${center.x}" y="${center.y - 50 * scaleFactor}" font-family='"Times New Roman", serif' font-size="${nameFontSize}" font-weight="800" fill="${labelColor}" text-anchor="middle" style="user-select: none;">${label}</text>`;
+        svg += `<text x="${center.x}" y="${center.y + (nameFontSize / 1.5) + (120 * scaleFactor)}" font-family='"Times New Roman", serif' font-size="${areaFontSize}" font-weight="750" fill="${labelColor}" text-anchor="middle" style="user-select: none;">${subLabel}</text>`;
     });
 
     if (showDimensions) {
