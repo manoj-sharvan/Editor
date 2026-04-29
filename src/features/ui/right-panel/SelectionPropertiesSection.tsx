@@ -19,10 +19,12 @@ interface SelectionPropertiesSectionProps {
     inputWrapperStyle: React.CSSProperties;
     rangeInputStyle: React.CSSProperties;
     valStyle: React.CSSProperties;
+    valInputStyle: React.CSSProperties;
+    unitLabelStyle: React.CSSProperties;
 }
 
 export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProps> = memo(({
-    t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle
+    t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle, valInputStyle, unitLabelStyle
 }) => {
     // Only subscribe to scalar IDs and Types!
     // This PREVENTS the entire panel from re-rendering when you drag an item around or change a slider.
@@ -99,7 +101,8 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                             labelStyle={labelStyle}
                             inputWrapperStyle={inputWrapperStyle}
                             rangeInputStyle={rangeInputStyle}
-                            valStyle={valStyle}
+                            valInputStyle={valInputStyle}
+                            unitLabelStyle={unitLabelStyle}
                             unit={unit}
                         />
                     )}
@@ -112,7 +115,8 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                             labelStyle={labelStyle}
                             inputWrapperStyle={inputWrapperStyle}
                             rangeInputStyle={rangeInputStyle}
-                            valStyle={valStyle}
+                            valInputStyle={valInputStyle}
+                            unitLabelStyle={unitLabelStyle}
                             unit={unit}
                         />
                     )}
@@ -125,7 +129,8 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                             labelStyle={labelStyle}
                             inputWrapperStyle={inputWrapperStyle}
                             rangeInputStyle={rangeInputStyle}
-                            valStyle={valStyle}
+                            valInputStyle={valInputStyle}
+                            unitLabelStyle={unitLabelStyle}
                             unit={unit}
                         />
                     )}
@@ -138,7 +143,8 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                             labelStyle={labelStyle}
                             inputWrapperStyle={inputWrapperStyle}
                             rangeInputStyle={rangeInputStyle}
-                            valStyle={valStyle}
+                            valInputStyle={valInputStyle}
+                            unitLabelStyle={unitLabelStyle}
                             unit={unit}
                         />
                     )}
@@ -151,7 +157,8 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                             labelStyle={labelStyle}
                             inputWrapperStyle={inputWrapperStyle}
                             rangeInputStyle={rangeInputStyle}
-                            valStyle={valStyle}
+                            valInputStyle={valInputStyle}
+                            unitLabelStyle={unitLabelStyle}
                             unit={unit}
                         />
                     )}

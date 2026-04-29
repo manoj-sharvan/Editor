@@ -47,5 +47,29 @@ export const getSharedStyles = (t: ThemeTokens) => {
         whiteSpace: 'nowrap',
     };
 
-    return { rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle };
+    const valInputStyle: React.CSSProperties = {
+        fontSize: '11.5px',
+        color: t.accent,
+        fontWeight: 700,
+        width: '60px',
+        flexShrink: 0,
+        textAlign: 'right',
+        whiteSpace: 'nowrap',
+        background: t.inputBg,
+        border: `1px solid ${t.inputBorder}`,
+        borderRadius: '4px',
+        padding: '2px 4px',
+        outline: 'none',
+        boxSizing: 'border-box',
+    };
+
+    const unitLabelStyle: React.CSSProperties = {
+        fontSize: '10px',
+        color: t.labelColor,
+        fontWeight: 600,
+        flexShrink: 0,
+        minWidth: '18px',
+    };
+
+    return { rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle, valInputStyle, unitLabelStyle };
 };

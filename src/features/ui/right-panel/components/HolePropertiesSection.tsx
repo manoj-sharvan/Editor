@@ -1,7 +1,8 @@
 import React, { useCallback } from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
-import { formatDimension, toDisplay, toInternal } from '../../../../core/utils/units';
+import { toDisplay, toInternal } from '../../../../core/utils/units';
+import { SliderValueInput } from './SliderValueInput';
 
 interface HolePropertiesSectionProps {
     selectedId: string;
@@ -10,12 +11,13 @@ interface HolePropertiesSectionProps {
     labelStyle: React.CSSProperties;
     inputWrapperStyle: React.CSSProperties;
     rangeInputStyle: React.CSSProperties;
-    valStyle: React.CSSProperties;
+    valInputStyle: React.CSSProperties;
+    unitLabelStyle: React.CSSProperties;
     unit: any;
 }
 
 export const HolePropertiesSection: React.FC<HolePropertiesSectionProps> = ({
-    selectedId, t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle, unit
+    selectedId, t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valInputStyle, unitLabelStyle, unit
 }) => {
     // Only subscribe to the specific hole
     const selection = useSceneStore(s => s.activeLayer.holes[selectedId]);
@@ -78,7 +80,13 @@ export const HolePropertiesSection: React.FC<HolePropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.offset, unit)}</span>
+                <SliderValueInput
+                    value={selection.offset}
+                    unit={unit}
+                    onChange={(v) => updateHole(selectedId, { offset: v })}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
             <div style={rowStyle}>
                 <label style={labelStyle}>Alt</label>
@@ -90,7 +98,13 @@ export const HolePropertiesSection: React.FC<HolePropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.properties.altitude?.length ?? 0, unit)}</span>
+                <SliderValueInput
+                    value={selection.properties.altitude?.length ?? 0}
+                    unit={unit}
+                    onChange={(v) => updateHole(selectedId, { properties: { ...selection.properties, altitude: { length: v } } })}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
 
             {isDoor && (

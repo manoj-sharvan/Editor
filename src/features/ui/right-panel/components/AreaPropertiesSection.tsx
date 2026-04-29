@@ -1,7 +1,7 @@
 import React from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
-import { formatDimension } from '../../../../core/utils/units';
+import { SliderValueInput } from './SliderValueInput';
 
 
 interface AreaPropertiesSectionProps {
@@ -11,12 +11,13 @@ interface AreaPropertiesSectionProps {
     labelStyle: React.CSSProperties;
     inputWrapperStyle: React.CSSProperties;
     rangeInputStyle: React.CSSProperties;
-    valStyle: React.CSSProperties;
+    valInputStyle: React.CSSProperties;
+    unitLabelStyle: React.CSSProperties;
     unit: any;
 }
 
 export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
-    selectedId, t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle, unit
+    selectedId, t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valInputStyle, unitLabelStyle, unit
 }) => {
     // Only subscribe to the specific area
     const selection = useSceneStore(s => s.activeLayer.areas[selectedId]);
@@ -58,11 +59,17 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.properties.height?.length || 0, unit)}</span>
+                <SliderValueInput
+                    value={selection.properties.height?.length || 0}
+                    unit={unit}
+                    onChange={(v) => updateArea(selectedId, { properties: { height: { length: v } } } as any)}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
 
             <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />
-            
+
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                 <span style={{ fontSize: '10px', fontWeight: 700, color: t.labelColor, letterSpacing: '0.5px' }}>FLOOR</span>
                 <button
@@ -73,7 +80,7 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                     {selection.floor_properties?.isvisible ? 'VISIBLE' : 'HIDDEN'}
                 </button>
             </div>
-         
+
             <div style={rowStyle}>
                 <label style={labelStyle}>Thick</label>
                 <div style={inputWrapperStyle}>
@@ -84,11 +91,17 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.floor_properties?.thickness ?? 0, unit)}</span>
+                <SliderValueInput
+                    value={selection.floor_properties?.thickness ?? 0}
+                    unit={unit}
+                    onChange={(v) => updateArea(selectedId, { floor_properties: { thickness: v } } as any)}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
 
             <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />
-            
+
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                 <span style={{ fontSize: '10px', fontWeight: 700, color: t.labelColor, letterSpacing: '0.5px' }}>CEILING</span>
                 <button
@@ -99,7 +112,7 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                     {selection.ceiling_properties?.isvisible ? 'VISIBLE' : 'HIDDEN'}
                 </button>
             </div>
-           
+
             <div style={rowStyle}>
                 <label style={labelStyle}>Thick</label>
                 <div style={inputWrapperStyle}>
@@ -110,7 +123,13 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.ceiling_properties?.thickness ?? 0, unit)}</span>
+                <SliderValueInput
+                    value={selection.ceiling_properties?.thickness ?? 0}
+                    unit={unit}
+                    onChange={(v) => updateArea(selectedId, { ceiling_properties: { thickness: v } } as any)}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
         </>
     );
