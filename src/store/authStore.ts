@@ -3,7 +3,10 @@ import { create } from 'zustand';
 export function getCookie(name: string): string | null {
     const value = `; ${document.cookie}`;
     const parts = value.split(`; ${name}=`);
-    if (parts.length === 2) return parts.pop()?.split(';').shift() || null;
+    if (parts.length === 2) {
+        const val = parts.pop()?.split(';').shift();
+        return val ? decodeURIComponent(val) : null;
+    }
     return null;
 }
 
@@ -15,7 +18,7 @@ export function setCookie(name: string, value: string, days = 7) {
     const hostname = window.location.hostname;
     const domain = hostname.includes('zlendorealty.com') ? ';domain=.zlendorealty.com' : '';
     
-    document.cookie = `${name}=${value};expires=${d.toUTCString()};path=/;SameSite=Lax${domain}`;
+    document.cookie = `${name}=${encodeURIComponent(value)};expires=${d.toUTCString()};path=/;SameSite=Lax${domain}`;
 }
 
 export function deleteCookie(name: string) {

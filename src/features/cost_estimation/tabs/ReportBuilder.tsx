@@ -27,6 +27,7 @@ import { CSS } from '@dnd-kit/utilities';
 // Removed unused Search icon
 
 // Internal/Asset Imports
+import { useNotificationStore } from '../../../store/notificationStore';
 import PdfPreview from './PdfPreview';
 import { uploadImageToBlob } from '../../../services/costEstimationService';
 import CostLayout from '../CostLayout';
@@ -63,6 +64,7 @@ const ReportBuilder: React.FC<any> = (props) => {
     const [selectionType, setSelectionType] = useState<GalleryCategory | 'all'>('all');
     const { items, fetchAndMapAllItems, isLoading: isGalleryLoading } = useGalleryStore();
     const projectId = useAuthStore(s => s.projectBasicDetails?.projectId);
+    const { showNotification } = useNotificationStore();
     const [shareModalOpen, setShareModalOpen] = useState(false);
 
     // Sensors for DND
@@ -145,8 +147,7 @@ const ReportBuilder: React.FC<any> = (props) => {
                         </CostLayout>
                     </Box>
                 );
-
-
+            case 1: // PAGES / SELECTION
                 return (
                     <Box sx={{ p: 2 }}>
                         <CostLayout
@@ -181,46 +182,52 @@ const ReportBuilder: React.FC<any> = (props) => {
                                     );
                                 })()}
 
-                                <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e: DragEndEvent) => {
-                                    const { active, over } = e;
-                                    if (over && active.id !== over.id) {
-                                        const oldIdx = props.reportTypesOrder.indexOf(active.id);
-                                        const newIdx = props.reportTypesOrder.indexOf(over.id);
-                                        props.setReportTypesOrder(arrayMove(props.reportTypesOrder, oldIdx, newIdx));
-                                    }
-                                }}>
-                                    <SortableContext items={props.reportTypesOrder.filter((id: string) => !['floorPlans', 'renderGallery'].includes(id))} strategy={verticalListSortingStrategy}>
-                                        {props.reportTypesOrder.filter((id: string) => !['floorPlans', 'renderGallery'].includes(id)).map((id: string) => (
-                                            <SortableItem key={id} id={id}>
-                                                {({ attributes, listeners, ref, style }) => (
-                                                    <Paper
-                                                        ref={ref}
-                                                        style={style}
-                                                        elevation={0}
-                                                        sx={{
-                                                            p: 1.2, mb: 1, borderRadius: 2,
-                                                            border: `1.5px solid ${props.selectedReports[id] ? '#29B0A1' : '#f8fafc'}`,
-                                                            display: 'flex', alignItems: 'center', gap: 1.5,
-                                                            bgcolor: props.selectedReports[id] ? '#29B0A102' : 'white',
-                                                            '&:hover': { borderColor: '#e2e8f0' }
-                                                        }}
-                                                    >
-                                                        <Checkbox
-                                                            size="small"
-                                                            checked={!!props.selectedReports[id]}
-                                                            onChange={() => props.setSelectedReports({ ...props.selectedReports, [id]: !props.selectedReports[id] })}
-                                                            sx={{ color: '#29B0A1', '&.Mui-checked': { color: '#29B0A1' }, p: 0 }}
-                                                        />
-                                                        <Label label={id.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').trim().toUpperCase()} sx={{ flex: 1, fontWeight: 700, fontSize: '12px', color: props.selectedReports[id] ? '#1e293b' : '#94a3b8' }} />
-                                                        <Box {...attributes} {...listeners} sx={{ cursor: 'grab', display: 'flex', alignItems: 'center' }}>
-                                                            <MdDragIndicator color="#cbd5e1" />
-                                                        </Box>
-                                                    </Paper>
-                                                )}
-                                            </SortableItem>
-                                        ))}
-                                    </SortableContext>
-                                </DndContext>
+                                {(!props.reportTypesOrder || props.reportTypesOrder.filter((id: string) => !['floorPlans', 'renderGallery'].includes(id)).length === 0) ? (
+                                    <Box sx={{ p: 4, textAlign: 'center', bgcolor: '#f8fafc', borderRadius: 4, border: '1.5px dashed #e2e8f0' }}>
+                                        <SubLabel sublabel="No pages available for selection." sx={{ color: '#94a3b8', fontWeight: 700 }} />
+                                    </Box>
+                                ) : (
+                                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e: DragEndEvent) => {
+                                        const { active, over } = e;
+                                        if (over && active.id !== over.id) {
+                                            const oldIdx = props.reportTypesOrder.indexOf(active.id as string);
+                                            const newIdx = props.reportTypesOrder.indexOf(over.id as string);
+                                            props.setReportTypesOrder(arrayMove(props.reportTypesOrder, oldIdx, newIdx));
+                                        }
+                                    }}>
+                                        <SortableContext items={props.reportTypesOrder.filter((id: string) => !['floorPlans', 'renderGallery'].includes(id))} strategy={verticalListSortingStrategy}>
+                                            {props.reportTypesOrder.filter((id: string) => !['floorPlans', 'renderGallery'].includes(id)).map((id: string) => (
+                                                <SortableItem key={id} id={id}>
+                                                    {({ attributes, listeners, ref, style }) => (
+                                                        <Paper
+                                                            ref={ref}
+                                                            style={style}
+                                                            elevation={0}
+                                                            sx={{
+                                                                p: 1.2, mb: 1, borderRadius: 2,
+                                                                border: `1.5px solid ${props.selectedReports?.[id] ? '#29B0A1' : '#f8fafc'}`,
+                                                                display: 'flex', alignItems: 'center', gap: 1.5,
+                                                                bgcolor: props.selectedReports?.[id] ? '#29B0A102' : 'white',
+                                                                '&:hover': { borderColor: '#e2e8f0' }
+                                                            }}
+                                                        >
+                                                            <Checkbox
+                                                                size="small"
+                                                                checked={!!props.selectedReports?.[id]}
+                                                                onChange={() => props.setSelectedReports({ ...props.selectedReports, [id]: !props.selectedReports[id] })}
+                                                                sx={{ color: '#29B0A1', '&.Mui-checked': { color: '#29B0A1' }, p: 0 }}
+                                                            />
+                                                            <Label label={id.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').trim().toUpperCase()} sx={{ flex: 1, fontWeight: 700, fontSize: '12px', color: props.selectedReports?.[id] ? '#1e293b' : '#94a3b8' }} />
+                                                            <Box {...attributes} {...listeners} sx={{ cursor: 'grab', display: 'flex', alignItems: 'center' }}>
+                                                                <MdDragIndicator color="#cbd5e1" />
+                                                            </Box>
+                                                        </Paper>
+                                                    )}
+                                                </SortableItem>
+                                            ))}
+                                        </SortableContext>
+                                    </DndContext>
+                                )}
                             </Box>
                         </CostLayout>
                     </Box>
@@ -274,13 +281,6 @@ const ReportBuilder: React.FC<any> = (props) => {
                             <Divider sx={{ my: 2 }} />
 
                             <SubLabel sublabel="Branding Assets" sx={{ fontWeight: 900, color: '#64748b', mb: 2, display: 'block', textTransform: 'uppercase' }} />
-
-                            <ImageSelector
-                                label="COVER IMAGE"
-                                value={getDisplayUrl(props.branding.coverImage)}
-                                onUpload={async (f) => props.setBranding({ ...props.branding, coverImage: await uploadImageToBlob(f) })}
-                                onRemove={() => props.setBranding({ ...props.branding, coverImage: null })}
-                            />
 
                             <ImageSelector
                                 label="BACKGROUND PATTERN"
@@ -845,14 +845,65 @@ const ReportBuilder: React.FC<any> = (props) => {
                 show={shareModalOpen}
                 onHide={() => setShareModalOpen(false)}
                 maxWidth="xs"
-                header="Share Project"
+                header="Share Project Report"
                 contentNode={
                     <Box sx={{ p: 2, textAlign: 'center' }}>
-                        <SubLabel sublabel="Share this report via" sx={{ color: '#64748b', mb: 3, fontSize: '13px' }} />
-                        <Box sx={{ display: 'flex', gap: 2, justifyContent: 'center' }}>
-                            <CommonIconButton sx={{ bgcolor: '#25D366', color: 'white' }} tooltip="WhatsApp"><FaWhatsapp /></CommonIconButton>
-                            <CommonIconButton sx={{ bgcolor: '#29B0A1', color: 'white' }} tooltip="PDF Link"><FaFilePdf /></CommonIconButton>
-                            <CommonIconButton sx={{ bgcolor: '#EA4335', color: 'white' }} tooltip="Email"><MdEmail /></CommonIconButton>
+                        <SubLabel sublabel="Share this professional estimate report with your client or team via" sx={{ color: '#64748b', mb: 3, fontSize: '13px', display: 'block' }} />
+                        
+                        <Box sx={{ display: 'flex', gap: 2, justifyContent: 'center', mb: 4 }}>
+                            <CommonIconButton 
+                                onClick={() => {
+                                    const text = `View your construction estimate report here: ${props.shareUrl}`;
+                                    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+                                }}
+                                sx={{ bgcolor: '#25D366', color: 'white', '&:hover': { bgcolor: '#128C7E' } }} 
+                                tooltip="WhatsApp"
+                            >
+                                <FaWhatsapp />
+                            </CommonIconButton>
+
+                            <CommonIconButton 
+                                onClick={() => {
+                                    if (props.shareUrl) {
+                                        navigator.clipboard.writeText(props.shareUrl);
+                                        showNotification("Public share link copied to clipboard!", 'success');
+                                    }
+                                }}
+                                sx={{ bgcolor: '#29B0A1', color: 'white', '&:hover': { bgcolor: '#228B80' } }} 
+                                tooltip="Copy Link"
+                            >
+                                <MdShare />
+                            </CommonIconButton>
+
+                            <CommonIconButton 
+                                onClick={() => {
+                                    const subject = encodeURIComponent(`Construction Estimate: ${content.projectName || 'Project Report'}`);
+                                    const body = encodeURIComponent(`Hello,\n\nPlease find the detailed construction estimate report for the project at the following link:\n\n${props.shareUrl}\n\nBest regards,\n${content.companyName}`);
+                                    window.open(`mailto:?subject=${subject}&body=${body}`, '_blank');
+                                }}
+                                sx={{ bgcolor: '#EA4335', color: 'white', '&:hover': { bgcolor: '#C62828' } }} 
+                                tooltip="Email"
+                            >
+                                <MdEmail />
+                            </CommonIconButton>
+                        </Box>
+
+                        <Box sx={{ bgcolor: '#f8fafc', p: 1.5, borderRadius: 3, border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <Typography variant="caption" sx={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#64748b', fontSize: '11px', fontWeight: 600, textAlign: 'left', px: 1 }}>
+                                {props.shareUrl || 'Generating link...'}
+                            </Typography>
+                            <CommonButton 
+                                name="COPY" 
+                                size="small" 
+                                variant="text" 
+                                onClick={() => {
+                                    if (props.shareUrl) {
+                                        navigator.clipboard.writeText(props.shareUrl);
+                                        showNotification("Link copied!", 'success');
+                                    }
+                                }}
+                                sx={{ minWidth: 'auto', p: '2px 8px', fontSize: '10px', fontWeight: 900, color: '#29B0A1' }} 
+                            />
                         </Box>
                     </Box>
                 }

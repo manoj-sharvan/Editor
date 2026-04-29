@@ -1,6 +1,6 @@
 import React  from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
-import { formatDimension } from '../../../../core/utils/units';
+import { SliderValueInput } from './SliderValueInput';
 
 interface LinePropertiesSectionProps {
     selectedId: string;
@@ -8,18 +8,19 @@ interface LinePropertiesSectionProps {
     labelStyle: React.CSSProperties;
     inputWrapperStyle: React.CSSProperties;
     rangeInputStyle: React.CSSProperties;
-    valStyle: React.CSSProperties;
+    valInputStyle: React.CSSProperties;
+    unitLabelStyle: React.CSSProperties;
     unit: any;
 }
 
 export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
-    selectedId,  rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle, unit
+    selectedId,  rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valInputStyle, unitLabelStyle, unit
 }) => {
     // Only subscribe to the specific line
     const selection = useSceneStore(s => s.activeLayer.lines[selectedId]);
     const updateWall = useSceneStore(s => s.updateWall);
     const changeWallAlignment = useSceneStore(s => s.changeWallAlignment);
- 
+
 
     if (!selection) return null;
 
@@ -37,9 +38,13 @@ export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>
-                    {formatDimension(selection.properties.thickness.length, unit)}
-                </span>
+                <SliderValueInput
+                    value={selection.properties.thickness.length}
+                    unit={unit}
+                    onChange={(v) => updateWall(selectedId, { properties: { thickness: { length: v } } } as any)}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
             <div style={rowStyle}>
                 <label style={labelStyle}>Height</label>
@@ -51,9 +56,13 @@ export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>
-                    {formatDimension(selection.properties.height.length, unit)}
-                </span>
+                <SliderValueInput
+                    value={selection.properties.height.length}
+                    unit={unit}
+                    onChange={(v) => updateWall(selectedId, { properties: { height: { length: v } } } as any)}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
             <div style={rowStyle}>
                 <label style={labelStyle}>Align</label>

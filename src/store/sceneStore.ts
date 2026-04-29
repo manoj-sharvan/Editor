@@ -72,6 +72,7 @@ interface SceneStore {
     flipHoleHorizontal: (id: string) => void;
     flipHoleVertical: (id: string) => void;
     centerHole: (id: string) => void;
+    setMainDoor: (id: string, value: boolean) => void;
 
     addItem: (item: Omit<Item, 'id'>) => void;
     updateItem: (id: string, updates: Partial<Item>) => void;
@@ -498,6 +499,17 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         if (!va || !vb) return;
         const wallLen = Math.sqrt((vb.x - va.x) ** 2 + (vb.y - va.y) ** 2);
         holeEngine.updateHole(f, id, { offset: wallLen / 2 });
+    }),
+    setMainDoor: (id, value) => get().mutate((f) => {
+        if (value) {
+            // Clear is_maindoor from all other holes in the current floor
+            for (const holeId of Object.keys(f.holes)) {
+                if (holeId !== id && f.holes[holeId].is_maindoor) {
+                    holeEngine.updateHole(f, holeId, { is_maindoor: false });
+                }
+            }
+        }
+        holeEngine.updateHole(f, id, { is_maindoor: value });
     }),
 
     addItem: (item) => get().mutate((f) => itemEngine.addItem(f, item)),

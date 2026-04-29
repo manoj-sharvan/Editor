@@ -3,7 +3,7 @@ import { Settings } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
 import { CollapsibleSection } from './CollapsibleSection';
 import type { ThemeTokens } from './theme';
-import { formatDimension } from '../../../core/utils/units';
+import { SliderValueInput } from './components/SliderValueInput';
 
 interface DefaultDesignSectionProps {
     t: ThemeTokens;
@@ -12,10 +12,12 @@ interface DefaultDesignSectionProps {
     inputWrapperStyle: React.CSSProperties;
     rangeInputStyle: React.CSSProperties;
     valStyle: React.CSSProperties;
+    valInputStyle: React.CSSProperties;
+    unitLabelStyle: React.CSSProperties;
 }
 
 export const DefaultDesignSection: React.FC<DefaultDesignSectionProps> = memo(({
-    t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle
+    t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valInputStyle, unitLabelStyle
 }) => {
     const defaultWallThickness = useUIStore(s => s.defaultWallThickness);
     const defaultWallHeight = useUIStore(s => s.defaultWallHeight);
@@ -39,7 +41,13 @@ export const DefaultDesignSection: React.FC<DefaultDesignSectionProps> = memo(({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(defaultWallThickness, unit)}</span>
+                <SliderValueInput
+                    value={defaultWallThickness}
+                    unit={unit}
+                    onChange={setDefaultWallThickness}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
             <div style={rowStyle}>
                 <label style={labelStyle}>Height</label>
@@ -51,7 +59,13 @@ export const DefaultDesignSection: React.FC<DefaultDesignSectionProps> = memo(({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(defaultWallHeight, unit)}</span>
+                <SliderValueInput
+                    value={defaultWallHeight}
+                    unit={unit}
+                    onChange={setDefaultWallHeight}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
             <div style={rowStyle}>
                 <label style={labelStyle}>Color</label>

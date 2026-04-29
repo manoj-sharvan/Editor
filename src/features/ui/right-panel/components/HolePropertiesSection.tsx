@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
-import { formatDimension, toDisplay, toInternal } from '../../../../core/utils/units';
+import { toDisplay, toInternal } from '../../../../core/utils/units';
+import { SliderValueInput } from './SliderValueInput';
 
 interface HolePropertiesSectionProps {
     selectedId: string;
@@ -10,18 +11,27 @@ interface HolePropertiesSectionProps {
     labelStyle: React.CSSProperties;
     inputWrapperStyle: React.CSSProperties;
     rangeInputStyle: React.CSSProperties;
-    valStyle: React.CSSProperties;
+    valInputStyle: React.CSSProperties;
+    unitLabelStyle: React.CSSProperties;
     unit: any;
 }
 
 export const HolePropertiesSection: React.FC<HolePropertiesSectionProps> = ({
-    selectedId, t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle, unit
+    selectedId, t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valInputStyle, unitLabelStyle, unit
 }) => {
     // Only subscribe to the specific hole
     const selection = useSceneStore(s => s.activeLayer.holes[selectedId]);
     const updateHole = useSceneStore(s => s.updateHole);
+    const setMainDoor = useSceneStore(s => s.setMainDoor);
+
+    const handleMainDoorChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
+        setMainDoor(selectedId, e.target.value === 'yes');
+    }, [setMainDoor, selectedId]);
 
     if (!selection) return null;
+
+    const isDoor = selection.type === 'door' || selection.type === 'sliding';
+    const isMaindoor = !!selection.is_maindoor;
 
     return (
         <>
@@ -70,7 +80,13 @@ export const HolePropertiesSection: React.FC<HolePropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.offset, unit)}</span>
+                <SliderValueInput
+                    value={selection.offset}
+                    unit={unit}
+                    onChange={(v) => updateHole(selectedId, { offset: v })}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
             <div style={rowStyle}>
                 <label style={labelStyle}>Alt</label>
@@ -82,8 +98,47 @@ export const HolePropertiesSection: React.FC<HolePropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.properties.altitude?.length ?? 0, unit)}</span>
+                <SliderValueInput
+                    value={selection.properties.altitude?.length ?? 0}
+                    unit={unit}
+                    onChange={(v) => updateHole(selectedId, { properties: { ...selection.properties, altitude: { length: v } } })}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
+
+            {isDoor && (
+                <>
+                    <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <label style={{ fontSize: '11px', fontWeight: 700, color: t.accent, letterSpacing: '0.3px' }}>
+                            Main Door Entrance
+                        </label>
+                    </div>
+                    <div style={{ marginTop: '8px' }}>
+                        <select
+                            value={isMaindoor ? 'yes' : 'no'}
+                            onChange={handleMainDoorChange}
+                            style={{
+                                width: '100%',
+                                padding: '8px 12px',
+                                fontSize: '13px',
+                                fontWeight: 600,
+                                border: `2px solid ${isMaindoor ? '#00b894' : '#d63031'}`,
+                                borderRadius: '8px',
+                                backgroundColor: isMaindoor ? '#e8faf6' : '#fff5f5',
+                                color: isMaindoor ? '#00b894' : '#d63031',
+                                cursor: 'pointer',
+                                outline: 'none',
+                                appearance: 'auto',
+                            }}
+                        >
+                            <option value="yes">Yes</option>
+                            <option value="no">No</option>
+                        </select>
+                    </div>
+                </>
+            )}
         </>
     );
 };
