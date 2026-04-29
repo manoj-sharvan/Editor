@@ -43,30 +43,26 @@ export async function applyAIInspirationToRoom(
                     Object.entries(inspLayer.areas).forEach(([id, inspArea]: [string, any]) => {
                         const targetArea = layer.areas[id];
                         if (targetArea) {
+                            const newArea = { ...targetArea };
                             if (inspArea.floor_properties?.material) {
-                                if (!targetArea.floor_properties) {
-                                    targetArea.floor_properties = { 
-                                        material: inspArea.floor_properties.material, 
-                                        thickness: 5, 
-                                        isvisible: true, 
-                                        height: 0 
-                                    };
-                                } else {
-                                    targetArea.floor_properties.material = inspArea.floor_properties.material;
-                                }
+                                newArea.floor_properties = {
+                                    ...targetArea.floor_properties,
+                                    material: inspArea.floor_properties.material,
+                                    thickness: targetArea.floor_properties?.thickness ?? 5,
+                                    isvisible: targetArea.floor_properties?.isvisible ?? true,
+                                    height: targetArea.floor_properties?.height ?? 0
+                                };
                             }
                             if (inspArea.ceiling_properties?.material) {
-                                if (!targetArea.ceiling_properties) {
-                                    targetArea.ceiling_properties = { 
-                                        material: inspArea.ceiling_properties.material, 
-                                        thickness: 2, 
-                                        isvisible: true, 
-                                        height: 300 
-                                    };
-                                } else {
-                                    targetArea.ceiling_properties.material = inspArea.ceiling_properties.material;
-                                }
+                                newArea.ceiling_properties = {
+                                    ...targetArea.ceiling_properties,
+                                    material: inspArea.ceiling_properties.material,
+                                    thickness: targetArea.ceiling_properties?.thickness ?? 2,
+                                    isvisible: targetArea.ceiling_properties?.isvisible ?? true,
+                                    height: targetArea.ceiling_properties?.height ?? 300
+                                };
                             }
+                            layer.areas[id] = newArea;
                         }
                     });
                 }
@@ -76,20 +72,20 @@ export async function applyAIInspirationToRoom(
                     Object.entries(inspLayer.lines).forEach(([id, inspWall]: [string, any]) => {
                         const targetWall = layer.lines[id];
                         if (targetWall) {
+                            const newWall = { ...targetWall };
                             if (inspWall.inner_properties?.material) {
-                                if (!targetWall.inner_properties) {
-                                    targetWall.inner_properties = { material: inspWall.inner_properties.material };
-                                } else {
-                                    targetWall.inner_properties.material = inspWall.inner_properties.material;
-                                }
+                                newWall.inner_properties = {
+                                    ...targetWall.inner_properties,
+                                    material: inspWall.inner_properties.material
+                                };
                             }
                             if (inspWall.outer_properties?.material) {
-                                if (!targetWall.outer_properties) {
-                                    targetWall.outer_properties = { material: inspWall.outer_properties.material };
-                                } else {
-                                    targetWall.outer_properties.material = inspWall.outer_properties.material;
-                                }
+                                newWall.outer_properties = {
+                                    ...targetWall.outer_properties,
+                                    material: inspWall.outer_properties.material
+                                };
                             }
+                            layer.lines[id] = newWall;
                         }
                     });
                 }

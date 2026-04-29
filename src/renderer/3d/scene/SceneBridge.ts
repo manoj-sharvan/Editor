@@ -24,7 +24,7 @@ import { useUIStore } from '../../../store/uiStore';
 import { useCameraStore } from '../../../store/cameraStore';
 import { RenderWorkerManager } from '../core/RenderWorkerManager';
 import { computeJoins, lOff, rOff } from '../../../core/geometry/wallGeometry';
-import { calculateInnerPolygon } from '../../../core/geometry/polygonUtils';
+// import { calculateInnerPolygon } from '../../../core/geometry/polygonUtils';
 
 import type {
     WireWall, WireItem, WireArea, WireStructure, SceneUpdatePayload,
@@ -214,7 +214,7 @@ function areaToWire(id: string, area: Area, layer: Layer, layerAltitude: number,
 
     let finalPoints = rawPerimeter;
     try {
-        finalPoints = calculateInnerPolygon(rawPerimeter, edgeThicknesses);
+        // finalPoints = calculateInnerPolygon(rawPerimeter, edgeThicknesses);
     } catch (e) {
         console.warn('[SceneBridge] Failed to calculate inner polygon for area', id, e);
     }

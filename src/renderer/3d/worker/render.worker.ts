@@ -193,7 +193,7 @@ function handleInit(payload: InitPayload): void {
     renderer.setSize(size.width, size.height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.setClearColor(0xf0f0f0, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
@@ -271,6 +271,7 @@ function _loop(now: number): void {
     }
 
     sceneManager.updateLOD(cam as any);
+    sceneManager.flushInstanced(); // upload dirty InstancedMesh matrices to GPU
     sceneManager.updateVisibility(cam as any);
 
     // Re-hide any objects added asynchronously (e.g. hole GLBs) while the
@@ -1122,8 +1123,8 @@ function handleInput(payload: InputEventPayload): void {
                 const deltaMode = (payload as any).deltaMode ?? 0;
                 const rawDelta = payload.deltaY ?? 0;
                 const normDelta = deltaMode === 1 ? rawDelta * 30   // line-based mouse
-                                : deltaMode === 2 ? rawDelta * 300  // page-based (rare)
-                                : rawDelta;                          // pixel-based trackpad
+                    : deltaMode === 2 ? rawDelta * 300  // page-based (rare)
+                        : rawDelta;                          // pixel-based trackpad
 
                 // Exponential zoom: small steps near the target, larger steps further away.
                 // Clamped to [0.01, 0.15] per-event to prevent lurch from big deltaY bursts.
@@ -1396,17 +1397,33 @@ async function handleCommitMaterialEdit(payload: CommitMaterialEditPayload): Pro
         'sample:', JSON.stringify(Object.values(payload.overrides)[0])?.slice(0, 200));
 
     try {
-        let realModel: THREE.Object3D | null = null;
         if (payload.entityType === 'hole') {
-            realModel = sceneManager.findHoleGroup(payload.entityId);
+            const realModel = sceneManager.findHoleGroup(payload.entityId);
+            await matEditor.commit(payload.overrides, realModel, sceneManager.scene, camMgr);
         } else if (payload.entityType === 'structure') {
-            realModel = sceneManager.getStructures().get(payload.entityId) ?? null;
+            const realModel = sceneManager.getStructures().get(payload.entityId) ?? null;
+            await matEditor.commit(payload.overrides, realModel, sceneManager.scene, camMgr);
         } else {
+            // Items: apply overrides to ALL LOD geometry levels, not just levels[0].
+            // levels[1] (LOD1) is visible at medium distance — if overrides are only
+            // applied to levels[0], the change disappears as the camera pulls back.
             const lod = sceneManager.getItems().get(payload.entityId);
-            if (lod && lod.levels.length > 0) realModel = lod.levels[0].object;
+            if (lod) {
+                for (const level of lod.levels) {
+                    const obj = level.object;
+                    if (!obj) continue;
+                    // Detect GLB mesh levels (skip proxy BoxGeometry and hide Object3D)
+                    let hasMesh = (obj as THREE.Mesh).isMesh;
+                    if (!hasMesh) obj.traverse((c: THREE.Object3D) => { if ((c as THREE.Mesh).isMesh) hasMesh = true; });
+                    if (!hasMesh) continue;
+                    if ((obj as THREE.Mesh).isMesh &&
+                        (obj as THREE.Mesh).geometry?.type === 'BoxGeometry') continue;
+                    await applyItemMaterialOverrides(obj, payload.overrides);
+                }
+            }
+            // commit with null realModel — we already applied; just need _cleanup
+            await matEditor.commit(payload.overrides, null, sceneManager.scene, camMgr);
         }
-
-        await matEditor.commit(payload.overrides, realModel, sceneManager.scene, camMgr);
     } catch (err) {
         console.error('[render.worker] commitMaterialEdit failed:', err);
         // Still clean up even if commit failed

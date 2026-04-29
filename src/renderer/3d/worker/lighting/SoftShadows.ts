@@ -21,7 +21,7 @@ export function applySoftShadows(
     renderer.shadowMap.enabled = true;
 
     // 🔥 BEST soft shadow type
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
 
     // Traverse scene lights
     scene.traverse((obj: any) => {

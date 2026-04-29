@@ -44,6 +44,15 @@ export class RenderSceneManager {
         this.holeManager.updateLOD(camera);
     }
 
+    /** Upload dirty InstancedMesh matrices to GPU — call once per frame. */
+    flushInstanced(): void {
+        this.itemManager.getInstanceGroupManager().flush();
+    }
+
+    getInstanceGroupManager() {
+        return this.itemManager.getInstanceGroupManager();
+    }
+
     updateVisibility(camera: THREE.Camera): void {
         this.areaManager.updateVisibility(camera);
     }
@@ -131,12 +140,44 @@ export class RenderSceneManager {
         }));
         this._raycaster.intersectObjects(holeObjects, true, allHits);
 
-        // ── Items ──────────────────────────────────────────────────
+        // ── UNIQUE items (standalone LOD objects) ──────────────────────────
         const itemObjects: THREE.Object3D[] = [];
         this.itemManager.getItems().forEach((lod) => {
             if (lod.visible) itemObjects.push(lod);
         });
         this._raycaster.intersectObjects(itemObjects, true, allHits);
+
+        // ── INSTANCED items & holes (InstancedMesh batch) ──────────────────────────
+        const itemInstances = this.itemManager.getInstanceGroupManager().getAllInstancedMeshes();
+        const holeInstances = this.holeManager.getInstanceGroupManager().getAllInstancedMeshes();
+        const instancedMeshes = [...itemInstances, ...holeInstances];
+        
+        if (instancedMeshes.length > 0) {
+            const instanceHits: THREE.Intersection[] = [];
+            this._raycaster.intersectObjects(instancedMeshes, false, instanceHits);
+            for (const hit of instanceHits) {
+                if (hit.instanceId !== undefined) {
+                    const instancedMesh = hit.object as THREE.InstancedMesh;
+                    const groupKey = instancedMesh.userData.groupKey as string;
+                    
+                    if (itemInstances.includes(instancedMesh)) {
+                        const instanceId = this.itemManager.getInstanceGroupManager()
+                            .getInstanceIdBySlot(groupKey, hit.instanceId);
+                        if (instanceId && (!activeFilter || activeFilter.has(instanceId))) {
+                            const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                            return { wallId: null, itemId: instanceId, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+                        }
+                    } else if (holeInstances.includes(instancedMesh)) {
+                        const instanceId = this.holeManager.getInstanceGroupManager()
+                            .getInstanceIdBySlot(groupKey, hit.instanceId);
+                        if (instanceId && (!activeFilter || activeFilter.has(instanceId))) {
+                            const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                            return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: instanceId, areaId: null, isFloor: null };
+                        }
+                    }
+                }
+            }
+        }
 
         // ── Structures ───────────────────────────────────────────────
         const structureObjects: THREE.Object3D[] = [];

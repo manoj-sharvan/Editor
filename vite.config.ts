@@ -8,6 +8,7 @@ import react from '@vitejs/plugin-react'
 //   vite build --mode staging     → staging build
 //   vite build                    → production   (.env.production)
 export default defineConfig(({ mode }) => ({
+  base: './', // Ensures assets are loaded relative to index.html (fixes /editor path not found)
   plugins: [react()],
   server: {
     // dev=4200, staging dev server=4201
