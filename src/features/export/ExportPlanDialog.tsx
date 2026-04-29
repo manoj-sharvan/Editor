@@ -3,6 +3,7 @@ import { Dialog, Box } from '@mui/material';
 import { useAuthStore } from '../../store/authStore';
 import { useSceneStore } from '../../store/sceneStore';
 import { useBlueprintStore } from '../../store/savefloorplan';
+import { useNotificationStore } from '../../store/notificationStore';
 import { generateSVG, computeTotalArea, STYLES } from './utils';
 import type { FloorplanStyle, LengthUnit, AreaUnitKey, AreaDimVisibilityMode } from './renderUtils';
 import { exportAsImage, exportAsPDF, type ExportImageFormat, generateExportBlob } from './exportFormats';
@@ -19,6 +20,7 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
     const { activeLayer, project, updateHole } = useSceneStore();
     const { user, projectBasicDetails } = useAuthStore();
     const { createBlueprint, projectBlueprints, fetchProjectBlueprints, saveplanloading } = useBlueprintStore();
+    const showNotification = useNotificationStore(s => s.showNotification);
 
     const [selectedStyle, setSelectedStyle] = useState<FloorplanStyle>('classic');
     const [selectedLayerId, setSelectedLayerId] = useState<string | null>(activeLayer?.id || null);
@@ -48,7 +50,7 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
     const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
     const [savePlanName, setSavePlanName] = useState('');
     const [isGalleryOpen, setIsGalleryOpen] = useState(false);
-    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const [isSidebarOpen, setIsSidebarOpen] = useState(true);
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
     const [downloadAnchorEl, setDownloadAnchorEl] = useState<null | HTMLElement>(null);
@@ -67,10 +69,15 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
             setPreviewSvg(null);
             return;
         }
-        setIsLoadingSvg(true);
-        generateSVG(displayLayer, lengthUnit, areaUnit, styleConfig, showDoors, showFurniture, showDimensions, true, { dimVisibilityMode })
-            .then(setPreviewSvg)
-            .finally(() => setIsLoadingSvg(false));
+
+        const timer = setTimeout(() => {
+            setIsLoadingSvg(true);
+            generateSVG(displayLayer, lengthUnit, areaUnit, styleConfig, showDoors, showFurniture, showDimensions, true, { dimVisibilityMode })
+                .then(setPreviewSvg)
+                .finally(() => setIsLoadingSvg(false));
+        }, 300);
+
+        return () => clearTimeout(timer);
     }, [displayLayer, lengthUnit, areaUnit, styleConfig, showDoors, showFurniture, showDimensions, dimVisibilityMode]);
 
     const handleDownload = async (format: ExportImageFormat = 'png') => {
@@ -92,6 +99,7 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
     const handleSavePlan = async (planName: string) => {
         if (!user || !project || !activeLayer || !projectBasicDetails?.projectId) {
             console.error('Missing user, project details, or active layer for save');
+            showNotification('Missing required details to save plan', 'error');
             return;
         }
 
@@ -112,7 +120,7 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
             const fileName = `${planName.replace(/\s+/g, '_')}_${Date.now()}.png`;
             const imageFile = new File([blob], fileName, { type: 'image/png' });
 
-            await createBlueprint({
+            const response = await createBlueprint({
                 ProjectId: projectBasicDetails.projectId,
                 UserId: user.userId,
                 BluePrintName: planName,
@@ -126,13 +134,15 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
             fetchProjectBlueprints(projectBasicDetails.projectId);
 
             setIsSaveDialogOpen(false);
+            showNotification(response?.message,'success');
         } catch (error) {
             console.error('Save plan failed:', error);
+            showNotification('Failed to save floor plan. Please try again.', 'error');
         }
     };
 
     return (
-        <Dialog open={open} onClose={onClose} fullScreen sx={{ zIndex: 10000 }} PaperProps={{ sx: { bgcolor: '#e8ecef', overflow: 'hidden' } }}>
+        <Dialog open={open} onClose={onClose} fullScreen sx={{ zIndex: 1300 }} PaperProps={{ sx: { bgcolor: '#e8ecef', overflow: 'hidden' } }}>
             <GeneratorToolbar
                 onSettingsOpen={() => setIsSettingsOpen(true)}
                 isExporting={isExporting}
@@ -205,6 +215,7 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
                     visibilityAnchorEl={visibilityAnchorEl}
                     setVisibilityAnchorEl={setVisibilityAnchorEl}
                     totalArea={totalArea}
+                    isSidebarOpen={isSidebarOpen}
                 />
 
                 {selectedHoleId && displayLayer?.holes[selectedHoleId] && (
@@ -227,6 +238,7 @@ export const FloorPlanGeneratorDialog: React.FC<FloorPlanGeneratorDialogProps> =
                 planName={savePlanName}
                 setPlanName={setSavePlanName}
                 onSave={() => handleSavePlan(savePlanName)}
+                loading={saveplanloading}
             />
 
             <GalleryDialog

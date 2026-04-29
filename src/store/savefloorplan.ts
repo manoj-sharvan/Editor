@@ -23,7 +23,7 @@ interface BlueprintState {
     success: boolean;
     successMessage: string | null;
 
-    createBlueprint: (payload: CreateBluePrintPayload) => Promise<void>;
+    createBlueprint: (payload: CreateBluePrintPayload) => Promise<any>;
     fetchProjectBlueprints: (projectId: string | number) => Promise<void>;
     resetStatus: () => void;
 }
@@ -44,6 +44,7 @@ export const useBlueprintStore = create<BlueprintState>()((set) => ({
                 success: true, 
                 successMessage: response?.message || 'Floor plan saved successfully.' 
             });
+            return response;
         } catch (error: any) {
             set({ 
                 saveplanloading: false, 

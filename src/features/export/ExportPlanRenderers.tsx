@@ -266,7 +266,7 @@ export function renderGeneratorToolbar({ onSettingsOpen, isExporting, downloadAn
     );
 }
 
-export function renderGeneratorCanvas({ onWheel, onMouseDown, onMouseMove, onMouseUp, isDragging, background, selectedStyle, pan, zoom, previewSvg, isLoadingSvg, handleZoomOut, handleZoomIn, handleReset, activeLayer, projectLayers, selectedLayerId, setSelectedLayerId, layerAnchorEl, setLayerAnchorEl, showDoors, setShowDoors, showFurniture, setShowFurniture, showDimensions, setShowDimensions, visibilityAnchorEl, setVisibilityAnchorEl, totalArea, theme }: any) {
+export function renderGeneratorCanvas({ onWheel, onMouseDown, onMouseMove, onMouseUp, isDragging, background, selectedStyle, pan, zoom, previewSvg, isLoadingSvg, handleZoomOut, handleZoomIn, handleReset, activeLayer, projectLayers, selectedLayerId, setSelectedLayerId, layerAnchorEl, setLayerAnchorEl, showDoors, setShowDoors, showFurniture, setShowFurniture, showDimensions, setShowDimensions, visibilityAnchorEl, setVisibilityAnchorEl, totalArea, isSidebarOpen, theme }: any) {
     const TEAL = theme.palette.primary.main;
     const layersList = Object.values(projectLayers || {}).sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0));
     const floorShortName = activeLayer?.name ? activeLayer.name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() : 'GF';
@@ -281,7 +281,16 @@ export function renderGeneratorCanvas({ onWheel, onMouseDown, onMouseMove, onMou
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', transition: isDragging ? 'none' : 'transform 0.15s ease-out', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, '& svg': { display: 'block', maxWidth: '95vw', maxHeight: '85vh', width: '100%', height: 'auto', filter: 'drop-shadow(0 8px 30px rgba(0,0,0,0.15))' } }} dangerouslySetInnerHTML={{ __html: previewSvg ?? '' }} />
             )}
 
-            <Box sx={{ position: 'absolute', bottom: 32, left: 32, zIndex: 10, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Box sx={{ 
+                position: 'absolute', 
+                bottom: 32, 
+                left: isSidebarOpen ? 340 : 32, 
+                zIndex: 10, 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: 1.5,
+                transition: 'left 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+            }}>
 
                 <Box sx={{ display: 'flex', alignItems: 'center', background: theme.palette.background.paper, borderRadius: '30px', padding: '6px', boxShadow: '0 8px 24px rgba(0,0,0,0.1)' }}>
                     <Box sx={{ px: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', '&:hover': { opacity: 0.8 } }} onClick={(e) => setLayerAnchorEl(e.currentTarget)}>

@@ -97,9 +97,9 @@ export const STYLES: StyleConfig[] = [
     },
     {
         id: 'cad', name: 'CAD View', description: 'Professional high-contrast CAD style (B&W)',
-        wallFill: 'transparent', wallStroke: '#000000', windowColor: '#000000', doorColor: '#000000',
-        background: 'transparent', labelColor: '#000', dimColor: '#000', borderColor: '#000',
-        areaFill: 'transparent', areaStroke: 'none', furnitureFill: 'none', furnitureStroke: '#333', furnitureOpacity: 0.5
+        wallFill: '#ffffff', wallStroke: '#000000', windowColor: '#000000', doorColor: '#000000',
+        background: '#ffffff', labelColor: '#000000', dimColor: '#000000', borderColor: '#000000',
+        areaFill: 'transparent', areaStroke: 'none', furnitureFill: 'transparent', furnitureStroke: '#000000', furnitureOpacity: 0.8
     },
     {
         id: 'schematic', name: 'Schematic', description: 'Architectural drafting style with hatched walls',
@@ -250,7 +250,7 @@ export function renderAreaDimensions(
         const currentThickness = matchingLine.properties?.thickness?.length ?? 200;
         const intLen = len - currentThickness;
         if (intLen < 100) continue; // Skip very small segments
-        
+
         const { nx, ny } = getSegmentNormal(p1, p2);
         const midX = (p1.x + p2.x) / 2, midY = (p1.y + p2.y) / 2;
         const testP = { x: midX + nx * 5, y: midY + ny * 5 };
@@ -313,7 +313,7 @@ export function renderAreaDimensions(
     }
     return svg;
 }
-export function renderExteriorDimensions(vertices: Record<string, Vertex>, lines: Record<string, Line>, _holes: Record<string, Hole>, areas: Record<string, Area>, color: string, labelScale: number, fontSize: number, unit: LengthUnit, providedJoins?: Map<string, any>): string {
+export function renderExteriorDimensions(vertices: Record<string, Vertex>, lines: Record<string, Line>, holes: Record<string, Hole>, areas: Record<string, Area>, color: string, labelScale: number, fontSize: number, unit: LengthUnit, providedJoins?: Map<string, any>): string {
     const lineUsage: Record<string, number> = {};
     const lineToAreaCentroid: Record<string, { x: number, y: number }> = {};
 
@@ -357,7 +357,7 @@ export function renderExteriorDimensions(vertices: Record<string, Vertex>, lines
 
         // Determine which face (left or right) is the "outer" face
         const vdx = v2.x - v1.x, vdy = v2.y - v1.y, vlen = Math.hypot(vdx, vdy);
-        const lnx = -vdy/vlen, lny = vdx/vlen;
+        const lnx = -vdy / vlen, lny = vdx / vlen;
         const dot = pNx * lnx + pNy * lny;
         const outerFaceSide = dot > 0 ? 'left' : 'right';
 
@@ -377,13 +377,33 @@ export function renderExteriorDimensions(vertices: Record<string, Vertex>, lines
             extLen = Math.hypot(extP2.x - extP1.x, extP2.y - extP1.y);
         }
 
-        svg += renderDimLineHelper(
-            extP1.x + pNx * offsetDist, extP1.y + pNy * offsetDist,
-            extP2.x + pNx * offsetDist, extP2.y + pNy * offsetDist,
-            extLen,
-            color, labelScale, fontSize * 0.7, unit, // Slightly larger font for exterior
-            true, { x: extP1.x, y: extP1.y, x2: extP2.x, y2: extP2.y }
-        );
+        const ux = (extP2.x - extP1.x) / extLen;
+        const uy = (extP2.y - extP1.y) / extLen;
+
+        const lineHoles = Object.values(holes).filter(h => h.line === line.id);
+        const holeData = lineHoles.map(h => {
+            const wux = (v2.x - v1.x) / vlen, wuy = (v2.y - v1.y) / vlen;
+            return {
+                x: v1.x + wux * h.offset,
+                y: v1.y + wuy * h.offset,
+                width: h.properties?.width?.length ?? 1000
+            };
+        });
+
+        const segments = splitSegmentByHoles(extP1, extP2, holeData, 0);
+
+        segments.forEach(seg => {
+            const sp1x = extP1.x + ux * seg.start, sp1y = extP1.y + uy * seg.start;
+            const sp2x = extP1.x + ux * seg.end, sp2y = extP1.y + uy * seg.end;
+
+            svg += renderDimLineHelper(
+                sp1x + pNx * offsetDist, sp1y + pNy * offsetDist,
+                sp2x + pNx * offsetDist, sp2y + pNy * offsetDist,
+                seg.end - seg.start,
+                color, labelScale, fontSize * 0.7, unit, // Slightly larger font for exterior
+                true, { x: sp1x, y: sp1y, x2: sp2x, y2: sp2y }
+            );
+        });
     });
 
     return svg;
@@ -430,14 +450,14 @@ export const getHoleArchitecturalStyle = (h: any) => {
     if (name.includes('casement') || type.includes('casement')) return 'casement';
     return 'single';
 };
-export function renderDoorSVG(h: any, styleConfig: StyleConfig): string {
+export function renderDoorSVG(h: any): string {
     const archStyle = getHoleArchitecturalStyle(h);
     const halfWidth = h.width / 2, thickness = h.thickness || 200, halfThick = thickness / 2;
     const flipZ = h.originalHole?.flipZ ?? h.flipZ ?? false, flipX = h.originalHole?.flipX ?? h.flipX ?? false;
     const hingeY = flipZ ? -halfThick : halfThick;
     const lineStroke = "#000000"; // Forced thick dark black
 
-    let svg = `<rect x="${-halfWidth}" y="${-halfThick - 1}" width="${h.width}" height="${thickness + 2}" fill="${styleConfig.background}" stroke="none" />`;
+    let svg = '';
     svg += `<line x1="${-halfWidth}" y1="${-halfThick}" x2="${-halfWidth}" y2="${halfThick}" stroke="${lineStroke}" stroke-width="12" />`;
     svg += `<line x1="${halfWidth}" y1="${-halfThick}" x2="${halfWidth}" y2="${halfThick}" stroke="${lineStroke}" stroke-width="12" />`;
 
@@ -465,7 +485,6 @@ export function renderDoorSVG(h: any, styleConfig: StyleConfig): string {
             break;
         }
         case 'pocket':
-            svg += `<rect x="${-halfWidth}" y="${-halfThick - 1}" width="${h.width}" height="${thickness + 2}" fill="${styleConfig.areaFill === 'colored' ? '#ffffff' : (styleConfig.areaFill || '#ffffff')}" stroke="none" />`;
             svg += `<line x1="0" y1="0" x2="${halfWidth}" y2="0" stroke="${lineStroke}" stroke-width="15" />`;
             svg += `<path d="M 0 20 L 20 20 L 14 14 M 20 20 L 14 26" fill="none" stroke="${lineStroke}" stroke-width="5" />`;
             break;
@@ -516,13 +535,13 @@ export function renderDoorSVG(h: any, styleConfig: StyleConfig): string {
 
     return svg;
 }
-export function renderWindowSVG(h: any, styleConfig: StyleConfig): string {
+export function renderWindowSVG(h: any): string {
     const archStyle = getHoleArchitecturalStyle(h);
     const halfWidth = h.width / 2, thickness = h.thickness || 200, halfThick = thickness / 2;
     const inset = Math.max(8, thickness * 0.2);
     const winColor = "#000000"; // Forced thick dark black
 
-    let svg = `<rect x="${-halfWidth}" y="${-halfThick - 1}" width="${h.width}" height="${thickness + 2}" fill="${styleConfig.background}" stroke="none" />`;
+    let svg = '';
     switch (archStyle) {
         case 'fixed':
             svg += `<rect x="${-halfWidth}" y="${-halfThick}" width="${h.width}" height="${thickness}" fill="none" stroke="${winColor}" stroke-width="15" />`;

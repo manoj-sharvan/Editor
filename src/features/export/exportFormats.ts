@@ -25,8 +25,8 @@ const PAPER_FORMATS: Record<string, { w: number, h: number }> = {
     'A5': { w: 148, h: 210 },
 };
 
-const MAX_CANVAS_DIM = 8192;
-const EXPORT_DPI = 300;
+const MAX_CANVAS_DIM = 16384;  // Increased from 8192 for ultra-high resolution
+const EXPORT_DPI = 600;         // Increased from 300 for professional print quality
 const PX_PER_MM = EXPORT_DPI / 25.4;
 
 const getExportCanvasDimensions = (paperW_mm: number, paperH_mm: number) => {
@@ -115,7 +115,7 @@ const drawArchitecturalFooter = (
     ctx.fillText('FLOOR PLAN', c2x, footerTop + pad + 14 * fontScale);
     ctx.beginPath(); ctx.strokeStyle = lt.border; ctx.lineWidth = 0.6 * fontScale; ctx.moveTo(colX[1] + 2, footerTop + halfH); ctx.lineTo(colX[1] + colWidths[1] - 2, footerTop + halfH); ctx.stroke();
     ctx.fillStyle = lt.labelColor; ctx.fillText('FLOOR NAME :', c2x, footerTop + halfH + pad - 4 * fontScale);
-    ctx.fillStyle = lt.headerColor; ctx.font = `700 ${12 * fontScale}px Inter, sans-serif`;
+    ctx.fillStyle = '#000000'; ctx.font = `700 ${12 * fontScale}px Inter, sans-serif`;
     ctx.fillText((floorName || 'FLOOR 1').toUpperCase(), c2x, footerTop + halfH + pad + 10 * fontScale);
 
     // --- COL 3: AREA ---
@@ -130,7 +130,7 @@ const drawArchitecturalFooter = (
         ctx.fillText(`${(totalSqft * 0.0929).toFixed(2)} Sqm`, c3x, footerTop + pad + 25 * fontScale);
     }
     ctx.beginPath(); ctx.strokeStyle = lt.border; ctx.lineWidth = 0.6 * fontScale; ctx.moveTo(colX[2] + 2, footerTop + halfH); ctx.lineTo(colX[2] + colWidths[2] - 2, footerTop + halfH); ctx.stroke();
-    ctx.fillStyle = lt.headerColor; ctx.font = `700 ${13 * fontScale}px Inter, sans-serif`;
+    ctx.fillStyle = '#000000'; ctx.font = `700 ${13 * fontScale}px Inter, sans-serif`;
     ctx.fillText('RESIDENTIAL HOUSE', c3x, footerTop + halfH + pad);
 
     // --- COL 4: NOTES ---
@@ -160,24 +160,103 @@ const drawArchitecturalFooter = (
     });
 
     // --- COL 6: COMPASS ---
-    const aCX = colX[5] + colWidths[5] / 2; const aCY = footerTop + (footerH / 2) + 4 * fontScale; const aR = 15 * fontScale;
+    const aCX = colX[5] + colWidths[5] / 2;
+    const aCY = footerTop + (footerH / 2) + 6 * fontScale;
+    const aR = 14 * fontScale;
     const rRad = (directionToDeg(direction) * Math.PI) / 180;
-    ctx.save(); ctx.translate(aCX, aCY); ctx.rotate(rRad); ctx.strokeStyle = lt.floorItemText; ctx.lineWidth = 0.5 * fontScale;
-    ctx.beginPath(); ctx.moveTo(0, -aR); ctx.lineTo(0, aR); ctx.moveTo(-aR, 0); ctx.lineTo(aR, 0); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 0, aR, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, aR * 0.15, 0, Math.PI * 2); ctx.stroke();
-    const hhH = aR; const hhW = aR * 0.7;
-    const dH = (pts: { x: number, y: number }[]) => {
-        ctx.save(); ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); pts.slice(1).forEach(p => ctx.lineTo(p.x, p.y)); ctx.closePath(); ctx.clip();
-        for (let i = -hhH; i < hhH; i += 2 * fontScale) { ctx.beginPath(); ctx.moveTo(-hhW, i); ctx.lineTo(hhW, i + hhW); ctx.strokeStyle = lt.textMuted; ctx.lineWidth = 0.3 * fontScale; ctx.stroke(); }
-        ctx.restore(); ctx.stroke();
+
+    // Header "DIRECTION :"
+    ctx.fillStyle = lt.labelColor;
+    ctx.font = `800 ${8 * fontScale}px Inter, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('DIRECTION :', aCX, footerTop + pad);
+
+    ctx.save();
+    ctx.translate(aCX, aCY);
+    ctx.rotate(rRad);
+
+    // Main Circle
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 0.8 * fontScale;
+    ctx.beginPath(); ctx.arc(0, 0, aR, 0, Math.PI * 2); ctx.stroke();
+
+    // Crosshairs
+    ctx.beginPath();
+    ctx.moveTo(-aR, 0); ctx.lineTo(aR, 0);
+    ctx.moveTo(0, -aR); ctx.lineTo(0, aR);
+    ctx.lineWidth = 0.5 * fontScale;
+    ctx.stroke();
+
+    // The Needle (Pointing towards North/Right in the image's coordinate system)
+    // Actually, in the code logic, North is usually 0 degrees (Up).
+    // The image shows N at 3 o'clock (90 degrees). 
+    // We'll stick to our logic but style the needle as requested.
+    
+    const drawStyledNeedle = (angle: number) => {
+        ctx.save();
+        ctx.rotate(angle);
+        const nLen = aR * 0.9;
+        const nWid = aR * 0.45;
+
+        // Hatched outer triangle
+        ctx.beginPath();
+        ctx.moveTo(nLen, 0);
+        ctx.lineTo(0, -nWid / 2);
+        ctx.lineTo(0, nWid / 2);
+        ctx.closePath();
+        ctx.save();
+        ctx.clip();
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 0.3 * fontScale;
+        for (let i = -nLen; i < nLen * 2; i += 2 * fontScale) {
+            ctx.beginPath(); ctx.moveTo(i, -nWid); ctx.lineTo(i - nWid, nWid); ctx.stroke();
+        }
+        ctx.restore();
+        ctx.stroke();
+
+        // Inner solid triangle
+        ctx.beginPath();
+        ctx.moveTo(nLen * 0.7, 0);
+        ctx.lineTo(0, -nWid * 0.25);
+        ctx.lineTo(0, nWid * 0.25);
+        ctx.closePath();
+        ctx.fillStyle = '#bbb';
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
     };
-    dH([{ x: 0, y: -hhH }, { x: -hhW / 2, y: aR * 0.4 }, { x: 0, y: 0 }]); dH([{ x: 0, y: -hhH }, { x: hhW / 2, y: aR * 0.4 }, { x: 0, y: 0 }]);
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    [{ l: 'N', x: 0, y: -(aR + 8 * fontScale) }, { l: 'E', x: (aR + 8 * fontScale), y: 0 }, { l: 'S', x: 0, y: (aR + 8 * fontScale) }, { l: 'W', x: -(aR + 8 * fontScale), y: 0 }].forEach(d => {
-        ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(-rRad);
-        if (d.l === 'N') { ctx.fillStyle = lt.accent; ctx.font = `italic 900 ${13 * fontScale}px "Times New Roman"`; } else { ctx.fillStyle = lt.floorItemText; ctx.font = `bold ${10 * fontScale}px "Times New Roman"`; }
-        ctx.fillText(d.l, 0, 0); ctx.restore();
+
+    // Draw needle pointing to North (Up in local coords)
+    // The image shows a needle pointing to N.
+    drawStyledNeedle(-Math.PI / 2);
+
+    // Labels
+    const labelDist = aR + 8 * fontScale;
+    const labels = [
+        { l: 'N', x: 0, y: -labelDist },
+        { l: 'E', x: labelDist, y: 0 },
+        { l: 'S', x: 0, y: labelDist },
+        { l: 'W', x: -labelDist, y: 0 }
+    ];
+
+    labels.forEach(d => {
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.rotate(-rRad);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if (d.l === 'N') {
+            ctx.fillStyle = '#FF510E'; // Zlendo Orange
+            ctx.font = `italic 900 ${14 * fontScale}px "Times New Roman", serif`;
+        } else {
+            ctx.fillStyle = '#000';
+            ctx.font = `bold ${11 * fontScale}px "Times New Roman", serif`;
+        }
+        ctx.fillText(d.l, 0, 0);
+        ctx.restore();
     });
+
     ctx.restore();
 };
 
@@ -267,7 +346,7 @@ export async function generateExportBlob(options: Omit<ExportOptions, 'fileName'
         });
 
         return new Promise((resolve) => {
-            canvas.toBlob((blob) => resolve(blob), 'image/png', 0.9);
+            canvas.toBlob((blob) => resolve(blob), 'image/png', 1.0);  // Maximum quality (lossless PNG)
         });
     } catch (err) {
         console.error('Blob generation failed:', err);
@@ -310,7 +389,7 @@ export async function exportAsImage(options: ExportOptions): Promise<void> {
             direction: direction || 0, totalSqft: totalSqft || 0, floorAreaStats,
             logoImg: logo.complete && logo.naturalWidth > 0 ? logo : undefined, footerX: fX, footerW: fW
         });
-        const url = canvas.toDataURL(format === 'jpeg' ? 'image/jpeg' : format === 'gif' ? 'image/gif' : 'image/png', 0.9);
+        const url = canvas.toDataURL(format === 'jpeg' ? 'image/jpeg' : format === 'gif' ? 'image/gif' : 'image/png', 1.0);  // Maximum quality for export
         const l = document.createElement('a'); l.href = url; l.download = `${fileName}.${format}`; l.click();
     } catch (err) { console.error('Image export failed:', err); }
 }
@@ -349,7 +428,7 @@ export async function exportAsPDF(options: Omit<ExportOptions, 'format' | 'resol
             logoImg: logo.complete && logo.naturalWidth > 0 ? logo : undefined, footerX: fx, footerW: fw
         });
         const doc = new jsPDF({ orientation: isL ? 'l' : 'p', unit: 'mm', format: [isL ? Math.max(dim.w, dim.h) : Math.min(dim.w, dim.h), isL ? Math.min(dim.w, dim.h) : Math.max(dim.w, dim.h)] });
-        const imgData = canvas.toDataURL('image/jpeg', 0.85); doc.addImage(imgData, 'JPEG', 0, 0, isL ? Math.max(dim.w, dim.h) : Math.min(dim.w, dim.h), isL ? Math.min(dim.w, dim.h) : Math.max(dim.w, dim.h), undefined, 'FAST');
+        const imgData = canvas.toDataURL('image/jpeg', 1.0); doc.addImage(imgData, 'JPEG', 0, 0, isL ? Math.max(dim.w, dim.h) : Math.min(dim.w, dim.h), isL ? Math.min(dim.w, dim.h) : Math.max(dim.w, dim.h), undefined, 'SLOW');  // Use SLOW mode for better compression quality
         doc.save(`${fileName}.pdf`);
     } catch (err) { console.error('PDF export failed:', err); }
 }
