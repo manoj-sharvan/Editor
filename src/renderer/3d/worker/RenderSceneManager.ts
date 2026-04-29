@@ -147,21 +147,33 @@ export class RenderSceneManager {
         });
         this._raycaster.intersectObjects(itemObjects, true, allHits);
 
-        // ── INSTANCED items (InstancedMesh batch) ──────────────────────────
-        const instancedMeshes = this.itemManager.getInstanceGroupManager().getAllInstancedMeshes();
+        // ── INSTANCED items & holes (InstancedMesh batch) ──────────────────────────
+        const itemInstances = this.itemManager.getInstanceGroupManager().getAllInstancedMeshes();
+        const holeInstances = this.holeManager.getInstanceGroupManager().getAllInstancedMeshes();
+        const instancedMeshes = [...itemInstances, ...holeInstances];
+        
         if (instancedMeshes.length > 0) {
             const instanceHits: THREE.Intersection[] = [];
             this._raycaster.intersectObjects(instancedMeshes, false, instanceHits);
             for (const hit of instanceHits) {
                 if (hit.instanceId !== undefined) {
-                    const groupKey = (hit.object as THREE.InstancedMesh).userData.groupKey as string;
-                    const instanceId = this.itemManager.getInstanceGroupManager()
-                        .getInstanceIdBySlot(groupKey, hit.instanceId);
-                    if (instanceId && (!activeFilter || activeFilter.has(instanceId))) {
-                        const faceNormal = hit.face
-                            ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize()
-                            : null;
-                        return { wallId: null, itemId: instanceId, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+                    const instancedMesh = hit.object as THREE.InstancedMesh;
+                    const groupKey = instancedMesh.userData.groupKey as string;
+                    
+                    if (itemInstances.includes(instancedMesh)) {
+                        const instanceId = this.itemManager.getInstanceGroupManager()
+                            .getInstanceIdBySlot(groupKey, hit.instanceId);
+                        if (instanceId && (!activeFilter || activeFilter.has(instanceId))) {
+                            const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                            return { wallId: null, itemId: instanceId, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+                        }
+                    } else if (holeInstances.includes(instancedMesh)) {
+                        const instanceId = this.holeManager.getInstanceGroupManager()
+                            .getInstanceIdBySlot(groupKey, hit.instanceId);
+                        if (instanceId && (!activeFilter || activeFilter.has(instanceId))) {
+                            const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                            return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: instanceId, areaId: null, isFloor: null };
+                        }
                     }
                 }
             }

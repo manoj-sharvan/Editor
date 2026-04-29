@@ -12,7 +12,7 @@ import {
 } from './InstanceRecord';
 
 const LOD_PROXY_DIST = 12;
-const LOD_HIDE_DIST  = 45;
+const LOD_HIDE_DIST = 45;
 
 /**
  * If a GLB template's total vertex count exceeds this, the asset is too
@@ -38,20 +38,20 @@ const ULTRA_COMPLEX_VERTEX_THRESHOLD = 300_000;
 
 // Pre-allocated reusables — NEVER reassigned, only mutated in-place.
 // Avoids GC pressure in _buildMatrix which is called every frame during drags.
-const _tempBox    = new THREE.Box3();
-const _tempSize   = new THREE.Vector3();
+const _tempBox = new THREE.Box3();
+const _tempSize = new THREE.Vector3();
 const _tempCenter = new THREE.Vector3();
 
-const _tempQuat   = new THREE.Quaternion();
-const _tempEuler  = new THREE.Euler();
-const _tempScale  = new THREE.Vector3();
+const _tempQuat = new THREE.Quaternion();
+const _tempEuler = new THREE.Euler();
+const _tempScale = new THREE.Vector3();
 // _buildMatrix-specific temps (separate from above to avoid aliasing)
-const _matLocalOff  = new THREE.Vector3();
-const _matFinalPos  = new THREE.Vector3();
-const _matResult    = new THREE.Matrix4();
+const _matLocalOff = new THREE.Vector3();
+const _matFinalPos = new THREE.Vector3();
+const _matResult = new THREE.Matrix4();
 // updateLOD temp — avoids allocation in the per-frame camera-distance loop
-const _camPos       = new THREE.Vector3();
-const _zeroMatrix   = new THREE.Matrix4().makeScale(0, 0, 0);
+const _camPos = new THREE.Vector3();
+const _zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export class ItemManager {
     // ── Legacy public surface kept for render.worker.ts compatibility ──────
@@ -61,15 +61,16 @@ export class ItemManager {
      * Called every frame in render.worker.ts for gizmo drag + raycast.
      */
     getItems(): Map<string, THREE.LOD> { return this._uniqueItems; }
+    hasItem(id: string): boolean { return this._records.has(id); }
 
     // ── Private state ──────────────────────────────────────────────────────
-    private _records    = new Map<string, InstanceRecord>();
+    private _records = new Map<string, InstanceRecord>();
     /** Mirror of records with mode===UNIQUE — O(1) lookup, kept in sync manually. */
     private _uniqueItems = new Map<string, THREE.LOD>();
     private _igm: InstanceGroupManager;
-    private _hoverItemId:  string | null = null;
+    private _hoverItemId: string | null = null;
     private _selectItemId: string | null = null;
-    private _hoverBoxHelper  = new THREE.BoxHelper(new THREE.Object3D(), 0x6dff6d);
+    private _hoverBoxHelper = new THREE.BoxHelper(new THREE.Object3D(), 0x6dff6d);
     private _selectBoxHelper = new THREE.BoxHelper(new THREE.Object3D(), 0x00cc44);
     private readonly scene: THREE.Scene;
 
@@ -80,9 +81,9 @@ export class ItemManager {
      * exactly mirroring what _attachLODLevels does for the UNIQUE path.
      */
     private _rawBboxCache = new Map<string, {
-        size:   THREE.Vector3;
+        size: THREE.Vector3;
         center: THREE.Vector3;
-        minY:   number;
+        minY: number;
     }>();
 
     /**
@@ -94,16 +95,16 @@ export class ItemManager {
 
     constructor(scene: THREE.Scene) {
         this.scene = scene;
-        this._igm  = new InstanceGroupManager(scene);
+        this._igm = new InstanceGroupManager(scene);
 
         [this._hoverBoxHelper, this._selectBoxHelper].forEach(bh => {
             bh.visible = false;
             const mat = bh.material as THREE.LineBasicMaterial;
-            mat.depthTest   = false;
+            mat.depthTest = false;
             mat.transparent = true;
-            mat.opacity     = 0.8;
+            mat.opacity = 0.8;
             bh.frustumCulled = false;
-            bh.renderOrder   = 999;
+            bh.renderOrder = 999;
             scene.add(bh);
         });
     }
@@ -136,10 +137,10 @@ export class ItemManager {
                 const d = rec.wireData;
                 const dx = _camPos.x - d.position[0];
                 const dz = _camPos.z - d.position[2];
-                const dist2  = dx * dx + dz * dz; // squared — no sqrt needed
-                const hide2  = LOD_HIDE_DIST * LOD_HIDE_DIST;
+                const dist2 = dx * dx + dz * dz; // squared — no sqrt needed
+                const hide2 = LOD_HIDE_DIST * LOD_HIDE_DIST;
                 const shouldHide = dist2 > hide2;
-                const wasHidden  = (rec as any)._hidden === true;
+                const wasHidden = (rec as any)._hidden === true;
 
                 if (shouldHide !== wasHidden) {
                     const group = this._igm.getGroup(rec.groupKey);
@@ -219,7 +220,7 @@ export class ItemManager {
         if (rec.lodObject) {
             rec.lodObject.position.set(x, y, z);
             if (this._selectItemId === itemId) this._selectBoxHelper.update();
-            if (this._hoverItemId  === itemId) this._hoverBoxHelper.update();
+            if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
         } else if (rec.groupKey && rec.slotIndex >= 0) {
             const mat = this._buildMatrix(rec.wireData);
             this._igm.getGroup(rec.groupKey)?.updateMatrix(rec.slotIndex, mat);
@@ -234,7 +235,7 @@ export class ItemManager {
         if (rec.lodObject) {
             rec.lodObject.rotation.y = radY;
             if (this._selectItemId === itemId) this._selectBoxHelper.update();
-            if (this._hoverItemId  === itemId) this._hoverBoxHelper.update();
+            if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
         } else if (rec.groupKey && rec.slotIndex >= 0) {
             const mat = this._buildMatrix(rec.wireData);
             this._igm.getGroup(rec.groupKey)?.updateMatrix(rec.slotIndex, mat);
@@ -249,7 +250,7 @@ export class ItemManager {
         if (rec.lodObject) {
             rec.lodObject.rotation.set(rx, ry, rz);
             if (this._selectItemId === itemId) this._selectBoxHelper.update();
-            if (this._hoverItemId  === itemId) this._hoverBoxHelper.update();
+            if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
         } else if (rec.groupKey && rec.slotIndex >= 0) {
             const mat = this._buildMatrix(rec.wireData);
             this._igm.getGroup(rec.groupKey)?.updateMatrix(rec.slotIndex, mat);
@@ -266,14 +267,14 @@ export class ItemManager {
         const mode: InstanceMode = this._requiresUnique(data, matHash) ? 'UNIQUE' : 'INSTANCED';
 
         const rec: InstanceRecord = {
-            id:            data.id,
-            assetId:       data.glbUrl,
-            wireData:      { ...data },
+            id: data.id,
+            assetId: data.glbUrl,
+            wireData: { ...data },
             mode,
-            groupKey:      null,
-            slotIndex:     -1,
-            lodObject:     null,
-            matrixDirty:   true,
+            groupKey: null,
+            slotIndex: -1,
+            lodObject: null,
+            matrixDirty: true,
             materialDirty: !!(data.materials && Object.keys(data.materials).length > 0),
         };
         this._records.set(data.id, rec);
@@ -325,7 +326,7 @@ export class ItemManager {
                     }
                 }
             }
-            return;
+            // NOTE: no early return — fall through to apply transform/dim changes
         }
 
         // ── Visibility ────────────────────────────────────────────────────
@@ -335,46 +336,47 @@ export class ItemManager {
             // For INSTANCED we handle via zero-scale matrix — not currently needed
         }
 
-        // ── Transform ─────────────────────────────────────────────────────
-        const hasTransform = ch.position || ch.rotation || ch.scale || ch.layerAltitude !== undefined;
-        if (hasTransform) {
-            if (ch.position) rec.wireData.position = ch.position as [number,number,number];
-            if (ch.rotation) rec.wireData.rotation = ch.rotation as [number,number,number];
-            if (ch.scale)    rec.wireData.scale    = ch.scale    as [number,number,number];
-            if (ch.layerAltitude !== undefined) rec.wireData.layerAltitude = ch.layerAltitude;
+        // ── Detect actual dimension change (compare values, not presence) ─
+        const dimChanged =
+            (ch.itemWidth !== undefined && ch.itemWidth !== rec.wireData.itemWidth) ||
+            (ch.itemHeight !== undefined && ch.itemHeight !== rec.wireData.itemHeight) ||
+            (ch.itemDepth !== undefined && ch.itemDepth !== rec.wireData.itemDepth);
 
-            if (rec.mode === 'UNIQUE' && rec.lodObject) {
-                const lod = rec.lodObject;
-                const d   = rec.wireData;
-                if (ch.position || ch.layerAltitude !== undefined)
-                    lod.position.set(d.position[0], d.position[1] + sc(d.layerAltitude ?? 0), d.position[2]);
-                if (ch.rotation) lod.rotation.set(d.rotation[0], d.rotation[1], d.rotation[2]);
-                if (ch.scale)    lod.scale.set(d.scale[0], d.scale[1], d.scale[2]);
-                if (this._selectItemId === update.id) this._selectBoxHelper.update();
-                if (this._hoverItemId  === update.id) this._hoverBoxHelper.update();
-            } else if (rec.mode === 'INSTANCED' && rec.groupKey && rec.slotIndex >= 0) {
+        // ── Merge ALL changes into wireData FIRST so _buildMatrix / _resizeLOD
+        //    always see the final, up-to-date state (prevents stale-dim bugs).
+        Object.assign(rec.wireData, ch);
+
+        // ── UNIQUE path: sync transform, optionally resize ────────────────
+        if (rec.mode === 'UNIQUE' && rec.lodObject) {
+            const lod = rec.lodObject;
+            const d = rec.wireData;
+
+            if (ch.position || ch.layerAltitude !== undefined)
+                lod.position.set(d.position[0], d.position[1] + sc(d.layerAltitude ?? 0), d.position[2]);
+            if (ch.rotation) lod.rotation.set(d.rotation[0], d.rotation[1], d.rotation[2]);
+            if (ch.scale) lod.scale.set(d.scale[0], d.scale[1], d.scale[2]);
+
+            if (dimChanged) {
+                this._resizeLOD(lod, d);
+            }
+
+            if (this._selectItemId === update.id) this._selectBoxHelper.update();
+            if (this._hoverItemId === update.id) this._hoverBoxHelper.update();
+            return;
+        }
+
+        // ── INSTANCED path ────────────────────────────────────────────────
+        if (rec.mode === 'INSTANCED') {
+            if (dimChanged) {
+                // Dimensions changed — old batch slot has wrong scale; respawn
+                this._removeInstancedSlot(rec);
+                this._spawnInstanced(rec, computeMaterialHash(rec.wireData.materials));
+            } else if (rec.groupKey && rec.slotIndex >= 0) {
+                // Position / rotation / altitude only — cheap matrix update
                 const mat = this._buildMatrix(rec.wireData);
                 this._igm.getGroup(rec.groupKey)?.updateMatrix(rec.slotIndex, mat);
             }
         }
-
-        // ── Dimension change ──────────────────────────────────────────────
-        const hasDim = ch.itemWidth !== undefined || ch.itemHeight !== undefined || ch.itemDepth !== undefined;
-        if (hasDim) {
-            Object.assign(rec.wireData, ch);
-            if (rec.mode === 'UNIQUE' && rec.lodObject) {
-                this._resizeLOD(rec.lodObject, rec.wireData);
-                if (this._selectItemId === update.id) this._selectBoxHelper.update();
-                if (this._hoverItemId  === update.id) this._hoverBoxHelper.update();
-            }
-            // For INSTANCED dimension changes we re-spawn (rare path)
-            else if (rec.mode === 'INSTANCED') {
-                this._removeInstancedSlot(rec);
-                this._spawnInstanced(rec, computeMaterialHash(rec.wireData.materials));
-            }
-        }
-
-        Object.assign(rec.wireData, ch);
     }
 
     removeItem(id: string): void {
@@ -393,7 +395,7 @@ export class ItemManager {
         this._uniqueItems.delete(id); // ← keep mirror in sync
 
         if (this._selectItemId === id) { this._selectItemId = null; this._selectBoxHelper.visible = false; }
-        if (this._hoverItemId  === id) { this._hoverItemId  = null; this._hoverBoxHelper.visible  = false; }
+        if (this._hoverItemId === id) { this._hoverItemId = null; this._hoverBoxHelper.visible = false; }
     }
 
     dispose(): void {
@@ -401,7 +403,7 @@ export class ItemManager {
         this._records.clear();
         this._uniqueItems.clear(); // ← keep mirror in sync
         this._igm.dispose();
-        this._hoverBoxHelper.visible  = false;
+        this._hoverBoxHelper.visible = false;
         this._selectBoxHelper.visible = false;
     }
 
@@ -477,8 +479,8 @@ export class ItemManager {
 
                 // ── Cache raw GLB bounding-box (once per asset URL) ──────────────
                 if (!this._rawBboxCache.has(rec.assetId)) {
-                    const bboxTemp   = new THREE.Box3();
-                    const sizeTemp   = new THREE.Vector3();
+                    const bboxTemp = new THREE.Box3();
+                    const sizeTemp = new THREE.Vector3();
                     const centerTemp = new THREE.Vector3();
 
                     template.scale.set(1, 1, 1);
@@ -491,18 +493,18 @@ export class ItemManager {
                     bboxTemp.getCenter(centerTemp);
 
                     this._rawBboxCache.set(rec.assetId, {
-                        size:   sizeTemp.clone(),
+                        size: sizeTemp.clone(),
                         center: centerTemp.clone(),
-                        minY:   bboxTemp.min.y,
+                        minY: bboxTemp.min.y,
                     });
                 }
 
-                const group     = this._igm.getOrCreate(key, template);
-                const matrix    = this._buildMatrix(rec.wireData);
+                const group = this._igm.getOrCreate(key, template);
+                const matrix = this._buildMatrix(rec.wireData);
                 const slotIndex = group.addInstance(rec.id, matrix);
 
-                rec.groupKey    = key;
-                rec.slotIndex   = slotIndex;
+                rec.groupKey = key;
+                rec.slotIndex = slotIndex;
                 rec.matrixDirty = false;
             })
             .catch(err => {
@@ -515,10 +517,10 @@ export class ItemManager {
 
     private _spawnUnique(rec: InstanceRecord): void {
         const data = rec.wireData;
-        const sc_  = (mm: number) => mm / 1000;
+        const sc_ = (mm: number) => mm / 1000;
 
-        const W = Math.max(sc_(data.itemWidth),  0.05);
-        const D = Math.max(sc_(data.itemDepth),  0.05);
+        const W = Math.max(sc_(data.itemWidth), 0.05);
+        const D = Math.max(sc_(data.itemDepth), 0.05);
         const H = Math.max(sc_(data.itemHeight), 0.05);
 
         // Placeholder box while GLB loads
@@ -604,7 +606,7 @@ export class ItemManager {
     private _removeInstancedSlot(rec: InstanceRecord): void {
         if (rec.groupKey && rec.slotIndex >= 0) {
             this._igm.getGroup(rec.groupKey)?.removeInstance(rec.slotIndex);
-            rec.groupKey  = null;
+            rec.groupKey = null;
             rec.slotIndex = -1;
         }
     }
@@ -618,8 +620,8 @@ export class ItemManager {
         data: WireItem,
     ): void {
         const sc_ = (mm: number) => mm / 1000;
-        const tW = Math.max(sc_(data.itemWidth),  0.001);
-        const tD = Math.max(sc_(data.itemDepth),  0.001);
+        const tW = Math.max(sc_(data.itemWidth), 0.001);
+        const tD = Math.max(sc_(data.itemDepth), 0.001);
         const tH = Math.max(sc_(data.itemHeight), 0.001);
 
         lod0.scale.set(1, 1, 1);
@@ -632,9 +634,9 @@ export class ItemManager {
         _tempBox.getCenter(_tempCenter);
         const minY = _tempBox.min.y;
 
-        lod0.userData.rawSize   = _tempSize.clone();
+        lod0.userData.rawSize = _tempSize.clone();
         lod0.userData.rawCenter = _tempCenter.clone();
-        lod0.userData.rawMinY   = minY;
+        lod0.userData.rawMinY = minY;
 
         const sx = _tempSize.x > 0.0001 ? tW / _tempSize.x : 1;
         const sy = _tempSize.y > 0.0001 ? tH / _tempSize.y : 1;
@@ -653,14 +655,14 @@ export class ItemManager {
         });
 
         const isUltraComplex = totalVerts > ULTRA_COMPLEX_VERTEX_THRESHOLD;
-        const isComplex      = totalVerts > COMPLEX_VERTEX_THRESHOLD;
+        const isComplex = totalVerts > COMPLEX_VERTEX_THRESHOLD;
 
         if (isUltraComplex) {
             // Skip LOD0 entirely — never render full-poly geometry.
             // Ultra-complex assets (vehicles, hero props) freeze even modern GPUs
             // when rendered at full quality in an interactive editor.
             // The proxy box is the only renderable level.
-            console.log(`[ItemManager] Ultra-complex asset (${totalVerts} verts, ${Math.round(totalVerts/1000)}k) — skipping LOD0, proxy-only: ${data.glbUrl}`);
+            console.log(`[ItemManager] Ultra-complex asset (${totalVerts} verts, ${Math.round(totalVerts / 1000)}k) — skipping LOD0, proxy-only: ${data.glbUrl}`);
         } else {
             // ── LOD0 (full geometry) ────────────────────────────────
             const cloned0 = lod0.clone(true);
@@ -707,14 +709,14 @@ export class ItemManager {
         const proxyMat = new THREE.MeshStandardMaterial({ color: 0xc8b89a, roughness: 0.9 });
         const proxy = new THREE.Mesh(proxyGeo, proxyMat);
         proxy.position.set(0, tH / 2, 0);
-        proxy.castShadow    = false;
+        proxy.castShadow = false;
         proxy.receiveShadow = true;
 
         // Proxy kicks in sooner for complex assets so the GPU never stalls
         let proxyLevelDist: number;
-        if (isUltraComplex)  proxyLevelDist = lod1 ? 8 : 4;
-        else if (isComplex)  proxyLevelDist = lod1 ? 12 : 6;
-        else                 proxyLevelDist = lod1 ? 24 : LOD_PROXY_DIST;
+        if (isUltraComplex) proxyLevelDist = lod1 ? 8 : 4;
+        else if (isComplex) proxyLevelDist = lod1 ? 12 : 6;
+        else proxyLevelDist = lod1 ? 24 : LOD_PROXY_DIST;
 
         lod.addLevel(proxy, proxyLevelDist);
         lod.addLevel(new THREE.Object3D(), LOD_HIDE_DIST);
@@ -724,15 +726,15 @@ export class ItemManager {
 
     private _resizeLOD(lod: THREE.LOD, data: WireItem): void {
         const sc_ = (mm: number) => mm / 1000;
-        const tW = Math.max(sc_(data.itemWidth),  0.001);
-        const tD = Math.max(sc_(data.itemDepth),  0.001);
+        const tW = Math.max(sc_(data.itemWidth), 0.001);
+        const tD = Math.max(sc_(data.itemDepth), 0.001);
         const tH = Math.max(sc_(data.itemHeight), 0.001);
 
         if (lod.levels.length > 0) {
-            const model  = lod.levels[0].object;
-            const size   = model.userData.rawSize   as THREE.Vector3 | undefined;
+            const model = lod.levels[0].object;
+            const size = model.userData.rawSize as THREE.Vector3 | undefined;
             const center = model.userData.rawCenter as THREE.Vector3 | undefined;
-            const minY   = model.userData.rawMinY   as number | undefined;
+            const minY = model.userData.rawMinY as number | undefined;
 
             if (size && center && minY !== undefined) {
                 const sx = size.x > 0.0001 ? tW / size.x : 1;
@@ -761,8 +763,8 @@ export class ItemManager {
      */
     private _buildMatrix(d: WireItem): THREE.Matrix4 {
         const sc_ = (mm: number) => mm / 1000;
-        const tW = Math.max(sc_(d.itemWidth),  0.001);
-        const tD = Math.max(sc_(d.itemDepth),  0.001);
+        const tW = Math.max(sc_(d.itemWidth), 0.001);
+        const tD = Math.max(sc_(d.itemDepth), 0.001);
         const tH = Math.max(sc_(d.itemHeight), 0.001);
 
         const bbox = d.glbUrl ? this._rawBboxCache.get(d.glbUrl) : undefined;
@@ -776,8 +778,8 @@ export class ItemManager {
         const flipX = d.scale[0]; // ±1
         const flipZ = d.scale[2]; // ±1
         const offX = bbox ? -bbox.center.x * dimSx * flipX : 0;
-        const offY = bbox ? -bbox.minY    * dimSy           : 0;
-        const offZ = bbox ? -bbox.center.z * dimSz * flipZ  : 0;
+        const offY = bbox ? -bbox.minY * dimSy : 0;
+        const offZ = bbox ? -bbox.center.z * dimSz * flipZ : 0;
 
         // World rotation — reuse module-level temps
         _tempEuler.set(d.rotation[0], d.rotation[1], d.rotation[2]);
