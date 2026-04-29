@@ -41,6 +41,7 @@ export const Toolbar: React.FC = () => {
     const [isChatbotOpen, setIsChatbotOpen] = useState(false);
     const activePopoverId = useUIStore((s) => s.activePopoverId);
     const setActivePopoverId = useUIStore((s) => s.setActivePopoverId);
+    const [isExportPlanOpen, setIsExportPlanOpen] = useState(false);
 
     const handleToolClick = (toolId: string) => {
         if (activePopoverId === toolId) {
@@ -108,8 +109,11 @@ export const Toolbar: React.FC = () => {
             id: 'export-plan',
             icon: <FileDownloadIcon sx={{ fontSize: 'inherit' }} />,
             title: "Export Plan",
-            handleFunction: () => handleToolClick('export-plan'),
-            isActive: activePopoverId === 'export-plan',
+            handleFunction: () => {
+                setActivePopoverId(null);
+                setIsExportPlanOpen(true);
+            },
+            isActive: isExportPlanOpen,
         },
     ];
 
@@ -361,9 +365,14 @@ export const Toolbar: React.FC = () => {
                 {activePopoverId === 'render' && <RenderOptionsContent onClose={() => setActivePopoverId(null)} />}
                 {activePopoverId === 'vastu' && <VastuPreview />}
                 {activePopoverId === 'cost' && <LiveCostEstimator open={true} onClose={() => setActivePopoverId(null)} inline={true} />}
-                {activePopoverId === 'export-plan' && <FloorPlanGeneratorDialog open={true} onClose={() => setActivePopoverId(null)} />}
-
             </ToolbarPopover>
+
+            {isExportPlanOpen && (
+                <FloorPlanGeneratorDialog 
+                    open={true} 
+                    onClose={() => setIsExportPlanOpen(false)} 
+                />
+            )}
 
         </>
     );
