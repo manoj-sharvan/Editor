@@ -7,6 +7,7 @@ import { useNotificationStore } from '../../store/notificationStore';
 
 export const emptyArray: any[] = [];
 import costEstimationService from '../../services/costEstimationService';
+import type { GenerateReportResponse } from '../../services/costEstimationService';
 import { fetchBlobUrl } from '../../core/utils/fetchBlobUrl';
 
 /**
@@ -1451,8 +1452,8 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   ]);
 
   const handleDownloadPdf = useCallback(async () => {
-    const directLink = (generatedReportData as any)?.link;
-    const report = (generatedReportData as any)?.report || (generatedReportData as any)?.data?.report;
+    const directLink = (generatedReportData as GenerateReportResponse)?.link;
+    const report = (generatedReportData as GenerateReportResponse)?.report || (generatedReportData as GenerateReportResponse)?.data?.report;
 
     if (!report && !directLink) {
       showNotification("Report file not found. Please regenerate.", 'error');
@@ -1462,9 +1463,10 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     const blobBaseUrl = import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || "";
     let downloadUrl = directLink || report?.url || "";
 
-    if (blobBaseUrl && report?.blob_path && !directLink) {
+    if (blobBaseUrl && (report?.blob_path || typeof generatedReportData === 'string') && !directLink) {
       const baseUrl = blobBaseUrl.endsWith('/') ? blobBaseUrl : `${blobBaseUrl}/`;
-      const path = report.blob_path.startsWith('/') ? report.blob_path.substring(1) : report.blob_path;
+      const blobPath = report?.blob_path || (generatedReportData as string);
+      const path = blobPath.startsWith('/') ? blobPath.substring(1) : blobPath;
       downloadUrl = `${baseUrl}${path}`;
     }
 
@@ -1513,7 +1515,7 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
     setIsSharing(true);
     setShareModalOpen(true);
     try {
-      const report = (generatedReportData as any)?.report || (generatedReportData as any)?.data?.report;
+      const report = (generatedReportData as GenerateReportResponse)?.report || (generatedReportData as GenerateReportResponse)?.data?.report;
       if (report) {
         const blobBaseUrl = import.meta.env.VITE_COST_ESTIMATION_BLOB_CONTAINER_URL || "";
         let downloadUrl = report.url || "";
@@ -1638,11 +1640,11 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
   useEffect(() => {
     if (!generatedReportData) return;
 
-    const directLink = (generatedReportData as any)?.link;
-    const report = (generatedReportData as any)?.report || (generatedReportData as any)?.data?.report;
-    const status = (generatedReportData as any)?.status;
+    const directLink = (generatedReportData as GenerateReportResponse)?.link;
+    const report = (generatedReportData as GenerateReportResponse)?.report || (generatedReportData as GenerateReportResponse)?.data?.report;
+    const status = (generatedReportData as GenerateReportResponse)?.status;
 
-    if (directLink || report?.url || report?.blob_path || status === 'success') {
+    if (directLink || report?.url || report?.blob_path || status === 'success' || typeof generatedReportData === 'string') {
       // Report is ready! Automate download if this is a fresh generation
       if (reportPollingStatus !== 'completed') {
         setReportPollingStatus('completed');
@@ -1658,13 +1660,13 @@ export const useFullCostEditValues = (open: boolean, onClose: () => void, initia
           handleDownloadPdf();
         }, 500); // slight delay to ensure state settles
       }
-    } else if ((generatedReportData as any)?.job_id && reportPollingStatus !== 'completed') {
+    } else if ((generatedReportData as GenerateReportResponse)?.job_id && reportPollingStatus !== 'completed') {
       // Async job — start polling
 
       setReportPollingStatus('processing');
       if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
       pollingTimerRef.current = setInterval(() => {
-        checkReportStatus((generatedReportData as any).job_id!);
+        checkReportStatus((generatedReportData as GenerateReportResponse).job_id!);
       }, 30000);
     }
     return () => {
@@ -2505,7 +2507,7 @@ export const useCostValues = () => {
   }, [selectedObject, activeLayer, outdoorItems]);
 
   const selectedRoomName = useMemo(() => objectTypes.find(o => o.id === selectedObject)?.displayName || "Room", [selectedObject, objectTypes]);
-  const assetMap = useMemo(() => new Map<string, any>((detailedFloorPlan?.asset_results?.assets || []).map((a: any) => [a?.asset?.id, a?.asset])), [detailedFloorPlan]);
+  const assetMap = useMemo(() => new Map<string, any>((detailedFloorPlan?.asset_results?.assets || []).map((a: any) => [String(a?.asset?.id), a?.asset])), [detailedFloorPlan]);
   const assetNameMap = useMemo(() => {
     const map = new Map<string, any>();
     const assetRes = (isDynamicDataActive ? dynamicEstimatedData : EstimatedData)?.structural_estimation?.detailed_floor_plan?.asset_results ||
@@ -2518,11 +2520,11 @@ export const useCostValues = () => {
     const details = assetRes?.asset3D_details || assetRes?.asset_count_summary?.asset3D_details || {};
     Object.entries(details).forEach(([id, data]: [string, any]) => {
       // Map by ID (e.g. "184")
-      map.set(id, { ...data, cost: data.selling_Price || data.cost });
+      map.set(String(id), { ...data, id: String(id), cost: data.selling_Price || data.cost });
       // Map by Name (e.g. "Country_bed" -> "countrybed")
       if (data.asset3D_Name) {
-        map.set(data.asset3D_Name, { ...data, cost: data.selling_Price || data.cost });
-        map.set(normalize(data.asset3D_Name), { ...data, cost: data.selling_Price || data.cost });
+        map.set(data.asset3D_Name, { ...data, id: String(id), cost: data.selling_Price || data.cost });
+        map.set(normalize(data.asset3D_Name), { ...data, id: String(id), cost: data.selling_Price || data.cost });
       }
     });
 
@@ -2547,11 +2549,11 @@ export const useCostValues = () => {
     itemsInSelectedArea.forEach(async (it: any) => {
       if (thumbnailBlobUrls[it.id]) return;
 
-      const a = assetMap.get(it.id);
-      const assetId3D = it.assetId_3D || it.properties?.assetId_3D || a?.assetId_3D;
+      const assetId3D = String(it.assetId_3D || it.properties?.assetId_3D || it.properties?.assetId3D || it.properties?.assetId || "");
+      const a = assetMap.get(assetId3D);
       const match = assetNameMap.get(assetId3D) || assetNameMap.get(a?.asset3D_Name || it.name) || assetNameMap.get(normalize(a?.asset3D_Name || it.name));
 
-      const url = a?.thumbnail_url || a?.thumbnail_Url || a?.blob_url || it.properties?.thumbnail_url || it.properties?.thumbnail_Url || it.thumbnail_url || it.thumbnail_Url || match?.thumbnail_url || match?.thumbnail_Url || match?.blob_url;
+      const url = a?.thumbnail_url || a?.thumbnail_Url || a?.blob_url || it.properties?.thumbnail_url || it.properties?.thumbnail_Url || it.thumbnail_url || it.thumbnail_Url || match?.thumbnail_url || match?.thumbnail_Url || match?.blob_url || match?.thumbnailUrl;
 
       if (url) {
         try {
@@ -2569,14 +2571,14 @@ export const useCostValues = () => {
   const itemsWithCosts = useMemo(() => {
     const normalize = (s: string) => s?.toLowerCase().replace(/[\s_-]/g, '') || "";
     return itemsInSelectedArea.map((it: any) => {
-      const a = assetMap.get(it.id);
-      const assetId3D = it.assetId_3D || it.properties?.assetId_3D || a?.assetId_3D;
+      const assetId3D = String(it.assetId_3D || it.properties?.assetId_3D || it.properties?.assetId3D || it.properties?.assetId || "");
+      const a = assetMap.get(assetId3D);
       const name = a?.asset3D_Name || a?.name || it.name || "Interior Item";
 
       const match = assetNameMap.get(assetId3D) || assetNameMap.get(name) || assetNameMap.get(normalize(name));
 
       const cost = a?.properties?.cost || a?.cost || a?.selling_Price || match?.selling_Price || match?.cost || match?.total_cost || 0;
-      const thumb = a?.thumbnail_url || a?.thumbnail_Url || a?.asset?.thumbnail_url || a?.asset?.thumbnail_Url || it.properties?.thumbnail_url || it.properties?.thumbnail_Url || it.thumbnail_url || it.thumbnail_Url || match?.thumbnail_url || match?.thumbnail_Url;
+      const thumb = a?.thumbnail_url || a?.thumbnail_Url || a?.asset?.thumbnail_url || a?.asset?.thumbnail_Url || it.properties?.thumbnail_url || it.properties?.thumbnail_Url || it.thumbnail_url || it.thumbnail_Url || match?.thumbnail_url || match?.thumbnail_Url || match?.thumbnailUrl;
 
       return {
         id: it.id,

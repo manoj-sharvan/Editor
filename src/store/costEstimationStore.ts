@@ -44,7 +44,7 @@ interface CostEstimationState {
   generateReportLoading: boolean;
   generateReportSuccess: boolean;
   generateReportError: string | null;
-  generatedReportData: GenerateReportResponse | null;
+  generatedReportData: GenerateReportResponse | string | null;
   fullEditModeOpen: boolean;
 }
 
@@ -127,7 +127,8 @@ export const useCostEstimationStore = create<CostEstimationState & CostEstimatio
       }
     } catch (err: any) {
       console.warn("Cost Estimation API failed.", err);
-      set({ error: 'Estimation retrieval failed.', loading: false });
+      const msg = err?.response?.data?.message || err?.message || 'Estimation retrieval failed.';
+      set({ error: msg, loading: false });
     }
   },
 
@@ -165,7 +166,7 @@ export const useCostEstimationStore = create<CostEstimationState & CostEstimatio
       const resp = await costEstimationService.getDynamicCostEstimationService(params);
       const parsed = costEstimationService.parseCostEstimationData(resp.json || resp);
       set({ dynamicData: parsed, isDynamicActive: true, dynamicLoading: false });
-    } catch (err) {
+    } catch (err: any) {
       set({ dynamicLoading: false });
       console.error("Dynamic tier API failed.", err);
     }
@@ -237,8 +238,9 @@ export const useCostEstimationStore = create<CostEstimationState & CostEstimatio
         generateReportLoading: false 
       });
     } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Report generation failed';
       set({ 
-        generateReportError: err.message || 'Report generation failed', 
+        generateReportError: msg, 
         generateReportLoading: false 
       });
     }

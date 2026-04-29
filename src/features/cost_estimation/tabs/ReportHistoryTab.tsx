@@ -314,7 +314,7 @@ const ReportHistoryTab: React.FC<{ projectId?: string | number }> = ({ projectId
     const selectedItem = useMemo(() => analyzedHistory.find(h => h.created_at === selectedId), [analyzedHistory, selectedId]);
     const handleRetry = () => { if (projectId) fetchProjectHistory(projectId); };
 
-    const fetchPdfUrl = async (item: AnalyzedHistoryItem): Promise<string | null> => {
+    const fetchPdfUrl = async (item: AnalyzedHistoryItem, remoteOnly = false): Promise<string | null> => {
         try {
             let url = item.report_link;
             if (projectId && item.version) {
@@ -324,6 +324,15 @@ const ReportHistoryTab: React.FC<{ projectId?: string | number }> = ({ projectId
                 } catch (apiError) { console.warn("Failed fetch fresh PDF URL", apiError); }
             }
             if (!url) return null;
+
+            // Add SAS token if available
+            const sasToken = import.meta.env.VITE_BLOB_KEY;
+            if (sasToken && !url.includes('sig=')) {
+                const separator = url.includes('?') ? '&' : '?';
+                url = `${url}${separator}${sasToken}`;
+            }
+
+            if (remoteOnly) return url;
             return await fetchBlobUrl(url);
         } catch (e) {
             console.error("Failed process PDF URL", e);
@@ -359,7 +368,8 @@ const ReportHistoryTab: React.FC<{ projectId?: string | number }> = ({ projectId
         if (!selectedItem) return;
         setFetchingShare(true);
         try {
-            const url = await fetchPdfUrl(selectedItem);
+            // Important: Use remoteOnly=true to get a sharable Azure URL, not a local blob: URL
+            const url = await fetchPdfUrl(selectedItem, true);
             if (url) {
                 const publicViewerUrl = `${window.location.origin}/shared-report?url=${encodeURIComponent(url)}`;
                 setShareUrl(publicViewerUrl);

@@ -295,6 +295,15 @@ export interface GenerateReportResponse {
     blob_path: string;
     local_path: string;
   };
+  data?: {
+    report?: {
+      filename: string;
+      url: string;
+      blob_path: string;
+      local_path: string;
+    };
+  };
+  link?: string;
   job_id?: string;
   message?: string;
 }

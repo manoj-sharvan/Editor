@@ -41,7 +41,7 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
   const loading = useCostEstimationStore(s => s.loading);
   const error = useCostEstimationStore(s => s.error);
   const clearStatus = useCostEstimationStore(s => s.clearStatus);
-  const activeLayer = useSceneStore(s => s.activeLayer);
+  const project = useSceneStore(s => s.project);
   const setEstimationData = useCostEstimationStore(s => s.setEstimationData);
   const setLoading = useCostEstimationStore(s => s.setLoading);
 
@@ -68,8 +68,11 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
     }
 
     try {
-      if (!activeLayer || !activeLayer.areas || Object.keys(activeLayer.areas).length === 0) {
-        showNotification('Please draw at least one room before generating an estimate.', 'warning');
+      const allLayers = Object.values(project?.layers || {});
+      const hasAnyAreas = allLayers.some(layer => layer.areas && Object.keys(layer.areas).length > 0);
+
+      if (!hasAnyAreas) {
+        showNotification('Please draw at least one room on any floor before generating an estimate.', 'warning');
         return;
       }
 
@@ -78,16 +81,26 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
       const lat = parseFloat((storeProject as any)?.latitude || (storeProject as any)?.Latitude) || 0;
       const lon = parseFloat((storeProject as any)?.longitude || (storeProject as any)?.Longitude) || 0;
 
-      // Trigger API call with live active layer and coordinates
-      const resp = await dispatchCostEstimation(activeLayer, lat, lon);
+      // Trigger API call with live project (includes all floors/layers) and coordinates
+      const resp = await dispatchCostEstimation(project, lat, lon);
 
       if (resp) {
+        // Handle cases where the backend returns a 200 OK but with a "Failed" status in the body
+        if (resp.status === "Failed" || resp.Status === "Failed") {
+          showNotification(resp.message || resp.Message || 'Cost estimation failed', 'error');
+          return;
+        }
+
         const parsedData = costEstimationService.parseCostEstimationData(resp);
         if (typeof setEstimationData === 'function') setEstimationData(parsedData);
         showNotification('Cost estimation calculated successfully', 'success');
       }
     } catch (error: any) {
       console.error('[LiveCostEstimator] Calculation failed:', error);
+      
+      const responseData = error?.response?.data;
+      const backendMessage = typeof responseData === 'object' ? (responseData?.message || responseData?.Message) : null;
+      
       const isQuotaError = error?.message?.toLowerCase().includes('quota') || 
                           error?.message?.toLowerCase().includes('limit') ||
                           error?.response?.status === 429;
@@ -95,7 +108,9 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
       if (isQuotaError) {
         showNotification("Estimation limit reached for your current plan.", 'warning');
       } else {
-        showNotification('Failed to update cost estimation. Please check your connection.', 'error');
+        // Priority: Backend provided message -> Axios error message -> Generic fallback
+        const finalMsg = backendMessage || error?.message || 'Failed to update cost estimation. Please check your connection.';
+        showNotification(finalMsg, 'error');
       }
     } finally {
       if (typeof setLoading === 'function') setLoading(false);
@@ -119,7 +134,9 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
     doorsAndWindows,
     selectedPaintingQuality,
     selectedTileQuality,
-    projectLocation: location
+    projectLocation: location,
+    subStructure,
+    additionalCosts
   } = useCostValues();
 
   // Formatters
@@ -142,13 +159,19 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
   // Derived values for the Live Estimator UI
   const totalConstructionCost = hookTotalEstimate - furnitureCost;
 
-  // Breakdown Categories for UI
+  // Breakdown Categories for UI - Mirroring FullCostEditUtils logic exactly
   const structuralShellCost = (totalsummary_cost_List || []).reduce((s: number, i: any) => s + (Number(i?.cost) || 0), 0);
+  
   const finishesCost = (typeof getTilesTotalCost === 'function' ? getTilesTotalCost(selectedTileQuality || 'normal') : 0) +
     (typeof getPaintingTotalCost === 'function' ? getPaintingTotalCost(selectedPaintingQuality || 'normal') : 0);
+  
   const mepSystemsCost = (typeof getElectricalTotalCost === 'function' ? getElectricalTotalCost() : 0) +
     (typeof getPlumbingTotalCost === 'function' ? getPlumbingTotalCost() : 0);
-  const interiorsOpeningsCost = (typeof getCarpentryTotalCost === 'function' ? getCarpentryTotalCost() : 0) + (Number(doorsAndWindows?.totalCost) || 0);
+  
+  const interiorsOpeningsCost = (typeof getCarpentryTotalCost === 'function' ? getCarpentryTotalCost() : 0) + 
+    (Number(doorsAndWindows?.totalCost) || 0);
+
+  const siteWorksCost = (Number(subStructure?.total) || 0) + (Number(additionalCosts?.total) || 0);
 
   const currentPid = storeProject?.projectId || 0;
 
@@ -156,10 +179,16 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
   const totalCost = totalConstructionCost > 0 ? totalConstructionCost : 0;
   const totalCostWithFurniture = totalCost > 0 ? totalCost + (furnitureCost || 0) : 0;
   const costPerSqft = (totalAreaSqft > 0 && totalCost > 0) ? totalCost / totalAreaSqft : 0;
+
+  // Percentage calculation helper
   const getPercent = (cost: number) => {
     const numCost = Number(cost) || 0;
     const numTotal = Number(totalCost) || 0;
-    return numTotal > 0 ? Math.round((numCost / numTotal) * 100) : 0;
+    if (numTotal <= 0) return 0;
+    
+    // We calculate the raw percentage and round it. 
+    // For the UI to feel "correct", the sum of all parts should add up to approx 100%.
+    return Math.round((numCost / numTotal) * 100);
   };
 
   // Budget logic
@@ -346,6 +375,7 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
                   { label: 'Finishes (Paint/Tiles)', cost: finishesCost, color: '#0288d1' },
                   { label: 'MEP Systems', cost: mepSystemsCost, color: '#f57c00' },
                   { label: 'Interiors & Openings', cost: interiorsOpeningsCost, color: '#7b1fa2' },
+                  { label: 'Site Works & Foundation', cost: siteWorksCost, color: '#689f38' },
                 ].filter(item => (Number(item.cost) || 0) > 0 || item.label === 'Structural Shell').map((item, idx) => (
                   <Box key={idx} sx={{ mb: 1.5 }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
