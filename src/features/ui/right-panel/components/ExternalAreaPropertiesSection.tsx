@@ -1,7 +1,7 @@
 import React from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
-import { formatDimension } from '../../../../core/utils/units';
+import { SliderValueInput } from './SliderValueInput';
 
 interface ExternalAreaPropertiesSectionProps {
     selectedId: string;
@@ -10,12 +10,13 @@ interface ExternalAreaPropertiesSectionProps {
     labelStyle: React.CSSProperties;
     inputWrapperStyle: React.CSSProperties;
     rangeInputStyle: React.CSSProperties;
-    valStyle: React.CSSProperties;
+    valInputStyle: React.CSSProperties;
+    unitLabelStyle: React.CSSProperties;
     unit: any;
 }
 
 export const ExternalAreaPropertiesSection: React.FC<ExternalAreaPropertiesSectionProps> = ({
-    selectedId, t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle, unit
+    selectedId, t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valInputStyle, unitLabelStyle, unit
 }) => {
     // Only subscribe to the specific external area
     const selection = useSceneStore(s => s.activeLayer.externalAreas[selectedId]);
@@ -57,7 +58,13 @@ export const ExternalAreaPropertiesSection: React.FC<ExternalAreaPropertiesSecti
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.properties.height?.length || 0, unit)}</span>
+                <SliderValueInput
+                    value={selection.properties.height?.length || 0}
+                    unit={unit}
+                    onChange={(v) => updateExternalArea(selectedId, { properties: { height: { length: v } } } as any)}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
 
             <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />
@@ -84,7 +91,13 @@ export const ExternalAreaPropertiesSection: React.FC<ExternalAreaPropertiesSecti
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.properties.thickness?.length ?? 20, unit)}</span>
+                <SliderValueInput
+                    value={selection.properties.thickness?.length ?? 20}
+                    unit={unit}
+                    onChange={(v) => updateExternalArea(selectedId, { properties: { thickness: { length: v } } } as any)}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
         </>
     );

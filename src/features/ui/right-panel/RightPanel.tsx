@@ -115,7 +115,7 @@ export const RightPanel: React.FC = () => {
 
     const t = appTheme === 'dark' ? dk : lt;
     const styles = React.useMemo(() => getSharedStyles(t), [t]);
-    const { rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle } = styles;
+    const { rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle, valInputStyle, unitLabelStyle } = styles;
 
     // ── Early return for Camera Studio mode ───────────────────────────────────
     if (isCameraStudioOpen) return <CameraStudioRightContent />;
@@ -249,6 +249,8 @@ export const RightPanel: React.FC = () => {
                                 inputWrapperStyle={inputWrapperStyle}
                                 rangeInputStyle={rangeInputStyle}
                                 valStyle={valStyle}
+                                valInputStyle={valInputStyle}
+                                unitLabelStyle={unitLabelStyle}
                             />
                             <FloorsSection t={t} />
                             {import.meta.env.DEV && <TestAssetsSection t={t} />}
@@ -259,6 +261,8 @@ export const RightPanel: React.FC = () => {
                                 inputWrapperStyle={inputWrapperStyle}
                                 rangeInputStyle={rangeInputStyle}
                                 valStyle={valStyle}
+                                valInputStyle={valInputStyle}
+                                unitLabelStyle={unitLabelStyle}
                             />
                             {/* Camera section is also visible in 3D EDIT mode */}
                             {showCameraSection && (

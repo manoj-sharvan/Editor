@@ -1,7 +1,8 @@
 import React from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
-import { formatDimension, toDisplay, toInternal } from '../../../../core/utils/units';
+import { toDisplay, toInternal } from '../../../../core/utils/units';
+import { SliderValueInput } from './SliderValueInput';
 
 interface ItemPropertiesSectionProps {
     selectedId: string;
@@ -10,12 +11,13 @@ interface ItemPropertiesSectionProps {
     labelStyle: React.CSSProperties;
     inputWrapperStyle: React.CSSProperties;
     rangeInputStyle: React.CSSProperties;
-    valStyle: React.CSSProperties;
+    valInputStyle: React.CSSProperties;
+    unitLabelStyle: React.CSSProperties;
     unit: any;
 }
 
 export const ItemPropertiesSection: React.FC<ItemPropertiesSectionProps> = ({
-    selectedId, t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valStyle, unit
+    selectedId, t, rowStyle, labelStyle, inputWrapperStyle, rangeInputStyle, valInputStyle, unitLabelStyle, unit
 }) => {
     // Only subscribe to the specific item
     const selection = useSceneStore(s => s.activeLayer.items[selectedId]);
@@ -70,7 +72,13 @@ export const ItemPropertiesSection: React.FC<ItemPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.x, unit)}</span>
+                <SliderValueInput
+                    value={selection.x}
+                    unit={unit}
+                    onChange={(v) => updateItem(selectedId, { x: v })}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
             <div style={rowStyle}>
                 <label style={labelStyle}>Pos Y</label>
@@ -82,7 +90,13 @@ export const ItemPropertiesSection: React.FC<ItemPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.y, unit)}</span>
+                <SliderValueInput
+                    value={selection.y}
+                    unit={unit}
+                    onChange={(v) => updateItem(selectedId, { y: v })}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
             <div style={rowStyle}>
                 <label style={labelStyle}>Alt</label>
@@ -94,7 +108,13 @@ export const ItemPropertiesSection: React.FC<ItemPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{formatDimension(selection.properties.altitude.length, unit)}</span>
+                <SliderValueInput
+                    value={selection.properties.altitude.length}
+                    unit={unit}
+                    onChange={(v) => updateItem(selectedId, { properties: { ...selection.properties, altitude: { length: v } } })}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
             <div style={rowStyle}>
                 <label style={labelStyle}>Rot</label>
@@ -106,7 +126,14 @@ export const ItemPropertiesSection: React.FC<ItemPropertiesSectionProps> = ({
                         style={rangeInputStyle}
                     />
                 </div>
-                <span style={valStyle}>{Math.round(((selection.rotation * 180 / Math.PI) % 360 + 360) % 360)}°</span>
+                <SliderValueInput
+                    value={selection.rotation}
+                    unit={unit}
+                    onChange={(v) => updateItem(selectedId, { rotation: v })}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                    isRotation
+                />
             </div>
         </>
     );
