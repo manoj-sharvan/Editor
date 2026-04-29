@@ -22,9 +22,9 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader }  from 'three/addons/loaders/DRACOLoader.js';
-import { KTX2Loader }  from 'three/addons/loaders/KTX2Loader.js';
-import type { GLTF }   from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 
 /** Basis Universal WASM transcoder path — points to files copied to /public */
 const KTX2_TRANSCODER_PATH = '/basis/';
@@ -36,8 +36,8 @@ const DEBUG = import.meta.env.DEV;
 const MAX_TEX = 512;
 
 /** IDB store identifiers */
-const IDB_NAME    = 'ZlendoWorkerGLB';
-const IDB_STORE   = 'glb';
+const IDB_NAME = 'ZlendoWorkerGLB';
+const IDB_STORE = 'glb';
 const IDB_VERSION = 1;
 
 // ── IndexedDB helpers (raw, no idb-keyval dependency) ───────────────────────
@@ -47,18 +47,18 @@ function openDB(): Promise<IDBDatabase> {
         const req = self.indexedDB.open(IDB_NAME, IDB_VERSION);
         req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
         req.onsuccess = () => resolve(req.result);
-        req.onerror   = () => reject(req.error);
+        req.onerror = () => reject(req.error);
     });
 }
 
 async function idbGet(url: string): Promise<ArrayBuffer | undefined> {
     try {
-        const db  = await openDB();
+        const db = await openDB();
         return await new Promise((resolve, reject) => {
-            const tx  = db.transaction(IDB_STORE, 'readonly');
+            const tx = db.transaction(IDB_STORE, 'readonly');
             const req = tx.objectStore(IDB_STORE).get(url);
             req.onsuccess = () => resolve(req.result as ArrayBuffer | undefined);
-            req.onerror   = () => reject(req.error);
+            req.onerror = () => reject(req.error);
         });
     } catch { return undefined; }
 }
@@ -67,10 +67,10 @@ async function idbSet(url: string, buf: ArrayBuffer): Promise<void> {
     try {
         const db = await openDB();
         await new Promise<void>((resolve, reject) => {
-            const tx  = db.transaction(IDB_STORE, 'readwrite');
+            const tx = db.transaction(IDB_STORE, 'readwrite');
             const req = tx.objectStore(IDB_STORE).put(buf, url);
             req.onsuccess = () => resolve();
-            req.onerror   = () => reject(req.error);
+            req.onerror = () => reject(req.error);
         });
     } catch { /* quota — ignore */ }
 }
@@ -82,8 +82,8 @@ export class WorkerAssetCache {
     private inflight = new Map<string, Promise<THREE.Group>>();
 
     private loader: GLTFLoader;
-    private draco:  DRACOLoader;
-    private ktx2:   KTX2Loader;
+    private draco: DRACOLoader;
+    private ktx2: KTX2Loader;
 
     constructor() {
         this.draco = new DRACOLoader();
@@ -175,7 +175,7 @@ export class WorkerAssetCache {
         if (source.startsWith('blob:') || source.startsWith('data:')) return source;
 
         const apiKeyRaw = (import.meta.env.VITE_BLOB_KEY as string | undefined) ?? '';
-        const apiKey    = apiKeyRaw.startsWith('?') ? apiKeyRaw.substring(1) : apiKeyRaw;
+        const apiKey = apiKeyRaw.startsWith('?') ? apiKeyRaw.substring(1) : apiKeyRaw;
 
         let urlStr = source;
         if (!source.startsWith('http')) {
@@ -186,7 +186,7 @@ export class WorkerAssetCache {
 
             const basePath = (import.meta.env.VITE_BLOB_BASE_URL as string | undefined)
                 ?? 'https://zrealtystoragedev.blob.core.windows.net/';
-            const base   = basePath.endsWith('/') ? basePath : `${basePath}/`;
+            const base = basePath.endsWith('/') ? basePath : `${basePath}/`;
             const relUrl = source.startsWith('/') ? source.substring(1) : source;
             urlStr = `${base}${relUrl}`;
         }
@@ -271,10 +271,10 @@ export class WorkerAssetCache {
             const mesh = child as THREE.Mesh;
             if (!mesh.isMesh) return;
             meshes++;
-            mesh.castShadow    = true;
+            mesh.castShadow = true;
             mesh.receiveShadow = true;
             const geo = mesh.geometry;
-            const pc  = geo.attributes.position?.count ?? 0;
+            const pc = geo.attributes.position?.count ?? 0;
             tris += geo.index ? geo.index.count / 3 : pc / 3;
 
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -299,7 +299,7 @@ export class WorkerAssetCache {
     private _downscaleTex(texture: THREE.Texture | null): number {
         if (!texture?.image) return 0;
         const img = texture.image as { width?: number; height?: number };
-        const w = img.width  ?? 0;
+        const w = img.width ?? 0;
         const h = img.height ?? 0;
         if (w <= MAX_TEX && h <= MAX_TEX) return 0;
 
@@ -310,11 +310,11 @@ export class WorkerAssetCache {
         try {
             // OffscreenCanvas is always available inside a Web Worker
             const canvas = new OffscreenCanvas(nw, nh);
-            const ctx    = canvas.getContext('2d');
+            const ctx = canvas.getContext('2d');
             if (!ctx) return 0;
             ctx.drawImage(img as CanvasImageSource, 0, 0, nw, nh);
-            texture.image        = canvas;
-            texture.needsUpdate  = true;
+            texture.image = canvas;
+            texture.needsUpdate = true;
             return 1;
         } catch { return 0; }
     }

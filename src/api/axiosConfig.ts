@@ -6,6 +6,7 @@ import { getCookie, useAuthStore } from '../store/authStore';
 const api: AxiosInstance = axios.create({
     baseURL: import.meta.env.VITE_API_BASE_URL || 'https://api.zlendo.com/v1',
     timeout: 30000,
+    withCredentials: true, // Crucial for cross-subdomain cookie synchronization
     headers: {
         'Content-Type': 'application/json',
     },
@@ -14,8 +15,8 @@ const api: AxiosInstance = axios.create({
 // Request Interceptor: Attach tokens and log requests if necessary
 api.interceptors.request.use(
     (config: InternalAxiosRequestConfig) => {
-        const token = getCookie('accessToken') ||  useAuthStore.getState().accessToken;
-        
+        const token = getCookie('accessToken') || useAuthStore.getState().accessToken;
+
         if (token && config.headers) {
             config.headers.Authorization = `Bearer ${token}`;
         }
@@ -68,17 +69,37 @@ api.interceptors.response.use(
             isRefreshing = true;
 
             try {
-                const refreshToken = getCookie('refreshToken') || useAuthStore.getState().refreshToken;
+                // 1. Re-read cookies from the browser IMMEDIATELY before refreshing.
+                // This handles cases where another subdomain (like the main app) refreshed 
+                // the token while this tab was waiting.
+                const freshAccess = getCookie('accessToken');
+                const freshRefresh = getCookie('refreshToken');
+                const store = useAuthStore.getState();
+
+                if (freshAccess && freshAccess !== store.accessToken) {
+                    console.info('[axiosConfig] Token was already refreshed by another tab. Syncing...');
+                    store.setTokens(freshAccess, freshRefresh || store.refreshToken || '');
+                    originalRequest.headers.Authorization = `Bearer ${freshAccess}`;
+                    isRefreshing = false;
+                    processQueue(null, freshAccess);
+                    return api(originalRequest);
+                }
+
+                const refreshToken = freshRefresh || store.refreshToken;
                 if (!refreshToken) throw new Error('No refresh token available');
 
-                const response = await axios.post(`${api.defaults.baseURL}/Login/RefreshToken`, { refreshToken });
+                // 2. Call the refresh API with the latest available refresh token
+                const response = await axios.post(`${api.defaults.baseURL}/Login/RefreshToken`,
+                    { refreshToken },
+                    { withCredentials: true } // Ensure cookies are sent/received
+                );
                 const newAccessToken = response.data.accessToken;
                 const newRefreshToken = response.data.refreshToken || refreshToken;
 
                 useAuthStore.getState().setTokens(newAccessToken, newRefreshToken);
                 api.defaults.headers.common['Authorization'] = `Bearer ${newAccessToken}`;
                 originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-                 
+
                 processQueue(null, newAccessToken);
                 return api(originalRequest);
             } catch (err) {

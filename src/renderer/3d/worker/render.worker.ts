@@ -193,7 +193,7 @@ function handleInit(payload: InitPayload): void {
     renderer.setSize(size.width, size.height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.setClearColor(0xf0f0f0, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
@@ -1123,8 +1123,8 @@ function handleInput(payload: InputEventPayload): void {
                 const deltaMode = (payload as any).deltaMode ?? 0;
                 const rawDelta = payload.deltaY ?? 0;
                 const normDelta = deltaMode === 1 ? rawDelta * 30   // line-based mouse
-                                : deltaMode === 2 ? rawDelta * 300  // page-based (rare)
-                                : rawDelta;                          // pixel-based trackpad
+                    : deltaMode === 2 ? rawDelta * 300  // page-based (rare)
+                        : rawDelta;                          // pixel-based trackpad
 
                 // Exponential zoom: small steps near the target, larger steps further away.
                 // Clamped to [0.01, 0.15] per-event to prevent lurch from big deltaY bursts.

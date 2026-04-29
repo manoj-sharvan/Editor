@@ -86,6 +86,7 @@ export interface AuthState {
     setProjectBasicDetails: (data : ProjectBasicDetails ) => void;
     setTokens: (accessToken: string, refreshToken: string) => void;
     setViewModeToken: (accessToken: string) => void;
+    syncFromCookies: () => boolean;
     logout: () => void;
 }
 
@@ -117,6 +118,16 @@ export const useAuthStore = create<AuthState>()((set) => ({
     },
 
     setViewModeToken: (accessToken) => set({ accessToken, isAuthenticated: true, isViewMode: true }),
+
+    syncFromCookies: () => {
+        const freshAccess = getCookie('accessToken');
+        const freshRefresh = getCookie('refreshToken');
+        if (freshAccess) {
+            set({ accessToken: freshAccess, refreshToken: freshRefresh, isAuthenticated: true });
+            return true;
+        }
+        return false;
+    },
 
     logout: () => {
         deleteCookie('accessToken');
