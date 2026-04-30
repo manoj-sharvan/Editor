@@ -126,8 +126,8 @@ const RenderSettingsPanel: React.FC<{ t: any; isWalkthrough: boolean }> = ({ t, 
 
     // Feature hooks
     const featureStatus = useUserFeatureStore(s => s.featureStatus);
-    const isDraftEnabled = featureStatus[IMAGE_RENDERING_DRAFT]?.isEnabled ?? true;
-    const isHDEnabled = featureStatus[IMAGE_RENDERING_HD]?.isEnabled ?? true;
+    const isDraftEnabled = featureStatus[IMAGE_RENDERING_DRAFT]?.isEnabled ?? false;
+    const isHDEnabled = featureStatus[IMAGE_RENDERING_HD]?.isEnabled ?? false;
     const isFULLHDEnabled = featureStatus[IMAGE_RENDERING_FULLHD]?.isEnabled ?? false;
     const isQUADHDEnabled = featureStatus[IMAGE_RENDERING_QUADHD]?.isEnabled ?? false;
     const is2KEnabled = featureStatus[IMAGE_RENDERING_2K]?.isEnabled ?? false;
@@ -137,15 +137,15 @@ const RenderSettingsPanel: React.FC<{ t: any; isWalkthrough: boolean }> = ({ t, 
     const is12KEnabled = featureStatus[IMAGE_RENDERING_12K]?.isEnabled ?? false;
 
     const ratios = ['16:9', '4:3', '3:4', '1:1'] as const;
-    const resolutions: Array<{ id: string, label: string, sub: string, isUnlimited: boolean, isEnabled: boolean, count?: number, extra?: string }> = [
-        { id: 'Draft', label: 'Draft', sub: 'Viewport Preview', isEnabled: isDraftEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_DRAFT]?.restrictionType === 'Unlimited' },
-        { id: 'HD', label: 'HD 720p', sub: '1280*720', isEnabled: isHDEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_HD]?.restrictionType === 'Unlimited' },
-        { id: 'FullHD', label: 'FullHD 1080p', sub: '1920*1080', isEnabled: isFULLHDEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_FULLHD]?.restrictionType === 'Unlimited', count: featureStatus[IMAGE_RENDERING_FULLHD]?.count ?? 0 },
-        { id: '2K', label: '2K QHD', sub: '2560*1440', isEnabled: is2KEnabled || isQUADHDEnabled, isUnlimited: (featureStatus[IMAGE_RENDERING_2K]?.restrictionType === 'Unlimited' || featureStatus[IMAGE_RENDERING_QUADHD]?.restrictionType === 'Unlimited'), count: featureStatus[IMAGE_RENDERING_2K]?.count ?? 0 },
-        { id: '4K', label: '4K UHD', sub: '3840*2160', isEnabled: is4KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_4K]?.restrictionType === 'Unlimited', count: featureStatus[IMAGE_RENDERING_4K]?.count ?? 0 },
-        { id: '6K', label: '6K UHD', sub: '6000*4000', isEnabled: is6KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_6K]?.restrictionType === 'Unlimited', count: featureStatus[IMAGE_RENDERING_6K]?.count ?? 0 },
-        { id: '8K', label: '8K UHD', sub: '7680*4320', isEnabled: is8KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_8K]?.restrictionType === 'Unlimited', extra: '24hrs' },
-        { id: '12K', label: '12K UHD', sub: '11520*6480', isEnabled: is12KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_12K]?.restrictionType === 'Unlimited', extra: 'Pro' },
+    const resolutions: Array<{ id: string, label: string, sub: string, isUnlimited: boolean, isEnabled: boolean, count?: number, extra?: string , nextunlock? : string }> = [
+        { id: 'Draft', label: 'Draft', sub: 'Viewport Preview', isEnabled: isDraftEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_DRAFT]?.restrictionType === 'Unlimited'  , count: featureStatus[IMAGE_RENDERING_DRAFT]?.count ?? 0 , nextunlock : featureStatus[IMAGE_RENDERING_DRAFT]?.nextUnlockDate ?? "" },
+        { id: 'HD', label: 'HD 720p', sub: '1280*720', isEnabled: isHDEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_HD]?.restrictionType === 'Unlimited', count: featureStatus[IMAGE_RENDERING_HD]?.count ?? 0  , nextunlock : featureStatus[IMAGE_RENDERING_HD]?.nextUnlockDate ?? ""},
+        { id: 'FullHD', label: 'FullHD 1080p', sub: '1920*1080', isEnabled: isFULLHDEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_FULLHD]?.restrictionType === 'Unlimited', count: featureStatus[IMAGE_RENDERING_FULLHD]?.count ?? 0 , nextunlock : featureStatus[IMAGE_RENDERING_FULLHD]?.nextUnlockDate ?? "" },
+        { id: '2K', label: '2K QHD', sub: '2560*1440', isEnabled: is2KEnabled || isQUADHDEnabled, isUnlimited: (featureStatus[IMAGE_RENDERING_2K]?.restrictionType === 'Unlimited' || featureStatus[IMAGE_RENDERING_QUADHD]?.restrictionType === 'Unlimited'), count: featureStatus[IMAGE_RENDERING_QUADHD]?.count ?? 0 , nextunlock : featureStatus[IMAGE_RENDERING_DRAFT]?.nextUnlockDate ?? "" },
+        { id: '4K', label: '4K UHD', sub: '3840*2160', isEnabled: is4KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_4K]?.restrictionType === 'Unlimited', count: featureStatus[IMAGE_RENDERING_4K]?.count ?? 0 , nextunlock : featureStatus[IMAGE_RENDERING_4K]?.nextUnlockDate ?? "" },
+        { id: '6K', label: '6K UHD', sub: '6000*4000', isEnabled: is6KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_6K]?.restrictionType === 'Unlimited', count: featureStatus[IMAGE_RENDERING_6K]?.count ?? 0 , nextunlock : featureStatus[IMAGE_RENDERING_6K]?.nextUnlockDate ?? "" },
+        { id: '8K', label: '8K UHD', sub: '7680*4320', isEnabled: is8KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_8K]?.restrictionType === 'Unlimited',  extra: is8KEnabled ? ''  : "Upgrade Plan"  , count: featureStatus[IMAGE_RENDERING_8K]?.count ?? 0  , nextunlock : featureStatus[IMAGE_RENDERING_8K]?.nextUnlockDate ?? "" },
+        { id: '12K', label: '12K UHD', sub: '11520*6480', isEnabled: is12KEnabled, isUnlimited: featureStatus[IMAGE_RENDERING_12K]?.restrictionType === 'Unlimited', extra: is12KEnabled ? ''  : "Upgrade Plan" , count: featureStatus[IMAGE_RENDERING_12K]?.count ?? 0  , nextunlock : featureStatus[IMAGE_RENDERING_12K]?.nextUnlockDate ?? "" },
     ];
 
     return (
@@ -218,6 +218,12 @@ const RenderSettingsPanel: React.FC<{ t: any; isWalkthrough: boolean }> = ({ t, 
                                 </Typography>
                                 <Typography sx={{ fontSize: '10px', color: t.textMuted, mt: 0.2 }}>
                                     {item.sub}
+
+                                     {!item.isEnabled && item.nextunlock && (
+                                        <Box component="span" sx={{ fontSize: '9px', bgcolor:"#ff0000", color: '#fff', px: 0.5, mx: 1, borderRadius: '4px', fontWeight: 500 }}>
+                                           Unlock : {item.nextunlock}
+                                        </Box>
+                                    )}
                                 </Typography>
                             </Box>
 

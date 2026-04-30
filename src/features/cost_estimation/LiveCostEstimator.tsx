@@ -27,6 +27,9 @@ import CommonButton from '../../components/CommonButton';
 import { dispatchCostEstimation, useCostValues } from './FullCostEditUtils';
 import CostEstimationDetails from './CostEstimationDetails';
 import costEstimationService from '../../services/costEstimationService';
+import { useUserFeatureStore } from '../../store/userFeatureStore';
+import { UpgradeButton } from '../../ui/components/UpgradeButton';
+import * as FEATURE from '../../core/constants/featureConstants.ts';
 
 interface LiveCostEstimatorProps {
   open: boolean;
@@ -44,6 +47,8 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
   const project = useSceneStore(s => s.project);
   const setEstimationData = useCostEstimationStore(s => s.setEstimationData);
   const setLoading = useCostEstimationStore(s => s.setLoading);
+  const featureStatusMap = useUserFeatureStore((s) => s.featureStatus);
+  const isCostEnabled = featureStatusMap[FEATURE.ESTIMATION_COST_ESTIMATION]?.isEnabled ?? false;
 
   const [openDetails, setOpenDetails] = useState(false);
 
@@ -97,17 +102,17 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
       }
     } catch (error: any) {
       console.error('[LiveCostEstimator] Calculation failed:', error);
-      
+
       const responseData = error?.response?.data;
       const backendMessage = typeof responseData === 'object' ? (responseData?.message || responseData?.Message) : null;
-      
+
       let finalMsg = backendMessage || error?.message || 'Failed to update cost estimation. Please check your connection.';
 
-      const isQuotaError = finalMsg.toLowerCase().includes('quota') || 
-                          finalMsg.toLowerCase().includes('limit') ||
-                          finalMsg.toLowerCase().includes('access denied') ||
-                          error?.response?.status === 429;
-      
+      const isQuotaError = finalMsg.toLowerCase().includes('quota') ||
+        finalMsg.toLowerCase().includes('limit') ||
+        finalMsg.toLowerCase().includes('access denied') ||
+        error?.response?.status === 429;
+
       if (isQuotaError) {
         // Sanitize message: Remove "Please upgrade your plan..." part
         finalMsg = "Estimation limit reached for your current plan.";
@@ -164,14 +169,14 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
 
   // Breakdown Categories for UI - Mirroring FullCostEditUtils logic exactly
   const structuralShellCost = (totalsummary_cost_List || []).reduce((s: number, i: any) => s + (Number(i?.cost) || 0), 0);
-  
+
   const finishesCost = (typeof getTilesTotalCost === 'function' ? getTilesTotalCost(selectedTileQuality || 'normal') : 0) +
     (typeof getPaintingTotalCost === 'function' ? getPaintingTotalCost(selectedPaintingQuality || 'normal') : 0);
-  
+
   const mepSystemsCost = (typeof getElectricalTotalCost === 'function' ? getElectricalTotalCost() : 0) +
     (typeof getPlumbingTotalCost === 'function' ? getPlumbingTotalCost() : 0);
-  
-  const interiorsOpeningsCost = (typeof getCarpentryTotalCost === 'function' ? getCarpentryTotalCost() : 0) + 
+
+  const interiorsOpeningsCost = (typeof getCarpentryTotalCost === 'function' ? getCarpentryTotalCost() : 0) +
     (Number(doorsAndWindows?.totalCost) || 0);
 
   const siteWorksCost = (Number(subStructure?.total) || 0) + (Number(additionalCosts?.total) || 0);
@@ -188,7 +193,7 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
     const numCost = Number(cost) || 0;
     const numTotal = Number(totalCost) || 0;
     if (numTotal <= 0) return 0;
-    
+
     // We calculate the raw percentage and round it. 
     // For the UI to feel "correct", the sum of all parts should add up to approx 100%.
     return Math.round((numCost / numTotal) * 100);
@@ -426,15 +431,24 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
           />
         </Box>
         <Box sx={{ flex: 2 }}>
-          <CommonButton
-            name={loading ? 'Processing...' : (totalCost > 0 ? 'Update Estimate' : 'Get Estimate')}
-            variant="contained"
-            disabled={loading}
-            onClick={handleGetCostEstimation}
-            startIcon={loading ? <CircularProgress size={16} color="inherit" sx={{ color: 'white' }} /> : <RefreshIcon />}
-            rounded={false}
-            fullWidth
-          />
+          {!isCostEnabled ? (
+            <UpgradeButton
+              fullWidth
+              sx={{ py: 1.5, borderRadius: 2 }}
+              onUpgradeClick={() => { }}
+            >
+              Upgrade Plan
+            </UpgradeButton>
+          ) : (
+            <CommonButton
+              name={loading ? 'Processing...' : (totalCost > 0 ? 'Update Estimate' : 'Get Estimate')}
+              variant="contained"
+              disabled={loading}
+              onClick={handleGetCostEstimation}
+              startIcon={loading ? <CircularProgress size={16} color="inherit" sx={{ color: 'white' }} /> : <RefreshIcon />}
+              rounded={false}
+              fullWidth
+            />)}
         </Box>
       </Box>
 

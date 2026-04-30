@@ -26,12 +26,19 @@ export const RenderOptionsContent: React.FC<RenderOptionsContentProps> = ({ onCl
     const { user, projectBasicDetails } = useAuthStore();
 
     const featureStatusMap = useUserFeatureStore((s) => s.featureStatus);
+    const isScreenshotEnabled = featureStatusMap[FEATURE.IMAGE_RENDERING_DRAFT]?.isEnabled ?? false;
     const handleScreenshot = async () => {
         if (viewMode === '2d' || !project) return;
 
         onClose(); // Close the popover immediately
         showNotification('Initiating 4K Studio Screenshot...', 'info');
         setRenderLoader({ loading: true, type: 'REALISTIC', step: 'SCREENSHOT' });
+
+        const cooldown = useUIStore.getState().cooldowns.screenshot;
+        if (cooldown > 0) {
+            showNotification(`Please wait ${cooldown}s before taking another screenshot.`, 'warning');
+            return;
+        }
 
         try {
             // Calculate a high-res (4K) dimension maintaining current screen aspect
@@ -58,28 +65,34 @@ export const RenderOptionsContent: React.FC<RenderOptionsContentProps> = ({ onCl
                 const idata = new ImageData(shot.imageData as any, shot.width, shot.height);
                 ctx.putImageData(idata, 0, 0);
                 const dataURL = canvas.toDataURL('image/png');
- 
+
 
                 const featureCode = featureStatusMap[FEATURE.IMAGE_RENDERING_DRAFT]?.featureCode;
-                                 
+
                 // 3. Upload to dedicated screenshot/export API using FormData
                 await RenderService.uploadScreenshot(
                     projectBasicDetails.projectId.toString(),
                     user.userId,
                     dataURL,
-                        {
-                                        renderType: 'screenshot',
-                                        renderQuality: featureCode
-                                    }
+                    {
+                        renderType: 'screenshot',
+                        renderQuality: featureCode
+                    }
                 );
 
                 showNotification('4K Screenshot saved to gallery!', 'success');
+                useUIStore.getState().startCooldown('screenshot', () => {
+                    useUserFeatureStore.getState().fetchUserSubscriptionFeatures(user.userId);
+                });
             }
         } catch (error: any) {
             console.error('[RenderOptions] Screenshot failed:', error);
             const errorMsg = error.response?.data?.message || error.response?.data?.Message || 'Screenshot failed. Make sure you are in a valid 3D view.';
             showNotification(errorMsg, 'error');
         } finally {
+            if (user?.userId) {
+                useUserFeatureStore.getState().fetchUserSubscriptionFeatures(user.userId);
+            }
             setRenderLoader({ loading: false });
         }
     };
@@ -89,8 +102,13 @@ export const RenderOptionsContent: React.FC<RenderOptionsContentProps> = ({ onCl
             id: 'screenshot',
             title: 'Screenshot',
             icon: <ImageIcon size={20} />,
-            description: viewMode === '2d' ? 'Available only in 3D view' : 'Capture high-quality 4K screenshot of current view',
-            disabled: viewMode === '2d',
+            description: viewMode === '2d'
+                ? 'Available only in 3D view'
+                : useUIStore.getState().cooldowns.screenshot > 0
+                    ? `Cooldown: ${useUIStore.getState().cooldowns.screenshot}s`
+                    : !isScreenshotEnabled ? 'Plan limit exceeded for screenshot. Please upgrade your plan.' : 'Capture high-quality 4K screenshot of current view',
+            disabled: viewMode === '2d'
+                || useUIStore.getState().cooldowns.screenshot > 0 || !isScreenshotEnabled,
             action: handleScreenshot
         },
         {

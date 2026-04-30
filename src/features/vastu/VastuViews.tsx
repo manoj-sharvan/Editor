@@ -34,6 +34,10 @@ import Label from '../../components/CommonLabel';
 import SubLabel from '../../components/CommonSubLabel';
 import SubTitle from '../../components/CommonSubTitle';
 
+import { useUserFeatureStore } from '../../store/userFeatureStore';
+import { UpgradeButton } from '../../ui/components/UpgradeButton';
+import * as FEATURE from '../../core/constants/featureConstants.ts';
+
 export const VastuPreview: React.FC = () => {
     const theme = useTheme();
     const setVastuReportOpen = useVastuStore(s => s.setVastuReportOpen);
@@ -45,6 +49,9 @@ export const VastuPreview: React.FC = () => {
 
     const { data: vastuResult, loading, runAnalysis } = useVastuAnalysis();
     const showNotification = useNotificationStore(s => s.showNotification);
+
+    const featureStatusMap = useUserFeatureStore((s) => s.featureStatus);
+    const isVastuEnabled = featureStatusMap[FEATURE.VASTHU_ANALYSICS]?.isEnabled ?? false;
 
     const hasMainDoor = useMemo(() => {
         const layer = getNormalizedLayer(activeLayer);
@@ -91,7 +98,17 @@ export const VastuPreview: React.FC = () => {
                             <WarningIcon sx={{ color: 'warning.main', fontSize: 18 }} /><Typography variant="caption" sx={{ fontWeight: 700 }}>No Main Door detected</Typography>
                         </Box>
                     )}
-                    <CommonButton name="Start Analysis" variant="contained" onClick={handleCheckVastu} fullWidth />
+                    {!isVastuEnabled ? (
+                        <UpgradeButton
+                            fullWidth
+                            sx={{ py: 1.5, borderRadius: 2 }}
+                            onUpgradeClick={() => { }}
+                        >
+                            Upgrade to Unlock Vastu Intelligence
+                        </UpgradeButton>
+                    ) : (
+                        <CommonButton name="Start Analysis" variant="contained" onClick={handleCheckVastu} fullWidth />
+                    )}
                 </Box>
             ) : (
                 <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>

@@ -3,28 +3,53 @@ import {
     Box,
     Typography,
     Button,
-    IconButton,
     useTheme,
     Fade
 } from '@mui/material';
 import {
     Download,
-    Share2,
-    ExternalLink,
-    Maximize2,
     Calendar
 } from 'lucide-react';
 import { useGalleryStore } from '../../../store/galleryStore';
 import { useUIStore } from '../../../store/uiStore';
+import { useUserFeatureStore } from '../../../store/userFeatureStore';
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
+import { useAuthStore } from '../../../store/authStore';
+import { ACCOUNT_TYPES, DISPLAY_ORDER } from '../../../core/constants/accountConstants';
 
 export const GalleryPreview: React.FC = () => {
     const theme = useTheme();
     const { selectedItemId, items } = useGalleryStore();
     const appTheme = useUIStore(s => s.theme);
+    const { activePlan } = useUserFeatureStore();
     const isDark = appTheme === 'dark';
-
+    const user = useAuthStore(state => state.user);
+    const isBusiness = user?.accountType === ACCOUNT_TYPES.BUSINESS;
+    const userDisplayOrder = activePlan?.displayOrder == DISPLAY_ORDER.FREE || false;
+    const isAllowWaterMark = !isBusiness && userDisplayOrder;
     const selectedItem = items.find(i => i.id === selectedItemId) || (items.length > 0 ? items[0] : null);
+    
+    const handleDownload = async () => {
+        if (!selectedItem) return;
+        try {
+            const response = await fetch(getFullImageUrl(selectedItem.url));
+            const blob = await response.blob();
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            
+            // Set file extension based on type or category
+            const extension = selectedItem.type === 'video' ? 'mp4' : 'png';
+            link.download = `${selectedItem.name.replace(/\s+/g, '_')}_${selectedItem.id}.${extension}`;
+            
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            window.URL.revokeObjectURL(url);
+        } catch (error) {
+            console.error('[GalleryPreview] Download failed:', error);
+        }
+    };
 
     if (!selectedItem) {
         return (
@@ -44,60 +69,80 @@ export const GalleryPreview: React.FC = () => {
                 gap: 1,
                 borderBottom: `1px solid ${isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)'}`
             }}>
-                <Button
-                    variant="outlined"
-                    size="small"
-                    startIcon={<Share2 size={16} />}
-                    sx={{ fontSize: '0.75rem', borderRadius: 2 }}
-                >
-                    Share
-                </Button>
+
                 <Button
                     variant="contained"
                     size="small"
+                    disabled={isAllowWaterMark}
+                    onClick={handleDownload}
                     startIcon={<Download size={16} />}
-                    sx={{ fontSize: '0.75rem', borderRadius: 2, backgroundColor: isDark ? '#00e5ff' : theme.palette.primary.main, color: '#000', fontWeight: 700 }}
+                    sx={{ 
+                        fontSize: '0.75rem', 
+                        borderRadius: 2, 
+                        backgroundColor: isDark ? '#00e5ff' : theme.palette.primary.main, 
+                        color: '#000', 
+                        fontWeight: 700,
+                        '&:disabled': {
+                            backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)',
+                            color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.3)'
+                        }
+                    }}
                 >
                     Download
                 </Button>
             </Box>
 
             {/* Media Area */}
-            <Box sx={{
-                flex: 1,
-                p: 3,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: isDark ? '#000' : '#f0f0f0',
-                position: 'relative',
-                overflow: 'hidden'
-            }}>
+            <Box
+                onContextMenu={(e) => e.preventDefault()}
+                sx={{
+                    flex: 1,
+                    p: 3,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: isDark ? '#000' : '#f0f0f0',
+                    position: 'relative',
+                    overflow: 'hidden',
+                    userSelect: 'none'
+                }}
+            >
                 <Fade key={selectedItem.id} in timeout={400}>
-                    <Box
-                        component="img"
-                        src={getFullImageUrl(selectedItem.url)}
-                        alt={selectedItem.name}
-                        sx={{
-                            maxWidth: '100%',
-                            maxHeight: '100%',
-                            objectFit: 'contain',
-                            boxShadow: '0 12px 48px rgba(0,0,0,0.3)',
-                            borderRadius: 1
-                        }}
-                    />
+                    <Box sx={{ position: 'relative', display: 'inline-flex', justifyContent: 'center', alignItems: 'center' }}>
+                        <Box
+                            component="img"
+                            src={getFullImageUrl(selectedItem.url)}
+                            alt={selectedItem.name}
+                            sx={{
+                                maxWidth: '100%',
+                                maxHeight: '100%',
+                                objectFit: 'contain',
+                                boxShadow: '0 12px 48px rgba(0,0,0,0.3)',
+                                borderRadius: 1,
+                                pointerEvents: 'none' // Prevent dragging image
+                            }}
+                        />
+
+                        {/* Watermark Overlay (Conditional) */}
+                        {isAllowWaterMark && (
+                            <Box sx={{
+                                position: 'absolute',
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                pointerEvents: 'none',
+                                opacity: 0.25,
+                                backgroundImage: `url("data:image/svg+xml,%3Csvg width='400' height='400' viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='white' stroke-width='1' stroke-opacity='0.2'%3E%3Cline x1='0' y1='0' x2='400' y2='400' /%3E%3Cline x1='400' y1='0' x2='0' y2='400' /%3E%3C/g%3E%3Ctext x='200' y='210' fill='white' font-family='Arial, sans-serif' font-size='24' font-weight='900' text-anchor='middle' transform='rotate(-45 200 200)' fill-opacity='0.4'%3EZLENDO REALTY%3C/text%3E%3C/svg%3E")`,
+                                backgroundRepeat: 'repeat',
+                                backgroundSize: '400px 400px',
+                                zIndex: 2,
+                            }} />
+                        )}
+                    </Box>
                 </Fade>
 
-                <IconButton sx={{
-                    position: 'absolute',
-                    bottom: 16,
-                    right: 16,
-                    backgroundColor: 'rgba(0,0,0,0.5)',
-                    color: '#fff',
-                    '&:hover': { backgroundColor: 'rgba(0,0,0,0.8)' }
-                }}>
-                    <Maximize2 size={20} />
-                </IconButton>
+
             </Box>
 
             {/* Details Area */}
@@ -116,12 +161,7 @@ export const GalleryPreview: React.FC = () => {
                         </Typography>
                     </Box>
                     <Box sx={{ flex: 1 }} />
-                    <Button
-                        startIcon={<ExternalLink size={16} />}
-                        sx={{ fontSize: '0.75rem', fontWeight: 600 }}
-                    >
-                        View External
-                    </Button>
+
                 </Box>
             </Box>
         </Box>

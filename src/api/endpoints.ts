@@ -2,6 +2,7 @@ export const API_ENDPOINTS = {
     MODELS: {
         GET_CATEGORIES: '/CategoryMaster/GetAllCategories',
         GET_MODELS: '/AssetMaster/GetAllActiveAssetMapping?RegionId=0',
+        GET_MY_MODELS: (userId: number) => `/AssetMaster/GetAllActiveAssetMapping?userId=${userId}`,
     },
     // Add other module endpoints here
     AUTH: {
@@ -26,7 +27,7 @@ export const API_ENDPOINTS = {
     },
     INSPIRATIONS: {
         GET_ROOM_TYPES: '/RoomMaster/GetActiveRoomType',
-        GET_STYLES: '/StyleMaster/GetAllStyleByAdmin',
+        GET_STYLES: '/StyleMaster/GetStyleByUser',
         GET_GLOBAL: '/Inspiration/GetAllActiveInspirations',
         GET_MY: (userId: number) => `/StyleMaster/GetStyleByUser?userId=${userId}`,
         APPLY_DYNAMIC: 'RoomInspirations/getDynamicRoomInspiration', // Based on user description
@@ -35,7 +36,8 @@ export const API_ENDPOINTS = {
     },
     SUBSCRIPTION: {
         GET_USER_FEATURES: (userId: number) => `/UserSubscription/user-subscriptions/${userId}/features`,
-        GET_ACTIVE_SUBSCRIPTION: (userId: number) => `/UserSubscription/user-subscriptions/active/${userId}`
+        GET_ACTIVE_SUBSCRIPTION: (userId: number) => `/UserSubscription/user-subscriptions/active/${userId}`,
+        UPDATE_FEATURE_USAGE: '/UserSubscription/UpdateFeatureUsageCount'
     },
     PROJECT: {
         UPLOAD_GALLERY: '/Project/UploadProjectGallery',

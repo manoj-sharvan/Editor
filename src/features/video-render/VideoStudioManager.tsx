@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { useAuthStore } from '../../store/authStore';
+import { useUserFeatureStore } from '../../store/userFeatureStore';
 import { useNotificationStore } from '../../store/notificationStore';
 import { useSceneStore } from '../../store/sceneStore';
 import { RenderWorkerManager } from '../../renderer/3d/core/RenderWorkerManager';
@@ -101,7 +102,7 @@ export const VideoStudioManager: React.FC = () => {
                 projectBasicDetails!.projectId.toString(),
                 user!.userId,
                 exportData,
-                { renderType: 'video', renderQuality: 1 },
+                { renderType: 'video', renderQuality: 5 },
             );
 
             showNotification('4K video render submitted successfully!', 'success');
@@ -110,6 +111,9 @@ export const VideoStudioManager: React.FC = () => {
             showNotification(msg, 'error');
             console.error('[CameraStudio] Export failed:', error);
         } finally {
+            if (user?.userId) {
+                useUserFeatureStore.getState().fetchUserSubscriptionFeatures(user.userId);
+            }
             setCameraStudioExporting(false);
             setRenderLoader({ loading: false });
         }

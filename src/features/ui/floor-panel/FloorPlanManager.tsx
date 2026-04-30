@@ -28,7 +28,7 @@ export interface FloorPlanManagerProps {
 
 const ACCENT = '#29B0A1';
 const ACCENT_BG = '#e6f7f5';
-const MAX_FLOORS_DEFAULT = 3;
+const MAX_FLOORS_DEFAULT = 5;
 
 // ─── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -234,7 +234,7 @@ const CompactVariant: React.FC<{ theme: any; maxFloors: number }> = memo(({ them
                     gap: '6px', cursor: 'pointer', transition: 'all 0.2s',
                 }}
             >
-                <Plus size={14} /> Add Layer
+                <Plus size={14} /> Add Floor
             </button>
             {sortedLayers.map(f => (
                 <div

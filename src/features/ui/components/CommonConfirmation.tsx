@@ -24,6 +24,7 @@ interface CommonConfirmationProps {
     onCancel: () => void;
     severity?: 'info' | 'warning' | 'error';
     isLoading?: boolean;
+    customConfirmButton?: React.ReactNode;
 }
 
 export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
@@ -37,7 +38,8 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
     onSecondaryConfirm,
     onCancel,
     severity = 'info',
-    isLoading = false
+    isLoading = false,
+    customConfirmButton
 }) => {
     const theme = useTheme();
 
@@ -125,27 +127,31 @@ export const CommonConfirmation: React.FC<CommonConfirmationProps> = ({
                         {secondaryConfirmLabel}
                     </Button>
                 )}
-                <Button
-                    onClick={onConfirm}
-                    variant="contained"
-                    disabled={isLoading}
-                    autoFocus
-                    sx={{
-                        textTransform: 'none',
-                        fontWeight: 800,
-                        borderRadius: '10px',
-                        bgcolor: getSeverityColor(),
-                        px: 4,
-                        boxShadow: `0 4px 12px ${getSeverityColor()}44`,
-                        '&:hover': {
+                {customConfirmButton ? (
+                    customConfirmButton
+                ) : (
+                    <Button
+                        onClick={onConfirm}
+                        variant="contained"
+                        disabled={isLoading}
+                        autoFocus
+                        sx={{
+                            textTransform: 'none',
+                            fontWeight: 800,
+                            borderRadius: '10px',
                             bgcolor: getSeverityColor(),
-                            filter: 'brightness(1.1)',
-                            boxShadow: `0 6px 16px ${getSeverityColor()}66`,
-                        }
-                    }}
-                >
-                    {isLoading ? 'Processing...' : confirmLabel}
-                </Button>
+                            px: 4,
+                            boxShadow: `0 4px 12px ${getSeverityColor()}44`,
+                            '&:hover': {
+                                bgcolor: getSeverityColor(),
+                                filter: 'brightness(1.1)',
+                                boxShadow: `0 6px 16px ${getSeverityColor()}66`,
+                            }
+                        }}
+                    >
+                        {isLoading ? 'Processing...' : confirmLabel}
+                    </Button>
+                )}
             </DialogActions>
         </Dialog>
     );

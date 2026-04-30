@@ -10,6 +10,9 @@ export interface UserSubscriptionFeature {
   restrictionType: string;
   restrictionValue: number;
   usedCount: number;
+  isSplitPeriod: boolean;
+  periodRemainingCount?: number;
+  nextUnlockDate?: string;
 }
 
 export interface ActivePlan {
@@ -23,6 +26,7 @@ export interface ActivePlan {
   planName: string;
   planCode: string;
   title: string;
+  displayOrder : number;
 }
 
 export interface ActiveSubscriptionResponse {
@@ -73,6 +77,25 @@ const subscriptionService = {
           console.error('[SubscriptionService] Failed to fetch active subscription:', error);
           return null;
       }
+  },
+
+  /**
+   * Updates the usage count for a specific feature.
+   */
+  updateFeatureUsageCountService: async (payload: {
+    userId: number;
+    featureId: number;
+    subscriptionId: number;
+    planId: number;
+    usageCount: number;
+  }): Promise<any> => {
+    try {
+      const response = await api.post(API_ENDPOINTS.SUBSCRIPTION.UPDATE_FEATURE_USAGE, payload);
+      return response;
+    } catch (error) {
+      console.error('[SubscriptionService] Failed to update feature usage:', error);
+      throw error;
+    }
   }
 };
 

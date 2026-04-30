@@ -13,11 +13,11 @@ export function getCookie(name: string): string | null {
 export function setCookie(name: string, value: string, days = 7) {
     const d = new Date();
     d.setTime(d.getTime() + (days * 24 * 60 * 60 * 1000));
-    
+
     // Explicitly set domain to share cookies across subdomains (e.g., editor.zlendorealty.com and app.zlendorealty.com)
     const hostname = window.location.hostname;
     const domain = hostname.includes('zlendorealty.com') ? ';domain=.zlendorealty.com' : '';
-    
+
     document.cookie = `${name}=${encodeURIComponent(value)};expires=${d.toUTCString()};path=/;SameSite=Lax${domain}`;
 }
 
@@ -59,34 +59,34 @@ export interface AuthUser {
 
 // Project Root Interface
 export interface ProjectBasicDetails {
-  projectId: number;
-  projectName: string;
-  projectLocation: string;
-  projectTypeId: number;
-  constructionTypeId: number;
-  projectType: 'NewProject' | string;
-  constructionType: 'Residencial' | string;
-  siteArea: number;
-  noOfFloor: number;
-  budgetRange: string;
-  buildingLayoutJson: string;
+    projectId: number;
+    projectName: string;
+    projectLocation: string;
+    projectTypeId: number;
+    constructionTypeId: number;
+    projectType: 'NewProject' | string;
+    constructionType: 'Residencial' | string;
+    siteArea: number;
+    noOfFloor: number;
+    budgetRange: string;
+    buildingLayoutJson: string;
 
-  isArchive: boolean;
+    isArchive: boolean;
 
-  createdDate: string; // ISO string
-  updatedDate: string; // ISO string
+    createdDate: string; // ISO string
+    updatedDate: string; // ISO string
 }
 
 
 export interface AuthState {
     user: AuthUser | null;
-    projectBasicDetails : ProjectBasicDetails | null; 
+    projectBasicDetails: ProjectBasicDetails | null;
     accessToken: string | null;
     refreshToken: string | null;
     isAuthenticated: boolean;
     isViewMode: boolean; // True if using URL token directly without cookies
     setAuth: (data: Partial<AuthUser> & { accessToken: string; refreshToken: string }, isViewMode?: boolean) => void;
-    setProjectBasicDetails: (data : ProjectBasicDetails ) => void;
+    setProjectBasicDetails: (data: ProjectBasicDetails) => void;
     setTokens: (accessToken: string, refreshToken: string) => void;
     setViewModeToken: (accessToken: string) => void;
     syncFromCookies: () => boolean;
@@ -98,7 +98,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
     projectBasicDetails: null,
     accessToken: getCookie('accessToken') || getCookie('token'),
     refreshToken: getCookie('refreshToken'),
-    isAuthenticated:  false,
+    isAuthenticated: false,
     isViewMode: false,
 
     setAuth: (data, isViewMode = false) => {
@@ -164,7 +164,7 @@ if (typeof window !== 'undefined') {
     // localStorage, so the storage event fires on the editor tab automatically.
     window.addEventListener('storage', (e) => {
         if (e.key !== 'token_updated') return;
-        const freshAccess  = getCookie('accessToken');
+        const freshAccess = getCookie('accessToken');
         const freshRefresh = getCookie('refreshToken');
         const store = useAuthStore.getState();
         if (freshAccess && freshAccess !== store.accessToken) {

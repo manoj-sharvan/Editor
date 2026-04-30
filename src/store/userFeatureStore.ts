@@ -8,6 +8,8 @@ interface FeatureStatus {
   restrictionType: string;
   name: string;
   featureCode: number
+  nextUnlockDate: string
+  isSplitePeriod: boolean
 }
 
 interface UserFeatureState {
@@ -45,7 +47,12 @@ export const useUserFeatureStore = create<UserFeatureState>((set, get) => ({
         if (feature.restrictionType === "Unlimited") {
           isEnabled = true;
         } else {
-          isEnabled = feature.restrictionValue > feature.usedCount;
+          if(feature?.isSplitPeriod){
+               isEnabled = feature?.periodRemainingCount ? feature?.periodRemainingCount  > 0 : false ;
+          }else{
+            isEnabled = feature.restrictionValue > feature.usedCount;
+          }
+        
         }
 
         const fieldName = `${feature.featureCodeName}_${feature.featureCodeValue}`;
@@ -53,9 +60,11 @@ export const useUserFeatureStore = create<UserFeatureState>((set, get) => ({
           name: feature?.featureName,
           isEnabled,
           featureCode: feature?.featureCode,
-          count: feature.restrictionValue - feature.usedCount,
+          count: feature?.isSplitPeriod ? feature?.periodRemainingCount || 0 : feature.restrictionValue - feature.usedCount,
           restrictionType: feature.restrictionType,
-          isUnlimited: feature.restrictionType === "Unlimited" || false
+          isUnlimited: feature.restrictionType === "Unlimited" || false,
+          nextUnlockDate : feature?.nextUnlockDate  || "",
+          isSplitePeriod  : feature?.isSplitPeriod || false
         };
       });
 
