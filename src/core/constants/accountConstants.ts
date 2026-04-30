@@ -3,6 +3,10 @@ export const ACCOUNT_TYPES = {
     INDIVIDUAL: 'Individual',
 };
 
+export const DISPLAY_ORDER = {
+    FREE: 1,
+};
+
 
 export const REGION_CODE = {
     INDIA: 'INR',

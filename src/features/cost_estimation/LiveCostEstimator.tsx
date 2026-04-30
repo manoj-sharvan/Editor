@@ -27,6 +27,9 @@ import CommonButton from '../../components/CommonButton';
 import { dispatchCostEstimation, useCostValues } from './FullCostEditUtils';
 import CostEstimationDetails from './CostEstimationDetails';
 import costEstimationService from '../../services/costEstimationService';
+import { useUserFeatureStore } from '../../store/userFeatureStore';
+import { UpgradeButton } from '../../ui/components/UpgradeButton';
+import * as FEATURE from '../../core/constants/featureConstants.ts';
 
 interface LiveCostEstimatorProps {
   open: boolean;
@@ -44,6 +47,8 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
   const project = useSceneStore(s => s.project);
   const setEstimationData = useCostEstimationStore(s => s.setEstimationData);
   const setLoading = useCostEstimationStore(s => s.setLoading);
+  const featureStatusMap = useUserFeatureStore((s) => s.featureStatus);
+    const isCostEnabled = featureStatusMap[FEATURE.VASTHU_ANALYSICS]?.isEnabled ?? false;
 
   const [openDetails, setOpenDetails] = useState(false);
 
@@ -426,6 +431,15 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
           />
         </Box>
         <Box sx={{ flex: 2 }}>
+            {!isCostEnabled ? (
+                                  <UpgradeButton
+                                      fullWidth
+                                      sx={{ py: 1.5, borderRadius: 2 }}
+                                      onUpgradeClick={() => { }}
+                                  >
+                                      Upgrade Plan
+                                  </UpgradeButton>
+                              ) : (
           <CommonButton
             name={loading ? 'Processing...' : (totalCost > 0 ? 'Update Estimate' : 'Get Estimate')}
             variant="contained"
@@ -434,7 +448,7 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
             startIcon={loading ? <CircularProgress size={16} color="inherit" sx={{ color: 'white' }} /> : <RefreshIcon />}
             rounded={false}
             fullWidth
-          />
+          />)}
         </Box>
       </Box>
 

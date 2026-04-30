@@ -13,13 +13,20 @@ import type { GalleryItem } from '../../../store/galleryStore';
 import { useUIStore } from '../../../store/uiStore';
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import { AlertCircle } from 'lucide-react';
+import { useUserFeatureStore } from '../../../store/userFeatureStore';
+import { useAuthStore } from '../../../store/authStore';
+import { ACCOUNT_TYPES, DISPLAY_ORDER } from '../../../core/constants/accountConstants';
 
 export const GalleryGrid: React.FC<{ items: GalleryItem[], viewMode: 'grid' | 'list' }> = ({ items, viewMode }) => {
     const theme = useTheme();
     const { selectedItemId, setSelectedItemId } = useGalleryStore();
     const appTheme = useUIStore(s => s.theme);
     const isDark = appTheme === 'dark';
-
+    const { activePlan } = useUserFeatureStore();
+    const user = useAuthStore(state => state.user);
+    const isBusiness = user?.accountType === ACCOUNT_TYPES.BUSINESS;
+    const userDisplayOrder = activePlan?.displayOrder == DISPLAY_ORDER.FREE || false;
+    const isAllowWaterMark = !isBusiness && userDisplayOrder;
     if (items.length === 0) {
         return (
             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', opacity: 0.5 }}>
@@ -31,14 +38,18 @@ export const GalleryGrid: React.FC<{ items: GalleryItem[], viewMode: 'grid' | 'l
     const isListView = viewMode === 'list';
 
     return (
-        <Box sx={{
-            display: 'grid',
-            gridTemplateColumns: isListView
-                ? '2fr'
-                : 'repeat(auto-fill, minmax(130px, 1fr))',
-            gap: 1.5,
-            width: '100%'
-        }}>
+        <Box 
+            onContextMenu={(e) => e.preventDefault()}
+            sx={{
+                display: 'grid',
+                gridTemplateColumns: isListView
+                    ? '2fr'
+                    : 'repeat(auto-fill, minmax(130px, 1fr))',
+                gap: 1.5,
+                width: '100%',
+                userSelect: 'none'
+            }}
+        >
             {items.map((item) => {
                 const isSelected = selectedItemId === item.id;
                 const isInProgress = item.status?.toLowerCase() === 'inprogress';
@@ -146,6 +157,20 @@ export const GalleryGrid: React.FC<{ items: GalleryItem[], viewMode: 'grid' | 'l
                                         }}
                                     />
                                 )}
+                                
+                                {/* Watermark Overlay for Thumbnails */}
+                              {isAllowWaterMark &&  <Box sx={{
+                                    position: 'absolute',
+                                    top: 0,
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    pointerEvents: 'none',
+                                    backgroundImage: `url("data:image/svg+xml,%3Csvg width='150' height='150' viewBox='0 0 150 150' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='white' stroke-width='1' stroke-opacity='0.15'%3E%3Cline x1='0' y1='0' x2='150' y2='150' /%3E%3Cline x1='150' y1='0' x2='0' y2='150' /%3E%3C/g%3E%3Ctext x='75' y='80' fill='white' font-family='Arial, sans-serif' font-size='12' font-weight='900' text-anchor='middle' transform='rotate(-45 75 75)' fill-opacity='0.3'%3EZLENDO%3C/text%3E%3C/svg%3E")`,
+                                    backgroundRepeat: 'repeat',
+                                    backgroundSize: '150px 150px',
+                                    zIndex: 1
+                                }} />}
                             </Box>
                             <Box sx={{ p: 1 }}>
                                 <Typography variant="caption" sx={{

@@ -109,20 +109,7 @@ export const GallerySidebar: React.FC = () => {
                 </List>
                 <Divider sx={{ mx: 2, opacity: 0.5 }} />
 
-                <List disablePadding sx={{ mt: 2 }}>
-                    <ListItem disablePadding sx={{ mb: 0.5 }}>
-                        <ListItemButton sx={{ borderRadius: 1.5, py: 0.75, px: 1 }}>
-                            <ListItemIcon sx={{ minWidth: 32 }}><Trash2 size={18} /></ListItemIcon>
-                            <ListItemText primary="Trash" primaryTypographyProps={{ fontSize: '0.8rem' }} />
-                        </ListItemButton>
-                    </ListItem>
-                    <ListItem disablePadding>
-                        <ListItemButton sx={{ borderRadius: 1.5, py: 0.75, px: 1 }}>
-                            <ListItemIcon sx={{ minWidth: 32 }}><Sparkles size={18} /></ListItemIcon>
-                            <ListItemText primary="Smart Cleaning" primaryTypographyProps={{ fontSize: '0.8rem' }} />
-                        </ListItemButton>
-                    </ListItem>
-                </List>
+               
             </Box>
 
 
