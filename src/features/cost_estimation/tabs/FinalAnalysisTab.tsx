@@ -333,6 +333,39 @@ const FinalAnalysisTab: React.FC<FinalTabProps> = ({
       return details.filter(i => (i.cost || 0) > 0 || (i.quantity));
     }
 
+    if (category === 'carpentry') {
+      const assetRes = EstimatedData?.structural_estimation?.detailed_floor_plan?.asset_results || 
+                       EstimatedData?.structural_estimation?.asset_results || 
+                       EstimatedData?.asset_results || {};
+      const carp = assetRes?.carpentry_cost || {};
+      const cb = carp?.cost_breakdown || {};
+      
+      const doorCost = cb.total_door_cost || 0;
+      const windowCost = cb.total_window_cost || 0;
+      const labCost = cb.total_labour_cost || totalsData?.labour_cost || 0;
+      const total = getCarpentryTotalCost();
+      
+      const items: any[] = [
+        { name: 'Doors (Materials)', quantity: `${EstimatedData?.static_layer_summary?.total_doors || doorsAndWindows.doors.count || 0} No`, cost: doorCost },
+        { name: 'Windows (Materials)', quantity: `${EstimatedData?.static_layer_summary?.total_windows || doorsAndWindows.windows.count || 0} No`, cost: windowCost },
+      ];
+
+      const filtered = items.filter(i => (i.cost || 0) > 0);
+      
+      // Calculate missing material cost if we have a total
+      const currentSum = filtered.reduce((s, i) => s + (i.cost || 0), 0) + labCost;
+      const missingMat = total - currentSum;
+      
+      if (missingMat > 10) { // If there's a significant difference
+        filtered.push({ name: 'Other Materials', quantity: undefined, cost: missingMat });
+      } else if (filtered.length === 0 && (total - labCost) > 0) {
+        filtered.push({ name: 'Material Cost', quantity: undefined, cost: total - labCost });
+      }
+
+      filtered.push({ name: 'Labour Cost', quantity: undefined, cost: labCost });
+      return filtered.filter(i => (i.cost || 0) > 0);
+    }
+
     const matCost = totalsData?.material_cost || 0;
     const labCost = totalsData?.labour_cost || 0;
     const amount = totalsData?.total_cost || totalsData?.amount || 0;

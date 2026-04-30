@@ -101,15 +101,18 @@ const LiveCostEstimator: React.FC<LiveCostEstimatorProps> = ({ open, onClose, an
       const responseData = error?.response?.data;
       const backendMessage = typeof responseData === 'object' ? (responseData?.message || responseData?.Message) : null;
       
-      const isQuotaError = error?.message?.toLowerCase().includes('quota') || 
-                          error?.message?.toLowerCase().includes('limit') ||
+      let finalMsg = backendMessage || error?.message || 'Failed to update cost estimation. Please check your connection.';
+
+      const isQuotaError = finalMsg.toLowerCase().includes('quota') || 
+                          finalMsg.toLowerCase().includes('limit') ||
+                          finalMsg.toLowerCase().includes('access denied') ||
                           error?.response?.status === 429;
       
       if (isQuotaError) {
-        showNotification("Estimation limit reached for your current plan.", 'warning');
+        // Sanitize message: Remove "Please upgrade your plan..." part
+        finalMsg = "Estimation limit reached for your current plan.";
+        showNotification(finalMsg, 'warning');
       } else {
-        // Priority: Backend provided message -> Axios error message -> Generic fallback
-        const finalMsg = backendMessage || error?.message || 'Failed to update cost estimation. Please check your connection.';
         showNotification(finalMsg, 'error');
       }
     } finally {
