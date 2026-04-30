@@ -74,14 +74,19 @@ const InteriorTab: React.FC<InteriorTabProps> = ({
   const getItemRoomName = (item: any) => {
     if (selectedObject !== 'all' || !floorPlanData || item.x === undefined) return selectedRoomName;
     try {
-      const layer1 = floorPlanData; // activeLayer passed as floorPlanData
-      if (!layer1?.areas || !layer1?.vertices) return selectedRoomName;
-      for (const [, area] of Object.entries(layer1.areas)) {
-        const areaData = area as any;
-        const areaVertices = (areaData.vertices || []).map((vId: string) => layer1.vertices[vId]).filter((v: any) => v).map((v: any) => ({ x: v.x, y: v.y }));
-        if (areaVertices.length >= 3 && isPointInPolygon({ x: item.x, y: item.y }, areaVertices)) {
-          const roomObj = objectTypes.find((obj: any) => obj.id === areaData.id);
-          if (roomObj) return roomObj.displayName || roomObj.name;
+      const layers = Object.values(floorPlanData?.layers || {});
+      for (const layer of layers) {
+        const l = layer as any;
+        if (l.id !== item.layerId) continue;
+        if (!l?.areas || !l?.vertices) continue;
+        
+        for (const [, area] of Object.entries(l.areas)) {
+          const areaData = area as any;
+          const areaVertices = (areaData.vertices || []).map((vId: string) => l.vertices[vId]).filter((v: any) => v).map((v: any) => ({ x: v.x, y: v.y }));
+          if (areaVertices.length >= 3 && isPointInPolygon({ x: item.x, y: item.y }, areaVertices)) {
+            const roomObj = objectTypes.find((obj: any) => obj.id === areaData.id);
+            return roomObj?.displayName || areaData.displayName || areaData.name || "Unnamed Room";
+          }
         }
       }
     } catch (e) { console.error(e); }
