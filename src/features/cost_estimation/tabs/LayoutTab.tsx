@@ -191,13 +191,9 @@ const LayoutTab: React.FC<LayoutTabProps> = ({
   const borewellRows = useMemo(() => {
     if (!borewell.depth && !borewell.total_cost && !borewell.cost) return [];
     const depth = borewell.depth || borewell.depth_m || 0;
-    const total_cost = borewell.total_cost || borewell.cost || 0;
-    const rate = borewell.cost_per_ft || (depth > 0 ? total_cost / depth : 0);
 
     return [
       { label: 'Borewell Depth', value: `${depth} ft`, dividerBefore: true },
-      { label: 'Cost per ft', value: `₹ ${Math.round(rate)}` },
-      //{ label: 'Total Cost', value: `₹ ${formatToTwoDecimalswithcomma(total_cost)}`, highlightValue: true }
     ];
   }, [borewell]);
 

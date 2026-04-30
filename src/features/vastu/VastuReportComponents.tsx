@@ -225,8 +225,8 @@ export const MainEntranceAnalysis = ({ details, score }: { details: any, score: 
                 </Grid>
             </Box>
             <Box sx={{ p: 5, pt: 0 }}>
-                <Box sx={{ p: 4, borderRadius: 5, border: '2px dashed #fb7185', bgcolor: alpha('#fb7185', 0.05) }}>
-                    <SubLabel sublabel="Corrective Action Required" sx={{ color: '#f43f5e', mb: 1 }} />
+                <Box sx={{ p: 4, borderRadius: 5, border: '2px dashed #fb7185', bgcolor: alpha('#fb7185', 0.05), display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <SubLabel sublabel="Corrective Action Required" sx={{ color: '#f43f5e', mb: 0 }} />
                     <Label label={details?.corrective_action || "The entrance placement is not optimal. Consider remediation cures or relocation if possible."} sx={{ color: '#9f1239', lineHeight: 1.6 }} />
                 </Box>
             </Box>
