@@ -49,25 +49,6 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                     <option value="patio">Patio</option>
                 </select>
             </div>
-            <div style={rowStyle}>
-                <label style={labelStyle}>Height</label>
-                <div style={inputWrapperStyle}>
-                    <input
-                        type="range" min="1000" max="6000" step="50"
-                        value={selection.properties.height?.length || 0}
-                        onChange={(e) => updateArea(selectedId, { properties: { height: { length: Number(e.target.value) } } } as any)}
-                        style={rangeInputStyle}
-                    />
-                </div>
-                <SliderValueInput
-                    value={selection.properties.height?.length || 0}
-                    unit={unit}
-                    onChange={(v) => updateArea(selectedId, { properties: { height: { length: v } } } as any)}
-                    style={valInputStyle}
-                    unitLabelStyle={unitLabelStyle}
-                />
-            </div>
-
             <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -111,6 +92,25 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                 >
                     {selection.ceiling_properties?.isvisible ? 'VISIBLE' : 'HIDDEN'}
                 </button>
+            </div>
+
+            <div style={rowStyle}>
+                <label style={labelStyle}>Height</label>
+                <div style={inputWrapperStyle}>
+                    <input
+                        type="range" min="1000" max="6000" step="50"
+                        value={selection.properties.height?.length || 0}
+                        onChange={(e) => updateArea(selectedId, { properties: { height: { length: Number(e.target.value) } } } as any)}
+                        style={rangeInputStyle}
+                    />
+                </div>
+                <SliderValueInput
+                    value={selection.properties.height?.length || 0}
+                    unit={unit}
+                    onChange={(v) => updateArea(selectedId, { properties: { height: { length: v } } } as any)}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                />
             </div>
 
             <div style={rowStyle}>

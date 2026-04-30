@@ -1824,6 +1824,21 @@ class EditorWorker {
 
         // If we ortho-snapped, combine it with the returned guide to form an intersection if applicable
         if (orthoGuide) {
+            // Re-apply ortho constraint on the snapped result: snapPoint may have
+            // pulled the position to a nearby vertex that isn't exactly on the
+            // ortho axis. We keep the snap along the allowed axis but lock the
+            // constrained axis back to the ortho start.
+            // Apply for both forced ortho (shift/lock) AND soft ortho (within tolerance).
+            if (orthoStartX !== undefined && orthoStartY !== undefined) {
+                if (orthoGuide.type === 'extension-x') {
+                    // Vertical constraint: lock X to start, allow Y snap
+                    snapped.x = orthoStartX;
+                } else if (orthoGuide.type === 'extension-y') {
+                    // Horizontal constraint: lock Y to start, allow X snap
+                    snapped.y = orthoStartY;
+                }
+            }
+
             if (!snapped.guide && (!snapped.guides || snapped.guides.length === 0)) {
                 snapped.guide = orthoGuide;
             } else if (snapped.guide && (!snapped.guides || snapped.guides.length === 0) && (
@@ -2109,12 +2124,32 @@ class EditorWorker {
                 const rot = struct.rotation ?? 0;
                 const cosR = Math.cos(-rot);
                 const sinR = Math.sin(-rot);
-                // Transform pointer to structure's local space
-                const localX = (raw.x - struct.x) * cosR - (raw.y - struct.y) * sinR;
-                const localY = (raw.x - struct.x) * sinR + (raw.y - struct.y) * cosR;
-                // Symmetric resize from center
-                const newWidth = Math.max(100, 2 * Math.abs(localX));
-                const newDepth = Math.max(100, 2 * Math.abs(localY));
+
+                const origX = this.dragState.origX ?? struct.x;
+                const origY = this.dragState.origY ?? struct.y;
+                const origWidth = this.dragState.origWidth as number;
+                const origDepth = this.dragState.origDepth as number;
+                const handleLocalX = this.dragState.handleLocalX as number;
+                const handleLocalY = this.dragState.handleLocalY as number;
+                const minSize = 100;
+
+                // Transform pointer to structure's local space (relative to original center)
+                const localX = (raw.x - origX) * cosR - (raw.y - origY) * sinR;
+                const localY = (raw.x - origX) * sinR + (raw.y - origY) * cosR;
+
+                // Compute scale from how far cursor is relative to handle's start position.
+                // Scale = cursor_distance_from_center / handle_distance_from_center per axis.
+                // Use signed projection along handle direction for smooth monotonic behavior.
+                const absHX = Math.abs(handleLocalX);
+                const absHY = Math.abs(handleLocalY);
+                const projX = absHX > 1 ? (localX * handleLocalX) / (absHX * absHX) : 1;
+                const projY = absHY > 1 ? (localY * handleLocalY) / (absHY * absHY) : 1;
+                // Clamp scale to prevent negative/zero size
+                const scaleX = Math.max(minSize / origWidth, projX);
+                const scaleY = Math.max(minSize / origDepth, projY);
+                const newWidth = origWidth * scaleX;
+                const newDepth = origDepth * scaleY;
+
                 this.activeLayer.structures[this.dragState.id] = {
                     ...struct,
                     properties: { ...struct.properties, width: { length: newWidth }, depth: { length: newDepth } }
@@ -2572,7 +2607,8 @@ class EditorWorker {
                     }
                 });
             }
-        } else if (this.ui.tool !== 'wall' || this.drawStartId === undefined) {
+        } else if ((this.ui.tool !== 'wall' || this.drawStartId === undefined)
+            && !(this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0)) {
             // Clear drawing dimension when not drawing
             self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
         }
@@ -3186,8 +3222,33 @@ class EditorWorker {
         // ── External area tool: add a point at the exact typed distance ──
         if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) {
             const lastPt = this.externalAreaPoints[this.externalAreaPoints.length - 1];
-            const dx = this.mouse.x - lastPt.x;
-            const dy = this.mouse.y - lastPt.y;
+            let dx = this.mouse.x - lastPt.x;
+            let dy = this.mouse.y - lastPt.y;
+
+            // Apply ortho constraint: if ortho is active OR the direction is
+            // nearly axis-aligned, force the direction to be purely horizontal
+            // or vertical so the typed distance produces a perfectly straight line.
+            const absDx = Math.abs(dx);
+            const absDy = Math.abs(dy);
+            const ORTHO_ANGLE_TOLERANCE = 0.15; // ~8.5 degrees
+            if (this._orthoLocked) {
+                if (absDx < absDy) {
+                    dx = 0; // vertical
+                } else {
+                    dy = 0; // horizontal
+                }
+            } else {
+                // Soft ortho: if nearly horizontal or vertical, snap to axis
+                const ratio = Math.min(absDx, absDy) / Math.max(absDx, absDy);
+                if (ratio < ORTHO_ANGLE_TOLERANCE) {
+                    if (absDx < absDy) {
+                        dx = 0; // nearly vertical → snap vertical
+                    } else {
+                        dy = 0; // nearly horizontal → snap horizontal
+                    }
+                }
+            }
+
             const currentLen = Math.hypot(dx, dy);
             if (currentLen < 0.01) return;
 
@@ -3202,6 +3263,27 @@ class EditorWorker {
 
             this.externalAreaPoints.push({ x: endX, y: endY });
 
+            // Auto-close: if we have at least 3 points (now 4+ with the new one)
+            // and the new endpoint is very close to the first point, close the polygon.
+            const CLOSE_THRESHOLD = 20 / this.ui.zoom;
+            if (this.externalAreaPoints.length >= 4) {
+                const first = this.externalAreaPoints[0];
+                const distToFirst = Math.hypot(endX - first.x, endY - first.y);
+                if (distToFirst < CLOSE_THRESHOLD) {
+                    // Snap last point exactly to first point for a perfect close
+                    this.externalAreaPoints[this.externalAreaPoints.length - 1] = { x: first.x, y: first.y };
+                    self.postMessage({
+                        type: 'COMMIT_EXTERNAL_AREA',
+                        payload: { points: this.externalAreaPoints }
+                    });
+                    this.externalAreaPoints = [];
+                    self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
+                    this.renderOverlay();
+                    this.app.render();
+                    return;
+                }
+            }
+
             // Clear drawing dimension since the segment is committed
             self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
             this.renderOverlay();
@@ -3212,8 +3294,32 @@ class EditorWorker {
         // ── Wall tool: place endpoint at exact distance ──
         if (this.drawStartX === undefined || this.drawStartY === undefined) return;
 
-        const dx = this.mouse.x - this.drawStartX;
-        const dy = this.mouse.y - this.drawStartY;
+        let dx = this.mouse.x - this.drawStartX;
+        let dy = this.mouse.y - this.drawStartY;
+
+        // Apply ortho constraint: if ortho is active OR nearly axis-aligned,
+        // force direction to be purely horizontal or vertical for a perfectly straight line.
+        const absDx = Math.abs(dx);
+        const absDy = Math.abs(dy);
+        const ORTHO_ANGLE_TOLERANCE = 0.15; // ~8.5 degrees
+        if (this._orthoLocked) {
+            if (absDx < absDy) {
+                dx = 0; // vertical
+            } else {
+                dy = 0; // horizontal
+            }
+        } else {
+            // Soft ortho: if nearly horizontal or vertical, snap to axis
+            const ratio = Math.min(absDx, absDy) / Math.max(absDx, absDy);
+            if (ratio < ORTHO_ANGLE_TOLERANCE) {
+                if (absDx < absDy) {
+                    dx = 0; // nearly vertical → snap vertical
+                } else {
+                    dy = 0; // nearly horizontal → snap horizontal
+                }
+            }
+        }
+
         const currentLen = Math.hypot(dx, dy);
         if (currentLen < 0.01) return;
 
@@ -3643,7 +3749,7 @@ class EditorWorker {
         }
 
         if (this.ui.tool === 'external_area') {
-            const CLOSE_RADIUS = 4 / this.ui.zoom; // reduced from 20 for tighter tolerance
+            const CLOSE_RADIUS = 15 / this.ui.zoom; // generous click target for closing polygon
             const mx = this.mouse.x;
             const my = this.mouse.y;
 
@@ -3905,11 +4011,22 @@ class EditorWorker {
                     } else if (handleHit.type === 'structure_resize') {
                         const struct = this.activeLayer.structures?.[handleHit.id];
                         if (struct) {
+                            const bounds = this.getStructureLocalBounds(struct);
+                            const fx = struct.flipX ? -1 : 1;
+                            const fz = struct.flipZ ? -1 : 1;
+                            const side = handleHit.handleSide as string;
+                            // Determine the handle's local position (same as in hit test)
+                            const hLocalX = (side.includes('right') ? bounds.maxX : bounds.minX) * fx;
+                            const hLocalY = (side.includes('bottom') ? bounds.maxY : bounds.minY) * fz;
                             this.dragState = {
                                 type: 'structure_resize', id: handleHit.id,
-                                handleSide: handleHit.handleSide,
+                                handleSide: side,
                                 origWidth: struct.properties?.width?.length ?? 500,
                                 origDepth: struct.properties?.depth?.length ?? 500,
+                                origX: struct.x ?? 0,
+                                origY: struct.y ?? 0,
+                                handleLocalX: hLocalX,
+                                handleLocalY: hLocalY,
                             };
                         }
                     } else if (handleHit.type === 'hole_resize') {
