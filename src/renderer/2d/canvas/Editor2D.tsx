@@ -1313,9 +1313,9 @@ export const Editor2D: React.FC = () => {
                 return;
             }
 
-            // Forward digit keys during wall or dimension drawing to trigger floating input
+            // Forward digit keys during wall, external_area, or dimension drawing to trigger floating input
             const currentTool = useUIStore.getState().tool;
-            if (/^\d$/.test(e.key) && currentTool === 'wall') {
+            if (/^\d$/.test(e.key) && (currentTool === 'wall' || currentTool === 'external_area')) {
                 setDrawingDimension(prev => {
                     if (prev) {
                         return { ...prev, initialDigit: e.key };
