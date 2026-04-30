@@ -38,6 +38,7 @@ export const VastuPreview: React.FC = () => {
     const theme = useTheme();
     const setVastuReportOpen = useVastuStore(s => s.setVastuReportOpen);
     const vastuReportOpen = useVastuStore(s => s.vastuReportOpen);
+    const project = useSceneStore(s => s.project);
     const activeLayer = useSceneStore(s => s.activeLayer);
     const currentUser = useAuthStore(s => s.user);
     const storeProject = useAuthStore(s => s.projectBasicDetails);
@@ -66,7 +67,7 @@ export const VastuPreview: React.FC = () => {
         }
         const res = await runAnalysis(currentUser?.userId || 0, {
             ...storeProject,
-            buildingLayoutJson: activeLayer
+            buildingLayoutJson: project
         });
         if (res) setVastuReportOpen(true);
     };
@@ -130,10 +131,12 @@ const NavItem = ({ label, id, icon, active, onClick }: { label: string, id: stri
         <CommonButton
             name={label}
             variant="text"
+            fullWidth
             startIcon={React.createElement(icon, { sx: { fontSize: 20, color: isActive ? '#00A99D' : '#94a3b8' } })}
             onClick={() => { onClick(id); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }); }}
             sx={{
-                justifyContent: 'flex-start', px: 3, py: 1.8, borderRadius: '0 40px 40px 0', mr: 3, mb: 0.5,
+                justifyContent: 'flex-start', px: 3, py: 1.8, borderRadius: '0 40px 40px 0', mb: 0.5,
+                width: 'calc(100% - 24px)',
                 bgcolor: isActive ? alpha('#00A99D', 0.1) : 'transparent',
                 color: isActive ? '#00A99D' : '#64748b',
                 fontWeight: isActive ? 900 : 700,
@@ -171,8 +174,8 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
         { id: 'entrance', label: 'Entrance', icon: MeetingRoomIcon },
         { id: 'rooms', label: 'Rooms Analysis', icon: ChairIcon },
         { id: 'brahmasthan', label: 'Brahmasthan', icon: GridViewIcon },
-        { id: 'recommendations', label: 'Recommendations', icon: RecommendIcon },
         { id: 'elements', label: 'Elements', icon: WaterDropIcon },
+        { id: 'recommendations', label: 'Recommendations', icon: RecommendIcon },
     ], []);
 
     const handleDownloadPDF = async () => {
@@ -195,7 +198,7 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
     };
 
     const Sidebar = (
-        <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'white', borderRight: '1px solid #f1f5f9' }}>
+        <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'white', borderRight: '1px solid #f1f5f9', overflowX: 'hidden' }}>
             <Box sx={{ p: 4, pb: 2 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1 }}>
                     <Box sx={{ width: 40, height: 40, borderRadius: '50%', bgcolor: '#00A99D', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900 }}>VI</Box>
@@ -207,7 +210,7 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
                 <SubLabel sublabel="REPORT SECTIONS" sx={{ mt: 4, display: 'block', letterSpacing: '1px' }} />
             </Box>
 
-            <Box sx={{ flex: 1, overflowY: 'auto', mt: 2 }}>
+            <Box sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', mt: 2, display: 'flex', flexDirection: 'column' }}>
                 {sections.map((s: any) => <NavItem key={s.id} {...s} active={activeSection} onClick={setActiveSection} />)}
             </Box>
 
@@ -303,14 +306,14 @@ export const VastuReportContent = ({ data, onClose, onRetry, floorPlanData }: { 
                             ) : <Typography sx={{ p: 4, bgcolor: '#f8fafc', borderRadius: 2, color: 'text.secondary', border: '1px dashed divider' }}>Brahmasthan analysis data unavailable in current report.</Typography>}
                         </VastuSection>
 
-                        <VastuSection id="recommendations" title="Remediation" label="EXPERT ADVICE">
-                            <ModernRecommendations items={data?.recommendations || []} onDownload={handleDownloadPDF} isDownloading={isDownloading} />
-                        </VastuSection>
-
                         <VastuSection id="elements" title="Elements" label="STATISTICAL">
                             {data?.summary?.element_analysis ? (
                                 <ModernElementalBalance elements={data.summary.element_analysis} />
                             ) : <Typography sx={{ p: 4, bgcolor: '#f8fafc', borderRadius: 2, color: 'text.secondary', border: '1px dashed divider' }}>Elemental balance analysis unavailable.</Typography>}
+                        </VastuSection>
+
+                        <VastuSection id="recommendations" title="Recommendations" label="EXPERT ADVICE">
+                            <ModernRecommendations items={data?.recommendations || []} onDownload={handleDownloadPDF} isDownloading={isDownloading} />
                         </VastuSection>
                     </Box>
                 </Box>

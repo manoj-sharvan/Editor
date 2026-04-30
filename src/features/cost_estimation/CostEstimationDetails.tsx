@@ -37,12 +37,12 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
 }) => {
   // Zustand Stores
   const currentProject = useSceneStore(s => s.project);
-  const floorPlanData = useSceneStore(s => s.activeLayer);
   const EstimatedData = useCostEstimationStore(s => s.data);
   const dynamicEstimatedData = useCostEstimationStore(s => s.dynamicData);
   const fullEditModeOpen = useCostEstimationStore(s => s.fullEditModeOpen);
   const setFullEditModeOpen = useCostEstimationStore(s => s.setFullEditModeOpen);
   const currentUser = useAuthStore(s => s.user);
+  const authProject = useAuthStore(s => s.projectBasicDetails);
   const isBusinessUser = currentUser?.accountTypeId === 2;
 
   // Tab State
@@ -115,7 +115,7 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
   const safeInitialProps = useMemo(() => {
     const project = currentProject || {};
     return {
-      projectId: project?.id || (project as any)?.projectId || projectId,
+      projectId: project?.id || (project as any)?.projectId || authProject?.projectId || projectId,
       projectTitle: (project as any)?.projectName || (project as any)?.name || 'New Project',
       areaSqft: totalAreaSqft || 0,
       location: projectLocation || 'Unknown',
@@ -278,7 +278,7 @@ const CostEstimationDetails: React.FC<CostEstimationDetailsProps> = ({
               itemsInSelectedArea={itemsInSelectedArea}
               EstimatedData={EstimatedData}
               selectedRoomName={selectedRoomName}
-              floorPlanData={floorPlanData}
+              floorPlanData={currentProject}
               itemsGroupedByRoom={itemsGroupedByRoom}
               itemsWithCosts={itemsWithCosts}
               allRoomsWithCosts={allRoomsWithCosts}
