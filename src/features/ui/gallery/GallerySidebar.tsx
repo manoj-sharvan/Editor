@@ -12,8 +12,6 @@ import {
     IconButton
 } from '@mui/material';
 import {
-    Trash2,
-    Sparkles,
     Camera,
     Image as ImageIcon,
     Video,
