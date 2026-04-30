@@ -49,6 +49,7 @@ export interface ModelItem {
     asset3D: Asset3D;
     isActive: boolean;
     slug: string;
+    displayOrder?: number;
 }
 
 export const modelService = {
@@ -76,6 +77,15 @@ export const modelService = {
             const response = await api.get<any, any>(API_ENDPOINTS.MODELS.GET_MODELS);
             // return response.data || response || [];
             return response.data?.assetMappingList || response?.assetMappingList || [];
+        } catch (error) {
+            throw error;
+        }
+    },
+
+    fetchMyModels: async (userId: number): Promise<ModelItem[]> => {
+        try {
+            const response = await api.get<any, any>(API_ENDPOINTS.MODELS.GET_MY_MODELS(userId));
+            return response.data?.assetMappingList || response?.assetMappingList || response.data || response || [];
         } catch (error) {
             throw error;
         }

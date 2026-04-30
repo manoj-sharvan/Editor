@@ -1,15 +1,18 @@
 import { create } from 'zustand';
 import { type Category, type ModelItem, modelService } from '../services/modelService';
+import { useAuthStore } from './authStore';
 
 interface ModelStoreState {
     categories: Category[];
     isCategoriesLoading: boolean;
     allModels: ModelItem[];
+    allMyModels: ModelItem[];
     models: ModelItem[];
     isModelsLoading: boolean;
     totalModels: number;
 
     // Filters & Pagination
+    selectedSection: 'global' | 'my';
     selectedCategoryId: string | null;
     searchQuery: string;
     currentPage: number;
@@ -19,6 +22,7 @@ interface ModelStoreState {
     // Actions
     loadCategories: () => Promise<void>;
     loadModels: () => Promise<void>;
+    setSelectedSection: (section: 'global' | 'my') => void;
     setSelectedCategory: (id: string | null) => void;
     setSearchQuery: (query: string) => void;
     setPage: (page: number) => void;
@@ -29,10 +33,12 @@ export const useModelStore = create<ModelStoreState>((set, get) => ({
     categories: [],
     isCategoriesLoading: false,
     allModels: [],
+    allMyModels: [],
     models: [],
     isModelsLoading: false,
     totalModels: 0,
 
+    selectedSection: 'global',
     selectedCategoryId: null,
     searchQuery: '',
     currentPage: 1,
@@ -51,14 +57,37 @@ export const useModelStore = create<ModelStoreState>((set, get) => ({
     },
 
     loadModels: async () => {
-        const { selectedCategoryId, searchQuery, currentPage, perPage, sortBy, allModels } = get();
-        
+        const getState = () => get();
+
         try {
-            let currentAllModels = allModels;
+            const {
+                selectedSection,
+                selectedCategoryId,
+                searchQuery,
+                currentPage,
+                perPage,
+                sortBy,
+                allModels,
+                allMyModels
+            } = getState();
+
+            let currentAllModels = selectedSection === 'global' ? allModels : allMyModels;
+
             if (currentAllModels.length === 0) {
                 set({ isModelsLoading: true });
-                currentAllModels = await modelService.fetchModels();
-                set({ allModels: currentAllModels });
+                if (selectedSection === 'global') {
+                    currentAllModels = await modelService.fetchModels();
+                    set({ allModels: currentAllModels });
+                } else {
+                    const user = useAuthStore.getState().user;
+                    if (user?.userId) {
+                        currentAllModels = await modelService.fetchMyModels(user.userId);
+                        set({ allMyModels: currentAllModels });
+                    } else {
+                        set({ models: [], allMyModels: [], totalModels: 0, isModelsLoading: false });
+                        return;
+                    }
+                }
             }
 
             // Client side filtering
@@ -100,6 +129,28 @@ export const useModelStore = create<ModelStoreState>((set, get) => ({
             console.error('Failed to fetch models:', error);
             set({ isModelsLoading: false });
         }
+    },
+
+    setSelectedSection: (section) => {
+        if (section === 'my') {
+            set({
+                selectedSection: section,
+                currentPage: 1,
+                selectedCategoryId: null,
+                allMyModels: [],
+                models: [],
+                isModelsLoading: true,
+            });
+        } else {
+            set({
+                selectedSection: section,
+                currentPage: 1,
+                selectedCategoryId: null,
+                models: [],
+                isModelsLoading: true,
+            });
+        }
+        get().loadModels();
     },
 
     setSelectedCategory: (id) => {

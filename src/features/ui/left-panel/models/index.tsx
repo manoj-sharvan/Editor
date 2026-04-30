@@ -9,14 +9,18 @@ import {
     Select,
     MenuItem,
     FormControl,
-    useTheme
+    useTheme,
+    Tabs,
+    Tab
 } from '@mui/material';
 import {
     Clear as ClearIcon,
     SwapVert as SortIcon,
     FilterAltOutlined as FilterIcon,
     ColorLensOutlined as ColorIcon,
-    StyleOutlined as StyleIcon
+    StyleOutlined as StyleIcon,
+    AutoAwesome as SparkleIcon,
+    PersonOutline as PersonIcon
 } from '@mui/icons-material';
 
 import { CategorySection } from './CategorySection';
@@ -38,8 +42,10 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
         isModelsLoading,
         currentPage,
         searchQuery,
+        selectedSection,
         setSearchQuery,
         setPage,
+        setSelectedSection,
         loadCategories,
         loadModels
     } = useModelStore();
@@ -125,6 +131,38 @@ export const ModelsPanel: React.FC<ModelsPanelProps> = ({ onClose }) => {
 
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', bgcolor: theme.palette.background.paper, borderRadius: 2, overflow: 'hidden' }}>
+
+            <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 2, bgcolor: theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.1)' : 'transparent' }}>
+                <Tabs
+                    value={selectedSection}
+                    onChange={(_, val) => setSelectedSection(val)}
+                    variant="fullWidth"
+                    sx={{
+                        minHeight: 48,
+                        '& .MuiTab-root': {
+                            color: theme.palette.text.secondary,
+                            '&.Mui-selected': {
+                                color: theme.palette.primary.main
+                            }
+                        }
+                    }}
+                >
+                    <Tab
+                        label="Global"
+                        value="global"
+                        icon={<SparkleIcon fontSize="small" />}
+                        iconPosition="start"
+                        sx={{ fontSize: '0.8rem', minHeight: 48 }}
+                    />
+                    <Tab
+                        label="My Models"
+                        value="my"
+                        icon={<PersonIcon fontSize="small" />}
+                        iconPosition="start"
+                        sx={{ fontSize: '0.8rem', minHeight: 48 }}
+                    />
+                </Tabs>
+            </Box>
 
             {/* Top Search Bar */}
             <Box sx={{ p: 2, display: 'flex', alignItems: 'center', borderBottom: `1px solid ${theme.palette.divider}` }}>

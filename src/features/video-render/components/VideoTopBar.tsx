@@ -2,6 +2,9 @@ import React from 'react';
 import { Box, Typography, Button, Divider, Tooltip } from '@mui/material';
 import { Video, Sun, Moon, X, MousePointer, ArrowLeftRight, Spline, ArrowUpDown } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
+import { useUserFeatureStore } from '../../../store/userFeatureStore';
+import { VIDEO_RENDERING_4K } from '../../../core/constants/featureConstants';
+import { UpgradeButton } from '../../../ui/components/UpgradeButton';
 import type { AuthoringMode } from '../types/cameraTypes';
 
 interface VideoTopBarProps {
@@ -32,6 +35,8 @@ export const VideoTopBar: React.FC<VideoTopBarProps> = ({ onExport, onExit, tota
   const toggleLightingMode = useUIStore((s) => s.toggleLightingMode);
   const authoringMode = useUIStore((s) => s.cameraStudio.authoringMode);
   const setAuthoringMode = useUIStore((s) => s.setCameraStudioAuthoringMode);
+  const featureStatus = useUserFeatureStore((s) => s.selectIsFeatureEnabled(VIDEO_RENDERING_4K));
+  const isFeatureEnabled = featureStatus?.isEnabled;
 
   return (
     <Box
@@ -215,28 +220,32 @@ export const VideoTopBar: React.FC<VideoTopBarProps> = ({ onExport, onExit, tota
 
       {/* ── Right: Actions ── */}
       <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1.5 }}>
-        <Button
-          variant="contained"
-          onClick={onExport}
-          sx={{
-            textTransform: 'none',
-            fontWeight: 700,
-            fontSize: '13px',
-            fontFamily: 'Nunito, sans-serif',
-            background: '#fff',
-            color: TEAL,
-            borderRadius: '10px',
-            px: 2.5,
-            py: 0.75,
-            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-            '&:hover': {
-              background: '#f0f0f0',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-            },
-          }}
-        >
-          Render 4K Video ({Math.round(totalDuration)}s)
-        </Button>
+        {isFeatureEnabled ? (
+          <Button
+            variant="contained"
+            onClick={onExport}
+            sx={{
+              textTransform: 'none',
+              fontWeight: 700,
+              fontSize: '13px',
+              fontFamily: 'Nunito, sans-serif',
+              background: '#fff',
+              color: TEAL,
+              borderRadius: '10px',
+              px: 2.5,
+              py: 0.75,
+              boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+              '&:hover': {
+                background: '#f0f0f0',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+              },
+            }}
+          >
+            Render 4K Video ({Math.round(totalDuration)}s)
+          </Button>
+        ) : (
+          <UpgradeButton />
+        )}
         <Button
           variant="outlined"
           onClick={onExit}

@@ -10,12 +10,15 @@ import {
     IconButton,
     Popover,
     Divider,
-    CardActionArea
+    CardActionArea,
 } from '@mui/material';
-import { InfoOutlined as InfoIcon } from '@mui/icons-material';
+import { InfoOutlined as InfoIcon, LockOutlined as LockIcon } from '@mui/icons-material';
 import type { ModelItem } from '../../../../services/modelService';
 import { useUIStore } from '../../../../store/uiStore';
+import { useAuthStore } from '../../../../store/authStore';
 import { getFullImageUrl } from '../../../../core/utils/imageUtils';
+import { useUserFeatureStore } from '../../../../store/userFeatureStore';
+import { ACCOUNT_TYPES, REGION_CODE } from '../../../../core/constants/accountConstants';
 
 interface ModelCardProps {
     model: ModelItem;
@@ -43,6 +46,16 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
     const price = model.asset3D?.selling_Price || 0;
     const vendor = model.vendorName || 'General';
 
+    const user = useAuthStore(state => state.user);
+    const userActiveplan = useUserFeatureStore(state => state.activePlan);
+    const isEnablePrice = user?.regionCode === REGION_CODE.INDIA;
+    const isBusiness = user?.accountType === ACCOUNT_TYPES.BUSINESS;
+    const userDisplayOrder = userActiveplan?.displayOrder || 0;
+    const assetDisplayOrder = model.displayOrder ?? 0;
+
+    // If account type is Business, allow all. Otherwise, allow if asset displayOrder <= user plan displayOrder
+    const isLocked = !isBusiness && assetDisplayOrder > userDisplayOrder;
+
     return (
         <Box
             sx={{
@@ -56,8 +69,12 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
         >
             <Card
                 elevation={0}
-                draggable
+                draggable={!isLocked}
                 onDragStart={(e) => {
+                    if (isLocked) {
+                        e.preventDefault();
+                        return;
+                    }
                     useUIStore.getState().setIsDraggingModel(true);
                     e.dataTransfer.setData('application/json', JSON.stringify(model));
                     e.dataTransfer.effectAllowed = 'copy';
@@ -102,11 +119,12 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                     flexDirection: 'column',
                     borderRadius: 1,
                     border: `1px solid ${theme.palette.divider}`,
-                    cursor: onClick ? 'pointer' : 'grab',
+                    cursor: isLocked ? 'not-allowed' : (onClick ? 'pointer' : 'grab'),
                     transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                     overflow: 'hidden',
-                    backgroundColor: 'background.paper',
-                    '&:hover': {
+                    backgroundColor: isLocked ? 'action.hover' : 'background.paper',
+                    opacity: isLocked ? 0.7 : 1,
+                    '&:hover': isLocked ? {} : {
                         boxShadow: '0 8px 16px rgba(0,0,0,0.1)',
                         borderColor: theme.palette.primary.main,
                         transform: 'translateY(-4px)',
@@ -114,7 +132,10 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                 }}
             >
                 <CardActionArea
-                    onClick={() => onClick && onClick(model)}
+                    onClick={() => {
+                        if (!isLocked && onClick) onClick(model);
+                    }}
+                    disabled={isLocked}
                     sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}
                 >
                     <Box sx={{ position: 'relative', pt: '80%', backgroundColor: 'rgba(0,0,0,0.02)' }}>
@@ -127,7 +148,7 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                         )}
                         <CardMedia
                             component="img"
-                            image={imageError ? 'https://via.placeholder.com/200?text=No+Image' : getFullImageUrl(model.asset3D?.thumbnail_Url)}
+                            image={imageError ? 'https://via.placeholder.com/200?text=No+Image' : getFullImageUrl(model.asset3D?.thumbnail_Url || model.asset3D?.svg_Url)}
                             alt={label}
                             onLoad={() => setImageLoaded(true)}
                             onError={() => {
@@ -142,9 +163,28 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                                 height: '100%',
                                 objectFit: 'cover',
                                 opacity: imageLoaded ? 1 : 0,
-                                transition: 'opacity 0.3s ease'
+                                transition: 'opacity 0.3s ease',
+                                filter: isLocked ? 'grayscale(80%) opacity(0.8)' : 'none'
                             }}
                         />
+                        {isLocked && (
+                            <Box
+                                sx={{
+                                    position: 'absolute',
+                                    top: 0,
+                                    left: 0,
+                                    width: '100%',
+                                    height: '100%',
+                                    backgroundColor: 'rgba(0,0,0,0.2)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    zIndex: 1
+                                }}
+                            >
+                                <LockIcon sx={{ fontSize: 32, color: 'white', dropShadow: '0px 2px 4px rgba(0,0,0,0.5)' }} />
+                            </Box>
+                        )}
                     </Box>
                     <CardContent sx={{ p: 1, flexGrow: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                         <Box>
@@ -170,7 +210,7 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                             </Typography>
                         </Box>
 
-                        <Box sx={{ mt: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        {isEnablePrice && <Box sx={{ mt: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <Typography
                                 variant="caption"
                                 sx={{
@@ -181,7 +221,7 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                             >
                                 ₹{price.toLocaleString()}
                             </Typography>
-                        </Box>
+                        </Box>}
                     </CardContent>
                 </CardActionArea>
             </Card>
@@ -242,7 +282,7 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                     <Box sx={{ height: 200, backgroundColor: 'rgba(0,0,0,0.03)', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 1 }}>
                         <CardMedia
                             component="img"
-                            image={getFullImageUrl(model.asset3D?.thumbnail_Url)}
+                            image={getFullImageUrl(model.asset3D?.thumbnail_Url || model.asset3D?.svg_Url)}
                             alt={label}
                             sx={{
                                 maxHeight: '100%',
@@ -278,10 +318,10 @@ export const ModelCard = React.memo(({ model, onClick }: ModelCardProps) => {
                                 <Typography variant="caption" sx={{ fontWeight: 600 }}>{vendor}</Typography>
                             </Box>
 
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            {isEnablePrice && <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <Typography variant="caption" color="text.secondary">Price</Typography>
                                 <Typography variant="caption" sx={{ fontWeight: 700, color: theme.palette.primary.main }}>₹{price.toLocaleString()}</Typography>
-                            </Box>
+                            </Box>}
 
                             {model.asset3D && (
                                 <Box sx={{ p: 1, borderRadius: 1, backgroundColor: 'rgba(0,0,0,0.03)', mt: 0.5 }}>

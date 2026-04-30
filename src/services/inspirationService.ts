@@ -32,7 +32,7 @@ export const inspirationService = {
         }
     },
 
-    fetchStylesByAdmin: async (page: number, pageSize: number , RegionId? : number): Promise<InspirationStyle[]> => {
+    fetchGlobalStyles: async (page: number, pageSize: number , RegionId? : number): Promise<InspirationStyle[]> => {
         try {
             const response = await api.get<InspirationStyle[]>(API_ENDPOINTS.INSPIRATIONS.GET_STYLES, {
                 params: { page, pageSize , RegionId : RegionId || 0 }
@@ -45,7 +45,7 @@ export const inspirationService = {
     },
 
     fetchGlobalInspirations: async (): Promise<InspirationStyle[]> => {
-        return inspirationService.fetchStylesByAdmin(1, 100);
+        return inspirationService.fetchGlobalStyles(1, 100);
     },
 
     fetchMyInspirations: async (userId: number): Promise<InspirationStyle[]> => {

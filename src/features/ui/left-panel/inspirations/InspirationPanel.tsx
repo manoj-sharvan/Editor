@@ -45,6 +45,7 @@ import { UnitConverter } from '../../../../core/utils/unitConversion';
 import { applyAIInspirationToRoom } from '../../../../core/utils/aiInspirationUtils';
 import { useUserFeatureStore } from '../../../../store/userFeatureStore.ts';
 import { AI_INSPIRATION_INSPIRATION } from '../../../../core/constants/featureConstants.ts';
+import { UpgradeButton } from '../../../../ui/components/UpgradeButton';
 
 export const InspirationPanel: React.FC = () => {
     const theme = useTheme();
@@ -217,6 +218,9 @@ export const InspirationPanel: React.FC = () => {
             const errorMsg = error.response?.data?.message || error.response?.data?.Message || error.message || 'Failed to apply inspiration. Please try again later.';
             showNotification(errorMsg, 'error');
         } finally {
+            if (user?.userId) {
+                useUserFeatureStore.getState().fetchUserSubscriptionFeatures(user.userId);
+            }
             setRenderLoader({ loading: false });
         }
     };
@@ -446,13 +450,8 @@ export const InspirationPanel: React.FC = () => {
                             Apply Now
                         </Button>
                     ) : (
-                        <Button
-                            variant="contained"
-                            color="secondary"
-                            onClick={() => {
-                                showNotification('Please upgrade your plan to use AI Inspiration', 'info');
-                                setConfirmDialogOpen(false);
-                            }}
+                        <UpgradeButton
+                            onUpgradeClick={() => setConfirmDialogOpen(false)}
                             sx={{
                                 borderRadius: '8px',
                                 px: 3,
@@ -463,9 +462,7 @@ export const InspirationPanel: React.FC = () => {
                                     filter: 'brightness(1.1)'
                                 }
                             }}
-                        >
-                            Upgrade Plan
-                        </Button>
+                        />
                     )}
                 </DialogActions>
             </Dialog>

@@ -38,6 +38,11 @@ export interface VisibilitySettings {
     externalArea: boolean;
 }
 
+export interface Cooldowns {
+    screenshot: number; // seconds remaining
+    draft: number;      // seconds remaining
+}
+
 interface UIStore {
     viewMode: '2d' | '3d';
     interactionMode3D: InteractionMode3D;
@@ -286,6 +291,10 @@ interface UIStore {
     setCameraStudioLeftPanel: (open: boolean) => void;
     setCameraStudioRightPanel: (open: boolean) => void;
     setCameraStudioPreviewOpen: (open: boolean) => void;
+
+    // Cooldowns
+    cooldowns: Cooldowns;
+    startCooldown: (type: 'screenshot' | 'draft', onComplete?: () => void) => void;
 }
 
 /**
@@ -653,4 +662,32 @@ export const useUIStore = create<UIStore>((set) => ({
     set3DSyncing: (v) => set({ is3DSyncing: v }),
 
     setRenderLoader: (v) => set((s) => ({ renderLoader: { ...s.renderLoader, ...v } })),
+
+    cooldowns: {
+        screenshot: 0,
+        draft: 0,
+    },
+    startCooldown: (type, onComplete) => {
+        set((s) => ({
+            cooldowns: { ...s.cooldowns, [type]: 30 }
+        }));
+
+        const interval = setInterval(() => {
+            const current = useUIStore.getState().cooldowns[type];
+            if (current <= 1) {
+                clearInterval(interval);
+                set((s) => ({
+                    cooldowns: { ...s.cooldowns, [type]: 0 }
+                }));
+                // Call completion callback (e.g. to refresh features)
+                if (onComplete) {
+                    onComplete();
+                }
+            } else {
+                set((s) => ({
+                    cooldowns: { ...s.cooldowns, [type]: current - 1 }
+                }));
+            }
+        }, 1000);
+    },
 }));

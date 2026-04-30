@@ -10,6 +10,9 @@ export interface UserSubscriptionFeature {
   restrictionType: string;
   restrictionValue: number;
   usedCount: number;
+  isSplitPeriod: boolean;
+  periodRemainingCount?: number;
+  nextUnlockDate?: string;
 }
 
 export interface ActivePlan {
@@ -23,6 +26,7 @@ export interface ActivePlan {
   planName: string;
   planCode: string;
   title: string;
+  displayOrder : number;
 }
 
 export interface ActiveSubscriptionResponse {

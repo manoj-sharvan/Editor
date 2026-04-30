@@ -12,6 +12,7 @@ import { useUserFeatureStore } from '../../../store/userFeatureStore.ts';
 import { useAuthStore } from '../../../store/authStore.ts';
 import { BlenderCameraConverter } from '../../../utils/render/blendorCameraConverter.ts';
 import * as FEATURE from '../../../core/constants/featureConstants.ts';
+import { UpgradeButton } from '../../../ui/components/UpgradeButton';
 
 /**
  * RenderActions.tsx
@@ -179,6 +180,12 @@ export const RenderActions: React.FC = () => {
 
             if (type === 'REALISTIC') {
                 if (renderResolution === 'Draft') {
+                    const cooldown = useUIStore.getState().cooldowns.draft;
+                    if (cooldown > 0) {
+                        showNotification(`Please wait ${cooldown}s before generating another draft.`, 'warning');
+                        return;
+                    }
+
                     const shot = await RenderWorkerManager.requestScreenshot({
                         width: dims.width, height: dims.height,
                         aspectRatio: aspect, clearAreaPercentage: 100
@@ -189,13 +196,16 @@ export const RenderActions: React.FC = () => {
                     devDownloadScreenshot(dataURL, 'draft-render');
                     const featureCode = featureStatusMap[FEATURE.IMAGE_RENDERING_DRAFT]?.featureCode;
                     if (dataURL) {
-                        await RenderService.uploadScreenshot(projectIdStr, user.userId, dataURL ,
-                             {
-                        renderType: 'screenshot',
-                        renderQuality: featureCode
-                    }
+                        await RenderService.uploadScreenshot(projectIdStr, user.userId, dataURL,
+                            {
+                                renderType: 'screenshot',
+                                renderQuality: featureCode
+                            }
                         );
                         showNotification('Draft preview saved to gallery!', 'success');
+                        useUIStore.getState().startCooldown('draft', () => {
+                            useUserFeatureStore.getState().fetchUserSubscriptionFeatures(user.userId);
+                        });
                     }
                 } else {
                     const renderData = await RenderWorkerManager.requestRenderData();
@@ -257,9 +267,34 @@ export const RenderActions: React.FC = () => {
             console.error('[RenderActions] Render process failed:', error);
             showNotification('Render request failed. Please check your connection.', 'error');
         } finally {
+            if (user?.userId) {
+                useUserFeatureStore.getState().fetchUserSubscriptionFeatures(user.userId);
+            }
             setRenderLoader({ loading: false });
         }
     };
+
+    const isDraftCooldown = renderResolution === 'Draft' && useUIStore.getState().cooldowns.draft > 0;
+
+    // Resolve current feature key and check enablement
+    const resMap: Record<string, string> = {
+        'Draft': FEATURE.IMAGE_RENDERING_DRAFT,
+        'HD': FEATURE.IMAGE_RENDERING_HD,
+        '720p': FEATURE.IMAGE_RENDERING_HD,
+        'Full HD': FEATURE.IMAGE_RENDERING_FULLHD,
+        '1080p': FEATURE.IMAGE_RENDERING_FULLHD,
+        '2K': FEATURE.IMAGE_RENDERING_QUADHD,
+        'QHD': FEATURE.IMAGE_RENDERING_QUADHD,
+        '4K': FEATURE.IMAGE_RENDERING_4K,
+        '6K': FEATURE.IMAGE_RENDERING_6K,
+        '8K': FEATURE.IMAGE_RENDERING_8K,
+        '12K': FEATURE.IMAGE_RENDERING_12K,
+    };
+
+    const currentFeatureKey = resMap[renderResolution] || FEATURE.IMAGE_RENDERING_HD;
+    const isCurrentResEnabled = featureStatusMap[currentFeatureKey]?.isEnabled ?? false;
+
+    const showUpgrade = confirmState.type === 'AI' ? !isAIEnabled : !isCurrentResEnabled;
 
     return (
         <>
@@ -286,24 +321,30 @@ export const RenderActions: React.FC = () => {
                 }}
             >
                 {/* Realistic Render */}
-                <Tooltip title="Photo-realistic cloud render" arrow placement="top">
+                <Tooltip title={isDraftCooldown ? `Cooldown active: ${useUIStore.getState().cooldowns.draft}s remaining` : "Photo-realistic cloud render"} arrow placement="top">
                     <Box
                         sx={{
                             ...commonBtnStyle,
-                            background: theme.palette.primary.main,
+                            background: isDraftCooldown 
+                                ? theme.palette.action.disabledBackground 
+                                : theme.palette.primary.main,
                             color: '#fff',
-                            boxShadow: `0 4px 12px ${theme.palette.primary.main}44`,
-                            '&:hover': {
+                            opacity: isDraftCooldown ? 0.7 : 1,
+                            cursor: isDraftCooldown ? 'not-allowed' : 'pointer',
+                            boxShadow: isDraftCooldown ? 'none' : `0 4px 12px ${theme.palette.primary.main}44`,
+                            '&:hover': !isDraftCooldown ? {
                                 background: theme.palette.primary.dark,
                                 transform: 'translateY(-1px)',
                                 boxShadow: `0 6px 16px ${theme.palette.primary.main}66`,
-                            },
+                            } : {},
                         }}
-                        onClick={() => handleOpenConfirm('REALISTIC')}
+                        onClick={() => !isDraftCooldown && handleOpenConfirm('REALISTIC')}
                     >
                         <Camera size={18} />
                         <Typography component="span" sx={{ fontSize: 'inherit', fontWeight: 'inherit' }}>
-                            Realistic Render
+                            {renderResolution === 'Draft' && useUIStore.getState().cooldowns.draft > 0
+                                ? `Cooldown: ${useUIStore.getState().cooldowns.draft}s`
+                                : 'Realistic Render'}
                         </Typography>
                     </Box>
                 </Tooltip>
@@ -340,14 +381,22 @@ export const RenderActions: React.FC = () => {
                 open={confirmState.open}
                 title={confirmState.type === 'AI' ? 'Confirm AI Enhancement' : 'Confirm Realistic Render'}
                 message={
-                    confirmState.type === 'AI'
-                        ? `You are about to start an AI-enhanced stylized render at ${renderResolution} (${renderAspectRatio}). This process will consume cloud credits and take approximately 2-3 minutes. Do you want to proceed?`
-                        : `This will trigger a high-fidelity cloud render of your current scene at ${renderResolution} resolution with a ${renderAspectRatio} aspect ratio. You will be notified once the final image is ready. Proceed?`
+                    showUpgrade
+                        ? `The selected ${confirmState.type === 'AI' ? 'AI' : renderResolution} render quality is not available on your current plan. Please upgrade to unlock this feature.`
+                        : confirmState.type === 'AI'
+                            ? `You are about to start an AI-enhanced stylized render at ${renderResolution} (${renderAspectRatio}). This process will consume cloud credits and take approximately 2-3 minutes. Do you want to proceed?`
+                            : `This will trigger a high-fidelity cloud render of your current scene at ${renderResolution} resolution with a ${renderAspectRatio} aspect ratio. You will be notified once the final image is ready. Proceed?`
                 }
                 confirmLabel="Start Rendering"
                 onConfirm={handleConfirmRender}
                 onCancel={() => setConfirmState({ open: false, type: null })}
-                severity={confirmState.type === 'AI' ? 'info' : 'warning'}
+                severity={showUpgrade ? 'error' : (confirmState.type === 'AI' ? 'info' : 'warning')}
+                customConfirmButton={showUpgrade ? (
+                    <UpgradeButton 
+                        onClick={() => setConfirmState({ open: false, type: null })}
+                        sx={{ px: 4, py: 1.2, borderRadius: '10px' }}
+                    />
+                ) : undefined}
             />
         </>
     );
