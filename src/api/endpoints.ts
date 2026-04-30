@@ -36,7 +36,8 @@ export const API_ENDPOINTS = {
     },
     SUBSCRIPTION: {
         GET_USER_FEATURES: (userId: number) => `/UserSubscription/user-subscriptions/${userId}/features`,
-        GET_ACTIVE_SUBSCRIPTION: (userId: number) => `/UserSubscription/user-subscriptions/active/${userId}`
+        GET_ACTIVE_SUBSCRIPTION: (userId: number) => `/UserSubscription/user-subscriptions/active/${userId}`,
+        UPDATE_FEATURE_USAGE: '/UserSubscription/UpdateFeatureUsageCount'
     },
     PROJECT: {
         UPLOAD_GALLERY: '/Project/UploadProjectGallery',

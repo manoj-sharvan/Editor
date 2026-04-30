@@ -1,24 +1,32 @@
 import React, { useState } from 'react';
-import { Box, Menu, MenuItem, Typography, useTheme } from '@mui/material';
-import { 
-    ChevronDown, 
-    PenTool, 
-    MonitorPlay, 
-    Box as BoxIcon, 
-    Footprints, 
-    Globe, 
-    Camera 
+import { Box, Menu, MenuItem, Typography, useTheme, CircularProgress } from '@mui/material';
+import {
+    ChevronDown,
+    PenTool,
+    MonitorPlay,
+    Box as BoxIcon,
+    Footprints,
+    Globe,
+    Camera
 } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
+import { useUserFeatureStore } from '../../../store/userFeatureStore';
+import { useAuthStore } from '../../../store/authStore';
+import subscriptionService from '../../../services/subscriptionService';
+import { WALKTHROUGH_360_WALKTHROUGH } from '../../../core/constants/featureConstants';
+import * as FEATURE from '../../../core/constants/featureConstants.ts';
 
 export const ViewModeSelector: React.FC = () => {
     const theme = useTheme();
-    const { 
-        viewMode, setViewMode, 
+    const {
+        viewMode, setViewMode,
         editor2DMode, setEditor2DMode,
         interactionMode3D, setInteractionMode3D
     } = useUIStore();
-
+    const featureStatusMap = useUserFeatureStore((s) => s.featureStatus);
+    const isWalkthroughEnabled = featureStatusMap[FEATURE.WALKTHROUGH_360_WALKTHROUGH]?.isEnabled ?? false;
+    
+    const [isWalkLoading, setIsWalkLoading] = useState(false);
     const [anchorEl2D, setAnchorEl2D] = useState<null | HTMLElement>(null);
     const [anchorEl3D, setAnchorEl3D] = useState<null | HTMLElement>(null);
 
@@ -58,6 +66,40 @@ export const ViewModeSelector: React.FC = () => {
         setAnchorEl3D(null);
     };
 
+    const handleWalkModeClick = async () => {
+        const user = useAuthStore.getState().user;
+        const activePlan = useUserFeatureStore.getState().activePlan;
+        const features = useUserFeatureStore.getState().features;
+
+        if (user && activePlan) {
+            const walkthroughFeature = features.find(f =>
+                `${f.featureCodeName}_${f.featureCodeValue}` === WALKTHROUGH_360_WALKTHROUGH
+            );
+
+            if (walkthroughFeature) {
+                setIsWalkLoading(true);
+                try {
+                    await subscriptionService.updateFeatureUsageCountService({
+                        userId: user.userId,
+                        featureId: walkthroughFeature.featureId,
+                        subscriptionId: activePlan.subscriptionId,
+                        planId: activePlan.planId,
+                        usageCount: walkthroughFeature.usedCount + 1
+                    });
+                    // Refresh features after update
+                    await useUserFeatureStore.getState().fetchUserSubscriptionFeatures(user.userId);
+                } catch (error) {
+                    console.error('[ViewModeSelector] Failed to update walkthrough usage:', error);
+                } finally {
+                    setIsWalkLoading(false);
+                }
+            }
+        }
+
+        setInteractionMode3D('WALK');
+        handleClose();
+    };
+
     const is2D = viewMode === '2d';
     const is3D = viewMode === '3d';
 
@@ -84,17 +126,17 @@ export const ViewModeSelector: React.FC = () => {
 
     return (
         <Box
-        id="view-mode-selector" 
-        sx={{
-            display: 'flex',
-            alignItems: 'center',
-            background: isDark ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
-            borderRadius: '10px',
-            border: `1px solid ${containerBorder}`,
-            padding: '4px',
-            gap: '4px',
-            boxShadow: isDark ? 'none' : '0 1px 2px rgba(0,0,0,0.02)'
-        }}>
+            id="view-mode-selector"
+            sx={{
+                display: 'flex',
+                alignItems: 'center',
+                background: isDark ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
+                borderRadius: '10px',
+                border: `1px solid ${containerBorder}`,
+                padding: '4px',
+                gap: '4px',
+                boxShadow: isDark ? 'none' : '0 1px 2px rgba(0,0,0,0.02)'
+            }}>
             {/* 2D Segment */}
             <Box
                 onClick={handle2DClick}
@@ -120,11 +162,11 @@ export const ViewModeSelector: React.FC = () => {
                 <Typography sx={{ fontWeight: 700, fontSize: '15px', lineHeight: 1 }}>
                     2D
                 </Typography>
-                <ChevronDown 
-                    size={16} 
-                    strokeWidth={3} 
-                    color={is2D ? activeColor : idleGray} 
-                    onClick={handle2DChevronClick} 
+                <ChevronDown
+                    size={16}
+                    strokeWidth={3}
+                    color={is2D ? activeColor : idleGray}
+                    onClick={handle2DChevronClick}
                 />
             </Box>
 
@@ -136,8 +178,8 @@ export const ViewModeSelector: React.FC = () => {
                 transformOrigin={{ vertical: 'top', horizontal: 'center' }}
                 PaperProps={{ sx: { mt: 1, borderRadius: '8px', boxShadow: '0 4px 20px rgba(0,0,0,0.1)' } }}
             >
-                <MenuItem 
-                    selected={editor2DMode === 'draw'} 
+                <MenuItem
+                    selected={editor2DMode === 'draw'}
                     onClick={() => { setEditor2DMode('draw'); handleClose(); }}
                     sx={{ gap: 1.5 }}
                 >
@@ -146,8 +188,8 @@ export const ViewModeSelector: React.FC = () => {
                         Draw Mode
                     </Typography>
                 </MenuItem>
-                <MenuItem 
-                    selected={editor2DMode === 'presentation'} 
+                <MenuItem
+                    selected={editor2DMode === 'presentation'}
                     onClick={() => { setEditor2DMode('presentation'); handleClose(); }}
                     sx={{ gap: 1.5 }}
                 >
@@ -183,11 +225,11 @@ export const ViewModeSelector: React.FC = () => {
                 <Typography sx={{ fontWeight: 700, fontSize: '15px', lineHeight: 1 }}>
                     3D
                 </Typography>
-                <ChevronDown 
-                    size={16} 
-                    strokeWidth={3} 
-                    color={is3D ? activeColor : idleGray} 
-                    onClick={handle3DChevronClick} 
+                <ChevronDown
+                    size={16}
+                    strokeWidth={3}
+                    color={is3D ? activeColor : idleGray}
+                    onClick={handle3DChevronClick}
                 />
             </Box>
 
@@ -199,8 +241,8 @@ export const ViewModeSelector: React.FC = () => {
                 transformOrigin={{ vertical: 'top', horizontal: 'center' }}
                 PaperProps={{ sx: { mt: 1, borderRadius: '8px', boxShadow: '0 4px 20px rgba(0,0,0,0.1)' } }}
             >
-                <MenuItem 
-                    selected={interactionMode3D === 'EDIT'} 
+                <MenuItem
+                    selected={interactionMode3D === 'EDIT'}
                     onClick={() => { setInteractionMode3D('EDIT'); handleClose(); }}
                     sx={{ gap: 1.5 }}
                 >
@@ -209,16 +251,21 @@ export const ViewModeSelector: React.FC = () => {
                         Edit Mode
                     </Typography>
                 </MenuItem>
-                <MenuItem 
-                    selected={interactionMode3D === 'WALK'} 
-                    onClick={() => { setInteractionMode3D('WALK'); handleClose(); }}
+                {isWalkthroughEnabled && <MenuItem
+                    selected={interactionMode3D === 'WALK'}
+                    onClick={handleWalkModeClick}
+                    disabled={isWalkLoading}
                     sx={{ gap: 1.5 }}
                 >
-                    <Footprints size={16} color={interactionMode3D === 'WALK' ? activeColor : idleGray} />
+                    {isWalkLoading ? (
+                        <CircularProgress size={16} color="inherit" thickness={5} />
+                    ) : (
+                        <Footprints size={16} color={interactionMode3D === 'WALK' ? activeColor : idleGray} />
+                    )}
                     <Typography variant="body2" sx={{ fontWeight: interactionMode3D === 'WALK' ? 700 : 500 }}>
-                        Walk Mode
+                        {isWalkLoading ? 'Loading Walk Mode...' : 'Walk Mode'}
                     </Typography>
-                </MenuItem>
+                </MenuItem>}
             </Menu>
         </Box>
     );
