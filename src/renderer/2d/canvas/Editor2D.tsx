@@ -1095,8 +1095,15 @@ export const Editor2D: React.FC = () => {
         if (!layer || Object.keys(layer.vertices).length === 0) return;
         // Delay so the ResizeObserver/CSS transition has applied the new
         // canvas dimensions before the worker computes the fit transform.
+        // Mode selection:
+        //  • viewMode === '3d' → the 2D canvas is the small docked preview.
+        //    Use 'fit' so the entire plan is scaled into the panel.
+        //  • viewMode === '2d' → the 2D canvas is the full viewport.
+        //    Use 'reset' (100%) so we don't end up at a fractional zoom
+        //    just because the bbox is taller than the available height.
+        const fitMode: 'fit' | 'reset' = viewMode === '3d' ? 'fit' : 'reset';
         const t = window.setTimeout(() => {
-            workerRef.current?.postMessage({ type: 'FIT_TO_VIEW' });
+            workerRef.current?.postMessage({ type: 'FIT_TO_VIEW', payload: { mode: fitMode } });
         }, 350);
         return () => window.clearTimeout(t);
     }, [viewMode, previewExpanded]);
