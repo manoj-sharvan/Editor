@@ -98,34 +98,17 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
     // Clean up on unmount
     useEffect(() => () => { if (debounceRef.current) clearTimeout(debounceRef.current); }, []);
 
-    if (!selection) return null;
-
-    const sType = selection.structure_type || 'squarecolumn';
-    const stairType = selection.properties?.stair?.stair_type || 'straight';
-    const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(stairType);
-
-    // Filter fields for this structure type
-    const allowedFields = STRUCTURE_TYPE_FIELDS[sType] || ['Width', 'Depth', 'Height', 'Angle', 'Levitation'];
-    const visibleFields = allowedFields.filter(key => {
-        if (sType === 'staircase') {
-            if (isMultiFlight && key === 'StepCount') return false;
-            if (!isMultiFlight && (key === 'Flight1Steps' || key === 'Flight2Steps')) return false;
-        }
-        return true;
-    });
-
-    // ─── Get display value ────────────────────────────────────────────────
-    const getDisplayValue = (key: string): string => {
-        if (localVals[key] !== undefined && localVals[key] !== null) return localVals[key]!;
-        const mm = readFieldMM(selection, key);
-        if (NON_CONVERTIBLE.has(key)) return String(Math.round(mm * 100) / 100);
-        const converted = toDisplay(mm, unit);
-        return String(Math.round(converted * 100) / 100);
-    };
-
     // ─── Apply changes to structure model ────────────────────────────────
+    // NOTE: useCallback MUST be called before any conditional return
+    // to satisfy React's rules of hooks (same number of hooks every render).
     const applyChange = useCallback((key: string, valueCm: number) => {
-        const props = { ...selection.properties };
+        // Re-read from store inside the callback so we always have the latest
+        // selection, and safely no-op when the structure no longer exists
+        // (e.g. after a floor switch).
+        const currentSelection = useSceneStore.getState().activeLayer.structures?.[selectedId];
+        if (!currentSelection) return;
+
+        const props = { ...currentSelection.properties };
         const stair = props.stair ? { ...props.stair } : undefined;
 
         switch (key) {
@@ -167,7 +150,33 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
             }
         }
         updateStructure(selectedId, { properties: props });
-    }, [selection, selectedId, updateStructure]);
+    }, [selectedId, updateStructure]);
+
+    // ─── Early return AFTER all hooks ────────────────────────────────────
+    if (!selection) return null;
+
+    const sType = selection.structure_type || 'squarecolumn';
+    const stairType = selection.properties?.stair?.stair_type || 'straight';
+    const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(stairType);
+
+    // Filter fields for this structure type
+    const allowedFields = STRUCTURE_TYPE_FIELDS[sType] || ['Width', 'Depth', 'Height', 'Angle', 'Levitation'];
+    const visibleFields = allowedFields.filter(key => {
+        if (sType === 'staircase') {
+            if (isMultiFlight && key === 'StepCount') return false;
+            if (!isMultiFlight && (key === 'Flight1Steps' || key === 'Flight2Steps')) return false;
+        }
+        return true;
+    });
+
+    // ─── Get display value ────────────────────────────────────────────────
+    const getDisplayValue = (key: string): string => {
+        if (localVals[key] !== undefined && localVals[key] !== null) return localVals[key]!;
+        const mm = readFieldMM(selection, key);
+        if (NON_CONVERTIBLE.has(key)) return String(Math.round(mm * 100) / 100);
+        const converted = toDisplay(mm, unit);
+        return String(Math.round(converted * 100) / 100);
+    };
 
     // ─── Input handler ───────────────────────────────────────────────────
     const handleFieldChange = (key: string, raw: string) => {
