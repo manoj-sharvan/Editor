@@ -31,7 +31,8 @@ export type WorkerMessageType =
     | 'EXIT_CAMERA_STUDIO'      // main → worker: disable camera path overlay mode
     | 'CAMERA_PATH_UPDATE'          // main → worker: update lens paths to draw
     | 'CAMERA_INDICATOR_UPDATE'   // main → worker: fast camera indicator position update
-    | 'FIT_TO_VIEW';             // main → worker: center plan in viewport
+    | 'FIT_TO_VIEW'             // main → worker: center plan in viewport
+    | 'SET_PREVIEW_MODE';       // main → worker: 2D canvas is in docked-preview (small) — hide labels
 
 // ─── Outbound (Worker → Main) ─────────────────────────────────────────────────
 export type WorkerOutboundType =

@@ -1089,8 +1089,21 @@ export const Editor2D: React.FC = () => {
     useEffect(() => {
         if (!didMountFitRef.current) {
             didMountFitRef.current = true;
+            // Still need to sync preview-mode label visibility on first mount
+            // (initial viewMode may already be '3d').
+            workerRef.current?.postMessage({
+                type: 'SET_PREVIEW_MODE',
+                payload: { enabled: viewMode === '3d' },
+            });
             return;
         }
+        // Toggle label visibility: hide when 2D is shown as the small docked
+        // preview (viewMode === '3d'), show when 2D is the full viewport.
+        workerRef.current?.postMessage({
+            type: 'SET_PREVIEW_MODE',
+            payload: { enabled: viewMode === '3d' },
+        });
+
         const layer = useSceneStore.getState().activeLayer;
         if (!layer || Object.keys(layer.vertices).length === 0) return;
         // Delay so the ResizeObserver/CSS transition has applied the new
