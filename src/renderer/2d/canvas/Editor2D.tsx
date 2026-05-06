@@ -129,6 +129,7 @@ export const Editor2D: React.FC = () => {
     const addExternalArea = useSceneStore(s => s.addExternalArea);
     const moveExternalArea = useSceneStore(s => s.moveExternalArea);
     const viewMode = useUIStore(s => s.viewMode);
+    const previewExpanded = useUIStore(s => s.previewExpanded);
 
     // UI store - Granular subscriptions to prevent heavy re-renders
     const tool = useUIStore(s => s.tool);
@@ -1075,6 +1076,30 @@ export const Editor2D: React.FC = () => {
         if (containerRef.current) obs.observe(containerRef.current);
         return () => obs.disconnect();
     }, []);
+
+    // ── 4b. Auto fit-to-view when the canvas changes from full viewport to
+    // docked preview (and vice-versa) so the plan is always centered for the
+    // user instead of showing leftover pan/zoom from the previous size.
+    // Triggers on:
+    //   • viewMode toggle (2d ⇄ 3d) — resizes between full and ~290px preview
+    //   • previewExpanded toggle    — preview collapses to header-only / restores
+    // Skips the initial mount run because the mount-time effect (above) and
+    // the project-import path already send FIT_TO_VIEW on first load.
+    const didMountFitRef = useRef(false);
+    useEffect(() => {
+        if (!didMountFitRef.current) {
+            didMountFitRef.current = true;
+            return;
+        }
+        const layer = useSceneStore.getState().activeLayer;
+        if (!layer || Object.keys(layer.vertices).length === 0) return;
+        // Delay so the ResizeObserver/CSS transition has applied the new
+        // canvas dimensions before the worker computes the fit transform.
+        const t = window.setTimeout(() => {
+            workerRef.current?.postMessage({ type: 'FIT_TO_VIEW' });
+        }, 350);
+        return () => window.clearTimeout(t);
+    }, [viewMode, previewExpanded]);
 
     // ── 5. Event Proxy with rAF pointermove gate ────────────────────────────
     useEffect(() => {
