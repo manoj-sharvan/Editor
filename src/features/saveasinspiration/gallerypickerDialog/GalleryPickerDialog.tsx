@@ -102,7 +102,7 @@ const GalleryPickerDialog: React.FC<GalleryPickerDialogProps> = ({
                             <Box sx={{ flex: 1, overflowY: 'auto', mb: 2 }}>
                                 <ImageGrid>
                                     {paginatedItems.map((item) => (
-                                        <ImageCard key={item.id} onClick={() => onSelect(item.url)}>
+                                        <ImageCard key={item.id} onClick={() => onSelect(getFullImageUrl(item.url))}>
                                             <img
                                                 src={getFullImageUrl(item.thumbnailUrl)}
                                                 alt={item.name}
