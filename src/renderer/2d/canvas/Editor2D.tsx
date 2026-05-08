@@ -129,6 +129,7 @@ export const Editor2D: React.FC = () => {
     const addExternalArea = useSceneStore(s => s.addExternalArea);
     const moveExternalArea = useSceneStore(s => s.moveExternalArea);
     const viewMode = useUIStore(s => s.viewMode);
+    const previewExpanded = useUIStore(s => s.previewExpanded);
 
     // UI store - Granular subscriptions to prevent heavy re-renders
     const tool = useUIStore(s => s.tool);
@@ -1075,6 +1076,50 @@ export const Editor2D: React.FC = () => {
         if (containerRef.current) obs.observe(containerRef.current);
         return () => obs.disconnect();
     }, []);
+
+    // ── 4b. Auto fit-to-view when the canvas changes from full viewport to
+    // docked preview (and vice-versa) so the plan is always centered for the
+    // user instead of showing leftover pan/zoom from the previous size.
+    // Triggers on:
+    //   • viewMode toggle (2d ⇄ 3d) — resizes between full and ~290px preview
+    //   • previewExpanded toggle    — preview collapses to header-only / restores
+    // Skips the initial mount run because the mount-time effect (above) and
+    // the project-import path already send FIT_TO_VIEW on first load.
+    const didMountFitRef = useRef(false);
+    useEffect(() => {
+        if (!didMountFitRef.current) {
+            didMountFitRef.current = true;
+            // Still need to sync preview-mode label visibility on first mount
+            // (initial viewMode may already be '3d').
+            workerRef.current?.postMessage({
+                type: 'SET_PREVIEW_MODE',
+                payload: { enabled: viewMode === '3d' },
+            });
+            return;
+        }
+        // Toggle label visibility: hide when 2D is shown as the small docked
+        // preview (viewMode === '3d'), show when 2D is the full viewport.
+        workerRef.current?.postMessage({
+            type: 'SET_PREVIEW_MODE',
+            payload: { enabled: viewMode === '3d' },
+        });
+
+        const layer = useSceneStore.getState().activeLayer;
+        if (!layer || Object.keys(layer.vertices).length === 0) return;
+        // Delay so the ResizeObserver/CSS transition has applied the new
+        // canvas dimensions before the worker computes the fit transform.
+        // Mode selection:
+        //  • viewMode === '3d' → the 2D canvas is the small docked preview.
+        //    Use 'fit' so the entire plan is scaled into the panel.
+        //  • viewMode === '2d' → the 2D canvas is the full viewport.
+        //    Use 'reset' (100%) so we don't end up at a fractional zoom
+        //    just because the bbox is taller than the available height.
+        const fitMode: 'fit' | 'reset' = viewMode === '3d' ? 'fit' : 'reset';
+        const t = window.setTimeout(() => {
+            workerRef.current?.postMessage({ type: 'FIT_TO_VIEW', payload: { mode: fitMode } });
+        }, 350);
+        return () => window.clearTimeout(t);
+    }, [viewMode, previewExpanded]);
 
     // ── 5. Event Proxy with rAF pointermove gate ────────────────────────────
     useEffect(() => {

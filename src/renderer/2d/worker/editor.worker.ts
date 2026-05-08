@@ -580,17 +580,54 @@ class EditorWorker {
     // FIT_TO_VIEW — compute zoom & pan to center the plan in the viewport.
     // Runs entirely inside the worker (avoids main↔worker sync races).
     // ─────────────────────────────────────────────────────────────────────
-    public fitToView() {
+    public fitToView(mode: 'reset' | 'fit' = 'reset') {
         if (!this.pixiReady) {
             this._pendingFitToView = true;
+            this._pendingFitToViewMode = mode;
             return;
         }
-        this._executeFitToView();
+        this._executeFitToView(mode);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // SET_PREVIEW_MODE — when the 2D canvas is rendered as the small docked
+    // preview (i.e. user is in 3D mode), labels (room names, sq-ft, dim
+    // values) become unreadable and visually noisy. Hide them while in
+    // preview, restore on exit.
+    // ─────────────────────────────────────────────────────────────────────
+    private _previewMode = false;
+    public setPreviewMode(enabled: boolean) {
+        if (this._previewMode === enabled) return;
+        this._previewMode = enabled;
+        if (!this.pixiReady) return;
+        this._applyPreviewLabelVisibility();
+        this.scheduleRender(false);
+    }
+
+    private _applyPreviewLabelVisibility() {
+        const showLabels = !this._previewMode;
+        // Area labels (room name + sq-ft)
+        for (const entry of this.areaPool.values()) {
+            if (entry.label) entry.label.visible = showLabels;
+        }
+        // External-area labels (Site Area etc.)
+        for (const entry of this.externalAreaPool.values()) {
+            if (entry.label) entry.label.visible = showLabels;
+        }
+        // Wall dimension labels (children of dimLabelsC). When previewing,
+        // force-hide; when restoring, defer to the user's visibility setting.
+        if (this._previewMode) {
+            this.dimLabelsC.visible = false;
+        } else {
+            const vis = this.ui.visibilitySettings;
+            this.dimLabelsC.visible = vis ? !!vis.dimensions : true;
+        }
     }
 
     private _pendingFitToView = false;
+    private _pendingFitToViewMode: 'reset' | 'fit' = 'reset';
 
-    private _executeFitToView() {
+    private _executeFitToView(mode: 'reset' | 'fit' = 'reset') {
         if (!this.pixiReady) return;
 
         // Compute bounding box from all vertices + structures + items
@@ -630,17 +667,54 @@ class EditorWorker {
         const canvasW = this.app.screen.width;
         const canvasH = this.app.screen.height;
 
-        // Use 100% zoom (BASE_ZOOM) and center the plan
-        const zoom = BASE_ZOOM;
+        // Two modes:
+        //  • 'reset' (default) — used by initial load, project import, and the
+        //    "Center to Fit" button. Snap to BASE_ZOOM (100%) and just center
+        //    the plan. Keeps the familiar default zoom level on load.
+        //  • 'fit' — used by the docked 2D-preview auto-fit when the canvas
+        //    shrinks/grows on view-mode toggle. Scales the bbox into the
+        //    available canvas with a small padding margin so the entire plan
+        //    is visible inside the small preview panel.
+        let zoom: number;
+        if (mode === 'fit') {
+            const PADDING_RATIO = 0.9; // 5% margin each side
+            const fitZoomX = (canvasW * PADDING_RATIO) / bboxW;
+            const fitZoomY = (canvasH * PADDING_RATIO) / bboxH;
+            zoom = Math.min(fitZoomX, fitZoomY);
+            if (zoom > BASE_ZOOM) zoom = BASE_ZOOM; // never zoom in past 100%
+            if (zoom < MIN_INTERNAL_ZOOM) zoom = MIN_INTERNAL_ZOOM;
+            if (zoom > MAX_INTERNAL_ZOOM) zoom = MAX_INTERNAL_ZOOM;
+        } else {
+            zoom = BASE_ZOOM;
+        }
+
         const panX = canvasW / 2 - centerX * zoom;
         const panY = canvasH / 2 - centerY * zoom;
+
+        const prevZoom = this.ui.zoom;
 
         this.ui.zoom = zoom;
         this.ui.panX = panX;
         this.ui.panY = panY;
         this.updateTransform();
         this.dirtyGrid = true;
-        this.renderFrame();
+
+        // Walls, holes (doors/windows) and other graphics bake their stroke
+        // widths as `width / zoom` at draw time. When we RESTORE from a small
+        // preview-zoom back to a larger zoom (mode='reset' / full viewport),
+        // those baked strokes are too thick. Force a full pool rebuild only
+        // in that direction. Going INTO the small preview keeps the existing
+        // graphics — recomputing them at extreme small zoom causes pixel
+        // snapping that makes doors/windows look chunky and black.
+        const goingToLargerZoom = prevZoom > 0 && zoom / prevZoom > 1.5;
+        if (mode === 'reset' && goingToLargerZoom) {
+            this.renderAll();
+            // renderAll may recreate label objects in the pools; reapply the
+            // current preview-mode visibility so they stay hidden in preview.
+            this._applyPreviewLabelVisibility();
+        } else {
+            this.renderFrame();
+        }
         this.syncUIToMain(true); // force-sync back to main-thread store
     }
 
@@ -1024,7 +1098,7 @@ class EditorWorker {
         // Execute buffered fit-to-view (data arrives via PATCH_FLOOR before init completes)
         if (this._pendingFitToView && Object.keys(this.activeLayer.vertices).length > 0) {
             this._pendingFitToView = false;
-            this._executeFitToView();
+            this._executeFitToView(this._pendingFitToViewMode);
         }
     }
 
@@ -1127,7 +1201,7 @@ class EditorWorker {
         // execute the buffered fit-to-view now.
         if (this._pendingFitToView && Object.keys(this.activeLayer.vertices).length > 0) {
             this._pendingFitToView = false;
-            this._executeFitToView();
+            this._executeFitToView(this._pendingFitToViewMode);
         }
     }
 
@@ -6185,6 +6259,7 @@ class EditorWorker {
             lbl.addChild(txt);
             this.externalAreasC.addChild(lbl);
             entry.label = lbl;
+            if (this._previewMode) entry.label.visible = false;
         }
 
         // Compute area via Shoelace
@@ -6573,6 +6648,7 @@ class EditorWorker {
             const lbl = makeAreaLabel(this.ui.zoom);
             this.areasC.addChild(lbl as any);
             entry.label = lbl as unknown as Container;
+            if (this._previewMode) entry.label.visible = false;
         }
         updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.activeLayer.lines, this.ui.areaVisibility, this.ui.unit as any, this.ui.zoom);
 
@@ -9399,7 +9475,10 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
                 editor.updateCameraIndicator(e.data.payload);
                 break;
             case 'FIT_TO_VIEW':
-                editor.fitToView();
+                editor.fitToView((e.data as any).payload?.mode);
+                break;
+            case 'SET_PREVIEW_MODE':
+                editor.setPreviewMode(!!(e.data as any).payload?.enabled);
                 break;
         }
     } catch (err) {

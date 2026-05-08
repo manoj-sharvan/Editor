@@ -204,6 +204,11 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     },
 
     setActiveLayer: (id) => {
+        // Clear any active selection — the selected entity belongs to the
+        // old floor and won't exist on the new one.  Without this, property
+        // panels try to read stale IDs and can crash (e.g. the "fewer hooks"
+        // error in StructurePropertiesSection).
+        useUIStore.getState().clearSelection();
         set((state) => ({
             project: { ...state.project, selectedLayer: id },
             activeLayer: state.project.layers[id],
@@ -211,6 +216,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     },
 
     addLayer: (name) => {
+        useUIStore.getState().clearSelection();
         const id = uuid();
         const layerCount = Object.keys(get().project.layers).length;
         const defaultWallHeight = useUIStore.getState().defaultWallHeight;
@@ -246,6 +252,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     },
 
     deleteLayer: (id) => {
+        useUIStore.getState().clearSelection();
         set((state) => {
             const layerIds = Object.keys(state.project.layers);
             if (layerIds.length <= 1) return state; // prevent deleting last layer
@@ -275,6 +282,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     },
 
     duplicateLayer: (id) => {
+        useUIStore.getState().clearSelection();
         set((state) => {
             const source = state.project.layers[id];
             if (!source) return state;

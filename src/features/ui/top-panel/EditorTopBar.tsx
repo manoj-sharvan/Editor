@@ -119,8 +119,28 @@ export const EditorTopBar: React.FC = () => {
         const reader = new FileReader();
         reader.onload = (event) => {
             try {
-                const json = JSON.parse(event.target?.result as string);
-                importProject(json);
+                const raw = JSON.parse(event.target?.result as string);
+
+                // Accept multiple shapes:
+                //  1. A bare Project object: { id, layers, selectedLayer, ... }
+                //  2. The API save-wrapper: { buildingLayoutJson: <string|object>, ... }
+                //     where buildingLayoutJson may itself be a stringified JSON.
+                let projectJson: unknown = raw;
+                if (raw && typeof raw === 'object' && 'buildingLayoutJson' in raw) {
+                    const blj = (raw as { buildingLayoutJson: unknown }).buildingLayoutJson;
+                    projectJson = typeof blj === 'string' ? JSON.parse(blj) : blj;
+                }
+
+                if (
+                    !projectJson ||
+                    typeof projectJson !== 'object' ||
+                    !('layers' in projectJson)
+                ) {
+                    alert('Invalid JSON file: missing project layers.');
+                    return;
+                }
+
+                importProject(projectJson as Parameters<typeof importProject>[0]);
             } catch (err) {
                 alert('Invalid JSON file.');
             }
