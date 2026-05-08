@@ -40,7 +40,8 @@ export const UserFeatureList: React.FC = () => {
 
   if (loading || !user) return null;
 
-  const planName = activePlan?.planName || user.accountType || 'Basic Plan';
+  const rawPlanName = activePlan?.planName || user.accountType || 'Basic Plan';
+  const planName = rawPlanName.length > 4 ? `${rawPlanName.substring(0, 4)}..` : rawPlanName;
 
 
 
@@ -74,6 +75,7 @@ export const UserFeatureList: React.FC = () => {
       >
         <Crown size={14} color={theme.palette.mode === 'dark' ? '#00e5ff' : theme.palette.primary.main} />
         <Typography sx={{
+          display: { xs: 'none', md: 'block' },
           fontSize: '12px',
           fontWeight: 800,
           color: theme.palette.mode === 'dark' ? '#00e5ff' : theme.palette.primary.main,
@@ -83,7 +85,8 @@ export const UserFeatureList: React.FC = () => {
         }}>
           {planName}
         </Typography>
-        <ChevronDown
+        <Box sx={{ display: { xs: 'none', md: 'block' }, lineHeight: 0 }}>
+          <ChevronDown
           size={14}
           style={{
             marginLeft: 2,
@@ -92,6 +95,7 @@ export const UserFeatureList: React.FC = () => {
             transition: 'transform 0.3s'
           }}
         />
+        </Box>
       </Box>
 
       <Popover

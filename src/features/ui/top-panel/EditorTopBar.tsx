@@ -2,11 +2,11 @@ import React, { useRef, useEffect, useCallback } from 'react';
 import { useUIStore } from '../../../store/uiStore';
 import { useSceneStore } from '../../../store/sceneStore';
 import { popUndo, popRedo, suppressScenePush, unsuppressScenePush } from '../../../store/actionStack';
-import { Box, Typography, useTheme, Tooltip, IconButton, Button } from '@mui/material';
+import { Box, Typography, useTheme, Tooltip, IconButton, Button, useMediaQuery, Popover } from '@mui/material';
 import { v4 as uuid } from 'uuid';
 import {
     Undo2, Redo2, Download, Upload,
-    Settings,
+    Settings, MoreVertical
 } from 'lucide-react';
 import { SettingsModal } from '../../../ui/components/SettingsModal';
 import { ViewModeSelector } from '../components/ViewModeSelector';
@@ -48,6 +48,15 @@ export const EditorTopBar: React.FC = () => {
     const theme = useTheme();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
+    
+    const isTabletOrSmaller = useMediaQuery(theme.breakpoints.down('md'));
+    const [moreAnchorEl, setMoreAnchorEl] = React.useState<null | HTMLElement>(null);
+    const handleMoreClick = (event: React.MouseEvent<HTMLElement>) => {
+        setMoreAnchorEl(event.currentTarget);
+    };
+    const handleMoreClose = () => {
+        setMoreAnchorEl(null);
+    };
     
     const { 
         showExitConfirm, 
@@ -137,6 +146,7 @@ export const EditorTopBar: React.FC = () => {
                 backgroundColor: theme.palette.background.paper,
                 boxShadow: "0 2px 8px rgba(0, 0, 0, 0.08)",
                 display: "flex",
+                justifyContent: "space-between",
                 alignItems: "center",
                 px: 2,
                 gap: 1.5,
@@ -144,7 +154,7 @@ export const EditorTopBar: React.FC = () => {
                 border: `1px solid ${theme.palette.divider}`,
             }}
         >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flex: 1, minWidth: 0, justifyContent: "flex-start" }}>
                 <Box 
                     onClick={handleExitClick}
                     sx={{ 
@@ -186,11 +196,11 @@ export const EditorTopBar: React.FC = () => {
 
             {/* Center-left icon group moved to right — see Right section below */}
 
-            {/* Absolute Centre: 2D / 3D Toggle + Draw / Present sub-toggle */}
-            {/* Absolute Centre: 2D / 3D Toggle + Draw / Present sub-toggle */}
-            {!isWalkMode && (
-                <Box sx={{ position: "absolute", left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 1.5 }}>
-                    <ViewModeSelector />
+            {/* Center: 2D / 3D Toggle + Draw / Present sub-toggle */}
+            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1.5, flex: "0 0 auto" }}>
+                {!isWalkMode && (
+                    <>
+                        <ViewModeSelector />
                     {viewMode === '2d' && (
                         <>
                             {((import.meta as any).env?.DEV) && (
@@ -252,23 +262,54 @@ export const EditorTopBar: React.FC = () => {
                             )}
                         </>
                     )}
-
-                </Box>
-            )}
+                    </>
+                )}
+            </Box>
 
             {/* Right: action icons + Save / Exit button */}
-            <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, ml: "auto" }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flex: 1, minWidth: 0, justifyContent: "flex-end" }}>
 
                 <>
                   
 
                    
-                    {viewMode === '2d' && <CanvasToolbar />}
-                    {!isWalkMode && (<Tooltip title="Settings">
-                        <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={() => setIsSettingsOpen(true)}>
-                            <Settings size={18} />
-                        </CommonIconButton>
-                    </Tooltip>)}
+                    {isTabletOrSmaller ? (
+                        <>
+                            {(!isWalkMode || viewMode === '2d') && (
+                                <Tooltip title="More tools">
+                                    <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={handleMoreClick}>
+                                        <MoreVertical size={18} />
+                                    </CommonIconButton>
+                                </Tooltip>
+                            )}
+                            <Popover
+                                open={Boolean(moreAnchorEl)}
+                                anchorEl={moreAnchorEl}
+                                onClose={handleMoreClose}
+                                anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+                                transformOrigin={{ vertical: 'top', horizontal: 'center' }}
+                                PaperProps={{ sx: { p: 1, display: 'flex', gap: 1, flexDirection: 'column', overflow: 'visible', mt: 1 } }}
+                            >
+                                {viewMode === '2d' && <CanvasToolbar />}
+                                {!isWalkMode && (
+                                    <Tooltip title="Settings" placement="left">
+                                        <CommonIconButton size="small" sx={{ width: 36, height: 36, margin: '0 auto' }} onClick={() => { setIsSettingsOpen(true); handleMoreClose(); }}>
+                                            <Settings size={18} />
+                                        </CommonIconButton>
+                                    </Tooltip>
+                                )}
+                            </Popover>
+                        </>
+                    ) : (
+                        <>
+                            {viewMode === '2d' && <CanvasToolbar />}
+                            {!isWalkMode && (<Tooltip title="Settings">
+                                <CommonIconButton size="small" sx={{ width: 36, height: 36 }} onClick={() => setIsSettingsOpen(true)}>
+                                    <Settings size={18} />
+                                </CommonIconButton>
+                            </Tooltip>)}
+                        </>
+                    )}
 
           <Box sx={{ width: '1px', height: 24, bgcolor: 'divider', mx: 0.5 }} />
                      <ThemeToggle />

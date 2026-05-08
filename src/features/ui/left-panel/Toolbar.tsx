@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Box, Typography, Tooltip, IconButton, useTheme } from '@mui/material';
 import {
     ChevronRight as ChevronRightIcon,
@@ -42,6 +42,32 @@ export const Toolbar: React.FC = () => {
     const activePopoverId = useUIStore((s) => s.activePopoverId);
     const setActivePopoverId = useUIStore((s) => s.setActivePopoverId);
     const [isExportPlanOpen, setIsExportPlanOpen] = useState(false);
+
+    // Scroll indicator state
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const [canScrollDown, setCanScrollDown] = useState(false);
+    const [canScrollUp, setCanScrollUp] = useState(false);
+
+    const checkScroll = useCallback(() => {
+        const el = scrollRef.current;
+        if (!el) return;
+        setCanScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+        setCanScrollUp(el.scrollTop > 4);
+    }, []);
+
+    useEffect(() => {
+        // Check on mount + whenever tools change
+        checkScroll();
+        const el = scrollRef.current;
+        if (!el) return;
+        el.addEventListener('scroll', checkScroll, { passive: true });
+        const ro = new ResizeObserver(checkScroll);
+        ro.observe(el);
+        return () => {
+            el.removeEventListener('scroll', checkScroll);
+            ro.disconnect();
+        };
+    }, [checkScroll]);
 
     const handleToolClick = (toolId: string) => {
         if (activePopoverId === toolId) {
@@ -228,7 +254,8 @@ export const Toolbar: React.FC = () => {
                     display: "flex",
                     flexDirection: "column",
                     alignItems: "center",
-                    justifyContent: "space-between",
+                    // Let content drive height; overflow is handled per-section below
+                    overflow: "hidden",
                     backgroundColor: isDark ? 'rgba(10, 17, 32, 0.96)' : 'rgba(255, 255, 255, 0.9)',
                     backdropFilter: "blur(16px)",
                     WebkitBackdropFilter: "blur(16px)",
@@ -243,17 +270,82 @@ export const Toolbar: React.FC = () => {
                     transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
                 }}
             >
-                {/* Top Section - Main Tools */}
-                <Box
-                    sx={{
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        width: "100%",
-                        gap: 0,
-                    }}
-                >
-                    {toolsConfig.map(renderToolButton)}
+                {/* Top Section - Main Tools — scrollable, no visible scrollbar */}
+                {/* Relative wrapper for scroll-fade indicators */}
+                <Box sx={{ position: 'relative', flex: 1, width: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+
+                    {/* Top fade — visible when scrolled down */}
+                    {canScrollUp && (
+                        <Box sx={{
+                            pointerEvents: 'none',
+                            position: 'absolute',
+                            top: 0, left: 0, right: 0,
+                            height: '28px',
+                            zIndex: 2,
+                            background: isDark
+                                ? 'linear-gradient(to bottom, rgba(10,17,32,0.92) 0%, transparent 100%)'
+                                : 'linear-gradient(to bottom, rgba(255,255,255,0.92) 0%, transparent 100%)',
+                        }} />
+                    )}
+
+                    <Box
+                        ref={scrollRef}
+                        sx={{
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "center",
+                            width: "100%",
+                            gap: 0,
+                            flex: 1,
+                            overflowY: "auto",
+                            overflowX: "hidden",
+                            scrollbarWidth: "none",
+                            "&::-webkit-scrollbar": { display: "none" },
+                            msOverflowStyle: "none",
+                            py: 0.5,
+                        }}
+                    >
+                        {toolsConfig.map(renderToolButton)}
+                    </Box>
+
+                    {/* Bottom fade + chevron — visible when more items hidden below */}
+                    {canScrollDown && (
+                        <Box sx={{
+                            pointerEvents: 'none',
+                            position: 'absolute',
+                            bottom: 0, left: 0, right: 0,
+                            height: '36px',
+                            zIndex: 2,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'flex-end',
+                            pb: '2px',
+                            background: isDark
+                                ? 'linear-gradient(to top, rgba(10,17,32,0.92) 30%, transparent 100%)'
+                                : 'linear-gradient(to top, rgba(255,255,255,0.92) 30%, transparent 100%)',
+                        }}>
+                            {/* Animated bounce chevron */}
+                            <Box sx={{
+                                width: 16,
+                                height: 16,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: theme.palette.primary.main,
+                                opacity: 0.7,
+                                '@keyframes bounce': {
+                                    '0%, 100%': { transform: 'translateY(0)' },
+                                    '50%': { transform: 'translateY(3px)' },
+                                },
+                                animation: 'bounce 1.4s ease-in-out infinite',
+                            }}>
+                                <svg width="12" height="8" viewBox="0 0 12 8" fill="none">
+                                    <path d="M1 1L6 6L11 1" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                                </svg>
+                            </Box>
+                        </Box>
+                    )}
                 </Box>
 
                 {/* Toggle Button - Open/Close */}

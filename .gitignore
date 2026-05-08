@@ -13,9 +13,9 @@ dist-staging
 dist-ssr
 *.local
 
-# Environment files with real secrets — never commit these
-.env.staging
-.env.production
+# # Environment files with real secrets — never commit these
+# .env.staging
+# .env.production
 
 # Editor directories and files
 .vscode/*

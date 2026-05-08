@@ -1140,7 +1140,7 @@ export class SceneBridge {
             useSceneStore.getState().updateStructure(structureId, {
                 x,
                 y,
-                rotation,
+                rotation: -rotation,
                 rotationX: storeRotX !== 0 ? storeRotX : undefined,
                 rotationZ: storeRotZ !== 0 ? storeRotZ : undefined,
                 properties: {

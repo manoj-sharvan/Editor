@@ -57,7 +57,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
     const hasSelection = selectedId !== null && selectedType !== null;
 
     const getTitle = () => {
-        if (!hasSelection) return 'VERTEX PROPERTIES';
+        if (!hasSelection) return 'SELECT PROPERTIES';
         if (selectedType === 'face') return `FACE: ${selectedFace?.toUpperCase()}`;
         if (selectedType === 'external_area') return 'SITE AREA PROPERTIES';
         return `${selectedType?.toUpperCase()} PROPERTIES`;

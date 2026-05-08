@@ -161,7 +161,7 @@ export interface WireStructure {
     y: number;  // mm
     altitude: number;         // mm
     layerAltitude?: number;   // mm (layer base height, for multi-floor)
-    rotation: number;         // degrees (Y-axis)
+    rotation: number;         // radians (Y-axis)
     /** X-axis rotation (pitch) in radians — optional, from gizmo ROT_X */
     rotationX?: number;
     /** Z-axis rotation (roll) in radians — optional, from gizmo ROT_Z */
