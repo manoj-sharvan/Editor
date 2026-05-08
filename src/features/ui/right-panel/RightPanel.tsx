@@ -6,11 +6,9 @@ import { ChevronRight, ChevronLeft } from 'lucide-react';
 import { lt, dk } from './theme';
 import { getSharedStyles } from './SharedStyles';
 import { SelectionPropertiesSection } from './SelectionPropertiesSection';
-import { FloorsSection } from './FloorsSection';
 import { DefaultDesignSection } from './DefaultDesignSection';
 import { ViewSettingsSection } from './ViewSettingsSection';
 import { CameraPropertiesSection } from './CameraPropertiesSection';
-import { TestAssetsSection } from './TestAssetsSection';
 import { VideoRightInspectorPanel } from '../../video-render/components/VideoRightInspectorPanel';
 
 const PANEL_WIDTH_STUDIO = 340;
@@ -252,8 +250,8 @@ export const RightPanel: React.FC = () => {
                                 valInputStyle={valInputStyle}
                                 unitLabelStyle={unitLabelStyle}
                             />
-                            <FloorsSection t={t} />
-                            {import.meta.env.DEV && <TestAssetsSection t={t} />}
+                            {/* <FloorsSection t={t} /> */}
+                            {/* {import.meta.env.DEV && <TestAssetsSection t={t} />} */}
                             <DefaultDesignSection
                                 t={t}
                                 rowStyle={rowStyle}

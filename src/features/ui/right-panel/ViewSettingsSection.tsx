@@ -22,8 +22,6 @@ export const ViewSettingsSection: React.FC<ViewSettingsSectionProps> = memo(({
     const toggleSnapGrid = useUIStore(s => s.toggleSnapGrid);
     const hideCeilingFromAbove = useUIStore(s => s.hideCeilingFromAbove);
     const toggleCeilingHideFromAbove = useUIStore(s => s.toggleCeilingHideFromAbove);
-    const showFloorList = useUIStore(s => s.showFloorList);
-    const toggleFloorList = useUIStore(s => s.toggleFloorList);
     const wallTransparency = useUIStore(s => s.wallTransparency);
     const toggleWallTransparency = useUIStore(s => s.toggleWallTransparency);
 
@@ -69,9 +67,7 @@ export const ViewSettingsSection: React.FC<ViewSettingsSectionProps> = memo(({
                 <button className={`zlendo-btn ${wallTransparency ? 'active' : ''}`} onClick={toggleWallTransparency}>Line Transparency</button>
                 <button className={`zlendo-btn ${hideCeilingFromAbove ? 'active' : ''}`} onClick={toggleCeilingHideFromAbove}>Hide Ceilings Above</button>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
-                <button className={`zlendo-btn ${showFloorList ? 'active' : ''}`} onClick={toggleFloorList}>Layers</button>
-            </div>
+           
 
           
         </CollapsibleSection>

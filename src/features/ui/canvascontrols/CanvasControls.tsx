@@ -2,7 +2,7 @@ import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { useUIStore } from '../../../store/uiStore';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useCameraStore } from '../../../store/cameraStore';
-import { ZoomIn, ZoomOut, Eye, ChevronDown, Grid3x3, Layers, Maximize } from 'lucide-react';
+import { ZoomIn, ZoomOut, Eye, ChevronDown, Grid3x3, Layers, Focus } from 'lucide-react';
 import { useTheme } from '@mui/material';
 import { getLayerBoundingBox } from '../../../core/utils/geometryUtils';
 import { internalToDisplay, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
@@ -507,7 +507,7 @@ export const CanvasControls: React.FC = () => {
                 </button>
                 <div style={{ width: '1px', height: '16px', background: isDark ? 'rgba(0,229,255,0.1)' : '#E5E7EB', margin: '0 4px' }} />
                 <button onClick={handleFitToView} style={zoomBtnStyle(false)} title="Center to Fit">
-                    <Maximize size={15} />
+                    <Focus size={15} />
                 </button>
             </div>
         </>

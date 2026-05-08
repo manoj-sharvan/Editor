@@ -153,6 +153,7 @@ export const SaveProject: React.FC = () => {
                     <Typography
                         variant="caption"
                         sx={{
+                            display: { xs: 'none', md: 'block' },
                             fontSize: '0.75rem',
                             fontWeight: 800,
                             color: theme.palette.text.secondary,
