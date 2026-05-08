@@ -22,6 +22,7 @@ import { useNotificationStore } from '../../../store/notificationStore';
 import api from '../../../api/axiosConfig';
 import { API_ENDPOINTS } from '../../../api/endpoints';
 import GalleryPickerDialog from '../gallerypickerDialog/GalleryPickerDialog';
+import { getFullImageUrl } from '../../../core/utils/imageUtils';
 
 interface SaveAsInspirationDialogProps {
     open: boolean;
@@ -138,10 +139,11 @@ const SaveAsInspirationDialog: React.FC<SaveAsInspirationDialogProps> = ({
     };
 
     const handleSelectFromGallery = async (url: string) => {
+        const fullUrl = getFullImageUrl(url);
         try {
             setIsGalleryOpen(false); // Close gallery immediately for better UX
 
-            const response = await fetch(url);
+            const response = await fetch(fullUrl);
             const blob = await response.blob();
 
             const reader = new FileReader();
@@ -152,7 +154,7 @@ const SaveAsInspirationDialog: React.FC<SaveAsInspirationDialogProps> = ({
         } catch (error) {
             console.error('Failed to convert gallery image to base64', error);
             // Fallback to URL if fetch fails
-            setThumbnail(url);
+            setThumbnail(fullUrl);
         }
     };
 
