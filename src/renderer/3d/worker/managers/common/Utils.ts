@@ -136,3 +136,23 @@ export function addGlobalEdges(obj: THREE.Object3D, isenable: boolean): void {
         setTimeout(_processEdgeQueue, 15);
     }
 }
+
+/**
+ * Remove a specific mesh from the pending edge queue AND detach + dispose any
+ * already-attached edges child. Call this BEFORE rebuilding geometry so stale
+ * edge LineSegments from a previous deferred job never get applied to the new shape.
+ */
+export function removeEdgesFromMesh(mesh: THREE.Mesh): void {
+    // 1. Purge from the deferred queue (not yet processed)
+    const idx = _edgeQueue.indexOf(mesh);
+    if (idx !== -1) _edgeQueue.splice(idx, 1);
+
+    // 2. Remove & dispose already-attached edges child
+    const edges = mesh.userData.edges as THREE.LineSegments | undefined;
+    if (edges) {
+        mesh.remove(edges);
+        edges.geometry?.dispose();
+        // Material is shared (_sharedEdgeMat) — do NOT dispose it
+        delete mesh.userData.edges;
+    }
+}

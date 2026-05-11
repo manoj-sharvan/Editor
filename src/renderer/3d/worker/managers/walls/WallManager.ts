@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { WireWall, WireEntityUpdate } from '../../protocol';
-import { applyBuffers, sc, addGlobalEdges } from '../common/Utils';
+import { applyBuffers, sc, addGlobalEdges, removeEdgesFromMesh } from '../common/Utils';
 import { createMaterial, applyTexture } from '../common/MaterialUtils';
 import { buildWallGeometry } from './WallBuilder';
 import type { HoleManager } from '../holes/HoleManager';
@@ -121,16 +121,16 @@ export class WallManager {
             const footprint = ch.footprint ?? prev.footprint;
             const height = ch.height ?? prev.height;
             const holes = ch.holes ?? prev.holes;
+
+            // ── Remove stale edges BEFORE rebuilding geometry ───────────────
+            // removeEdgesFromMesh purges both the deferred _edgeQueue entry AND
+            // any already-attached LineSegments child, eliminating the ghost
+            // wireframe that appears when height/footprint changes faster than
+            // the deferred edge-build setTimeout fires.
+            removeEdgesFromMesh(mesh);
+
             applyBuffers(mesh.geometry as THREE.BufferGeometry, buildWallGeometry(footprint, height, holes));
-            
-            // Rebuild edges when geometry changes
-            if (mesh.userData.edges) {
-                mesh.remove(mesh.userData.edges);
-                mesh.userData.edges.geometry.dispose();
-                mesh.userData.edges.material.dispose();
-                delete mesh.userData.edges;
-            }
-            addGlobalEdges(mesh , true);
+            addGlobalEdges(mesh, true);
 
             if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
         }

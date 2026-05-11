@@ -43,16 +43,24 @@ export const useUserFeatureStore = create<UserFeatureState>((set, get) => ({
 
       const statusMap: Record<string, FeatureStatus> = {};
       featuresData.forEach((feature: UserSubscriptionFeature) => {
+        // For split-period features, find the period where isCurrent === true
+        // and derive count from its limit - usedCount.
+        // Falls back to periodRemainingCount if periods array is absent/empty.
+        let currentPeriodCount = 0;
+        if (feature.isSplitPeriod) {
+          const currentPeriod = feature.periods?.find(p => p.isCurrent);
+          currentPeriodCount = currentPeriod
+            ? Math.max(0, currentPeriod.limit - currentPeriod.usedCount)
+            : (feature.periodRemainingCount ?? 0);
+        }
+
         let isEnabled: boolean;
         if (feature.restrictionType === "Unlimited") {
           isEnabled = true;
+        } else if (feature.isSplitPeriod) {
+          isEnabled = currentPeriodCount > 0;
         } else {
-          if(feature?.isSplitPeriod){
-               isEnabled = feature?.periodRemainingCount ? feature?.periodRemainingCount  > 0 : false ;
-          }else{
-            isEnabled = feature.restrictionValue > feature.usedCount;
-          }
-        
+          isEnabled = feature.restrictionValue > feature.usedCount;
         }
 
         const fieldName = `${feature.featureCodeName}_${feature.featureCodeValue}`;
@@ -60,11 +68,13 @@ export const useUserFeatureStore = create<UserFeatureState>((set, get) => ({
           name: feature?.featureName,
           isEnabled,
           featureCode: feature?.featureCode,
-          count: feature?.isSplitPeriod ? feature?.periodRemainingCount || 0 : feature.restrictionValue - feature.usedCount,
+          count: feature.isSplitPeriod
+            ? currentPeriodCount
+            : feature.restrictionValue - feature.usedCount,
           restrictionType: feature.restrictionType,
           isUnlimited: feature.restrictionType === "Unlimited" || false,
-          nextUnlockDate : feature?.nextUnlockDate  || "",
-          isSplitePeriod  : feature?.isSplitPeriod || false
+          nextUnlockDate: feature?.nextUnlockDate || "",
+          isSplitePeriod: feature?.isSplitPeriod || false
         };
       });
 

@@ -1,6 +1,15 @@
 import api from '../api/axiosConfig';
 import { API_ENDPOINTS } from '../api/endpoints';
 
+export interface SplitPeriod {
+  periodNo: number;
+  startDate: string;
+  endDate: string;
+  usedCount: number;
+  limit: number;
+  isCurrent: boolean;
+}
+
 export interface UserSubscriptionFeature {
   featureId: number;
   featureName: string;
@@ -11,6 +20,7 @@ export interface UserSubscriptionFeature {
   restrictionValue: number;
   usedCount: number;
   isSplitPeriod: boolean;
+  periods?: SplitPeriod[];
   periodRemainingCount?: number;
   nextUnlockDate?: string;
 }
