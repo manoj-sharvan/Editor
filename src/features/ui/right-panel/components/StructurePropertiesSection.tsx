@@ -13,6 +13,7 @@ const STRUCTURE_TYPE_FIELDS: Record<string, string[]> = {
     squarecolumn: ['Width', 'Depth', 'Height', 'Angle', 'Levitation'],
     circlecolumn: ['Width', 'Depth', 'Height', 'Angle', 'Levitation'],
     beam: ['Width', 'Depth', 'Height', 'Angle', 'Levitation'],
+    sunshade: ['Width', 'Depth', 'Height', 'Angle', 'Levitation'],
     flooropening: ['Width', 'Depth'],
     niche: ['Width', 'Depth', 'Height', 'Levitation'],
     flue: ['Width', 'Depth', 'Height', 'Levitation'],

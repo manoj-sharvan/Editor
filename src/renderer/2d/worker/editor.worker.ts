@@ -2341,14 +2341,24 @@ class EditorWorker {
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
             const struct = this.activeLayer.structures[this.dragState.id];
             if (struct) {
-                const newX = this.dragState.origPos.x + dx;
-                const newY = this.dragState.origPos.y + dy;
+                let newX = this.dragState.origPos.x + dx;
+                let newY = this.dragState.origPos.y + dy;
+                let newRotation = struct.rotation || 0;
+
+                // Wall-snap for sunshade during drag
+                if (struct.structure_type === 'sunshade') {
+                    const snapped = this.snapStructureToWall(newX, newY, struct);
+                    newX = snapped.x;
+                    newY = snapped.y;
+                    newRotation = snapped.rotation;
+                }
+
                 this.activeLayer.structures[this.dragState.id] = {
-                    ...struct, x: newX, y: newY
+                    ...struct, x: newX, y: newY, rotation: newRotation
                 };
                 self.postMessage({
                     type: 'COMMIT_STRUCTURE_MOVE',
-                    payload: { id: this.dragState.id, x: newX, y: newY, rotation: struct.rotation || 0, done: false }
+                    payload: { id: this.dragState.id, x: newX, y: newY, rotation: newRotation, done: false }
                 });
                 this.redrawStructure(this.dragState.id);
                 this.renderOverlay();
@@ -7114,6 +7124,21 @@ class EditorWorker {
                 }
                 break;
             }
+            case 'sunshade': {
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: 0xd0d0d0, alpha: 0.25 })
+                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
+                // Hatch lines for canopy appearance
+                const hatchSpacing = 12 / z;
+                for (let hx = -w / 2 + hatchSpacing; hx < w / 2; hx += hatchSpacing) {
+                    lineGfx.moveTo(hx, -d / 2).lineTo(hx, d / 2)
+                        .stroke({ color: selected ? 0x00a1ff : 0x999999, width: 0.5 / z });
+                }
+                // Center line
+                lineGfx.moveTo(-w / 2, 0).lineTo(w / 2, 0)
+                    .stroke({ color: selected ? 0x00a1ff : 0x888888, width: 0.8 / z });
+                break;
+            }
             case 'flooropening': {
                 gfx.rect(-w / 2, -d / 2, w, d)
                     .fill({ color: 0xffffff, alpha: 0.2 })
@@ -7340,6 +7365,7 @@ class EditorWorker {
             case 'squarecolumn': return 'Column';
             case 'circlecolumn': return 'Circle Col.';
             case 'beam': return 'Beam';
+            case 'sunshade': return 'Sun Shade';
             case 'staircase': return 'Staircase';
             case 'step': return 'Steps';
             case 'ramp': return 'Ramp';
@@ -7427,12 +7453,77 @@ class EditorWorker {
             this.previewStructure = { ...this.ui.previewStructure } as any;
         }
         if (this.previewStructure && typeof this.previewStructure === 'object') {
-            this.previewStructure.x = raw.x;
-            this.previewStructure.y = raw.y;
+            const sType = this.previewStructure.structure_type || '';
+
+            // Wall-snap for sunshade: project onto nearest wall face
+            if (sType === 'sunshade') {
+                const snapped = this.snapStructureToWall(raw.x, raw.y, this.previewStructure);
+                this.previewStructure.x = snapped.x;
+                this.previewStructure.y = snapped.y;
+                this.previewStructure.rotation = snapped.rotation;
+            } else {
+                this.previewStructure.x = raw.x;
+                this.previewStructure.y = raw.y;
+            }
             this.previewStructure.valid = true;
         }
         this.mouse.x = raw.x;
         this.mouse.y = raw.y;
+    }
+
+    /**
+     * Snap a sunshade structure to the nearest wall.
+     * Projects onto the wall centerline, offsets to the nearest outer face,
+     * and aligns rotation to the wall direction.
+     */
+    private snapStructureToWall(
+        rawX: number, rawY: number, struct: any
+    ): { x: number; y: number; rotation: number } {
+        const depth = struct.depth || 400;
+        const SNAP_THRESHOLD = 600; // mm — magnetic range from wall centerline
+        const snapRadius = Math.max(SNAP_THRESHOLD, depth * 2);
+
+        const nearWalls = this.spatialIdx.wallsInBox(
+            rawX - snapRadius, rawY - snapRadius,
+            rawX + snapRadius, rawY + snapRadius,
+            this.activeLayer
+        );
+
+        let bestDist = SNAP_THRESHOLD;
+        let bestSnap = { x: rawX, y: rawY, rotation: struct.rotation || 0 };
+
+        for (const wall of nearWalls) {
+            const va = this.activeLayer.vertices[(wall as any).vertices[0]];
+            const vb = this.activeLayer.vertices[(wall as any).vertices[1]];
+            if (!va || !vb) continue;
+
+            const snap = snapToWallLine({ x: rawX, y: rawY }, wall as any, this.activeLayer.vertices);
+            if (!snap) continue;
+
+            const d = Math.sqrt((snap.x - rawX) ** 2 + (snap.y - rawY) ** 2);
+            if (d < bestDist) {
+                bestDist = d;
+                const thick = (wall as any).properties?.thickness?.length || 200;
+                const wallAngle = Math.atan2(vb.y - va.y, vb.x - va.x);
+
+                // Wall normal
+                const nx = -(vb.y - va.y) / snap.wallLen;
+                const ny = (vb.x - va.x) / snap.wallLen;
+
+                // Determine which side of the wall the cursor is on
+                const dot = (rawX - snap.x) * nx + (rawY - snap.y) * ny;
+                const side = dot > 0 ? 1 : -1;
+
+                // Offset to wall outer face + half sunshade depth
+                bestSnap = {
+                    x: snap.x + nx * side * (thick / 2 + depth / 2),
+                    y: snap.y + ny * side * (thick / 2 + depth / 2),
+                    rotation: wallAngle
+                };
+            }
+        }
+
+        return bestSnap;
     }
 
     // Helper: redraw all lines that share a given vertex (for drag repaints)
@@ -9345,35 +9436,61 @@ class EditorWorker {
             const sType = ps.structure_type || 'squarecolumn';
             const px = ps.x || 0;
             const py = ps.y || 0;
+            const rot = ps.rotation || 0;
 
-            // Draw shape directly at (px, py) using translation — overlayGfx is shared so we
-            // cannot rely on container position (it gets reset at the end).
-            if (sType === 'circlecolumn') {
-                const radius = Math.min(sw, sd) / 2;
-                this.overlayGfx.circle(px, py, radius)
-                    .fill({ color: 0x585959, alpha: 0.5 })
-                    .stroke({ color: 0x0ea5a4, width: 2, alignment: 0 });
-                // Dashed border
-                this.overlayGfx.circle(px, py, radius + 4)
-                    .stroke({ color: 0x0ea5a4, width: 1, alignment: 0 });
-            } else {
-                this.overlayGfx.rect(px - sw / 2, py - sd / 2, sw, sd)
+            // Sunshade uses transform-based rendering for rotation support
+            if (sType === 'sunshade' && rot !== 0) {
+                this.overlayGfx.position.set(px, py);
+                this.overlayGfx.rotation = rot;
+
+                this.overlayGfx.rect(-sw / 2, -sd / 2, sw, sd)
                     .fill({ color: 0xA7F3D0, alpha: 0.45 })
                     .stroke({ color: 0x0ea5a4, width: 2, alignment: 0 });
-                // Dashed outer border
-                this.overlayGfx.rect(px - sw / 2 - 4, py - sd / 2 - 4, sw + 8, sd + 8)
+                this.overlayGfx.rect(-sw / 2 - 4, -sd / 2 - 4, sw + 8, sd + 8)
                     .stroke({ color: 0x0ea5a4, width: 1, alignment: 0 });
-            }
 
-            const lbl = this.getOverlayText({
-                text: this.getStructureLabel(sType),
-                targetSize: 12 / this.ui.zoom,
-                fill: 0x1E8F82,
-                fontFamily: 'Inter, sans-serif'
-            });
-            lbl.position.set(px, py - sd / 2 - 16 / this.ui.zoom);
-            lbl.anchor.set(0.5);
-            lbl.rotation = 0;
+                const lbl = this.getOverlayText({
+                    text: this.getStructureLabel(sType),
+                    targetSize: 12 / this.ui.zoom,
+                    fill: 0x1E8F82,
+                    fontFamily: 'Inter, sans-serif'
+                });
+                lbl.position.set(0, -sd / 2 - 16 / this.ui.zoom);
+                lbl.anchor.set(0.5);
+                lbl.rotation = -rot;
+
+                this.overlayGfx.position.set(0, 0);
+                this.overlayGfx.rotation = 0;
+            } else {
+                // Draw shape directly at (px, py) using translation — overlayGfx is shared so we
+                // cannot rely on container position (it gets reset at the end).
+                if (sType === 'circlecolumn') {
+                    const radius = Math.min(sw, sd) / 2;
+                    this.overlayGfx.circle(px, py, radius)
+                        .fill({ color: 0x585959, alpha: 0.5 })
+                        .stroke({ color: 0x0ea5a4, width: 2, alignment: 0 });
+                    // Dashed border
+                    this.overlayGfx.circle(px, py, radius + 4)
+                        .stroke({ color: 0x0ea5a4, width: 1, alignment: 0 });
+                } else {
+                    this.overlayGfx.rect(px - sw / 2, py - sd / 2, sw, sd)
+                        .fill({ color: 0xA7F3D0, alpha: 0.45 })
+                        .stroke({ color: 0x0ea5a4, width: 2, alignment: 0 });
+                    // Dashed outer border
+                    this.overlayGfx.rect(px - sw / 2 - 4, py - sd / 2 - 4, sw + 8, sd + 8)
+                        .stroke({ color: 0x0ea5a4, width: 1, alignment: 0 });
+                }
+
+                const lbl = this.getOverlayText({
+                    text: this.getStructureLabel(sType),
+                    targetSize: 12 / this.ui.zoom,
+                    fill: 0x1E8F82,
+                    fontFamily: 'Inter, sans-serif'
+                });
+                lbl.position.set(px, py - sd / 2 - 16 / this.ui.zoom);
+                lbl.anchor.set(0.5);
+                lbl.rotation = 0;
+            }
         }
 
         if (this.app?.renderer) {

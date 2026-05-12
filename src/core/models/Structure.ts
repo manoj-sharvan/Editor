@@ -4,6 +4,7 @@ export type structureType =
     | "squarecolumn"
     | "circlecolumn"
     | "beam"
+    | "sunshade"
     | "flooropening"
     | "niche"
     | "staircase"
