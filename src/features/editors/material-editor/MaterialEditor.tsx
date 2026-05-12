@@ -216,8 +216,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     });
 
     // Ensure only one tool is active at a time
-    const handleStartDrawing = useCallback(() => {
-        floorDrawing.startDrawing();
+    const handleStartDrawing = useCallback((mode: 'polyline' | 'rectangle' | 'circle' | 'hexagon' = 'polyline') => {
+        floorDrawing.startDrawing(mode);
     }, [floorDrawing]);
 
     const handleRightClick = useCallback(() => {
@@ -550,6 +550,9 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     editorMode={editorMode}
                     activeTab={activeTab}
                     onTabChange={setActiveTab}
+                    selectedShapeMapUrl={isSurface && floorDrawing.selectedShapeId
+                        ? floorDrawing.shapes.find(s => s.id === floorDrawing.selectedShapeId)?.material?.mapUrl ?? null
+                        : null}
                 />
 
                 {/* Center Canvas */}
@@ -587,17 +590,52 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                                 <div style={drawMenuStyle}>
                                     <button
                                         onClick={() => {
-                                            handleStartDrawing();
+                                            handleStartDrawing('polyline');
                                             setShowDrawMenu(false);
                                         }}
                                         style={drawMenuItemStyle}
                                     >
-                                        straight line
+                                        Straight line
+                                    </button>
+                                    <button
+                                        onClick={() => {
+                                            handleStartDrawing('rectangle');
+                                            setShowDrawMenu(false);
+                                        }}
+                                        style={drawMenuItemStyle}
+                                    >
+                                        Rectangle
+                                    </button>
+                                    <button
+                                        onClick={() => {
+                                            handleStartDrawing('circle');
+                                            setShowDrawMenu(false);
+                                        }}
+                                        style={drawMenuItemStyle}
+                                    >
+                                        Circle
+                                    </button>
+                                    <button
+                                        onClick={() => {
+                                            handleStartDrawing('hexagon');
+                                            setShowDrawMenu(false);
+                                        }}
+                                        style={drawMenuItemStyle}
+                                    >
+                                        Hexagon
                                     </button>
                                 </div>
                             )}
                             {floorDrawing.isDrawing && (
-                                <div style={floatingTooltipStyle}>straight line</div>
+                                <div style={floatingTooltipStyle}>
+                                    {floorDrawing.drawMode === 'polyline'
+                                        ? 'Straight line'
+                                        : floorDrawing.drawMode === 'rectangle'
+                                            ? 'Rectangle — click & drag'
+                                            : floorDrawing.drawMode === 'circle'
+                                                ? 'Circle — drag from center'
+                                                : 'Hexagon — drag from center'}
+                                </div>
                             )}
                         </div>
                     )}
@@ -611,8 +649,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                         editorMode={editorMode}
                         currentMaterial={currentMaterial}
                         isDrawingMode={isSurface ? floorDrawing.isDrawing : undefined}
+                        drawMode={isSurface ? floorDrawing.drawMode : undefined}
                         drawPoints={isSurface ? floorDrawing.drawPoints : undefined}
                         currentMousePos={isSurface ? floorDrawing.currentMousePos : undefined}
+                        dragStart={isSurface ? floorDrawing.dragStart : undefined}
+                        dragCurrent={isSurface ? floorDrawing.dragCurrent : undefined}
                         customShapes={isSurface ? floorDrawing.shapes : undefined}
                         selectedShapeId={isSurface ? floorDrawing.selectedShapeId : undefined}
                         splitLines={isSurface ? floorDrawing.splitLines : undefined}
@@ -621,6 +662,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                         onCanvasMouseMove={isSurface ? handleCanvasMouseMove : undefined}
                         onRightClick={isSurface ? handleRightClick : undefined}
                         onCanvasDrop={handleCanvasDrop}
+                        onPrimitivePointerDown={isSurface ? floorDrawing.handlePrimitivePointerDown : undefined}
+                        onPrimitivePointerUp={isSurface ? floorDrawing.handlePrimitivePointerUp : undefined}
                         innerFloorPolygon={isSurface ? innerFloorPolygon : undefined}
                         onSplitLineDragStart={isSurface ? floorDrawing.startMoveSplitLine : undefined}
                         onSplitLineDrag={isSurface ? floorDrawing.moveSplitLine : undefined}
@@ -687,6 +730,24 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     onFinish={handleFinish}
                     allLines={allLines}
                     editorMode={editorMode}
+                    selectedShape={isSurface && floorDrawing.selectedShapeId
+                        ? floorDrawing.shapes.find(s => s.id === floorDrawing.selectedShapeId) ?? null
+                        : null}
+                    onShapeRepeatChange={isSurface
+                        ? (rx, ry) => {
+                            if (floorDrawing.selectedShapeId) {
+                                const shape = floorDrawing.shapes.find(s => s.id === floorDrawing.selectedShapeId);
+                                if (shape) {
+                                    floorDrawing.updateShapeMaterial(floorDrawing.selectedShapeId, {
+                                        ...shape.material,
+                                        code: shape.material?.code ?? '',
+                                        repeatX: rx,
+                                        repeatY: ry,
+                                    });
+                                }
+                            }
+                        }
+                        : undefined}
                 />
             </div>
         </div>
