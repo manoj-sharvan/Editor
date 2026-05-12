@@ -422,6 +422,7 @@ export const Editor2D: React.FC = () => {
                     let materials: any = undefined;
                     if (sType === 'squarecolumn' || sType === 'circlecolumn') materials = { Column: defaultMat };
                     else if (sType === 'beam') materials = { Beam: defaultMat };
+                    else if (sType === 'sunshade') materials = { 'Sun Shade': defaultMat };
                     else if (sType === 'staircase') materials = {
                         StaircaseTop: defaultMat, StaircaseBottom: defaultMat, StaircaseSides: defaultMat,
                         LandingTop: defaultMat, LandingBottom: defaultMat, LandingSides: defaultMat,
