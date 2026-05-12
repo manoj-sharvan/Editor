@@ -3,11 +3,12 @@ import type { Line, LineMaterial } from '../../../core/models/Line';
 import type { Area, CustomShape } from '../../../core/models/Area';
 import type { Vertex } from '../../../core/models/Vertex';
 import type { EditorMode } from '../shared/editorTypes';
-import type { DrawPoint, SplitLine } from './useFloorDrawingMode';
+import type { DrawPoint, SplitLine, DrawMode } from './useFloorDrawingMode';
 import { formatDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
 import { isPointInPolygon } from '../../../core/geometry/polygonUtils';
+import { buildShapeFromDrag } from '../../../core/geometry/shapeBuilders';
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import {
     FALLBACK_WALL_WIDTH, DEFAULT_WALL_HEIGHT, FALLBACK_FILL_COLOR,
@@ -35,14 +36,21 @@ interface MaterialEditorCanvasProps {
     currentMaterial: LineMaterial;
     // Floor drawing state
     isDrawingMode?: boolean;
+    drawMode?: DrawMode;
     drawPoints?: DrawPoint[];
     currentMousePos?: DrawPoint | null;
+    /** Primitive drag-draw preview anchors (world coords). */
+    dragStart?: { x: number; y: number } | null;
+    dragCurrent?: { x: number; y: number } | null;
     customShapes?: CustomShape[];
     selectedShapeId?: string | null;
     onCanvasClick?: (worldPt: { x: number; y: number }, zoom: number) => void;
     onCanvasMouseMove?: (worldPt: { x: number; y: number }, zoom: number) => void;
     onRightClick?: () => void;
     onCanvasDrop?: (worldPt: { x: number; y: number }, e: React.DragEvent) => void;
+    /** Primitive drag-draw pointer hooks (rectangle/circle/hexagon). */
+    onPrimitivePointerDown?: (worldPt: { x: number; y: number }) => boolean;
+    onPrimitivePointerUp?: (worldPt: { x: number; y: number }) => boolean;
     // Inner polygon (inset from wall centerlines by half wall thickness)
     innerFloorPolygon?: { x: number; y: number }[];
     // Split line interaction
@@ -80,14 +88,19 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     editorMode = 'wall',
     currentMaterial,
     isDrawingMode = false,
+    drawMode = 'polyline',
     drawPoints = [],
     currentMousePos = null,
+    dragStart = null,
+    dragCurrent = null,
     customShapes = [],
     selectedShapeId = null,
     onCanvasClick,
     onCanvasMouseMove,
     onRightClick,
     onCanvasDrop,
+    onPrimitivePointerDown,
+    onPrimitivePointerUp,
     innerFloorPolygon,
     splitLines = [],
     selectedSplitLineId = null,
@@ -122,6 +135,8 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     const shapeDragRef = useRef<{ shapeId: string; startClientX: number; startClientY: number } | null>(null);
     // Edge drag ref (set to non-null during an active edge resize)
     const edgeDragActiveRef = useRef(false);
+    /** True while a primitive (rect/circle/hex) drag is in progress. */
+    const primitiveDragActiveRef = useRef(false);
 
     // Hidden <img> element for texture loading
     const hiddenImgRef = useRef<HTMLImageElement>(null);
@@ -208,7 +223,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     }, [resolvedTextureUrl]);
 
     // Drawing function
-    const drawRef = useRef<() => void>(() => {});
+    const drawRef = useRef<() => void>(() => { });
     const draw = useCallback(() => {
         const canvas = canvasRef.current;
         const container = containerRef.current;
@@ -290,8 +305,15 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                         l: Math.min(acc.l, p.x), t: Math.min(acc.t, p.y),
                         r: Math.max(acc.r, p.x), b: Math.max(acc.b, p.y),
                     }), { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity });
-                    const sTileW = Math.max(floorScale * SHAPE_TILE_SIZE_MM, 4);
-                    const sTileH = sTileW;
+                    // Use per-shape repeatX/Y if set, otherwise fall back to SHAPE_TILE_SIZE_MM
+                    const shapeTileMmX = (Number.isFinite(shape.material?.repeatX) && shape.material!.repeatX! > 0)
+                        ? shape.material!.repeatX!
+                        : SHAPE_TILE_SIZE_MM;
+                    const shapeTileMmY = (Number.isFinite(shape.material?.repeatY) && shape.material!.repeatY! > 0)
+                        ? shape.material!.repeatY!
+                        : SHAPE_TILE_SIZE_MM;
+                    const sTileW = Math.max(floorScale * shapeTileMmX, 4);
+                    const sTileH = Math.max(floorScale * shapeTileMmY, 4);
                     for (let tx = sBbox.l; tx < sBbox.r; tx += sTileW) {
                         for (let ty = sBbox.t; ty < sBbox.b; ty += sTileH) {
                             const dw = Math.min(sTileW, sBbox.r - tx);
@@ -431,10 +453,53 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 ctx.restore();
             }
 
+            // Primitive drag-draw preview (rectangle/circle/hexagon)
+            if (isDrawingMode && drawMode !== 'polyline' && dragStart && dragCurrent) {
+                const previewPts = buildShapeFromDrag(drawMode, dragStart, dragCurrent);
+                if (previewPts.length >= 3) {
+                    ctx.save();
+                    // Filled outline matching the polyline preview style
+                    ctx.strokeStyle = DRAW_SEGMENT_COLOR;
+                    ctx.fillStyle = 'rgba(41, 176, 161, 0.10)';
+                    ctx.lineWidth = 2.5;
+                    ctx.setLineDash([8, 6]);
+                    ctx.beginPath();
+                    const p0 = toCanvas(previewPts[0]);
+                    ctx.moveTo(p0.x, p0.y);
+                    for (let i = 1; i < previewPts.length; i++) {
+                        const cp = toCanvas(previewPts[i]);
+                        ctx.lineTo(cp.x, cp.y);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+
+                    // Dashed bounding-circle for circle/hexagon (matches competitor screenshot)
+                    if (drawMode === 'circle' || drawMode === 'hexagon') {
+                        const r = Math.hypot(dragCurrent.x - dragStart.x, dragCurrent.y - dragStart.y);
+                        const cCenter = toCanvas(dragStart);
+                        ctx.strokeStyle = '#888';
+                        ctx.lineWidth = 1;
+                        ctx.setLineDash([4, 4]);
+                        ctx.beginPath();
+                        ctx.arc(cCenter.x, cCenter.y, r * floorTransformRef.current.scale, 0, Math.PI * 2);
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                        // Center dot
+                        ctx.fillStyle = ACCENT_TEAL;
+                        ctx.beginPath();
+                        ctx.arc(cCenter.x, cCenter.y, 4, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    ctx.restore();
+                }
+            }
+
         } else if (!isFloor && element) {
             drawWallRect(ctx, w, h, zoom, panX, panY, faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, resolvedTextureUrl, hiddenImgRef.current, currentMaterial, side, unit);
         }
-    }, [isFloor, floorPolygon, element, faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, unit, currentMaterial, side, resolvedTextureUrl, textureLoaded, isDrawingMode, drawPoints, currentMousePos, customShapes, selectedShapeId, innerFloorPolygon, splitLines, selectedSplitLineId, hoveredEdge]);
+    }, [isFloor, floorPolygon, element, faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, unit, currentMaterial, side, resolvedTextureUrl, textureLoaded, isDrawingMode, drawMode, drawPoints, currentMousePos, dragStart, dragCurrent, customShapes, selectedShapeId, innerFloorPolygon, splitLines, selectedSplitLineId, hoveredEdge]);
 
     useLayoutEffect(() => {
         drawRef.current = draw;
@@ -465,8 +530,22 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
 
     const handlePointerDown = useCallback((e: React.PointerEvent) => {
         if (e.button !== 0) return;
-        // In drawing mode, let clicks fall through to handleCanvasClick
-        if (isDrawingMode && isFloor) return;
+        // In drawing mode, polyline uses click; primitives use pointer-down to start a drag.
+        if (isDrawingMode && isFloor) {
+            if (drawMode !== 'polyline' && canvasRef.current && onPrimitivePointerDown) {
+                const rect = canvasRef.current.getBoundingClientRect();
+                const { polyCX, polyCY, scale, cx, cy } = floorTransformRef.current;
+                if (scale > 0) {
+                    const wx = (e.clientX - rect.left - cx) / scale + polyCX;
+                    const wy = (e.clientY - rect.top - cy) / scale + polyCY;
+                    if (onPrimitivePointerDown({ x: wx, y: wy })) {
+                        primitiveDragActiveRef.current = true;
+                        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+                    }
+                }
+            }
+            return;
+        }
 
         if (isFloor) {
             // Priority 0: check if the pointer lands on an edge of the *selected* shape
@@ -477,7 +556,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                     const { polyCX: pc0, polyCY: pcy0, scale: sc0, cx: cx0, cy: cy0 } = floorTransformRef.current;
                     if (sc0 > 0) {
                         const wx0 = (e.clientX - rect0.left - cx0) / sc0 + pc0;
-                        const wy0 = (e.clientY - rect0.top  - cy0) / sc0 + pcy0;
+                        const wy0 = (e.clientY - rect0.top - cy0) / sc0 + pcy0;
                         const edgeHit = 8 / sc0;
                         for (let ei = 0; ei < selShape.points.length; ei++) {
                             const a = selShape.points[ei];
@@ -505,7 +584,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 const { polyCX, polyCY, scale, cx, cy } = floorTransformRef.current;
                 if (scale > 0) {
                     const wx = (e.clientX - rect.left - cx) / scale + polyCX;
-                    const wy = (e.clientY - rect.top  - cy) / scale + polyCY;
+                    const wy = (e.clientY - rect.top - cy) / scale + polyCY;
                     const hitThreshold = 8 / scale;
                     for (const line of splitLines) {
                         const dx = line.p2.x - line.p1.x, dy = line.p2.y - line.p1.y;
@@ -533,7 +612,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 const { polyCX: pCX2, polyCY: pCY2, scale: sc2, cx: ccx2, cy: ccy2 } = floorTransformRef.current;
                 if (sc2 > 0) {
                     const wx2 = (e.clientX - rect2.left - ccx2) / sc2 + pCX2;
-                    const wy2 = (e.clientY - rect2.top  - ccy2) / sc2 + pCY2;
+                    const wy2 = (e.clientY - rect2.top - ccy2) / sc2 + pCY2;
                     for (let i = customShapes.length - 1; i >= 0; i--) {
                         const sh = customShapes[i];
                         if (sh.isBaseFloorSplit) continue;
@@ -554,7 +633,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         setIsPanningState(true);
         panStart.current = { x: e.clientX, y: e.clientY, px: stateRef.current.panX, py: stateRef.current.panY };
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    }, [isDrawingMode, isFloor, onCanvasClick, splitLines, onSplitLineDragStart, customShapes, onShapeDragStart, selectedShapeId, onEdgeDragStart]);
+    }, [isDrawingMode, drawMode, isFloor, onCanvasClick, splitLines, onSplitLineDragStart, customShapes, onShapeDragStart, selectedShapeId, onEdgeDragStart, onPrimitivePointerDown]);
 
     // Keep isPanningState in sync with the isPanning ref for cursor rendering
     const handlePointerMove = useCallback((e: React.PointerEvent) => {
@@ -611,7 +690,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             const { polyCX, polyCY, scale, cx, cy } = floorTransformRef.current;
             if (scale > 0) {
                 const wx = (e.clientX - rect.left - cx) / scale + polyCX;
-                const wy = (e.clientY - rect.top  - cy) / scale + polyCY;
+                const wy = (e.clientY - rect.top - cy) / scale + polyCY;
 
                 // Edge hover for selected shape
                 if (selectedShapeId) {
@@ -673,7 +752,20 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         scheduleDraw();
     }, [scheduleDraw, isDrawingMode, isFloor, onCanvasMouseMove, splitLines, onSplitLineDrag, customShapes, onShapeDrag, selectedShapeId, onEdgeHover, onEdgeDragMove]);
 
-    const handlePointerUp = useCallback(() => {
+    const handlePointerUp = useCallback((e: React.PointerEvent) => {
+        if (primitiveDragActiveRef.current) {
+            primitiveDragActiveRef.current = false;
+            if (canvasRef.current && onPrimitivePointerUp) {
+                const rect = canvasRef.current.getBoundingClientRect();
+                const { polyCX, polyCY, scale, cx, cy } = floorTransformRef.current;
+                if (scale > 0) {
+                    const wx = (e.clientX - rect.left - cx) / scale + polyCX;
+                    const wy = (e.clientY - rect.top - cy) / scale + polyCY;
+                    onPrimitivePointerUp({ x: wx, y: wy });
+                }
+            }
+            return;
+        }
         if (edgeDragActiveRef.current) {
             edgeDragActiveRef.current = false;
             onEdgeDragEnd?.();
@@ -691,7 +783,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         }
         isPanning.current = false;
         setIsPanningState(false);
-    }, [onSplitLineDragEnd, onShapeDragEnd, onEdgeDragEnd]);
+    }, [onSplitLineDragEnd, onShapeDragEnd, onEdgeDragEnd, onPrimitivePointerUp]);
 
     const handleContextMenu = useCallback((e: React.MouseEvent) => {
         e.preventDefault();
@@ -1056,9 +1148,9 @@ function drawFloorPolygon(
         // Tick marks along the NORMAL direction, centered on dimension line endpoints
         // (matches existing project: t_out = ox + nx*tickSize, t_in = ox - nx*tickSize)
         const t1Out = toCanvas({ x: ox1 + outNx * tickSizeMm, y: oy1 + outNy * tickSizeMm });
-        const t1In  = toCanvas({ x: ox1 - outNx * tickSizeMm, y: oy1 - outNy * tickSizeMm });
+        const t1In = toCanvas({ x: ox1 - outNx * tickSizeMm, y: oy1 - outNy * tickSizeMm });
         const t2Out = toCanvas({ x: ox2 + outNx * tickSizeMm, y: oy2 + outNy * tickSizeMm });
-        const t2In  = toCanvas({ x: ox2 - outNx * tickSizeMm, y: oy2 - outNy * tickSizeMm });
+        const t2In = toCanvas({ x: ox2 - outNx * tickSizeMm, y: oy2 - outNy * tickSizeMm });
 
         ctx.strokeStyle = dimColor;
         ctx.lineWidth = dimStroke;

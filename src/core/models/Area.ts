@@ -19,6 +19,8 @@ export interface AreaMaterialConfig {
     flipY?: boolean;
 }
 
+export type CustomShapeKind = 'rectangle' | 'circle' | 'hexagon';
+
 /** A custom shape drawn on a floor or ceiling surface */
 export interface CustomShape {
     id: string;
@@ -26,6 +28,8 @@ export interface CustomShape {
     material?: AreaMaterialConfig;
     /** True when this shape was created by splitting the base floor polygon */
     isBaseFloorSplit?: boolean;
+    /** Geometric primitive this shape was drawn as. Absent for free polygons / base splits. */
+    shapeKind?: CustomShapeKind;
 }
 
 export interface AreaProperties extends Record<string, any> {

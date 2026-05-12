@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { TextureCategorySelector, TextureGrid } from '../shared';
 import { useTextureStore } from '../../../store/textureStore';
 import type { TextureCategory, TextureLibraryItem, WallSide, TextureTab, EditorMode } from '../shared/editorTypes';
@@ -17,6 +17,8 @@ interface MaterialEditorLeftPanelProps {
     editorMode?: EditorMode;
     activeTab?: TextureTab;
     onTabChange?: (tab: TextureTab) => void;
+    /** When a custom shape is selected, pass its mapUrl so we can highlight the matching texture. */
+    selectedShapeMapUrl?: string | null;
 }
 
 export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = React.memo(({
@@ -29,13 +31,33 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
     onSideChange,
     activeTab,
     onTabChange,
+    selectedShapeMapUrl = null,
 }) => {
     const [localActiveTab, setLocalActiveTab] = useState<TextureTab>('textures');
     const [selectedTextureId, setSelectedTextureId] = useState<number | null>(null);
     const fetchLibrary = useTextureStore(s => s.fetchLibraryByCategory);
     const storeCategoryId = useTextureStore(s => s.selectedCategoryId);
+    const libraryItems = useTextureStore(s => s.libraryItems);
     const [localCategoryId, setLocalCategoryId] = useState<number | null>(null);
     const selectedCategoryId = localCategoryId ?? storeCategoryId;
+
+    // Sync texture highlight when a shape is selected/deselected
+    useEffect(() => {
+        // Determine which mapUrl to match: selected shape's texture, or the floor's global texture
+        const targetUrl = selectedShapeMapUrl || currentMaterial.mapUrl || '';
+        if (!targetUrl) {
+            setSelectedTextureId(null);
+            return;
+        }
+        const match = libraryItems.find(tex => {
+            const urls = tex.low_Resolution_Url || [];
+            const thumbUrl = tex.thumbnailIcon || '';
+            return urls.some(u => u.includes(targetUrl) || targetUrl.includes(u)) ||
+                thumbUrl.includes(targetUrl) ||
+                targetUrl.includes(thumbUrl);
+        });
+        setSelectedTextureId(match ? match.textureLibrary_Id : null);
+    }, [selectedShapeMapUrl, currentMaterial.mapUrl, libraryItems]);
 
     const handleCategorySelect = useCallback((cat: TextureCategory) => {
         setLocalCategoryId(cat.textureCategory_Id);
