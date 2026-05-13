@@ -32,7 +32,7 @@ export const RenderActions: React.FC = () => {
     const { showNotification } = useNotificationStore();
 
     // Feature status mapping
-    const aiFeature = useUserFeatureStore((s) => s.featureStatus[FEATURE.AI_INSPIRATION_INSPIRATION]);
+    const aiFeature = useUserFeatureStore((s) => s.featureStatus[FEATURE.AI_RENDERING]);
     const isAIEnabled = aiFeature?.isEnabled ?? false;
 
     const featureStatusMap = useUserFeatureStore((s) => s.featureStatus);
