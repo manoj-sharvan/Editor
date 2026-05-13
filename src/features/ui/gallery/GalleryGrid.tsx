@@ -17,6 +17,8 @@ import { useUserFeatureStore } from '../../../store/userFeatureStore';
 import { useAuthStore } from '../../../store/authStore';
 import { ACCOUNT_TYPES, DISPLAY_ORDER } from '../../../core/constants/accountConstants';
 
+import { formatGalleryDate } from '../../../core/utils/dateUtils';
+
 export const GalleryGrid: React.FC<{ items: GalleryItem[], viewMode: 'grid' | 'list' }> = ({ items, viewMode }) => {
     const theme = useTheme();
     const { selectedItemId, setSelectedItemId } = useGalleryStore();
@@ -186,7 +188,7 @@ export const GalleryGrid: React.FC<{ items: GalleryItem[], viewMode: 'grid' | 'l
                                     {item.name}
                                 </Typography>
                                 <Typography variant="caption" sx={{ fontSize: '0.6rem', opacity: 0.5, display: 'block' }}>
-                                    {new Date(item.timestamp).toLocaleDateString()}
+                                    {formatGalleryDate(item.timestamp)}
                                 </Typography>
                             </Box>
                         </CardActionArea>
