@@ -83,6 +83,7 @@ let hoverItemId: string | null = null;
 let selectItemId: string | null = null;
 let hoverStructureId: string | null = null;
 let selectStructureId: string | null = null;
+let selectCustomLightId: string | null = null;
 let lastHoverMs = 0;
 let activeEntityIds: Set<string> | null = null;
 
@@ -99,6 +100,7 @@ const gizmoDrag = {
     active: false,
     itemId: null as string | null,
     structureId: null as string | null,
+    customLightId: null as string | null,
     mode: 'translate' as 'translate' | 'rotate',
     /** Axis constraint: translate = 'X'|'Z'|'XZ'|'Y'|'FREE', rotate = 'ROT_X'|'ROT_Y'|'ROT_Z'|'ROT_FREE' */
     axisMode: 'XZ' as 'X' | 'Z' | 'XZ' | 'Y' | 'FREE' | 'ROT_X' | 'ROT_Y' | 'ROT_Z' | 'ROT_FREE',
@@ -280,6 +282,9 @@ function _loop(now: number): void {
         matEditor.rehideNewObjects(sceneManager.scene);
     }
 
+    // Actual illumination from custom lights
+    sceneManager.setCustomLightsVisible(camMgr.mode !== 'EDIT');
+
     lightingManager.tick(delta, cam as any, renderer);
 
     // Toggle global edges on Layer 1 natively via camera bitmask
@@ -288,6 +293,14 @@ function _loop(now: number): void {
     } else {
         cam.layers.disable(1);
     }
+
+    // Layer 2: Custom Light Symbols
+    if (camMgr.mode === 'RENDER') {
+        cam.layers.enable(2);
+    } else {
+        cam.layers.disable(2);
+    }
+
 
     renderer.render(sceneManager.scene, cam);
 
@@ -332,6 +345,11 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
                 sceneManager.setStructureSelected(null); selectStructureId = null;
                 send({ type: 'CLEAR_SELECTION', payload: {} });
             }
+            if (selectCustomLightId && !nextIds.has(selectCustomLightId)) {
+                sceneManager.setCustomLightSelected(null);
+                selectCustomLightId = null;
+                send({ type: 'CLEAR_SELECTION', payload: {} });
+            }
             let changedSel = false;
             if (selectHL.wallId && !nextIds.has(selectHL.wallId)) { selectHL.wallId = null; selectHL.face = null; selectHL.full = false; changedSel = true; }
             if (selectHL.holeId && !nextIds.has(selectHL.holeId)) { selectHL.holeId = null; changedSel = true; }
@@ -352,6 +370,8 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
         selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
         hoverItemId = null; selectItemId = null;
         hoverStructureId = null; selectStructureId = null;
+        selectCustomLightId = null;
+        gizmoDrag.active = false;
     }
 
     if (payload.wallTransparency !== undefined) {
@@ -363,6 +383,7 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
         sceneManager!.removeItem(id);
         sceneManager!.removeArea(id);
         sceneManager!.removeStructure(id);
+        sceneManager!.removeCustomLight(id);
     });
 
     payload.adds?.forEach(entity => {
@@ -373,6 +394,8 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
         } else if (entity.type === 'structure') {
             console.log('[render.worker] addStructure', (entity as any).id, (entity as any).structure_type);
             sceneManager!.addStructure(entity as any);
+        } else if (entity.type === 'customLight') {
+            sceneManager!.addCustomLight(entity as any);
         }
     });
 
@@ -381,6 +404,7 @@ function handleSceneUpdate(payload: SceneUpdatePayload): void {
         sceneManager!.updateItem(update);
         sceneManager!.updateArea(update);
         sceneManager!.updateStructure(update);
+        sceneManager!.updateCustomLight(update);
     });
 
     // Re-hide any newly added objects while material editor is active
@@ -442,6 +466,7 @@ function handlePlacementMode(payload: PlacementModePayload): void {
         altitude: payload.altitude ?? 0,
         holeType: payload.holeType,
         structure_type: payload.structure_type,
+        lightType: payload.lightType,
         layerAltitude: payload.layerAltitude ?? 0,
     });
 }
@@ -678,7 +703,7 @@ function handleInput(payload: InputEventPayload): void {
                 }
                 // ── Structure gizmo drag start ────────────────────────────────────
                 if (mode === 'EDIT' && btn === 0 && selectStructureId) {
-                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
+                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, activeEntityIds);
                     if (hit.structureId === selectStructureId) {
                         gizmoDrag.active = true;
                         gizmoDrag.structureId = selectStructureId;
@@ -704,6 +729,37 @@ function handleInput(payload: InputEventPayload): void {
                         return;
                     }
                 }
+                
+                
+                // ── Custom Light gizmo drag start ─────────────────────────────────
+                if ((mode === 'EDIT' || mode === 'RENDER') && btn === 0 && selectCustomLightId) {
+                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
+                    if (hit.customLightId === selectCustomLightId) {
+                        gizmoDrag.active = true;
+                        gizmoDrag.customLightId = selectCustomLightId;
+                        gizmoDrag.structureId = null;
+                        gizmoDrag.itemId = null;
+                        gizmoDrag.mode = payload.gizmoMode || 'translate';
+                        gizmoDrag.axisMode = (payload.gizmoAxis as typeof gizmoDrag.axisMode) ||
+                            (gizmoDrag.mode === 'rotate' ? 'ROT_Y' : 'XZ');
+                        const pos3 = sceneManager!.getCustomLightWorldPos(selectCustomLightId);
+                        if (pos3) {
+                            const wp = _worldFromScreen(x, y, pos3.y, cam, canvasRect);
+                            gizmoDrag.startWorldX = wp?.x ?? pos3.x;
+                            gizmoDrag.startWorldZ = wp?.z ?? pos3.z;
+                            gizmoDrag.startPosX = pos3.x;
+                            gizmoDrag.startPosY = pos3.y;
+                            gizmoDrag.startPosZ = pos3.z;
+                            gizmoDrag.startRotY = sceneManager!.getCustomLightRotationY(selectCustomLightId);
+                            gizmoDrag.startRotX = 0;
+                            gizmoDrag.startRotZ = 0;
+                            gizmoDrag.startScreenX = x;
+                            gizmoDrag.startScreenY = y;
+                        }
+                        return;
+                    }
+                }
+
                 camMgr.orbit.isDragging = true;
                 camMgr.orbit.dragButton = btn;
                 camMgr.orbit.lastX = x;
@@ -761,10 +817,25 @@ function handleInput(payload: InputEventPayload): void {
                             isDragging: false,
                         },
                     });
+                } else if (gizmoDrag.customLightId) {
+                    const pos = sceneManager!.getCustomLightWorldPos(gizmoDrag.customLightId);
+                    const group = sceneManager!.getLightSymbolMeshes().find(m => m.userData.id === gizmoDrag.customLightId)?.parent;
+                    send({
+                        type: 'CUSTOM_LIGHT_TRANSFORM',
+                        payload: {
+                            lightId: gizmoDrag.customLightId,
+                            x: (pos?.x ?? gizmoDrag.startPosX) * 1000,
+                            y: (pos?.z ?? gizmoDrag.startPosZ) * 1000,
+                            altitude: (pos?.y ?? gizmoDrag.startPosY) * 1000,
+                            rotationY: group?.rotation.y ?? gizmoDrag.startRotY,
+                            isDragging: false,
+                        },
+                    });
                 }
                 gizmoDrag.active = false;
                 gizmoDrag.itemId = null;
                 gizmoDrag.structureId = null;
+                gizmoDrag.customLightId = null;
             }
             camMgr.orbit.isDragging = false;
             camMgr.orbit.dragButton = -1;
@@ -1014,6 +1085,59 @@ function handleInput(payload: InputEventPayload): void {
                             });
                         }
                     }
+
+                    // ── CUSTOM LIGHT drag ─────────────────────────────────────────
+                } else if (gizmoDrag.customLightId) {
+                    const lightId = gizmoDrag.customLightId;
+                    const axisM = gizmoDrag.axisMode;
+
+                    if (gizmoDrag.mode === 'translate') {
+                        let nx = gizmoDrag.startPosX;
+                        let ny = gizmoDrag.startPosY;
+                        let nz = gizmoDrag.startPosZ;
+
+                        if (axisM === 'Y') {
+                            const pixelDelta = gizmoDrag.startScreenY - y;
+                            ny = Math.max(0, gizmoDrag.startPosY + pixelDelta * ALT_SENS);
+                        } else {
+                            const wp = _worldFromScreen(x, y, gizmoDrag.startPosY, cam, canvasRect);
+                            if (!wp) return;
+                            const dxW = wp.x - gizmoDrag.startWorldX;
+                            const dzW = wp.z - gizmoDrag.startWorldZ;
+                            if (axisM === 'X') { nx = gizmoDrag.startPosX + dxW; }
+                            else if (axisM === 'Z') { nz = gizmoDrag.startPosZ + dzW; }
+                            else { nx = gizmoDrag.startPosX + dxW; nz = gizmoDrag.startPosZ + dzW; }
+                        }
+
+                        sceneManager!.setCustomLightPosition(lightId, nx, ny, nz);
+                        send({
+                            type: 'CUSTOM_LIGHT_TRANSFORM',
+                            payload: {
+                                lightId,
+                                x: nx * 1000,
+                                y: nz * 1000,
+                                altitude: ny * 1000,
+                                rotationY: gizmoDrag.startRotY,
+                                isDragging: true,
+                            },
+                        });
+
+                    } else if (gizmoDrag.mode === 'rotate') {
+                        // Only rotate Y supported for lights via gizmo
+                        const newRotY = snapRot(gizmoDrag.startRotY + (x - gizmoDrag.startScreenX) * ROT_SENS);
+                        sceneManager!.setCustomLightRotationY(lightId, newRotY);
+                        send({
+                            type: 'CUSTOM_LIGHT_TRANSFORM',
+                            payload: {
+                                lightId,
+                                x: gizmoDrag.startPosX * 1000,
+                                y: gizmoDrag.startPosZ * 1000,
+                                altitude: gizmoDrag.startPosY * 1000,
+                                rotationY: newRotY,
+                                isDragging: true,
+                            },
+                        });
+                    }
                 }
                 return;
             }
@@ -1154,23 +1278,34 @@ function handleInput(payload: InputEventPayload): void {
         case 'CLICK': {
             // Skip click selection when material editor is active
             if (matEditor?.isActive) break;
-            if (mode === 'EDIT') {
-                const x = payload.x ?? 0, y = payload.y ?? 0;
+            // ── Placement commit: ghost click → sceneStore via PLACEMENT_RESULT ────────
+            if (placementMgr?.isActive()) {
+                const result = placementMgr.getResult();
+                if (result) send({ type: 'PLACEMENT_RESULT', payload: result });
+                // Ghost stays visible — user can keep placing until Escape / tool change
+                return;
+            }
 
-                // ── Placement commit: ghost click → sceneStore via PLACEMENT_RESULT ────────
-                if (placementMgr?.isActive()) {
-                    const result = placementMgr.getResult();
-                    if (result) send({ type: 'PLACEMENT_RESULT', payload: result });
-                    // Ghost stays visible — user can keep placing until Escape / tool change
-                    break;
-                }
+            if (mode === 'EDIT' || mode === 'RENDER') {
+                const x = payload.x ?? 0, y = payload.y ?? 0;
 
                 const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
                 const ctrlKey = payload.ctrlKey ?? false;
 
-                if (!hit.itemId && !hit.structureId && !hit.areaId && !hit.wallId && !hit.holeId) {
+                // ── Selection Logic ─────────────────────────────────────────────
+                if (mode === 'RENDER' && !hit.customLightId) {
+                    if (selectCustomLightId) {
+                        selectCustomLightId = null;
+                        sceneManager!.setCustomLightSelected(null);
+                        send({ type: 'CLEAR_SELECTION', payload: {} });
+                    }
+                    return;
+                }
+
+                if (!hit.itemId && !hit.structureId && !hit.areaId && !hit.wallId && !hit.holeId && !hit.customLightId) {
                     selectItemId = null;
                     selectStructureId = null;
+                    if (selectCustomLightId) { sceneManager!.setCustomLightSelected(null); selectCustomLightId = null; }
                     sceneManager!.setItemSelected(null);
                     sceneManager!.setStructureSelected(null);
                     sceneManager!.setSelected(null, null, null, false);
@@ -1179,6 +1314,7 @@ function handleInput(payload: InputEventPayload): void {
                     send({ type: 'CLEAR_SELECTION', payload: {} });
                 } else if (hit.itemId) {
                     if (selectStructureId) { sceneManager!.setStructureSelected(null); selectStructureId = null; }
+                    if (selectCustomLightId) { sceneManager!.setCustomLightSelected(null); selectCustomLightId = null; }
                     selectItemId = hit.itemId;
                     sceneManager!.setItemSelected(selectItemId);
                     sceneManager!.setSelected(null, null, null, false);
@@ -1187,12 +1323,22 @@ function handleInput(payload: InputEventPayload): void {
                     send({ type: 'SELECT_ENTITY', payload: { id: hit.itemId, type: 'item' } });
                 } else if (hit.structureId) {
                     if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    if (selectCustomLightId) { sceneManager!.setCustomLightSelected(null); selectCustomLightId = null; }
                     selectStructureId = hit.structureId;
                     sceneManager!.setStructureSelected(selectStructureId);
                     sceneManager!.setSelected(null, null, null, false);
                     selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
                     selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
                     send({ type: 'SELECT_ENTITY', payload: { id: hit.structureId, type: 'structure' } });
+                } else if (hit.customLightId) {
+                    if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
+                    if (selectStructureId) { sceneManager!.setStructureSelected(null); selectStructureId = null; }
+                    selectCustomLightId = hit.customLightId;
+                    sceneManager!.setCustomLightSelected(selectCustomLightId);
+                    sceneManager!.setSelected(null, null, null, false);
+                    selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
+                    selectHL.holeId = null; selectHL.areaId = null; selectHL.isFloor = null;
+                    send({ type: 'SELECT_ENTITY', payload: { id: hit.customLightId, type: 'customLight' } });
                 } else if (hit.areaId) {
                     if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
                     if (selectStructureId) { sceneManager!.setStructureSelected(null); selectStructureId = null; }
@@ -1211,6 +1357,7 @@ function handleInput(payload: InputEventPayload): void {
                 } else if (hit.wallId) {
                     if (selectItemId) { sceneManager!.setItemSelected(null); selectItemId = null; }
                     if (selectStructureId) { sceneManager!.setStructureSelected(null); selectStructureId = null; }
+                    if (selectCustomLightId) { sceneManager!.setCustomLightSelected(null); selectCustomLightId = null; }
                     const full = ctrlKey;
                     sceneManager!.setSelected(hit.wallId, hit.faceGroup, null, full);
                     selectHL.wallId = hit.wallId; selectHL.face = hit.faceGroup; selectHL.full = full;
@@ -1225,12 +1372,13 @@ function handleInput(payload: InputEventPayload): void {
                     send({
                         type: 'RAYCAST_HIT',
                         payload: {
-                            wallId: hit.wallId,
-                            holeId: hit.holeId,
-                            itemId: hit.itemId,
-                            structureId: hit.structureId,
-                            areaId: hit.areaId ?? undefined,
-                            isFloor: hit.isFloor ?? undefined,
+                            wallId: mode === 'RENDER' ? null : hit.wallId,
+                            holeId: mode === 'RENDER' ? null : hit.holeId,
+                            itemId: mode === 'RENDER' ? null : hit.itemId,
+                            structureId: mode === 'RENDER' ? null : (hit.structureId ?? null),
+                            areaId: mode === 'RENDER' ? undefined : (hit.areaId ?? undefined),
+                            isFloor: mode === 'RENDER' ? undefined : (hit.isFloor ?? undefined),
+                            customLightId: hit.customLightId ?? null,
                             point: [hit.point.x, hit.point.y, hit.point.z],
                             faceNormal: hit.faceNormal ? [hit.faceNormal.x, hit.faceNormal.y, hit.faceNormal.z] : null,
                             screenX, screenY, ctrlKey, isClick: true,
@@ -1265,7 +1413,7 @@ function handleInput(payload: InputEventPayload): void {
 
             if (key === 'Escape') {
                 if (matEditor?.isActive) {
-                    handleExitMaterialEditor
+                    handleExitMaterialEditor();
                     break;
 
                 } else if (mode === 'EDIT') {

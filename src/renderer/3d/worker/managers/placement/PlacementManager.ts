@@ -26,7 +26,7 @@ const MMTOM = 1 / 1000;
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface PlacementConfig {
-    mode: 'item' | 'hole' | 'structure' | null;
+    mode: 'item' | 'hole' | 'structure' | 'customLight' | null;
     glbUrl?: string | null;
     width: number;    // mm
     depth: number;    // mm
@@ -34,11 +34,12 @@ export interface PlacementConfig {
     altitude: number; // mm  (floor altitude override)
     holeType?: 'door' | 'window';
     structure_type?: string;
+    lightType?: string;
     layerAltitude?: number; // mm  (layer base height)
 }
 
 export interface PlacementResult {
-    mode: 'item' | 'hole' | 'structure';
+    mode: 'item' | 'hole' | 'structure' | 'customLight';
     /** World X in mm (2D plan x) */
     x: number;
     /** World Y in mm (2D plan y) */
@@ -175,6 +176,7 @@ export class PlacementManager {
         if (this._config.mode === 'hole') {
             this._updateHolePosition(getNearbyWalls);
         } else {
+            // customLight uses item placement logic (snaps to floor or nearby wall)
             this._updateItemStructurePosition(getNearbyWalls);
         }
 
@@ -436,7 +438,18 @@ export class PlacementManager {
         const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthTest: false });
         const edges = new THREE.LineSegments(edgeGeo, edgeMat);
         edges.position.y = H / 2;
-        group.add(edges);
+        
+        if (cfg.mode === 'customLight') {
+            // Override with a light symbol
+            group.remove(box);
+            group.remove(edges);
+            const lightGeo = new THREE.SphereGeometry(0.15, 16, 16);
+            const lightMat = new THREE.MeshBasicMaterial({ color: 0xffff00, wireframe: true });
+            const lightMesh = new THREE.Mesh(lightGeo, lightMat);
+            group.add(lightMesh);
+        } else {
+            group.add(edges);
+        }
 
         // ── Floor ring indicator ──────────────────────────────────────────────
         const maxR = Math.max(W, D) * 0.55 + 0.04;

@@ -91,7 +91,7 @@ export const OffscreenScene3D: React.FC = () => {
     }, [is3DSyncing]);
     // Track whether any placement preview is active so keyboard shortcuts can decide
     const placementActive = useUIStore(s =>
-        s.previewItem != null || s.previewHole != null || s.previewStructure != null,
+        s.previewItem != null || s.previewHole != null || s.previewStructure != null || s.previewCustomLight != null,
     );
 
     // Persisted gizmo mode (translate / rotate) across re-renders
@@ -522,7 +522,7 @@ export const OffscreenScene3D: React.FC = () => {
             // ── Escape: cancel placement (or clear selection if not placing) ──
             if (e.key === 'Escape') {
                 const ui = useUIStore.getState();
-                if (ui.previewItem != null || ui.previewHole != null || ui.previewStructure != null) {
+                if (ui.previewItem != null || ui.previewHole != null || ui.previewStructure != null || ui.previewCustomLight != null) {
                     // Clear all previews → SceneBridge sends PLACEMENT_MODE null
                     ui.setTool('select');
                     // Also tell worker directly so ghost disappears immediately

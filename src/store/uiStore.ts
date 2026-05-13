@@ -6,8 +6,8 @@ import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/z
 import type { CameraStudioState, AuthoringMode, CameraState, Lens, Point2D } from '../features/video-render/types/cameraTypes';
 import { INITIAL_CAMERA_STUDIO_STATE } from '../features/video-render/types/cameraTypes';
 
-export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
-export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'structure' | 'face' | 'hole' | null;
+export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'customLight' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
+export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'structure' | 'customLight' | 'face' | 'hole' | null;
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
@@ -133,6 +133,13 @@ interface UIStore {
         valid: boolean;
     } | null;
 
+    previewCustomLight: {
+        x: number;
+        y: number;
+        altitude: number;
+        lightType: string;
+    } | null;
+
     // Asset Light metadata (serializable, no THREE objects)
     assetLightMetas: AssetLightMeta[];
 
@@ -254,6 +261,8 @@ interface UIStore {
     setPreviewItemAndTool: (p: UIStore['previewItem']) => void;
     setPreviewStructure: (p: UIStore['previewStructure']) => void;
     setPreviewStructureAndTool: (structureType: string, stairSubtype?: string) => void;
+    setPreviewCustomLight: (p: UIStore['previewCustomLight']) => void;
+    setPreviewCustomLightAndTool: (lightType: string) => void;
     setAssetLightMetas: (metas: AssetLightMeta[]) => void;
     setLineVisibility: (v: UIStore['lineVisibility']) => void;
     setAreaVisibility: (v: UIStore['areaVisibility']) => void;
@@ -391,6 +400,7 @@ export const useUIStore = create<UIStore>((set) => ({
     previewHole: null,
     previewItem: null,
     previewStructure: null,
+    previewCustomLight: null,
     activePopoverId: null,
     isDraggingModel: false,
     assetLightMetas: [],
@@ -455,6 +465,7 @@ export const useUIStore = create<UIStore>((set) => ({
         previewHole: (t === 'door' || t === 'window') ? s.previewHole : null,
         previewItem: t === 'item' ? s.previewItem : null,
         previewStructure: t === 'structure' ? s.previewStructure : null,
+        previewCustomLight: t === 'customLight' ? s.previewCustomLight : null,
     })),
     select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null, ...(id ? { rightPanelOpen: true } : {}) }),
     selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face, ...(id ? { rightPanelOpen: true } : {}) }),
@@ -562,6 +573,17 @@ export const useUIStore = create<UIStore>((set) => ({
             },
             previewItem: null,
             previewHole: null,
+            previewCustomLight: null,
+        });
+    },
+    setPreviewCustomLight: (p) => set({ previewCustomLight: p }),
+    setPreviewCustomLightAndTool: (lightType) => {
+        set({
+            tool: 'customLight' as Tool2D,
+            previewCustomLight: { x: 0, y: 0, altitude: 2000, lightType },
+            previewItem: null,
+            previewHole: null,
+            previewStructure: null,
         });
     },
     setAssetLightMetas: (metas) => set({ assetLightMetas: metas }),

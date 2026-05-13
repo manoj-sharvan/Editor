@@ -39,7 +39,7 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
     let fillColor: string;
     let edgeColor: string;
     if (wall.visible === false) {
-        fillColor = '#f8f5f505';
+        fillColor = '#b0bec5';
         edgeColor = shouldHighlight ? '#00805040' : '#f8f5f505';
     } else if (shouldHighlight) {
         fillColor = '#00B368';
@@ -53,7 +53,7 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
     const edgeSW = Math.min(20, (shouldHighlight ? 1.5 : 0.8) / zoom);
 
     gfx.clear();
-    gfx.alpha = wall.visible === false ? 0.3 : 1;
+    gfx.alpha = wall.visible === false ? 0.25 : 1;
 
     // ── Determine when to draw cap lines ─────────────────────────────────────
     // Free end (vertexWallCount=1): always draw cap.
