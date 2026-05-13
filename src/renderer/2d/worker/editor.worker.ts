@@ -13,7 +13,7 @@ import { drawVertex2D } from '../components/Vertex2D';
 import { drawHolePreview2D } from '../components/HolePreview2D';
 import { drawItemPreview2D } from '../components/ItemPreview2D';
 import { snapPoint, snapToWallLine } from '../../../core/geometry/snapping';
-import { computeJoins, getFaceAnchors, sanitizeHoles } from '../../../core/geometry/wallGeometry';
+import { computeJoins, getFaceAnchors, sanitizeHoles, lOff, rOff } from '../../../core/geometry/wallGeometry';
 import { formatDimension, formatArea, parseDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
@@ -7526,37 +7526,39 @@ class EditorWorker {
                 const ux = dx / wallLen;
                 const uy = dy / wallLen;
 
-                // Normal calculation (perpendicular to wall)
+                // Normal calculation (perpendicular to wall, pointing "Left")
                 const nx = -uy;
                 const ny = ux;
 
                 // Determine side of the wall cursor is on
                 const dot = (x - snappedPt.x) * nx + (y - snappedPt.y) * ny;
-                const side = dot >= 0 ? 1 : -1;
+                const mouseSide = dot >= 0 ? 1 : -1;
 
-                // Apply strict orientation logic
-                const adx = Math.abs(dx);
-                const ady = Math.abs(dy);
-                const wallAngle = Math.atan2(dy, dx);
+                // Outward side detection: prioritize side without a room area
+                let finalSide = mouseSide;
+                const probeDist = 20; // 20mm probe to check for interior
+                const pPos = { x: snappedPt.x + nx * probeDist, y: snappedPt.y + ny * probeDist };
+                const pNeg = { x: snappedPt.x - nx * probeDist, y: snappedPt.y - ny * probeDist };
+                const inPos = this.isPointInAnyArea(pPos.x, pPos.y);
+                const inNeg = this.isPointInAnyArea(pNeg.x, pNeg.y);
 
-                if (adx > ady) {
-                    // Horizontal wall (|dx| > |dy|) -> 0 or PI
-                    finalRotation = (side === 1) ? 0 : Math.PI;
-                } else if (ady > adx) {
-                    // Vertical wall (|dy| > |dx|) -> 90 or 270
-                    finalRotation = (side === 1) ? Math.PI / 2 : -Math.PI / 2;
-                } else {
-                    // Angled wall -> align exactly with wall angle
-                    finalRotation = side === 1 ? wallAngle : wallAngle + Math.PI;
+                if (inPos && !inNeg) {
+                    finalSide = -1; // Negative side is outside
+                } else if (!inPos && inNeg) {
+                    finalSide = 1;  // Positive side is outside
                 }
 
-                // Apply Normal Offset (avoid inside-wall issue)
-                const wallThickness = closestWall.properties?.thickness?.length ?? 200;
-                const structDepth = Math.abs(struct.properties?.depth?.length ?? struct.depth ?? 500);
-                const OFFSET = (wallThickness / 2) + (structDepth / 2) + 2;
+                // Apply strict orientation logic aligned to the normal
+                const wallAngle = Math.atan2(dy, dx);
+                finalRotation = finalSide === 1 ? wallAngle : wallAngle + Math.PI;
 
-                finalX = snappedPt.x + nx * side * OFFSET;
-                finalY = snappedPt.y + ny * side * OFFSET;
+                // Apply Normal Offset from the actual wall face (handling alignment)
+                const faceOffset = finalSide === 1 ? lOff(closestWall) : rOff(closestWall);
+                const structDepth = Math.abs(struct.properties?.depth?.length ?? struct.depth ?? 500);
+                const OFFSET = faceOffset + (structDepth / 2) + 2;
+
+                finalX = snappedPt.x + nx * finalSide * OFFSET;
+                finalY = snappedPt.y + ny * finalSide * OFFSET;
 
                 // Sync altitude with underlying hole (door/window)
                 const hole = this.findHoleAt(finalX, finalY);
@@ -7569,15 +7571,31 @@ class EditorWorker {
                     alt = 2090.928;
                 }
             } else {
-                // If not near any wall, we follow general structure placement but keep it invalid for sunshades 
-                // if we want to enforce wall-only placement as per the objective.
                 valid = false;
             }
         } else {
-            alt = 2700; // Default for other structures
+            alt = 2700;
         }
 
         return { x: finalX, y: finalY, rotation: finalRotation, altitude: alt, valid };
+    }
+
+    private isPointInAnyArea(x: number, y: number): boolean {
+        for (const area of Object.values(this.activeLayer.areas) as any[]) {
+            if (!area.vertices || area.vertices.length < 3) continue;
+            const verts = area.vertices.map((vid: string) => this.activeLayer.vertices[vid]).filter(Boolean);
+            if (verts.length < 3) continue;
+            let inside = false;
+            for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+                const xi = verts[i].x, yi = verts[i].y;
+                const xj = verts[j].x, yj = verts[j].y;
+                if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) {
+                    inside = !inside;
+                }
+            }
+            if (inside) return true;
+        }
+        return false;
     }
 
     /** Find a hole (door/window) at the given scene coordinates by querying nearby walls. */
