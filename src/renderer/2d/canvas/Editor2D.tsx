@@ -444,7 +444,7 @@ export const Editor2D: React.FC = () => {
                         flipX: false,
                         flipZ: false,
                         offset: 0,
-                        properties: data.payload.properties || baseProps,
+                        properties: { ...baseProps, ...(data.payload.properties || {}) },
                         materials: data.payload.materials || materials,
                     });
                     st.clearSelection();
@@ -454,9 +454,11 @@ export const Editor2D: React.FC = () => {
                 }
 
                 case 'COMMIT_STRUCTURE_MOVE': {
-                    const { id, x, y, rotation, width, depth, done } = data.payload;
-                    // Skip store mutation during drag — only commit on drop
+                    const { id, x, y, rotation, width, depth, altitude, properties, done } = data.payload;
+
+                    // Skip store mutation during drag — only commit on drop to avoid performance lag
                     if (!done) break;
+
                     useSceneStore.getState().mutate(state => {
                         const s = state.structures[id];
                         if (s) {
@@ -465,6 +467,8 @@ export const Editor2D: React.FC = () => {
                                 x,
                                 y,
                                 rotation,
+                                altitude: altitude !== undefined ? altitude : s.altitude,
+                                properties: properties !== undefined ? properties : s.properties,
                             };
                             if (width !== undefined) {
                                 nextStructure.properties = {

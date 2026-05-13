@@ -306,7 +306,7 @@ function getStructureDefaults(type: string, _subtype?: string) {
         case 'squarecolumn': return { width: 500, depth: 500, height: 3048, altitude: 0 };
         case 'circlecolumn': return { width: 400, depth: 500, height: 3048, altitude: 0 };
         case 'beam': return { width: 3000, depth: 200, height: 200, altitude: 2700 };
-        case 'sunshade': return { width: 2000, depth: 400, height: 50, altitude: 2700 };
+        case 'sunshade': return { width: 2000, depth: 400, height: 50, altitude: 2090.928 }; // 6.86 ft
         case 'staircase': return { width: 1000, depth: 2000, height: 3048, altitude: 0 };
         case 'step': return { width: 1000, depth: 1000, height: 750, altitude: 0 };
         case 'ramp': return { width: 1000, depth: 2000, height: 500, altitude: 0 };
