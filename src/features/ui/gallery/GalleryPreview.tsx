@@ -16,6 +16,7 @@ import { useUserFeatureStore } from '../../../store/userFeatureStore';
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import { useAuthStore } from '../../../store/authStore';
 import { ACCOUNT_TYPES, DISPLAY_ORDER } from '../../../core/constants/accountConstants';
+import { formatGalleryDate } from '../../../core/utils/dateUtils';
 
 export const GalleryPreview: React.FC = () => {
     const theme = useTheme();
@@ -157,7 +158,7 @@ export const GalleryPreview: React.FC = () => {
                             {selectedItem.name}
                         </Typography>
                         <Typography variant="body2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 2 }}>
-                            <Calendar size={14} /> {new Date(selectedItem.timestamp).toLocaleString()}
+                            <Calendar size={14} /> {formatGalleryDate(selectedItem.timestamp)}
                         </Typography>
                     </Box>
                     <Box sx={{ flex: 1 }} />
