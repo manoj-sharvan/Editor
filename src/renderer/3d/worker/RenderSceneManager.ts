@@ -170,6 +170,7 @@ export class RenderSceneManager {
         );
         this.scene.updateMatrixWorld(true);
         this._raycaster.setFromCamera(this._ndcVec, camera);
+        this._raycaster.layers.mask = camera.layers.mask; // Respect camera visibility layers
 
         const allHits: THREE.Intersection[] = [];
 

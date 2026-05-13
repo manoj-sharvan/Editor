@@ -32,7 +32,8 @@ export class LightSymbolManager {
 
         // Parse color
         const baseColor = new THREE.Color(light.color || '#FFEECC');
-        if (!light.isOn) {
+        const baseLightOn = !light.isOn || false ;
+        if (baseLightOn) {
             baseColor.multiplyScalar(0.2); // Dim if off
         }
 
@@ -66,7 +67,7 @@ export class LightSymbolManager {
 
         // 3. Direction Arrow
         const arrowGroup = new THREE.Group();
-        const dirMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+        const dirMat = new THREE.MeshBasicMaterial({ color: baseColor });
         const stem = new THREE.Mesh(this.cylGeo, dirMat);
         stem.position.y = -0.5; // point down
         stem.layers.set(this.VISIBILITY_LAYER);
@@ -83,10 +84,18 @@ export class LightSymbolManager {
         this.raycastMeshes.push(hitBox);
 
         // 4. Selection Highlight (initially hidden)
-        const outlineMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, wireframe: true, transparent: true, opacity: 1.0 });
+        const outlineMat = new THREE.MeshBasicMaterial({ 
+            color: 0x00e5ff, 
+            wireframe: true, 
+            transparent: true, 
+            opacity: 1.0,
+            depthTest: false,
+            depthWrite: false
+        });
         const outline = new THREE.Mesh(this.sphereGeo, outlineMat);
         outline.name = 'selectionHighlight';
-        outline.scale.setScalar(2.0); // Make it clearly larger than the bulb
+        outline.scale.setScalar(3.0); // Make it even larger and more obvious
+        outline.renderOrder = 999; // Ensure it renders last
         outline.visible = false;
         outline.layers.set(this.VISIBILITY_LAYER);
         group.add(outline);
@@ -104,6 +113,7 @@ export class LightSymbolManager {
         const realLight = group.getObjectByName('realLight') as any;
         const icon = group.getObjectByName('icon') as THREE.Mesh;
         const shape = group.getObjectByName('shape') as THREE.Mesh;
+        const arrow = group.getObjectByName('arrow') as THREE.Group;
 
         if (patch.color !== undefined || patch.brightness !== undefined || patch.isOn !== undefined) {
             const color = new THREE.Color(patch.color || (realLight ? realLight.color : '#ffffff'));
@@ -125,6 +135,9 @@ export class LightSymbolManager {
             }
             if (shape && shape.material instanceof THREE.MeshBasicMaterial) {
                 shape.material.color.copy(displayColor);
+            }
+            if (arrow && arrow.children[0] && (arrow.children[0] as THREE.Mesh).material instanceof THREE.MeshBasicMaterial) {
+                ((arrow.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.copy(displayColor);
             }
         }
 
