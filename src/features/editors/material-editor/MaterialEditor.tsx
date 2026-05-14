@@ -29,7 +29,8 @@ import { MaterialEditorCanvas } from './MaterialEditorCanvas';
 import { MaterialEditorRightPanel } from './MaterialEditorRightPanel';
 import { CurrentTextureIndicator } from './CurrentTextureIndicator';
 import { useFloorDrawingMode } from './useFloorDrawingMode';
-import { Edit as EditIcon, Delete as DeleteIcon, DragIndicator as DragIndicatorIcon } from '@mui/icons-material';
+import { Delete as DeleteIcon, DragIndicator as DragIndicatorIcon } from '@mui/icons-material';
+import { DrawToolbar } from './DrawToolbar';
 
 /** Normalize ExternalAreaMaterialConfig to AreaMaterialConfig for editing.
  *  Handles legacy `repeat: [x,y]` → `repeatX/repeatY` migration and ensures `code` exists. */
@@ -226,8 +227,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         }
     }, [floorDrawing]);
 
-    // Draw menu state
-    const [showDrawMenu, setShowDrawMenu] = useState(false);
+
 
     // Unified click/move handlers that dispatch to the active tool
     const handleCanvasClick = useCallback((worldPt: { x: number; y: number }, zoom: number) => {
@@ -565,79 +565,14 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
                     />
 
-                    {/* Floating Draw button — floor mode only */}
+                    {/* Floating Draw toolbar — floor mode only */}
                     {isFloor && (
-                        <div style={floatingDrawContainerStyle}>
-                            <button
-                                onClick={() => {
-                                    if (floorDrawing.isDrawing) {
-                                        floorDrawing.stopDrawing();
-                                        setShowDrawMenu(false);
-                                    } else {
-                                        setShowDrawMenu(prev => !prev);
-                                    }
-                                }}
-                                style={{
-                                    ...floatingDrawBtnStyle,
-                                    background: floorDrawing.isDrawing ? '#29B0A1' : '#2B2D31',
-                                }}
-                                title="Draw"
-                            >
-                                <EditIcon style={{ fontSize: 18, color: '#fff' }} />
-                            </button>
-                            {/* Dropdown menu */}
-                            {showDrawMenu && !floorDrawing.isDrawing && (
-                                <div style={drawMenuStyle}>
-                                    <button
-                                        onClick={() => {
-                                            handleStartDrawing('polyline');
-                                            setShowDrawMenu(false);
-                                        }}
-                                        style={drawMenuItemStyle}
-                                    >
-                                        Straight line
-                                    </button>
-                                    <button
-                                        onClick={() => {
-                                            handleStartDrawing('rectangle');
-                                            setShowDrawMenu(false);
-                                        }}
-                                        style={drawMenuItemStyle}
-                                    >
-                                        Rectangle
-                                    </button>
-                                    <button
-                                        onClick={() => {
-                                            handleStartDrawing('circle');
-                                            setShowDrawMenu(false);
-                                        }}
-                                        style={drawMenuItemStyle}
-                                    >
-                                        Circle
-                                    </button>
-                                    <button
-                                        onClick={() => {
-                                            handleStartDrawing('hexagon');
-                                            setShowDrawMenu(false);
-                                        }}
-                                        style={drawMenuItemStyle}
-                                    >
-                                        Hexagon
-                                    </button>
-                                </div>
-                            )}
-                            {floorDrawing.isDrawing && (
-                                <div style={floatingTooltipStyle}>
-                                    {floorDrawing.drawMode === 'polyline'
-                                        ? 'Straight line'
-                                        : floorDrawing.drawMode === 'rectangle'
-                                            ? 'Rectangle — click & drag'
-                                            : floorDrawing.drawMode === 'circle'
-                                                ? 'Circle — drag from center'
-                                                : 'Hexagon — drag from center'}
-                                </div>
-                            )}
-                        </div>
+                        <DrawToolbar
+                            isDrawing={floorDrawing.isDrawing}
+                            drawMode={floorDrawing.drawMode}
+                            onStartDrawing={handleStartDrawing}
+                            onStopDrawing={floorDrawing.stopDrawing}
+                        />
                     )}
                     <MaterialEditorCanvas
                         element={isSurface ? undefined : wallElement!}
@@ -777,62 +712,7 @@ const editorShellStyle: React.CSSProperties = {
     fontFamily: "'Nunito', sans-serif",
 };
 
-const floatingDrawContainerStyle: React.CSSProperties = {
-    position: 'absolute',
-    top: 16,
-    left: 16,
-    zIndex: 200,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 6,
-};
 
-const floatingDrawBtnStyle: React.CSSProperties = {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    border: 'none',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-    boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-    transition: 'all 0.2s',
-};
-
-const floatingTooltipStyle: React.CSSProperties = {
-    background: '#2B2D31',
-    color: '#fff',
-    fontSize: '0.72rem',
-    fontWeight: 600,
-    padding: '4px 10px',
-    borderRadius: 6,
-    whiteSpace: 'nowrap',
-    fontFamily: "'Nunito', sans-serif",
-};
-
-const drawMenuStyle: React.CSSProperties = {
-    background: '#2B2D31',
-    borderRadius: 6,
-    padding: '2px 0',
-    boxShadow: '0 4px 12px rgba(0,0,0,0.25)',
-    minWidth: 120,
-};
-
-const drawMenuItemStyle: React.CSSProperties = {
-    display: 'block',
-    width: '100%',
-    background: 'transparent',
-    border: 'none',
-    color: '#fff',
-    fontSize: '0.8rem',
-    fontWeight: 500,
-    padding: '8px 14px',
-    cursor: 'pointer',
-    textAlign: 'left',
-    fontFamily: "'Nunito', sans-serif",
-};
 
 const pavingMenuStyle: React.CSSProperties = {
     position: 'absolute',
