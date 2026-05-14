@@ -2351,7 +2351,7 @@ class EditorWorker {
                 const alt = transform.altitude;
 
                 this.activeLayer.structures[this.dragState.id] = {
-                    ...struct, x: newX, y: newY, rotation: newRotation, altitude: alt
+                    ...struct, x: newX, y: newY, rotation: newRotation
                 };
                 if (!this.activeLayer.structures[this.dragState.id].properties) this.activeLayer.structures[this.dragState.id].properties = {};
                 this.activeLayer.structures[this.dragState.id].properties.altitude = { length: alt };
@@ -4470,7 +4470,7 @@ class EditorWorker {
                             x: struct.x,
                             y: struct.y,
                             rotation: struct.rotation || 0,
-                            altitude: struct.altitude,
+                            altitude: struct.properties?.altitude?.length,
                             properties: struct.properties,
                             done: true
                         }
@@ -7478,7 +7478,7 @@ class EditorWorker {
             this.previewStructure.x = transform.x;
             this.previewStructure.y = transform.y;
             this.previewStructure.rotation = transform.rotation;
-            this.previewStructure.altitude = transform.altitude;
+
             this.previewStructure.valid = transform.valid;
 
             if (!this.previewStructure.properties) this.previewStructure.properties = {};
@@ -7493,7 +7493,7 @@ class EditorWorker {
         let finalX = x;
         let finalY = y;
         let finalRotation = struct.rotation || 0;
-        let alt = struct.altitude || 2090.928;
+        let alt = struct.properties?.altitude?.length || 2090.928;
         let valid = true;
 
         if (struct.structure_type === 'sunshade') {
