@@ -127,12 +127,12 @@ export class PlacementManager {
 
         this._config = cfg;
         this._active = true;
-        
+
         // Raycast intersects the physical layer floor
         this._floorY = (cfg.layerAltitude ?? 0) * MMTOM;
         // Visual ghost includes the item/hole intrinsic altitude
         this._posY = this._floorY + ((cfg.altitude ?? 0) * MMTOM);
-        
+
         this._rotY = 0;
         this._valid = true;
         this._ghostConfigId++;
@@ -247,33 +247,34 @@ export class PlacementManager {
             }
             return;
         }
-        
+
         let targetX = this._hitPt.x;
         let targetZ = this._hitPt.z;
 
         // Apply item wall snapping if very close to a wall
-        if (this._config && this._config.mode === 'item') {
+        const sType = this._config?.structure_type;
+        if (this._config && (this._config.mode === 'item' || sType === 'sunshade')) {
             const nearby = getNearbyWalls(targetX, targetZ, this.WALL_SNAP_RADIUS);
             if (nearby.length > 0 && nearby[0].dist < 0.3) { // 30cm snap dist
                 const snap = nearby[0];
                 targetX = snap.snapX;
                 targetZ = snap.snapZ;
-                
+
                 // When an item snaps to a wall, naturally face it outward
                 const pushX = snap.normalX;
                 const pushZ = snap.normalZ;
                 this._rotY = Math.atan2(pushX, pushZ);
-                
+
                 // Add item depth offset so the back sits flush to the wall surface
                 const itemW = (this._config.width ?? 1000) / 1000;
                 const itemD = (this._config.depth ?? 1000) / 1000;
-                
+
                 const normVec = new THREE.Vector3(pushX, 0, pushZ);
                 const qInv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -this._rotY);
                 normVec.applyQuaternion(qInv);
                 const assetExtent = 0.5 * (itemW * Math.abs(normVec.x) + itemD * Math.abs(normVec.z));
                 const totalOffset = (snap.thickness / 2) + assetExtent;
-                
+
                 targetX = snap.snapX + pushX * totalOffset;
                 targetZ = snap.snapZ + pushZ * totalOffset;
             }
@@ -417,26 +418,60 @@ export class PlacementManager {
         group.name = 'placement-ghost';
 
         // ── Bounding box ghost ────────────────────────────────────────────────
-        const geo = new THREE.BoxGeometry(W, H, D);
-        const mat = new THREE.MeshStandardMaterial({
-            color: cfg.mode === 'hole' ? 0x64b5f6 : 0x4fc3f7,
-            roughness: 0.55,
-            metalness: 0.05,
-            transparent: true,
-            opacity: 0.38,
-            depthWrite: false,
-        });
-        const box = new THREE.Mesh(geo, mat);
-        box.position.y = H / 2;
+        let box: THREE.Object3D;
+        if (cfg.structure_type === 'sunshade') {
+            const slopeDeg = 8; // Default ghost slope
+            const slopeRad = (slopeDeg * Math.PI) / 180;
+            const dh = D * Math.tan(slopeRad);
+            const shape = new THREE.Shape();
+            const wallTop = H;
+            const wallBottom = 0;
+            const frontTop = H - dh;
+            // Realistic 1:2 tapering (front is 50% of wall thickness)
+            const frontThickness = Math.max(H * 0.5, 0.04);
+            const frontBottom = frontTop - frontThickness;
+
+            shape.moveTo(-D / 2, wallBottom);
+            shape.lineTo(-D / 2, wallTop);
+            shape.lineTo(D / 2, frontTop);
+            shape.lineTo(D / 2, frontBottom);
+            shape.closePath();
+            const geo = new THREE.ExtrudeGeometry(shape, { depth: W, bevelEnabled: false });
+            geo.translate(0, 0, -W / 2);
+            geo.rotateY(-Math.PI / 2);
+            const mat = new THREE.MeshStandardMaterial({
+                color: 0x4fc3f7,
+                roughness: 0.55,
+                metalness: 0.05,
+                transparent: true,
+                opacity: 0.38,
+                depthWrite: false,
+            });
+            box = new THREE.Mesh(geo, mat);
+            const edgeGeo = new THREE.EdgesGeometry(geo);
+            const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthTest: false });
+            const edges = new THREE.LineSegments(edgeGeo, edgeMat);
+            box.add(edges);
+        } else {
+            const geo = new THREE.BoxGeometry(W, H, D);
+            const mat = new THREE.MeshStandardMaterial({
+                color: cfg.mode === 'hole' ? 0x64b5f6 : 0x4fc3f7,
+                roughness: 0.55,
+                metalness: 0.05,
+                transparent: true,
+                opacity: 0.38,
+                depthWrite: false,
+            });
+            box = new THREE.Mesh(geo, mat);
+            box.position.y = H / 2;
+            const edgeGeo = new THREE.EdgesGeometry(geo);
+            const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthTest: false });
+            const edges = new THREE.LineSegments(edgeGeo, edgeMat);
+            edges.position.y = H / 2;
+            box.add(edges);
+        }
         box.name = 'ghost-box';
         group.add(box);
-
-        // ── Wire-frame edges for crisp preview outline ────────────────────────
-        const edgeGeo = new THREE.EdgesGeometry(geo);
-        const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthTest: false });
-        const edges = new THREE.LineSegments(edgeGeo, edgeMat);
-        edges.position.y = H / 2;
-        group.add(edges);
 
         // ── Floor ring indicator ──────────────────────────────────────────────
         const maxR = Math.max(W, D) * 0.55 + 0.04;
@@ -503,10 +538,10 @@ export class PlacementManager {
                 model.traverse((child) => {
                     const m = child as THREE.Mesh;
                     if (!m.isMesh) return;
-                    
+
                     const isArray = Array.isArray(m.material);
                     const mats = (isArray ? m.material : [m.material]) as THREE.Material[];
-                    
+
                     const newMats = mats.map(() => new THREE.MeshBasicMaterial({
                         color: ghostColor,
                         transparent: true,
@@ -514,7 +549,7 @@ export class PlacementManager {
                         depthWrite: false,
                         wireframe: false,
                     }));
-                    
+
                     m.material = isArray ? newMats : newMats[0];
                 });
 
