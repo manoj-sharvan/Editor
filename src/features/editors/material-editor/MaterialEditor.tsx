@@ -566,7 +566,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     />
 
                     {/* Floating Draw toolbar — floor mode only */}
-                    {isFloor && (
+                    {(isFloor || isCeiling) && (
                         <DrawToolbar
                             isDrawing={floorDrawing.isDrawing}
                             drawMode={floorDrawing.drawMode}
