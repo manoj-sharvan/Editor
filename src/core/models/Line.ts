@@ -1,4 +1,5 @@
 import type { BaseElement } from './BaseElement';
+import type { CustomShape } from './Area';
 
 export interface LineMaterial {
     code: string;
@@ -36,8 +37,10 @@ export interface Line extends BaseElement {
     properties: LineProperties;
     inner_properties?: {
         material: LineMaterial; // corresponds to right side
+        customShapes?: CustomShape[];
     };
     outer_properties?: {
         material: LineMaterial; // corresponds to left side
+        customShapes?: CustomShape[];
     };
 }
