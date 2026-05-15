@@ -65,6 +65,14 @@ export interface WireHole {
     isLock?: boolean;
 }
 
+/** A custom shape painted on a wall face — UV-space coords [0..wallW, 0..wallH] in mm */
+export interface WireWallCustomShape {
+    id: string;
+    /** Perimeter points in wall UV-space: x = 0..wallLength mm, y = 0..height mm */
+    points: { x: number; y: number }[];
+    material?: WireMatConfig;
+}
+
 /** Wall entity sent to the worker */
 export interface WireWall {
     id: string;
@@ -76,6 +84,10 @@ export interface WireWall {
     holes: WireHole[];
     materialOuter?: WireMatConfig;
     materialInner?: WireMatConfig;
+    /** Custom shape overlays painted on the outer (left) face */
+    customOuterShapes?: WireWallCustomShape[];
+    /** Custom shape overlays painted on the inner (right) face */
+    customInnerShapes?: WireWallCustomShape[];
     visible: boolean;
     transparent?: boolean;
     layerAltitude?: number;

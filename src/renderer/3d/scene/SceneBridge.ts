@@ -123,6 +123,36 @@ function wallToWire(
         layerAltitude,
         materialInner: wall.inner_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
         materialOuter: wall.outer_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
+        customInnerShapes: wall.inner_properties?.customShapes?.map(s => ({
+            id: s.id,
+            points: s.points.map(p => ({ x: p.x, y: p.y })),
+            material: s.material ? {
+                color: s.material.color,
+                mapUrl: s.material.mapUrl,
+                roughness: s.material.roughness,
+                metalness: s.material.metalness,
+                opacity: s.material.opacity,
+                repeatX: s.material.repeatX,
+                repeatY: s.material.repeatY,
+                rotation: s.material.rotation,
+                flipY: s.material.flipY,
+            } : undefined,
+        })),
+        customOuterShapes: wall.outer_properties?.customShapes?.map(s => ({
+            id: s.id,
+            points: s.points.map(p => ({ x: p.x, y: p.y })),
+            material: s.material ? {
+                color: s.material.color,
+                mapUrl: s.material.mapUrl,
+                roughness: s.material.roughness,
+                metalness: s.material.metalness,
+                opacity: s.material.opacity,
+                repeatX: s.material.repeatX,
+                repeatY: s.material.repeatY,
+                rotation: s.material.rotation,
+                flipY: s.material.flipY,
+            } : undefined,
+        })),
     };
 }
 
