@@ -938,6 +938,8 @@ function handleInput(payload: InputEventPayload): void {
                         let nx = gizmoDrag.startPosX;
                         let ny = gizmoDrag.startPosY;
                         let nz = gizmoDrag.startPosZ;
+                        let wallSnapped = false;
+                        let snappedRotY = gizmoDrag.startRotY;
 
                         if (axisM === 'Y') {
                             const pixelDelta = gizmoDrag.startScreenY - y;
@@ -949,10 +951,42 @@ function handleInput(payload: InputEventPayload): void {
                             const dzW = wp.z - gizmoDrag.startWorldZ;
                             if (axisM === 'X') { nx = gizmoDrag.startPosX + dxW; }
                             else if (axisM === 'Z') { nz = gizmoDrag.startPosZ + dzW; }
-                            else { nx = gizmoDrag.startPosX + dxW; nz = gizmoDrag.startPosZ + dzW; }
+                            else {
+                                nx = gizmoDrag.startPosX + dxW;
+                                nz = gizmoDrag.startPosZ + dzW;
+
+                                // Apply sunshade wall snapping
+                                const group = sceneManager!.getStructures().get(structureId);
+                                const sType = group?.userData?.structure_type;
+                                if (sType === 'sunshade') {
+                                    const nearby = sceneManager!.getNearbyWalls(nx, nz, WALL_SNAP_RADIUS);
+                                    if (nearby.length > 0 && nearby[0].dist < WALL_SNAP_DIST) {
+                                        const w = nearby[0];
+                                        const structW = (group?.userData?.width ?? 1000) / 1000;
+                                        const structD = (group?.userData?.depth ?? 1000) / 1000;
+
+                                        let wx = nx - w.snapX, wz = nz - w.snapZ;
+                                        if (wx * wx + wz * wz < 1e-6) { wx = w.normalX; wz = w.normalZ; }
+                                        const pLen = Math.sqrt(wx * wx + wz * wz);
+                                        const pushX = wx / pLen, pushZ = wz / pLen;
+                                        snappedRotY = Math.atan2(pushX, pushZ);
+
+                                        const nv = new THREE.Vector3(pushX, 0, pushZ);
+                                        const qInv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -snappedRotY);
+                                        nv.applyQuaternion(qInv);
+                                        const ext = 0.5 * (structW * Math.abs(nv.x) + structD * Math.abs(nv.z));
+
+                                        nx = w.snapX + pushX * ((w.thickness / 2) + ext);
+                                        nz = w.snapZ + pushZ * ((w.thickness / 2) + ext);
+                                        wallSnapped = true;
+                                    }
+                                }
+                            }
                         }
 
                         sceneManager!.setStructurePosition(structureId, nx, ny, nz);
+                        if (wallSnapped) sceneManager!.setStructureRotationY(structureId, snappedRotY);
+
                         send({
                             type: 'STRUCTURE_TRANSFORM',
                             payload: {
@@ -960,7 +994,8 @@ function handleInput(payload: InputEventPayload): void {
                                 x: nx * 1000,
                                 y: nz * 1000,
                                 altitude: ny * 1000,
-                                rotation: gizmoDrag.startRotY,
+                                rotation: wallSnapped ? snappedRotY : gizmoDrag.startRotY,
+                                rotation_full: [gizmoDrag.startRotX, wallSnapped ? snappedRotY : gizmoDrag.startRotY, gizmoDrag.startRotZ],
                                 isDragging: true,
                             },
                         });
