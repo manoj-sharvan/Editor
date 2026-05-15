@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure, ProjectTool, Vertex } from '../core/models/Scene';
+import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure, ProjectTool, Vertex, CustomLight } from '../core/models/Scene';
 import type { MaterialConfig } from '../core/models/Item';
 import type { HoleMaterialConfig } from '../core/models/Hole';
 import { wallEngine } from '../core/engine/wallEngine';
@@ -92,6 +92,10 @@ interface SceneStore {
     flipStructureVertical: (id: string) => void;
     lockStructure: (id: string) => void;
 
+    addCustomLight: (light: Omit<CustomLight, 'id'>) => void;
+    updateCustomLight: (id: string, updates: Partial<CustomLight>) => void;
+    deleteCustomLight: (id: string) => void;
+
     moveVertex: (id: string, x: number, y: number, silent?: boolean) => void;
     moveVertices: (moves: Array<{ id: string; x: number; y: number }>, silent?: boolean) => void;
     importProject: (project: Project) => void;
@@ -121,6 +125,7 @@ const createInitialFloor = (): Layer => ({
     opacity: 1,
     externalAreas: {},
     structures: {},
+    customLights: {},
 });
 
 const USE_STRESS_TEST = false;
@@ -158,6 +163,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 items: { ...prevFloor.items },
                 holes: { ...prevFloor.holes },
                 structures: { ...(prevFloor.structures || {}) },
+                customLights: { ...(prevFloor.customLights || {}) },
             };
 
             fn(layer);
@@ -555,6 +561,22 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     lockStructure: (id) => get().mutate((f) => {
         const s = f.structures[id];
         if (s) structureEngine.updateStructure(f, id, { isLock: !s.isLock });
+    }),
+
+    addCustomLight: (light) => get().mutate((f) => {
+        const id = uuid();
+        if (!f.customLights) f.customLights = {};
+        f.customLights[id] = { ...light, id };
+    }),
+    updateCustomLight: (id, updates) => get().mutate((f) => {
+        if (f.customLights?.[id]) {
+            f.customLights[id] = { ...f.customLights[id], ...updates };
+        }
+    }),
+    deleteCustomLight: (id) => get().mutate((f) => {
+        if (f.customLights?.[id]) {
+            delete f.customLights[id];
+        }
     }),
 
     moveVertex: (id, x, y, silent = false) => {

@@ -20,9 +20,14 @@ interface SliderValueInputProps {
     unitLabelStyle: React.CSSProperties;
     /** When true, displays/accepts degrees and converts to/from radians */
     isRotation?: boolean;
+    /** When true, treats value as a 0-100 percentage and ignores spatial unit conversion */
+    isPercentage?: boolean;
 }
 
-function toDisplayValue(value: number, unit: Unit, isRotation: boolean): string {
+function toDisplayValue(value: number, unit: Unit, isRotation: boolean, isPercentage: boolean): string {
+    if (isPercentage) {
+        return String(Math.round(value));
+    }
     if (isRotation) {
         return String(Math.round(((value * 180 / Math.PI) % 360 + 360) % 360));
     }
@@ -35,23 +40,23 @@ function toDisplayValue(value: number, unit: Unit, isRotation: boolean): string 
 }
 
 export const SliderValueInput: React.FC<SliderValueInputProps> = memo(({
-    value, unit, onChange, style, unitLabelStyle, isRotation = false,
+    value, unit, onChange, style, unitLabelStyle, isRotation = false, isPercentage = false,
 }) => {
-    const [localValue, setLocalValue] = useState(() => toDisplayValue(value, unit, isRotation));
+    const [localValue, setLocalValue] = useState(() => toDisplayValue(value, unit, isRotation, isPercentage));
     const isFocusedRef = useRef(false);
 
     // Sync from external value (slider drag) only when input is NOT focused
     useEffect(() => {
         if (!isFocusedRef.current) {
-            setLocalValue(toDisplayValue(value, unit, isRotation));
+            setLocalValue(toDisplayValue(value, unit, isRotation, isPercentage));
         }
-    }, [value, unit, isRotation]);
+    }, [value, unit, isRotation, isPercentage]);
 
     const commitValue = () => {
         if (isRotation) {
             const deg = parseFloat(localValue);
             if (isNaN(deg)) {
-                setLocalValue(toDisplayValue(value, unit, isRotation));
+                setLocalValue(toDisplayValue(value, unit, isRotation, isPercentage));
                 return;
             }
             const clamped = Math.max(0, Math.min(360, deg));
@@ -61,17 +66,29 @@ export const SliderValueInput: React.FC<SliderValueInputProps> = memo(({
             return;
         }
 
+        if (isPercentage) {
+            const pct = parseFloat(localValue);
+            if (isNaN(pct)) {
+                setLocalValue(toDisplayValue(value, unit, isRotation, isPercentage));
+                return;
+            }
+            const clamped = Math.max(0, Math.min(100, pct));
+            onChange(clamped);
+            setLocalValue(String(Math.round(clamped)));
+            return;
+        }
+
         // Use parseDimension for ft-in notation support, fallback to plain number
         let internalMm = parseDimension(localValue, unit);
         if (isNaN(internalMm)) {
             // Revert to current value
-            setLocalValue(toDisplayValue(value, unit, isRotation));
+            setLocalValue(toDisplayValue(value, unit, isRotation, isPercentage));
             return;
         }
         // No clamping — the input allows precise values beyond the slider range.
         // The slider visual will cap at its min/max, but the stored value is exact.
         onChange(internalMm);
-        setLocalValue(toDisplayValue(internalMm, unit, isRotation));
+        setLocalValue(toDisplayValue(internalMm, unit, isRotation, isPercentage));
     };
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -95,7 +112,7 @@ export const SliderValueInput: React.FC<SliderValueInputProps> = memo(({
                 style={style}
             />
             <span style={unitLabelStyle}>
-                {isRotation ? '°' : UNIT_LABELS[unit]}
+                {isRotation ? '°' : isPercentage ? '%' : UNIT_LABELS[unit]}
             </span>
         </>
     );

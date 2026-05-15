@@ -26,7 +26,7 @@ const MMTOM = 1 / 1000;
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface PlacementConfig {
-    mode: 'item' | 'hole' | 'structure' | null;
+    mode: 'item' | 'hole' | 'structure' | 'customLight' | null;
     glbUrl?: string | null;
     width: number;    // mm
     depth: number;    // mm
@@ -34,11 +34,12 @@ export interface PlacementConfig {
     altitude: number; // mm  (floor altitude override)
     holeType?: 'door' | 'window';
     structure_type?: string;
+    lightType?: string;
     layerAltitude?: number; // mm  (layer base height)
 }
 
 export interface PlacementResult {
-    mode: 'item' | 'hole' | 'structure';
+    mode: 'item' | 'hole' | 'structure' | 'customLight';
     /** World X in mm (2D plan x) */
     x: number;
     /** World Y in mm (2D plan y) */
@@ -174,6 +175,8 @@ export class PlacementManager {
 
         if (this._config.mode === 'hole') {
             this._updateHolePosition(getNearbyWalls);
+        } else if (this._config.mode === 'customLight') {
+            this._updateCustomLightPosition(getNearbyWalls);
         } else {
             this._updateItemStructurePosition(getNearbyWalls);
         }
@@ -212,7 +215,7 @@ export class PlacementManager {
             x: this._posX * 1000, // metres → mm
             y: this._posZ * 1000,
             rotation: this._rotY,
-            altitude: this._config.altitude ?? 0,
+            altitude: (this._posY - this._floorY) * 1000,
         };
     }
 
@@ -283,6 +286,39 @@ export class PlacementManager {
         this._posX = targetX;
         this._posZ = targetZ;
         this._valid = true;
+    }
+
+    private _updateCustomLightPosition(
+        getNearbyWalls: (x: number, z: number, radius: number) => WallSnapResult[],
+    ): void {
+        // 1. Precise 3D snapping against all meshes (walls, floors, ceilings)
+        if (this._wallMeshes.length > 0) {
+            const hits = this._rc.intersectObjects(this._wallMeshes, false);
+            if (hits.length > 0) {
+                const hit = hits[0];
+                this._posX = hit.point.x;
+                this._posY = hit.point.y;
+                this._posZ = hit.point.z;
+
+                // For wall hits, orient light to face away from surface
+                const name = hit.object.name || '';
+                if (name.startsWith('wall-')) {
+                    const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
+                    if (faceNormal) {
+                        this._rotY = Math.atan2(faceNormal.x, faceNormal.z);
+                    }
+                }
+                this._valid = true;
+                return;
+            }
+        }
+
+        // 2. Fallback to floor projection at default altitude if no surface is hit
+        this._updateItemStructurePosition(getNearbyWalls);
+        if (this._config) {
+            const floorY = (this._config.layerAltitude ?? 0) * MMTOM;
+            this._posY = floorY + ((this._config.altitude ?? 0) * MMTOM);
+        }
     }
 
     private _updateHolePosition(
@@ -419,7 +455,11 @@ export class PlacementManager {
 
         // ── Bounding box ghost ────────────────────────────────────────────────
         let box: THREE.Object3D;
-        if (cfg.structure_type === 'sunshade') {
+        if (cfg.mode === 'customLight') {
+            const lightGeo = new THREE.SphereGeometry(0.15, 16, 16);
+            const lightMat = new THREE.MeshBasicMaterial({ color: 0xffff00, wireframe: true });
+            box = new THREE.Mesh(lightGeo, lightMat);
+        } else if (cfg.structure_type === 'sunshade') {
             const slopeDeg = 8; // Default ghost slope
             const slopeRad = (slopeDeg * Math.PI) / 180;
             const dh = D * Math.tan(slopeRad);

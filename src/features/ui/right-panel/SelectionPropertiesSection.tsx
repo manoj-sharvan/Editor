@@ -11,6 +11,7 @@ import { ItemPropertiesSection } from './components/ItemPropertiesSection';
 import { HolePropertiesSection } from './components/HolePropertiesSection';
 import { ExternalAreaPropertiesSection } from './components/ExternalAreaPropertiesSection';
 import { StructurePropertiesSection } from './components/StructurePropertiesSection';
+import { CustomLightPropertiesSection } from './components/CustomLightPropertiesSection';
 
 interface SelectionPropertiesSectionProps {
     t: ThemeTokens;
@@ -39,6 +40,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
     const deleteItem = useSceneStore(s => s.deleteItem);
     const deleteHole = useSceneStore(s => s.deleteHole);
     const deleteStructure = useSceneStore(s => s.deleteStructure);
+    const deleteCustomLight = useSceneStore(s => s.deleteCustomLight);
 
     const handleDelete = () => {
         if (!selectedId || !selectedType) return;
@@ -51,6 +53,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
             if (hole && hole.line) deleteHole(hole.line, selectedId);
         }
         if (selectedType === 'structure') deleteStructure(selectedId);
+        if (selectedType === 'customLight') deleteCustomLight(selectedId);
         useUIStore.getState().clearSelection();
     };
 
@@ -60,6 +63,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
         if (!hasSelection) return 'SELECT PROPERTIES';
         if (selectedType === 'face') return `FACE: ${selectedFace?.toUpperCase()}`;
         if (selectedType === 'external_area') return 'SITE AREA PROPERTIES';
+        if (selectedType === 'customLight') return 'LIGHT PROPERTIES';
         return `${selectedType?.toUpperCase()} PROPERTIES`;
     };
 
@@ -172,6 +176,20 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                             inputWrapperStyle={inputWrapperStyle}
                             rangeInputStyle={rangeInputStyle}
                             valStyle={valStyle}
+                            unit={unit}
+                        />
+                    )}
+
+                    {selectedType === 'customLight' && (
+                        <CustomLightPropertiesSection
+                            selectedId={selectedId!}
+                            t={t}
+                            rowStyle={rowStyle}
+                            labelStyle={labelStyle}
+                            inputWrapperStyle={inputWrapperStyle}
+                            rangeInputStyle={rangeInputStyle}
+                            valInputStyle={valInputStyle}
+                            unitLabelStyle={unitLabelStyle}
                             unit={unit}
                         />
                     )}

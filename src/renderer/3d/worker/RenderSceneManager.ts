@@ -7,6 +7,7 @@ import { WallManager } from './managers/walls/WallManager';
 import { HoleManager } from './managers/holes/HoleManager';
 import { HighlightManager } from './managers/common/HighlightManager';
 import { StructureManager } from './managers/structures/StructureManager';
+import { LightSymbolManager } from './managers/lights/LightSymbolManager';
 
 export class RenderSceneManager {
     readonly scene = new THREE.Scene();
@@ -18,6 +19,7 @@ export class RenderSceneManager {
     private wallManager: WallManager;
     private highlightManager: HighlightManager;
     private structureManager: StructureManager;
+    private lightSymbolManager: LightSymbolManager;
 
     private _cachedSunLight: THREE.DirectionalLight | null = null;
     private _raycaster = new THREE.Raycaster();
@@ -32,6 +34,7 @@ export class RenderSceneManager {
         this.wallManager = new WallManager(this.scene, this.holeManager);
         this.highlightManager = new HighlightManager(this.scene, this.wallManager, this.holeManager, this.areaManager, this.externalAreaManager);
         this.structureManager = new StructureManager(this.scene);
+        this.lightSymbolManager = new LightSymbolManager(this.scene);
     }
 
     setSunLight(light: THREE.DirectionalLight): void {
@@ -78,6 +81,13 @@ export class RenderSceneManager {
     setItemRotation(itemId: string, rx: number, ry: number, rz: number): void { this.itemManager.setItemRotation(itemId, rx, ry, rz); }
     getItems() { return this.itemManager.getItems(); }
     getWallMeshes(): THREE.Mesh[] { return this.wallManager.getWallMeshes(); }
+    getInteractableMeshes(): THREE.Mesh[] {
+        return [
+            ...this.wallManager.getWallMeshes(),
+            ...this.areaManager.getMeshes(),
+            ...this.externalAreaManager.getMeshes()
+        ];
+    }
     findHoleGroup(holeId: string): THREE.Group | null { return this.holeManager.findHoleGroup(holeId); }
 
     // ── Areas & External Areas ─────────────────────────────────────────────────────────────
@@ -108,6 +118,47 @@ export class RenderSceneManager {
     setStructureRotation(structureId: string, rx: number, ry: number, rz: number): void { this.structureManager.setStructureRotation(structureId, rx, ry, rz); }
     getStructures() { return this.structureManager.getStructures(); }
 
+    // ── Custom Lights ─────────────────────────────────────────────────────
+
+    addCustomLight(data: any): void { this.lightSymbolManager.addSymbol(data); }
+    updateCustomLight(update: WireEntityUpdate): void {
+        if (update.changes) {
+            this.lightSymbolManager.updateSymbol(update.id, update.changes as any);
+        }
+    }
+    removeCustomLight(id: string): void { this.lightSymbolManager.removeSymbol(id); }
+    getCustomLightWorldPos(id: string): THREE.Vector3 | null {
+        const group = this.lightSymbolManager.getSymbol(id);
+        return group ? group.position.clone() : null;
+    }
+    setCustomLightPosition(id: string, x: number, y: number, z: number): void {
+        const group = this.lightSymbolManager.getSymbol(id);
+        if (group) group.position.set(x, y, z);
+    }
+    setCustomLightRotationY(id: string, radY: number): void {
+        const group = this.lightSymbolManager.getSymbol(id);
+        if (group) group.rotation.y = radY;
+    }
+    getCustomLightRotationY(id: string): number {
+        const group = this.lightSymbolManager.getSymbol(id);
+        return group ? group.rotation.y : 0;
+    }
+    getLightSymbolMeshes(): THREE.Mesh[] {
+        return this.lightSymbolManager.getRaycastTargets();
+    }
+
+    setCustomLightsVisible(v: boolean): void {
+        this.lightSymbolManager.setLightsVisible(v);
+    }
+
+    setRealisticLightPreview(v: boolean): void {
+        this.lightSymbolManager.setRealisticLightPreview(v);
+    }
+
+    setCustomLightSelected(id: string | null): void {
+        this.lightSymbolManager.setSelected(id);
+    }
+
     // ── Highlights ────────────────────────────────────────────────────────
 
     updateOutlineResolution(width: number, height: number): void { this.highlightManager.updateOutlineResolution(width, height); }
@@ -123,15 +174,21 @@ export class RenderSceneManager {
         canvasWidth: number, canvasHeight: number,
         camera: THREE.Camera,
         activeFilter: Set<string> | null = null
-    ): { wallId: string | null; itemId: string | null; structureId: string | null; point: THREE.Vector3; faceNormal: THREE.Vector3 | null; faceGroup: number | null; holeId: string | null; areaId: string | null; isFloor: boolean | null } {
+    ): { wallId: string | null; itemId: string | null; structureId: string | null; customLightId?: string | null; point: THREE.Vector3; faceNormal: THREE.Vector3 | null; faceGroup: number | null; holeId: string | null; areaId: string | null; isFloor: boolean | null } {
         this._ndcVec.set(
             ((clientX - canvasLeft) / canvasWidth) * 2 - 1,
             -((clientY - canvasTop) / canvasHeight) * 2 + 1,
         );
         this.scene.updateMatrixWorld(true);
         this._raycaster.setFromCamera(this._ndcVec, camera);
+        this._raycaster.layers.mask = camera.layers.mask; // Respect camera visibility layers
 
         const allHits: THREE.Intersection[] = [];
+
+        // ── Custom Lights ────────────────────────────────────────────
+        // We check these first so they take priority over other geometry
+        const lightObjects = this.lightSymbolManager.getRaycastTargets();
+        this._raycaster.intersectObjects(lightObjects, false, allHits);
 
         // ── Holes (take priority for clicking through walls) ────────────────
         const holeObjects: THREE.Object3D[] = [];
@@ -186,6 +243,8 @@ export class RenderSceneManager {
         });
         this._raycaster.intersectObjects(structureObjects, true, allHits);
 
+
+
         // ── Walls & Areas ──────────────────────────────────────────────
         const wallMeshes = this.wallManager.getWallMeshes();
         const areaMeshes = this.areaManager.getMeshes();
@@ -228,6 +287,12 @@ export class RenderSceneManager {
                     if (activeFilter && !activeFilter.has(hitHoleId)) { hitHoleId = null; obj = obj.parent; continue; }
                     const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
                     return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: hitHoleId, areaId: null, isFloor: null };
+                }
+                // Check Custom Light
+                if (obj.userData?.type === 'customLight') {
+                    const lightId = obj.userData.id;
+                    if (activeFilter && !activeFilter.has(lightId)) { obj = obj.parent; continue; }
+                    return { wallId: null, itemId: null, structureId: null, customLightId: lightId, point: hit.point, faceNormal: null, faceGroup: null, holeId: null, areaId: null, isFloor: null };
                 }
                 obj = obj.parent;
             }
@@ -279,6 +344,7 @@ export class RenderSceneManager {
         this.areaManager.dispose();
         this.externalAreaManager.dispose();
         this.structureManager.dispose();
+        this.lightSymbolManager.clearAll();
     }
 
     clearAllEntities(): void {
@@ -290,6 +356,7 @@ export class RenderSceneManager {
         this.areaManager.dispose();
         this.externalAreaManager.dispose();
         this.structureManager.dispose();
+        this.lightSymbolManager.clearAll();
 
         // Re-create managers with clean state so subsequent SCENE_UPDATE adds work correctly
         this.holeManager = new HoleManager(this.scene);

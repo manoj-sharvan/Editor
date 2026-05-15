@@ -129,9 +129,17 @@ export const RightPanel: React.FC = () => {
     const is2D = viewMode === '2d';
     const is3DEdit = viewMode === '3d' && interactionMode3D === 'EDIT';
     const is3DCamera = viewMode === '3d' && (interactionMode3D === 'WALK' || interactionMode3D === 'RENDER');
+    const selectedType = useUIStore(s => s.selectedType);
 
-    // Show the full edit panel in 2D or 3D-EDIT
-    const showEditSections = is2D || is3DEdit;
+    // Show properties panel:
+    // 1. In 2D or 3D-EDIT for everything EXCEPT custom lights
+    // 2. In 3D-RENDER for custom lights ONLY
+    const isLightSelected = selectedType === 'customLight';
+    const showPropertiesSection = (is2D || is3DEdit) && !isLightSelected || (interactionMode3D === 'RENDER' && isLightSelected);
+
+    // Show design/floor sections only in 2D or 3D-EDIT
+    const showDesignSections = is2D || is3DEdit;
+
     // Show camera panel in 3D (all 3D modes)
     const showCameraSection = viewMode === '3d';
     // Show 2D-only view settings
@@ -237,21 +245,23 @@ export const RightPanel: React.FC = () => {
                         />
                     )}
 
+                    {/* ── Selection Properties (dynamic by mode) ── */}
+                    {showPropertiesSection && (
+                        <SelectionPropertiesSection
+                            t={t}
+                            rowStyle={rowStyle}
+                            labelStyle={labelStyle}
+                            inputWrapperStyle={inputWrapperStyle}
+                            rangeInputStyle={rangeInputStyle}
+                            valStyle={valStyle}
+                            valInputStyle={valInputStyle}
+                            unitLabelStyle={unitLabelStyle}
+                        />
+                    )}
+
                     {/* ── 2D / 3D-EDIT mode: Full panel ── */}
-                    {showEditSections && (
+                    {showDesignSections && (
                         <>
-                            <SelectionPropertiesSection
-                                t={t}
-                                rowStyle={rowStyle}
-                                labelStyle={labelStyle}
-                                inputWrapperStyle={inputWrapperStyle}
-                                rangeInputStyle={rangeInputStyle}
-                                valStyle={valStyle}
-                                valInputStyle={valInputStyle}
-                                unitLabelStyle={unitLabelStyle}
-                            />
-                            {/* <FloorsSection t={t} /> */}
-                            {/* {import.meta.env.DEV && <TestAssetsSection t={t} />} */}
                             <DefaultDesignSection
                                 t={t}
                                 rowStyle={rowStyle}
