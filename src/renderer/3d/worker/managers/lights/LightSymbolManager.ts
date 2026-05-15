@@ -12,11 +12,15 @@ export class LightSymbolManager {
     private coneGeo = new THREE.ConeGeometry(0.15, 0.4, 16);
     private discGeo = new THREE.CircleGeometry(0.2, 32);
     private cylGeo = new THREE.CylinderGeometry(0.005, 0.005, 1, 8);
+    private boxOutlineGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.3, 0.3, 0.3));
 
     private raycastMeshes: THREE.Mesh[] = [];
 
     // We only show these symbols on layer 2 (which is toggled on during RENDER mode)
     private readonly VISIBILITY_LAYER = 2;
+
+    private realisticLightPreview = false;
+    private isRenderMode = false;
 
     constructor(scene: THREE.Scene) {
         this.scene = scene;
@@ -26,6 +30,7 @@ export class LightSymbolManager {
     }
 
     public addSymbol(light: WireCustomLight): void {
+        if (this.symbols.has(light.id)) return;
         const group = new THREE.Group();
         group.name = `customLight_${light.id}`;
         group.userData = { id: light.id, type: 'customLight' };
@@ -84,21 +89,48 @@ export class LightSymbolManager {
         this.raycastMeshes.push(hitBox);
 
         // 4. Selection Highlight (initially hidden)
-        const outlineMat = new THREE.MeshBasicMaterial({ 
+        const outlineMat = new THREE.LineBasicMaterial({ 
             color: 0x00e5ff, 
-            wireframe: true, 
             transparent: true, 
             opacity: 1.0,
             depthTest: false,
             depthWrite: false
         });
-        const outline = new THREE.Mesh(this.sphereGeo, outlineMat);
+        const outline = new THREE.LineSegments(this.boxOutlineGeo, outlineMat);
         outline.name = 'selectionHighlight';
-        outline.scale.setScalar(3.0); // Make it even larger and more obvious
+        outline.scale.setScalar(1.5); // Slightly larger than hit box
         outline.renderOrder = 999; // Ensure it renders last
         outline.visible = false;
         outline.layers.set(this.VISIBILITY_LAYER);
         group.add(outline);
+
+        // 5. Real Three.js Light
+        const brightness = light.brightness !== undefined ? light.brightness : 100;
+        const distance = (light.lightType === 'spot' || light.lightType?.includes('ies')) ? 15 : 10;
+        const intensity = (brightness / 100) * 50; // Map 100% to intensity 50 (balance for Three.js)
+
+        let realLight: THREE.Light;
+        if (light.lightType === 'spot' || light.lightType?.includes('ies')) {
+            const spot = new THREE.SpotLight(baseColor, intensity, distance, THREE.MathUtils.degToRad(light.coneAngle || 45), 0.5, 2);
+            spot.name = 'realLight';
+            spot.castShadow = false; // Keep shadows off for performance
+            
+            const target = new THREE.Object3D();
+            target.name = 'lightTarget';
+            target.position.set(0, -1, 0);
+            group.add(target);
+            spot.target = target;
+            
+            realLight = spot;
+        } else {
+            const point = new THREE.PointLight(baseColor, intensity, distance);
+            point.name = 'realLight';
+            point.castShadow = false;
+            realLight = point;
+        }
+
+        realLight.visible = this.realisticLightPreview && (light.isOn !== false);
+        group.add(realLight);
 
         this.applyTransform(group, light);
 
@@ -116,19 +148,20 @@ export class LightSymbolManager {
         const arrow = group.getObjectByName('arrow') as THREE.Group;
 
         if (patch.color !== undefined || patch.brightness !== undefined || patch.isOn !== undefined) {
+            const currentBrightness = patch.brightness !== undefined ? patch.brightness : (group.userData.brightness ?? 100);
             const color = new THREE.Color(patch.color || (realLight ? realLight.color : '#ffffff'));
-            const brightness = patch.brightness !== undefined ? patch.brightness : (realLight ? realLight.intensity / 10 : 1);
             const isOn = patch.isOn !== undefined ? patch.isOn : (realLight ? realLight.visible : true);
 
             if (realLight) {
                 realLight.color.copy(color);
-                realLight.intensity = brightness * 10;
-                realLight.visible = isOn;
+                realLight.intensity = (currentBrightness / 100) * 50;
+                realLight.visible = isOn && this.realisticLightPreview && this.isRenderMode;
             }
 
-            // Update symbol color
+            // Update symbol color (reflect brightness in UI symbol too)
             const displayColor = color.clone();
-            if (!isOn) displayColor.multiplyScalar(0.2);
+            const brightnessMult = (currentBrightness / 100);
+            displayColor.multiplyScalar(isOn ? Math.max(0.2, brightnessMult) : 0.1);
 
             if (icon && icon.material instanceof THREE.MeshBasicMaterial) {
                 icon.material.color.copy(displayColor);
@@ -176,8 +209,28 @@ export class LightSymbolManager {
         return this.raycastMeshes;
     }
 
-    public setLightsVisible(_v: boolean): void {
-        // No-op since we removed actual lights for efficiency
+    public setLightsVisible(v: boolean): void {
+        this.isRenderMode = v;
+        this.symbols.forEach((group) => {
+            const realLight = group.getObjectByName('realLight');
+            if (realLight) {
+                // Respect the entity's own isOn state AND the global preview toggle
+                const lightData = group.userData as WireCustomLight;
+                realLight.visible = v && this.realisticLightPreview && (lightData.isOn !== false);
+            }
+        });
+    }
+
+    public setRealisticLightPreview(v: boolean): void {
+        this.realisticLightPreview = v;
+        this.symbols.forEach((group) => {
+            const realLight = group.getObjectByName('realLight');
+            if (realLight) {
+                const lightData = group.userData as WireCustomLight;
+                // Only show if realistic preview is ON AND the light itself is ON AND we are in render mode
+                realLight.visible = v && this.isRenderMode && (lightData.isOn !== false);
+            }
+        });
     }
 
     public setSelected(id: string | null): void {

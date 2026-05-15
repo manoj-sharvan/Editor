@@ -16,7 +16,7 @@
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { v4 as uuid } from 'uuid';
-import type { CustomShape } from '../../../core/models/Area';
+import type { CustomShape, CustomShapeKind } from '../../../core/models/Area';
 import type { Point2D } from '../../../core/geometry/polygonUtils';
 import {
     isPointInPolygon,
@@ -34,6 +34,11 @@ import {
     MIN_POLYGON_AREA,
     SHAPE_COPY_OFFSET_MM,
 } from '../../../core/constants/materialConstants';
+import {
+    buildShapeFromDrag,
+} from '../../../core/geometry/shapeBuilders';
+
+export type DrawMode = 'polyline' | 'rectangle' | 'circle' | 'hexagon';
 
 export interface DrawPoint extends Point2D {
     edgeIndex: number | null;
@@ -55,6 +60,16 @@ function distPtToSeg(p: Point2D, a: Point2D, b: Point2D): number {
     if (lenSq === 0) return Math.hypot(p.x - a.x, p.y - a.y);
     const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
     return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+/** Maximum radius from center that keeps a circle/hexagon inside the polygon (shortest distance to any edge). */
+function maxRadiusInPoly(center: Point2D, poly: Point2D[]): number {
+    let minDist = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+        const d = distPtToSeg(center, poly[i], poly[(i + 1) % poly.length]);
+        if (d < minDist) minDist = d;
+    }
+    return minDist;
 }
 
 /** Projects point p to the nearest point on any edge of the polygon boundary. */
@@ -93,8 +108,12 @@ export function useFloorDrawingMode({
     onShapesChange,
 }: UseFloorDrawingModeProps) {
     const [isDrawing, setIsDrawing] = useState(false);
+    const [drawMode, setDrawMode] = useState<DrawMode>('polyline');
     const [drawPoints, setDrawPoints] = useState<DrawPoint[]>([]);
     const [currentMousePos, setCurrentMousePos] = useState<DrawPoint | null>(null);
+    /** Drag-draw state for primitive shapes (rectangle/circle/hexagon). */
+    const [dragStart, setDragStart] = useState<Point2D | null>(null);
+    const [dragCurrent, setDragCurrent] = useState<Point2D | null>(null);
     const [shapes, setShapes] = useState<CustomShape[]>(initialShapes);
     const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
     const [selectedSplitLineId, setSelectedSplitLineId] = useState<string | null>(null);
@@ -154,23 +173,30 @@ export function useFloorDrawingMode({
         // Don't reset during an active split-line drag
         if (splitLineDragRef.current) return;
         setShapes(initialShapes);
-        setSelectedShapeId(null);
+        // Only clear selection if the selected shape no longer exists in the new data
+        setSelectedShapeId(prev => prev && initialShapes.some(s => s.id === prev) ? prev : null);
         setSelectedSplitLineId(null);
     }, [initialShapes]);
 
     // ── Start/stop drawing mode ──
 
-    const startDrawing = useCallback(() => {
+    const startDrawing = useCallback((mode: DrawMode = 'polyline') => {
         setIsDrawing(true);
+        setDrawMode(mode);
         setDrawPoints([]);
         setCurrentMousePos(null);
+        setDragStart(null);
+        setDragCurrent(null);
         setSelectedShapeId(null);
     }, []);
 
     const stopDrawing = useCallback(() => {
         setIsDrawing(false);
+        setDrawMode('polyline');
         setDrawPoints([]);
         setCurrentMousePos(null);
+        setDragStart(null);
+        setDragCurrent(null);
     }, []);
 
     // ── Snap a raw point ──
@@ -208,6 +234,34 @@ export function useFloorDrawingMode({
             setCurrentMousePos(null);
             return;
         }
+        // Primitive drag-draw: clamp the drag endpoint to inside the floor polygon.
+        if (drawMode !== 'polyline') {
+            if (dragStart) {
+                if (drawMode === 'rectangle') {
+                    // Rectangle: clamp endpoint to floor boundary
+                    const clamped = isPointInPolygon(raw, floorPolygon)
+                        ? raw
+                        : closestPtOnPoly(raw, floorPolygon);
+                    setDragCurrent({ x: clamped.x, y: clamped.y });
+                } else {
+                    // Circle/Hexagon: clamp radius so shape stays inside floor
+                    const rawRadius = Math.hypot(raw.x - dragStart.x, raw.y - dragStart.y);
+                    const maxR = maxRadiusInPoly(dragStart, floorPolygon);
+                    const clampedRadius = Math.min(rawRadius, maxR);
+                    // Compute endpoint at clamped radius in the same direction
+                    if (rawRadius > 0) {
+                        const angle = Math.atan2(raw.y - dragStart.y, raw.x - dragStart.x);
+                        setDragCurrent({
+                            x: dragStart.x + clampedRadius * Math.cos(angle),
+                            y: dragStart.y + clampedRadius * Math.sin(angle),
+                        });
+                    } else {
+                        setDragCurrent({ x: dragStart.x, y: dragStart.y });
+                    }
+                }
+            }
+            return;
+        }
         const snapped = snapPoint(raw, scale);
         // Only show cursor if it snaps to an edge or is inside the floor polygon
         if (snapped.edgeIndex !== null || isPointInPolygon(snapped, floorPolygon)) {
@@ -215,11 +269,14 @@ export function useFloorDrawingMode({
         } else {
             setCurrentMousePos(null);
         }
-    }, [isDrawing, snapPoint, floorPolygon]);
+    }, [isDrawing, drawMode, dragStart, snapPoint, floorPolygon]);
 
     // ── Handle click ──
 
     const handleClick = useCallback((raw: Point2D, scale: number) => {
+        // Primitive drag-draw consumes pointer-down/up directly; click-to-place is polyline-only.
+        if (isDrawing && drawMode !== 'polyline') return;
+
         if (!isDrawing) {
             // Priority 1: split-line click (8 px hit zone)
             const lineThreshold = 8 / Math.max(scale, 0.001);
@@ -281,7 +338,7 @@ export function useFloorDrawingMode({
 
         // Add point
         setDrawPoints(prev => [...prev, snapped]);
-    }, [isDrawing, drawPoints, shapes, snapPoint, floorPolygon]);
+    }, [isDrawing, drawMode, drawPoints, shapes, snapPoint, floorPolygon]);
 
     // ── Try polygon split ──
 
@@ -517,11 +574,14 @@ export function useFloorDrawingMode({
         const drag = shapeMoveRef.current;
         if (!drag || drag.shapeId !== shapeId) return;
         const newPoints = drag.origPoints.map(p => ({ x: p.x + delta.x, y: p.y + delta.y }));
+        // Only apply the move if ALL points remain inside the floor polygon
+        const allInside = newPoints.every(p => isPointInPolygon(p, floorPolygon));
+        if (!allInside) return;
         const newShapes = shapesRef.current.map(s =>
             s.id === shapeId ? { ...s, points: newPoints } : s,
         );
         setShapes(newShapes);
-    }, []);
+    }, [floorPolygon]);
 
     /** Commit the moved position to the draft store. */
     const commitMoveShape = useCallback(() => {
@@ -555,8 +615,6 @@ export function useFloorDrawingMode({
 
         const dxClient = clientX - drag.lastClientX;
         const dyClient = clientY - drag.lastClientY;
-        drag.lastClientX = clientX;
-        drag.lastClientY = clientY;
 
         // Convert client-space pixels to world-space units
         const dxWorld = dxClient / worldScale;
@@ -567,31 +625,39 @@ export function useFloorDrawingMode({
         const applyY = !drag.isVertical ? dyWorld : 0;
         if (applyX === 0 && applyY === 0) return;
 
-        const newShapes = shapesRef.current.map(s => {
-            if (s.id !== drag.shapeId) return s;
-            const pts = s.points;
-            const nextI = (drag.edgeIndex + 1) % pts.length;
-            const p1Orig = pts[drag.edgeIndex];
-            const p2Orig = pts[nextI];
+        const shape = shapesRef.current.find(s => s.id === drag.shapeId);
+        if (!shape) return;
 
-            const newPts = pts.map((p, i) => {
-                // Move the two edge endpoints
-                if (i === drag.edgeIndex || i === nextI) {
-                    return { x: p.x + applyX, y: p.y + applyY };
-                }
-                // Move overlapping closing-point copies (keeps polygon closed)
-                if (Math.hypot(p.x - p1Orig.x, p.y - p1Orig.y) < 0.1) {
-                    return { x: p.x + applyX, y: p.y + applyY };
-                }
-                if (Math.hypot(p.x - p2Orig.x, p.y - p2Orig.y) < 0.1) {
-                    return { x: p.x + applyX, y: p.y + applyY };
-                }
-                return p;
-            });
-            return { ...s, points: newPts };
+        const pts = shape.points;
+        const nextI = (drag.edgeIndex + 1) % pts.length;
+        const p1Orig = pts[drag.edgeIndex];
+        const p2Orig = pts[nextI];
+
+        const newPts = pts.map((p, i) => {
+            if (i === drag.edgeIndex || i === nextI) {
+                return { x: p.x + applyX, y: p.y + applyY };
+            }
+            if (Math.hypot(p.x - p1Orig.x, p.y - p1Orig.y) < 0.1) {
+                return { x: p.x + applyX, y: p.y + applyY };
+            }
+            if (Math.hypot(p.x - p2Orig.x, p.y - p2Orig.y) < 0.1) {
+                return { x: p.x + applyX, y: p.y + applyY };
+            }
+            return p;
         });
+
+        // Reject if any moved point goes outside the floor polygon
+        if (!newPts.every(p => isPointInPolygon(p, floorPolygon))) return;
+
+        // Only update the baseline when the move is accepted — prevents drift when rejected
+        drag.lastClientX = clientX;
+        drag.lastClientY = clientY;
+
+        const newShapes = shapesRef.current.map(s =>
+            s.id === drag.shapeId ? { ...s, points: newPts } : s,
+        );
         setShapes(newShapes);
-    }, []);
+    }, [floorPolygon]);
 
     /** Commit the edge-drag result to the draft store. */
     const commitEdgeDrag = useCallback(() => {
@@ -599,10 +665,91 @@ export function useFloorDrawingMode({
         onShapesChange(shapesRef.current);
     }, [onShapesChange]);
 
+    // ── Primitive drag-draw (rectangle / circle / hexagon) ──
+
+    /** Commit a primitive shape (rectangle/circle/hexagon) to the shapes list. */
+    const finishPrimitiveShape = useCallback((
+        points: Point2D[],
+        kind: CustomShapeKind,
+    ) => {
+        if (points.length < 3) return;
+        if (polygonArea(points) < MIN_POLYGON_AREA) return;
+
+        const newShape: CustomShape = {
+            id: uuid(),
+            points,
+            shapeKind: kind,
+        };
+        const newShapes = [...shapesRef.current, newShape];
+        setShapes(newShapes);
+        onShapesChange(newShapes);
+        setSelectedShapeId(newShape.id);
+    }, [onShapesChange]);
+
+    /** Pointer-down: start a primitive drag if a primitive tool is active and pointer is inside the floor. */
+    const handlePrimitivePointerDown = useCallback((raw: Point2D) => {
+        if (!isDrawing || drawMode === 'polyline') return false;
+        if (!isPointInPolygon(raw, floorPolygon)) return false;
+        setDragStart({ x: raw.x, y: raw.y });
+        setDragCurrent({ x: raw.x, y: raw.y });
+        return true;
+    }, [isDrawing, drawMode, floorPolygon]);
+
+    /** Pointer-up: commit the primitive shape and exit drawing mode. */
+    const handlePrimitivePointerUp = useCallback((raw: Point2D) => {
+        if (!isDrawing || drawMode === 'polyline') return false;
+        const start = dragStart;
+        if (!start) return false;
+
+        let end: Point2D;
+        if (drawMode === 'rectangle') {
+            // Rectangle: clamp endpoint to floor boundary
+            end = isPointInPolygon(raw, floorPolygon)
+                ? { x: raw.x, y: raw.y }
+                : closestPtOnPoly(raw, floorPolygon);
+        } else {
+            // Circle/Hexagon: clamp radius
+            const rawRadius = Math.hypot(raw.x - start.x, raw.y - start.y);
+            const maxR = maxRadiusInPoly(start, floorPolygon);
+            const clampedRadius = Math.min(rawRadius, maxR);
+            if (rawRadius > 0) {
+                const angle = Math.atan2(raw.y - start.y, raw.x - start.x);
+                end = {
+                    x: start.x + clampedRadius * Math.cos(angle),
+                    y: start.y + clampedRadius * Math.sin(angle),
+                };
+            } else {
+                end = { x: start.x, y: start.y };
+            }
+        }
+
+        // Need a non-degenerate drag.
+        if (Math.hypot(end.x - start.x, end.y - start.y) < 1) {
+            setDragStart(null);
+            setDragCurrent(null);
+            return false;
+        }
+        const kind = drawMode as CustomShapeKind;
+        const points = buildShapeFromDrag(kind, start, end);
+        finishPrimitiveShape(points, kind);
+        // Single-shot tool: exit drawing mode after committing one shape.
+        setIsDrawing(false);
+        setDrawMode('polyline');
+        setDragStart(null);
+        setDragCurrent(null);
+        setCurrentMousePos(null);
+        return true;
+    }, [isDrawing, drawMode, dragStart, floorPolygon, finishPrimitiveShape]);
+
     // ── ESC handler ──
 
     const handleEscape = useCallback(() => {
         if (isDrawing) {
+            // Primitive drag-draw: just cancel — don't commit a partial shape.
+            if (drawMode !== 'polyline') {
+                stopDrawing();
+                return true;
+            }
             // If we have points, try to close the shape
             if (drawPoints.length >= 3) {
                 finishShape(drawPoints);
@@ -615,13 +762,16 @@ export function useFloorDrawingMode({
             return true;
         }
         return false;
-    }, [isDrawing, drawPoints, selectedShapeId, finishShape, stopDrawing]);
+    }, [isDrawing, drawMode, drawPoints, selectedShapeId, finishShape, stopDrawing]);
 
     return {
         // State
         isDrawing,
+        drawMode,
         drawPoints,
         currentMousePos,
+        dragStart,
+        dragCurrent,
         shapes,
         selectedShapeId,
         splitLines,
@@ -633,6 +783,8 @@ export function useFloorDrawingMode({
         handleMouseMove,
         handleClick,
         handleEscape,
+        handlePrimitivePointerDown,
+        handlePrimitivePointerUp,
 
         // Shape operations
         deleteShape,

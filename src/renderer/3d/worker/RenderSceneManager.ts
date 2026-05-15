@@ -81,6 +81,13 @@ export class RenderSceneManager {
     setItemRotation(itemId: string, rx: number, ry: number, rz: number): void { this.itemManager.setItemRotation(itemId, rx, ry, rz); }
     getItems() { return this.itemManager.getItems(); }
     getWallMeshes(): THREE.Mesh[] { return this.wallManager.getWallMeshes(); }
+    getInteractableMeshes(): THREE.Mesh[] {
+        return [
+            ...this.wallManager.getWallMeshes(),
+            ...this.areaManager.getMeshes(),
+            ...this.externalAreaManager.getMeshes()
+        ];
+    }
     findHoleGroup(holeId: string): THREE.Group | null { return this.holeManager.findHoleGroup(holeId); }
 
     // ── Areas & External Areas ─────────────────────────────────────────────────────────────
@@ -142,6 +149,10 @@ export class RenderSceneManager {
 
     setCustomLightsVisible(v: boolean): void {
         this.lightSymbolManager.setLightsVisible(v);
+    }
+
+    setRealisticLightPreview(v: boolean): void {
+        this.lightSymbolManager.setRealisticLightPreview(v);
     }
 
     setCustomLightSelected(id: string | null): void {
@@ -333,6 +344,7 @@ export class RenderSceneManager {
         this.areaManager.dispose();
         this.externalAreaManager.dispose();
         this.structureManager.dispose();
+        this.lightSymbolManager.clearAll();
     }
 
     clearAllEntities(): void {
@@ -344,6 +356,7 @@ export class RenderSceneManager {
         this.areaManager.dispose();
         this.externalAreaManager.dispose();
         this.structureManager.dispose();
+        this.lightSymbolManager.clearAll();
 
         // Re-create managers with clean state so subsequent SCENE_UPDATE adds work correctly
         this.holeManager = new HoleManager(this.scene);

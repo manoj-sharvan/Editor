@@ -309,6 +309,7 @@ export interface LightingUpdatePayload {
     envUrl?: string;
     envEnabled?: boolean;
     envBackground?: boolean;
+    realisticLightPreview?: boolean;
 }
 
 // ── ASSET LOAD ────────────────────────────────────────────────────────────────

@@ -436,6 +436,10 @@ function handleCameraUpdate(payload: CameraUpdatePayload): void {
 
 function handleLightingUpdate(payload: LightingUpdatePayload): void {
     lightingManager?.update(payload);
+    
+    if (payload.realisticLightPreview !== undefined) {
+        sceneManager?.setRealisticLightPreview(payload.realisticLightPreview);
+    }
 
     // In camera studio mode, lighting changes must trigger an immediate re-render
     // so the 3D canvas (shown directly in the right panel) reflects the new
@@ -1227,7 +1231,7 @@ function handleInput(payload: InputEventPayload): void {
 
             // ── Placement ghost (always update when active) ───────────────────────────────
             if (placementMgr?.isActive() && cam) {
-                placementMgr.setWallMeshes(sceneManager!.getWallMeshes());
+                placementMgr.setWallMeshes(sceneManager!.getInteractableMeshes());
                 placementMgr.updatePosition(
                     x, y,
                     canvasRect.left, canvasRect.top,
@@ -1663,7 +1667,7 @@ self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
             if (placementMgr?.isActive() && camMgr && sceneManager) {
                 const p = msg.payload as PlacementMovePayload;
                 const cam = camMgr.activeCamera;
-                placementMgr.setWallMeshes(sceneManager.getWallMeshes());
+                placementMgr.setWallMeshes(sceneManager.getInteractableMeshes());
                 placementMgr.updatePosition(
                     p.x, p.y, p.canvasLeft, p.canvasTop, p.canvasWidth, p.canvasHeight,
                     cam, (wx, wz, r) => sceneManager!.getNearbyWalls(wx, wz, r),

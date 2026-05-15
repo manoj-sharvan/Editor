@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import type { Line } from '../../../core/models/Line';
-import type { Area } from '../../../core/models/Area';
+import type { Area, CustomShape } from '../../../core/models/Area';
 import type { EditorMode } from '../shared/editorTypes';
 import { formatDimension, parseDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
@@ -21,6 +21,10 @@ interface MaterialEditorRightPanelProps {
     onFinish: () => void;
     allLines: Record<string, Line>;
     editorMode?: EditorMode;
+    /** Currently-selected custom shape (used to show per-shape texture repeat). */
+    selectedShape?: CustomShape | null;
+    /** Callback to update the selected shape's per-shape texture repeat. */
+    onShapeRepeatChange?: (repeatX: number, repeatY: number) => void;
 }
 
 export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> = React.memo(({
@@ -37,8 +41,12 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     onFinish,
     allLines,
     editorMode = 'wall',
+    selectedShape = null,
+    onShapeRepeatChange,
 }) => {
     const isFloor = editorMode === 'floor' || editorMode === 'ceiling' || editorMode === 'external_area';
+    // When a custom shape is selected (any kind), show its per-shape texture repeat.
+    const hasShapeSelected = Boolean(selectedShape);
 
     // ── Wall info ──
     const widthLabel = useMemo(() => {
@@ -126,9 +134,17 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
         return formatDimension(perimeterMm, unit);
     }, [isFloor, area, vertices, unit]);
 
-    // Display repeatX/Y using same format as wall dimensions
-    const repeatXLabel = useMemo(() => formatDimension(repeatX, unit), [repeatX, unit]);
-    const repeatYLabel = useMemo(() => formatDimension(repeatY, unit), [repeatY, unit]);
+    // Per-shape texture repeat: if a custom shape is selected, show its material repeat values.
+    const shapeRepeatX = selectedShape?.material?.repeatX ?? repeatX;
+    const shapeRepeatY = selectedShape?.material?.repeatY ?? repeatY;
+    const activeRepeatXLabel = useMemo(
+        () => formatDimension(hasShapeSelected ? shapeRepeatX : repeatX, unit),
+        [hasShapeSelected, shapeRepeatX, repeatX, unit],
+    );
+    const activeRepeatYLabel = useMemo(
+        () => formatDimension(hasShapeSelected ? shapeRepeatY : repeatY, unit),
+        [hasShapeSelected, shapeRepeatY, repeatY, unit],
+    );
 
     // Local editing state
     const [editingWidth, setEditingWidth] = useState(false);
@@ -139,24 +155,34 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     const commitWidth = useCallback(() => {
         setEditingWidth(false);
         const mm = parseDimension(widthDraft, unit);
-        if (Number.isFinite(mm) && mm > 0) onRepeatXChange(mm);
-    }, [widthDraft, unit, onRepeatXChange]);
+        if (!Number.isFinite(mm) || mm <= 0) return;
+        if (hasShapeSelected && onShapeRepeatChange) {
+            onShapeRepeatChange(mm, shapeRepeatY);
+        } else {
+            onRepeatXChange(mm);
+        }
+    }, [widthDraft, unit, hasShapeSelected, shapeRepeatY, onShapeRepeatChange, onRepeatXChange]);
 
     const commitDepth = useCallback(() => {
         setEditingDepth(false);
         const mm = parseDimension(depthDraft, unit);
-        if (Number.isFinite(mm) && mm > 0) onRepeatYChange(mm);
-    }, [depthDraft, unit, onRepeatYChange]);
+        if (!Number.isFinite(mm) || mm <= 0) return;
+        if (hasShapeSelected && onShapeRepeatChange) {
+            onShapeRepeatChange(shapeRepeatX, mm);
+        } else {
+            onRepeatYChange(mm);
+        }
+    }, [depthDraft, unit, hasShapeSelected, shapeRepeatX, onShapeRepeatChange, onRepeatYChange]);
 
     const handleWidthFocus = useCallback(() => {
         setEditingWidth(true);
-        setWidthDraft(repeatXLabel);
-    }, [repeatXLabel]);
+        setWidthDraft(activeRepeatXLabel);
+    }, [activeRepeatXLabel]);
 
     const handleDepthFocus = useCallback(() => {
         setEditingDepth(true);
-        setDepthDraft(repeatYLabel);
-    }, [repeatYLabel]);
+        setDepthDraft(activeRepeatYLabel);
+    }, [activeRepeatYLabel]);
 
     const handleWidthKeyDown = useCallback((e: React.KeyboardEvent) => {
         if (e.key === 'Enter') commitWidth();
@@ -194,15 +220,17 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
                 )}
             </div>
 
-            {/* Texture Repeat — Width & Depth */}
+            {/* Texture Repeat — Width & Depth (per-shape when a custom shape is selected) */}
             <div style={sectionStyle}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#1f2937', marginBottom: 12 }}>Texture Repeat</div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#1f2937', marginBottom: 12 }}>
+                    {hasShapeSelected ? 'Texture Repeat (Shape)' : 'Texture Repeat'}
+                </div>
                 <div style={{ marginBottom: 12 }}>
                     <span style={{ ...labelStyle, display: 'block', marginBottom: 4 }}>Width</span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <input
                             type="text"
-                            value={editingWidth ? widthDraft : repeatXLabel}
+                            value={editingWidth ? widthDraft : activeRepeatXLabel}
                             onChange={e => setWidthDraft(e.target.value)}
                             onFocus={handleWidthFocus}
                             onBlur={commitWidth}
@@ -217,7 +245,7 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <input
                             type="text"
-                            value={editingDepth ? depthDraft : repeatYLabel}
+                            value={editingDepth ? depthDraft : activeRepeatYLabel}
                             onChange={e => setDepthDraft(e.target.value)}
                             onFocus={handleDepthFocus}
                             onBlur={commitDepth}

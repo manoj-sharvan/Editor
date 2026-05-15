@@ -462,7 +462,8 @@ export class SceneBridge {
                 state.assetLightTemperature !== prev.assetLightTemperature ||
                 state.envUrl !== prev.envUrl ||
                 state.envEnabled !== prev.envEnabled ||
-                state.envBackground !== prev.envBackground
+                state.envBackground !== prev.envBackground ||
+                state.realisticLightPreview !== prev.realisticLightPreview
             );
 
             if (lightingOrModeChanged) {
@@ -486,6 +487,7 @@ export class SceneBridge {
                     envUrl: state.envUrl,
                     envEnabled: state.envEnabled,
                     envBackground: state.envBackground,
+                    realisticLightPreview: state.realisticLightPreview,
                 });
             }
 
@@ -1070,6 +1072,7 @@ export class SceneBridge {
             envUrl: ui.envUrl,
             envEnabled: ui.envEnabled,
             envBackground: ui.envBackground,
+            realisticLightPreview: ui.realisticLightPreview,
         });
     }
 
