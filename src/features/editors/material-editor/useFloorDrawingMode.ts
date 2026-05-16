@@ -20,6 +20,7 @@ import type { CustomShape, CustomShapeKind } from '../../../core/models/Area';
 import type { Point2D } from '../../../core/geometry/polygonUtils';
 import {
     isPointInPolygon,
+    isPointInOrOnPolygon,
     splitPolygonByLine,
     polygonArea,
 } from '../../../core/geometry/polygonUtils';
@@ -573,10 +574,33 @@ export function useFloorDrawingMode({
     const moveShape = useCallback((shapeId: string, delta: Point2D) => {
         const drag = shapeMoveRef.current;
         if (!drag || drag.shapeId !== shapeId) return;
-        const newPoints = drag.origPoints.map(p => ({ x: p.x + delta.x, y: p.y + delta.y }));
-        // Only apply the move if ALL points remain inside the floor polygon
-        const allInside = newPoints.every(p => isPointInPolygon(p, floorPolygon));
-        if (!allInside) return;
+
+        // Compute polygon bounding box
+        let polyMinX = Infinity, polyMaxX = -Infinity, polyMinY = Infinity, polyMaxY = -Infinity;
+        for (const p of floorPolygon) {
+            if (p.x < polyMinX) polyMinX = p.x;
+            if (p.x > polyMaxX) polyMaxX = p.x;
+            if (p.y < polyMinY) polyMinY = p.y;
+            if (p.y > polyMaxY) polyMaxY = p.y;
+        }
+
+        // Compute shape extent from original points
+        let sMinX = Infinity, sMaxX = -Infinity, sMinY = Infinity, sMaxY = -Infinity;
+        for (const p of drag.origPoints) {
+            if (p.x < sMinX) sMinX = p.x;
+            if (p.x > sMaxX) sMaxX = p.x;
+            if (p.y < sMinY) sMinY = p.y;
+            if (p.y > sMaxY) sMaxY = p.y;
+        }
+
+        // Clamp delta so shape bounding box stays within polygon bounding box
+        let dx = delta.x, dy = delta.y;
+        if (sMinX + dx < polyMinX) dx = polyMinX - sMinX;
+        if (sMaxX + dx > polyMaxX) dx = polyMaxX - sMaxX;
+        if (sMinY + dy < polyMinY) dy = polyMinY - sMinY;
+        if (sMaxY + dy > polyMaxY) dy = polyMaxY - sMaxY;
+
+        const newPoints = drag.origPoints.map(p => ({ x: p.x + dx, y: p.y + dy }));
         const newShapes = shapesRef.current.map(s =>
             s.id === shapeId ? { ...s, points: newPoints } : s,
         );
@@ -647,7 +671,7 @@ export function useFloorDrawingMode({
         });
 
         // Reject if any moved point goes outside the floor polygon
-        if (!newPts.every(p => isPointInPolygon(p, floorPolygon))) return;
+        if (!newPts.every(p => isPointInOrOnPolygon(p, floorPolygon))) return;
 
         // Only update the baseline when the move is accepted — prevents drift when rejected
         drag.lastClientX = clientX;

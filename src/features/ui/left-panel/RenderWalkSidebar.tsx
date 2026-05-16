@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Box, Typography } from '@mui/material';
-import { Settings2, Settings as GearIcon, CheckCircle2, Lock, Crown, Image as ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Settings2, Settings as GearIcon, CheckCircle2, Lock,  Image as ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useUIStore } from '../../../store/uiStore';
 import { useUserFeatureStore } from '../../../store/userFeatureStore.ts';
 import {
@@ -16,6 +16,8 @@ import {
 } from '../../../core/constants/featureConstants.ts';
 import { CollapsibleSection } from '../right-panel/CollapsibleSection';
 import { lt, dk } from '../right-panel/theme';
+import { Lightbulb } from 'lucide-react';
+import { useSceneStore } from '../../../store/sceneStore';
 
 // ── Mock Environment Data ─────────────────────────────────────────────────────
 
@@ -247,25 +249,7 @@ const RenderSettingsPanel: React.FC<{ t: any; isWalkthrough: boolean }> = ({ t, 
                     );
                 })}
 
-                <Box sx={{
-                    mt: 1,
-                    p: 1.5,
-                    border: '1px solid rgba(255, 171, 0, 0.4)',
-                    borderRadius: '6px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 1.5,
-                    cursor: 'pointer',
-                    bgcolor: 'rgba(255, 171, 0, 0.05)',
-                    transition: 'all 0.2s',
-                    '&:hover': { bgcolor: 'rgba(255, 171, 0, 0.1)' }
-                }}>
-                    <Crown size={14} color="#FFAB00" />
-                    <Typography sx={{ fontSize: '12px', fontWeight: 600, color: '#FFAB00' }}>
-                        Get higher resolutions
-                    </Typography>
-                </Box>
+              
             </Box>
         </Box>
     );
@@ -286,6 +270,99 @@ const LightSettingsPanel: React.FC = () => {
             ) : (
                 <ArtificialLightPanel onBack={() => setSubPanel('root')} />
             )}
+        </Box>
+    );
+};
+
+// ── Custom Lights Panel ───────────────────────────────────────────────────────
+
+const CustomLightsPanel: React.FC<{ t: any }> = ({ t }) => {
+    const setPreviewCustomLightAndTool = useUIStore(s => s.setPreviewCustomLightAndTool);
+    const realisticLightPreview = useUIStore(s => s.realisticLightPreview);
+    const setRealisticLightPreview = useUIStore(s => s.setRealisticLightPreview);
+    const activeLayer = useSceneStore(s => s.activeLayer);
+    const customLightsCount = activeLayer?.customLights ? Object.keys(activeLayer.customLights).length : 0;
+
+    return (
+        <Box>
+            {/* Realistic Preview Toggle */}
+            <Box
+                onClick={() => setRealisticLightPreview(!realisticLightPreview)}
+                sx={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    p: '10px 12px', mb: 2, borderRadius: '6px', cursor: 'pointer',
+                    border: `1px solid ${realisticLightPreview ? t.accent : t.border}`,
+                    bgcolor: realisticLightPreview ? `${t.accent}11` : t.toggleBg,
+                    transition: 'all 0.2s',
+                }}
+            >
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                    <Settings2 size={16} color={realisticLightPreview ? t.accent : t.textMuted} />
+                    <Box>
+                        <Typography sx={{ fontSize: '12px', fontWeight: 700, color: realisticLightPreview ? t.accent : t.floorItemText }}>
+                            Realistic Light Preview
+                        </Typography>
+                        <Typography sx={{ fontSize: '10px', color: t.textMuted }}>
+                            {realisticLightPreview ? 'Real-time illumination enabled' : 'Symbols only'}
+                        </Typography>
+                    </Box>
+                </Box>
+                <Box sx={{
+                    width: 32, height: 18, borderRadius: '10px', p: '2px',
+                    bgcolor: realisticLightPreview ? t.accent : t.border,
+                    display: 'flex', justifyContent: realisticLightPreview ? 'flex-end' : 'flex-start',
+                    transition: 'all 0.2s',
+                }}>
+                    <Box sx={{ width: 14, height: 14, bgcolor: '#fff', borderRadius: '50%', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
+                </Box>
+            </Box>
+
+            {realisticLightPreview && (
+                <Box sx={{ 
+                    p: 1.5, mb: 2, borderRadius: '6px', 
+                    bgcolor: 'rgba(255, 0, 0, 0.08)', 
+                    border: '1px solid rgba(255, 0, 0, 0.2)',
+                    display: 'flex', gap: 1.5, alignItems: 'flex-start'
+                }}>
+                    <Box sx={{ mt: 0.2 }}><Settings2 size={14} color="#ff4444" /></Box>
+                    <Typography sx={{ fontSize: '10px', color: '#ff4444', fontWeight: 600, lineHeight: 1.4 }}>
+                        High-end system recommended. Enabling this may cause slowness on some devices.
+                    </Typography>
+                </Box>
+            )}
+
+            <Typography sx={{ fontSize: '11px', color: t.textMuted, mb: 1.5 }}>
+                Click to place a custom light in the scene.
+            </Typography>
+            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <Box
+                    onClick={() => setPreviewCustomLightAndTool('point')}
+                    sx={{
+                        p: 1.5, textAlign: 'center', borderRadius: '4px', cursor: 'pointer',
+                        border: `1px solid ${t.border}`, bgcolor: t.toggleBg,
+                        transition: 'all 0.2s',
+                        '&:hover': { borderColor: t.accent, color: t.accent }
+                    }}
+                >
+                    <Lightbulb size={24} style={{ marginBottom: 4 }} />
+                    <Typography sx={{ fontSize: '11px', fontWeight: 600 }}>Point Light</Typography>
+                </Box>
+                <Box
+                    onClick={() => setPreviewCustomLightAndTool('spot')}
+                    sx={{
+                        p: 1.5, textAlign: 'center', borderRadius: '4px', cursor: 'pointer',
+                        border: `1px solid ${t.border}`, bgcolor: t.toggleBg,
+                        transition: 'all 0.2s',
+                        '&:hover': { borderColor: t.accent, color: t.accent }
+                    }}
+                >
+                    <Lightbulb size={24} style={{ marginBottom: 4 }} />
+                    <Typography sx={{ fontSize: '11px', fontWeight: 600 }}>Spot Light</Typography>
+                </Box>
+            </Box>
+            <Typography sx={{ fontSize: '11px', color: t.textMuted, mt: 1.5, textAlign: 'right' }}>
+                {customLightsCount} light{customLightsCount !== 1 ? 's' : ''} in layer
+            </Typography>
         </Box>
     );
 };
@@ -373,6 +450,11 @@ export const RenderWalkSidebar: React.FC = () => {
                         {/* 3. Environment */}
                         <CollapsibleSection title="Environment" icon={<ImageIcon size={14} />} t={t} defaultOpen={true}>
                             <EnvironmentPanel t={t} />
+                        </CollapsibleSection>
+
+                        {/* 4. Custom Lights */}
+                        <CollapsibleSection title="Custom Lights" icon={<Lightbulb size={14} />} t={t} defaultOpen={true}>
+                            <CustomLightsPanel t={t} />
                         </CollapsibleSection>
                     </Box>
                 </Box>

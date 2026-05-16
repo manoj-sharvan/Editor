@@ -29,6 +29,7 @@ import { computeJoins, lOff, rOff } from '../../../core/geometry/wallGeometry';
 import type {
     WireWall, WireItem, WireArea, WireStructure, SceneUpdatePayload,
     RaycastHitPayload, CameraSyncPayload, WireHole, PlacementResultPayload,
+    WireCustomLight
 } from '../worker/protocol';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -372,6 +373,7 @@ export class SceneBridge {
     private prevAreas: Record<string, Area> = {};
     private prevExternalAreas: Record<string, any> = {};
     private prevStructures: Record<string, any> = {};
+    private prevCustomLights: Record<string, any> = {};
     private prevStructureLayerIds: Record<string, string> = {}; // tracks which layer each structure is on
     private prevWallTransparency: boolean = false;
     private prevActiveLayerId: string = '';
@@ -460,7 +462,8 @@ export class SceneBridge {
                 state.assetLightTemperature !== prev.assetLightTemperature ||
                 state.envUrl !== prev.envUrl ||
                 state.envEnabled !== prev.envEnabled ||
-                state.envBackground !== prev.envBackground
+                state.envBackground !== prev.envBackground ||
+                state.realisticLightPreview !== prev.realisticLightPreview
             );
 
             if (lightingOrModeChanged) {
@@ -484,6 +487,7 @@ export class SceneBridge {
                     envUrl: state.envUrl,
                     envEnabled: state.envEnabled,
                     envBackground: state.envBackground,
+                    realisticLightPreview: state.realisticLightPreview,
                 });
             }
 
@@ -545,7 +549,7 @@ export class SceneBridge {
                         altitude: p.altitude ?? 0,
                         layerAltitude: layerAlt,
                     });
-                } else if (!state.previewHole && !state.previewStructure) {
+                } else if (!state.previewHole && !state.previewStructure && !state.previewCustomLight) {
                     RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
                 }
             }
@@ -565,7 +569,7 @@ export class SceneBridge {
                         holeType: hType,
                         layerAltitude: layerAlt,
                     });
-                } else if (!state.previewItem && !state.previewStructure) {
+                } else if (!state.previewItem && !state.previewStructure && !state.previewCustomLight) {
                     RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
                 }
             }
@@ -584,7 +588,23 @@ export class SceneBridge {
                         structure_type: s.structure_type,
                         layerAltitude: layerAlt,
                     });
-                } else if (!state.previewItem && !state.previewHole) {
+                } else if (!state.previewItem && !state.previewHole && !state.previewCustomLight) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
+                }
+            }
+
+            // ─ previewCustomLight ────────────────────────────────────────────────
+            if (state.previewCustomLight !== prev.previewCustomLight) {
+                const l = state.previewCustomLight;
+                if (l) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', {
+                        mode: 'customLight',
+                        glbUrl: null,
+                        altitude: l.altitude ?? 0,
+                        lightType: l.lightType,
+                        layerAltitude: layerAlt,
+                    });
+                } else if (!state.previewItem && !state.previewHole && !state.previewStructure) {
                     RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
                 }
             }
@@ -605,6 +625,7 @@ export class SceneBridge {
         const areas: Record<string, Area> = {};
         const externalAreas: Record<string, any> = {};
         const structures: Record<string, any> = {};
+        const customLights: Record<string, any> = {};
 
         const layerByEntity: Record<string, Layer> = {};
 
@@ -639,6 +660,10 @@ export class SceneBridge {
             if (layer.structures) {
                 Object.assign(structures, layer.structures);
                 for (const id in layer.structures) layerByEntity[id] = layer;
+            }
+            if (layer.customLights) {
+                Object.assign(customLights, layer.customLights);
+                for (const id in layer.customLights) layerByEntity[id] = layer;
             }
         }
 
@@ -901,6 +926,37 @@ export class SceneBridge {
             }
         });
 
+        // ── Custom Lights ────────────────────────────────────────────────────
+        const prevCustomLightIds = new Set(Object.keys(this.prevCustomLights || {}));
+        const nextCustomLightIds = new Set(Object.keys(customLights));
+
+        prevCustomLightIds.forEach(id => { if (!nextCustomLightIds.has(id)) removes.push(id); });
+
+        nextCustomLightIds.forEach(id => {
+            const l = customLights[id];
+            if (l !== (this.prevCustomLights?.[id]) || altForced.has(id)) {
+                const layer = layerByEntity[id];
+                const layerAlt = showAll ? (layer.altitude ?? 0) : 0;
+                const wire: WireCustomLight = {
+                    id,
+                    type: 'customLight',
+                    lightType: l.lightType,
+                    x: l.x,
+                    y: l.y,
+                    altitude: l.altitude,
+                    rotationY: l.rotationY,
+                    tiltAngle: l.tiltAngle,
+                    coneAngle: l.coneAngle,
+                    color: l.color,
+                    brightness: l.brightness,
+                    isOn: l.isOn,
+                    layerAltitude: layerAlt
+                };
+                if (prevCustomLightIds.has(id)) updates.push({ id, changes: wire });
+                else adds.push(wire);
+            }
+        });
+
         let activeEntityIds: string[] | null = null;
         if (showAll) {
             activeEntityIds = [];
@@ -912,6 +968,7 @@ export class SceneBridge {
                 if (actL.areas) activeEntityIds.push(...Object.keys(actL.areas));
                 if (actL.externalAreas) activeEntityIds.push(...Object.keys(actL.externalAreas));
                 if (actL.structures) activeEntityIds.push(...Object.keys(actL.structures));
+                if (actL.customLights) activeEntityIds.push(...Object.keys(actL.customLights));
             }
         }
 
@@ -938,6 +995,7 @@ export class SceneBridge {
         this.prevAreas = areas;
         this.prevExternalAreas = externalAreas;
         this.prevStructures = structures;
+        this.prevCustomLights = customLights;
 
         // Save layer altitudes
         const newAlts: Record<string, number> = {};
@@ -1014,6 +1072,7 @@ export class SceneBridge {
             envUrl: ui.envUrl,
             envEnabled: ui.envEnabled,
             envBackground: ui.envBackground,
+            realisticLightPreview: ui.realisticLightPreview,
         });
     }
 
@@ -1044,7 +1103,7 @@ export class SceneBridge {
             const state = useSceneStore.getState();
             const activeLayer = state.activeLayer;
 
-            let { wallId, holeId, itemId, structureId, areaId } = payload;
+            let { wallId, holeId, itemId, structureId, areaId, customLightId } = payload;
 
             if (ui.interactionMode3D === 'EDIT' && state.project.showAllFloors) {
                 if (wallId && !activeLayer?.lines?.[wallId]) wallId = null;
@@ -1062,6 +1121,8 @@ export class SceneBridge {
                 ui.select('item', itemId);
             } else if (structureId) {
                 ui.select('structure', structureId);
+            } else if (customLightId) {
+                ui.select('customLight', customLightId);
             } else if (areaId) {
                 if (activeLayer?.externalAreas?.[areaId]) {
                     ui.select('external_area', areaId);
@@ -1150,6 +1211,23 @@ export class SceneBridge {
             });
         });
 
+        const unsubCustomLightTransform = RenderWorkerManager.onMessage('CUSTOM_LIGHT_TRANSFORM', (payload) => {
+            if (payload.isDragging) return;
+            const { lightId, x, y, altitude, rotationY } = payload;
+
+            const sceneState = useSceneStore.getState();
+            const showAll = sceneState.project.showAllFloors;
+            const layerAltitude = showAll ? (sceneState.activeLayer?.altitude ?? 0) : 0;
+            const localAlt = altitude - layerAltitude;
+
+            useSceneStore.getState().updateCustomLight(lightId, {
+                x,
+                y,
+                altitude: localAlt,
+                rotationY,
+            });
+        });
+
         // ── Placement commit: worker → sceneStore ──────────────────────────────────────────────────
         // PLACEMENT_RESULT fires each time the user left-clicks in placement mode.
         // We call the same sceneStore actions as the 2D editor.
@@ -1157,7 +1235,7 @@ export class SceneBridge {
             this._commitPlacement(payload);
         });
 
-        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubStructureTransform, unsubCompilingStart, unsubCompilingEnd, unsubPlacement);
+        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubStructureTransform, unsubCustomLightTransform, unsubCompilingStart, unsubCompilingEnd, unsubPlacement);
 
         // ── Material editor close → dismiss the editor dialog ──
         const unsubMatClose = RenderWorkerManager.onMessage('MATERIAL_EDITOR_CLOSED', () => {
@@ -1339,6 +1417,32 @@ export class SceneBridge {
             });
 
             ui.setPreviewStructure(null);
+            ui.clearSelection();
+            ui.setTool('select');
+        }
+
+        // ─ Custom Light ───────────────────────────────────────────────────────────
+        else if (payload.mode === 'customLight') {
+            const p = ui.previewCustomLight;
+            if (!p) return;
+            scene.addCustomLight({
+                name: 'Light',
+                category: 'basic',
+                lightType: p.lightType,
+                x: payload.x,
+                y: payload.y,
+                altitude: payload.altitude,
+                rotationY: -payload.rotation,
+                tiltAngle: 0,
+                coneAngle: 45,
+                color: '#ffffff',
+                colorTemp: 4000,
+                brightness: 1,
+                isOn: true,
+                castShadow: false,
+            });
+
+            ui.setPreviewCustomLight(null);
             ui.clearSelection();
             ui.setTool('select');
         }
