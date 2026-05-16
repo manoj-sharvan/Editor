@@ -29,6 +29,24 @@ export function isPointInPolygon(pt: Point2D, polygon: Point2D[]): boolean {
     return inside;
 }
 
+const BOUNDARY_EPS = 0.5;
+
+export function isPointInOrOnPolygon(pt: Point2D, polygon: Point2D[]): boolean {
+    if (isPointInPolygon(pt, polygon)) return true;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const a = polygon[j], b = polygon[i];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const lenSq = dx * dx + dy * dy;
+        if (lenSq === 0) continue;
+        let t = ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq;
+        t = Math.max(0, Math.min(1, t));
+        const projX = a.x + t * dx, projY = a.y + t * dy;
+        const dist = Math.sqrt((pt.x - projX) ** 2 + (pt.y - projY) ** 2);
+        if (dist <= BOUNDARY_EPS) return true;
+    }
+    return false;
+}
+
 // ── Closest point on a line segment ─────────────────────────────────────────
 
 export function closestPointOnSegment(

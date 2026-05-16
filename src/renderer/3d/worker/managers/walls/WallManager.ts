@@ -268,9 +268,9 @@ export class WallManager {
         const OVERLAY_OFFSET = 0.002;
 
         // Wall dimensions in mm
-        const wallLenMm    = wallLen * 1000;
+        const wallLenMm = wallLen * 1000;
         const wallHeightMm = data.height; // mm
-        const wallHeightM  = sc(data.height); // metres
+        const wallHeightM = sc(data.height); // metres
         // The Material Editor canvas has y=0 at the TOP (standard HTML canvas).
         // 3D world has y=0 at the floor. We must flip: 3D_y = wallHeight - canvas_y.
 
@@ -299,7 +299,7 @@ export class WallManager {
             const holeContours: THREE.Vector2[][] = [];
             for (const hole of (data.holes ?? [])) {
                 const hCenter = hole.offset; // mm along wall center-line
-                const hHalfW  = hole.width / 2;
+                const hHalfW = hole.width / 2;
                 // Convert hole altitude (from floor) → canvas-space y (canvas top = wall top)
                 // hAltCanvas = wallHeightMm - (altitude + height)  [canvas y=0 at top]
                 const hAltCanvasB = wallHeightMm - (hole.altitude + hole.height); // canvas-y of visual top
@@ -365,10 +365,10 @@ export class WallManager {
             // Winding check (full 3D cross product — vertical plane needs Y component)
             for (const face of faces) {
                 let a = face[0], b = face[1], c = face[2];
-                const e1x = positions[b * 3]     - positions[a * 3];
+                const e1x = positions[b * 3] - positions[a * 3];
                 const e1y = positions[b * 3 + 1] - positions[a * 3 + 1];
                 const e1z = positions[b * 3 + 2] - positions[a * 3 + 2];
-                const e2x = positions[c * 3]     - positions[a * 3];
+                const e2x = positions[c * 3] - positions[a * 3];
                 const e2y = positions[c * 3 + 1] - positions[a * 3 + 1];
                 const e2z = positions[c * 3 + 2] - positions[a * 3 + 2];
                 const cnx = e1y * e2z - e1z * e2y;
@@ -379,8 +379,8 @@ export class WallManager {
 
             const geo = new THREE.BufferGeometry();
             geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
-            geo.setAttribute('normal',   new THREE.BufferAttribute(new Float32Array(normals), 3));
-            geo.setAttribute('uv',       new THREE.BufferAttribute(new Float32Array(uvsFinal), 2));
+            geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normals), 3));
+            geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvsFinal), 2));
             geo.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
             geo.computeBoundingSphere();
 
