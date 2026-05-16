@@ -13,7 +13,7 @@ import { drawVertex2D } from '../components/Vertex2D';
 import { drawHolePreview2D } from '../components/HolePreview2D';
 import { drawItemPreview2D } from '../components/ItemPreview2D';
 import { snapPoint, snapToWallLine } from '../../../core/geometry/snapping';
-import { computeJoins, getFaceAnchors, sanitizeHoles } from '../../../core/geometry/wallGeometry';
+import { computeJoins, getFaceAnchors, sanitizeHoles, lOff, rOff } from '../../../core/geometry/wallGeometry';
 import { formatDimension, formatArea, parseDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
@@ -2341,14 +2341,30 @@ class EditorWorker {
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
             const struct = this.activeLayer.structures[this.dragState.id];
             if (struct) {
-                const newX = this.dragState.origPos.x + dx;
-                const newY = this.dragState.origPos.y + dy;
+                const rawX = this.dragState.origPos.x + dx;
+                const rawY = this.dragState.origPos.y + dy;
+
+                const transform = this.computeSunShadeTransform(rawX, rawY, struct);
+                const newX = transform.x;
+                const newY = transform.y;
+                const newRotation = transform.rotation;
+                const alt = transform.altitude;
+
                 this.activeLayer.structures[this.dragState.id] = {
-                    ...struct, x: newX, y: newY
+                    ...struct, x: newX, y: newY, rotation: newRotation, altitude: alt
                 };
+                if (!this.activeLayer.structures[this.dragState.id].properties) this.activeLayer.structures[this.dragState.id].properties = {};
+                this.activeLayer.structures[this.dragState.id].properties.altitude = { length: alt };
+
                 self.postMessage({
                     type: 'COMMIT_STRUCTURE_MOVE',
-                    payload: { id: this.dragState.id, x: newX, y: newY, rotation: struct.rotation || 0, done: false }
+                    payload: {
+                        id: this.dragState.id,
+                        x: newX, y: newY, rotation: newRotation,
+                        altitude: alt,
+                        properties: this.activeLayer.structures[this.dragState.id].properties,
+                        done: false
+                    }
                 });
                 this.redrawStructure(this.dragState.id);
                 this.renderOverlay();
@@ -3818,6 +3834,10 @@ class EditorWorker {
         }
 
         if (this.ui.tool === 'structure' && this.previewStructure?.valid) {
+            if (this.previewStructure.structure_type === 'sunshade') {
+                const hole = this.findHoleAt(this.previewStructure.x, this.previewStructure.y);
+                console.log(`[SunShade] Final Placement: target=${hole ? hole.type : 'Wall/Empty'}, altitude=${this.previewStructure.altitude}mm`);
+            }
             self.postMessage({ type: 'COMMIT_STRUCTURE', payload: this.previewStructure });
             return;
         }
@@ -4445,7 +4465,15 @@ class EditorWorker {
                 if (!noChange) {
                     self.postMessage({
                         type: 'COMMIT_STRUCTURE_MOVE',
-                        payload: { id: this.dragState.id, x: struct.x, y: struct.y, rotation: struct.rotation || 0, done: true }
+                        payload: {
+                            id: this.dragState.id,
+                            x: struct.x,
+                            y: struct.y,
+                            rotation: struct.rotation || 0,
+                            altitude: struct.altitude,
+                            properties: struct.properties,
+                            done: true
+                        }
                     });
                 }
             }
@@ -4969,7 +4997,7 @@ class EditorWorker {
         // Preserve existing custom dimensions and metadata if previewHole already exists!
         const existing = this.ui.previewHole || this.previewHole || {} as any;
         const w = existing.width || (this.ui.tool === 'door' ? 813 : 1120);
-        const h = existing.height || (this.ui.tool === 'door' ? 2032 : 1800);
+        const h = existing.height || (this.ui.tool === 'door' ? 2090.928 : 2700); // Door: 6.86 ft, Window: 2700 mm
         const t = existing.thickness || 228.6;
         const assetId = existing.assetId;
         const name = existing.name;
@@ -4993,6 +5021,7 @@ class EditorWorker {
                     this.activeLayer.vertices[bestWall.vertices[0]].x
                 ),
                 wallLen: snap.wallLen,
+                altitude: existing.altitude ?? (holeType === 'door' ? 2090.928 : 2700),
                 assetId, name, asset_urls
             };
             this.mouse.x = snap.x; this.mouse.y = snap.y;
@@ -5005,6 +5034,7 @@ class EditorWorker {
                 thickness: t,
                 angle: 0, // default horizontal orientation
                 x: raw.x, y: raw.y,
+                altitude: existing.altitude ?? (holeType === 'door' ? 2090.928 : 2700),
                 assetId, name, asset_urls
             };
             this.mouse.x = raw.x; this.mouse.y = raw.y;
@@ -7114,6 +7144,21 @@ class EditorWorker {
                 }
                 break;
             }
+            case 'sunshade': {
+                gfx.rect(-w / 2, -d / 2, w, d)
+                    .fill({ color: 0xd0d0d0, alpha: 0.25 })
+                    .stroke({ color: strokeColor, width: strokeWidth, alignment: 0 });
+                // Hatch lines for canopy appearance
+                const hatchSpacing = 12 / z;
+                for (let hx = -w / 2 + hatchSpacing; hx < w / 2; hx += hatchSpacing) {
+                    lineGfx.moveTo(hx, -d / 2).lineTo(hx, d / 2)
+                        .stroke({ color: selected ? 0x00a1ff : 0x999999, width: 0.5 / z });
+                }
+                // Center line
+                lineGfx.moveTo(-w / 2, 0).lineTo(w / 2, 0)
+                    .stroke({ color: selected ? 0x00a1ff : 0x888888, width: 0.8 / z });
+                break;
+            }
             case 'flooropening': {
                 gfx.rect(-w / 2, -d / 2, w, d)
                     .fill({ color: 0xffffff, alpha: 0.2 })
@@ -7340,6 +7385,7 @@ class EditorWorker {
             case 'squarecolumn': return 'Column';
             case 'circlecolumn': return 'Circle Col.';
             case 'beam': return 'Beam';
+            case 'sunshade': return 'Sun Shade';
             case 'staircase': return 'Staircase';
             case 'step': return 'Steps';
             case 'ramp': return 'Ramp';
@@ -7427,12 +7473,171 @@ class EditorWorker {
             this.previewStructure = { ...this.ui.previewStructure } as any;
         }
         if (this.previewStructure && typeof this.previewStructure === 'object') {
-            this.previewStructure.x = raw.x;
-            this.previewStructure.y = raw.y;
-            this.previewStructure.valid = true;
+            const transform = this.computeSunShadeTransform(raw.x, raw.y, this.previewStructure);
+
+            this.previewStructure.x = transform.x;
+            this.previewStructure.y = transform.y;
+            this.previewStructure.rotation = transform.rotation;
+            this.previewStructure.altitude = transform.altitude;
+            this.previewStructure.valid = transform.valid;
+
+            if (!this.previewStructure.properties) this.previewStructure.properties = {};
+            this.previewStructure.properties.altitude = { length: transform.altitude };
         }
         this.mouse.x = raw.x;
         this.mouse.y = raw.y;
+    }
+
+    /** Compute snapped position and orientation for Sun Shade elements. */
+    private computeSunShadeTransform(x: number, y: number, struct: any): { x: number; y: number; rotation: number; altitude: number; valid: boolean } {
+        let finalX = x;
+        let finalY = y;
+        let finalRotation = struct.rotation || 0;
+        let alt = struct.altitude || 2090.928;
+        let valid = true;
+
+        if (struct.structure_type === 'sunshade') {
+            const SNAP_RADIUS = 400;
+            const nearbyWallIds = this.spatialIdx.wallsNear(x, y, SNAP_RADIUS);
+            let closestWall: any = null;
+            let minWallDist = Infinity;
+            let snappedPt: { x: number; y: number } | null = null;
+
+            for (const wid of nearbyWallIds) {
+                const wall = this.activeLayer.lines[wid];
+                if (!wall) continue;
+                const snap = snapToWallLine({ x, y }, wall, this.activeLayer.vertices);
+                if (snap) {
+                    const dist = Math.hypot(x - snap.x, y - snap.y);
+                    if (dist < minWallDist) {
+                        minWallDist = dist;
+                        closestWall = wall;
+                        snappedPt = snap;
+                    }
+                }
+            }
+
+            if (closestWall && snappedPt) {
+                const v0 = this.activeLayer.vertices[closestWall.vertices[0]];
+                const v1 = this.activeLayer.vertices[closestWall.vertices[1]];
+                const dx = v1.x - v0.x;
+                const dy = v1.y - v0.y;
+                const wallLen = Math.hypot(dx, dy);
+                const ux = dx / wallLen;
+                const uy = dy / wallLen;
+
+                // Normal calculation (perpendicular to wall, pointing "Left")
+                const nx = -uy;
+                const ny = ux;
+
+                // Determine side of the wall cursor is on
+                const dot = (x - snappedPt.x) * nx + (y - snappedPt.y) * ny;
+                const mouseSide = dot >= 0 ? 1 : -1;
+
+                // Outward side detection: prioritize side without a room area
+                let finalSide = mouseSide;
+                const probeDist = 20; // 20mm probe to check for interior
+                const pPos = { x: snappedPt.x + nx * probeDist, y: snappedPt.y + ny * probeDist };
+                const pNeg = { x: snappedPt.x - nx * probeDist, y: snappedPt.y - ny * probeDist };
+                const inPos = this.isPointInAnyArea(pPos.x, pPos.y);
+                const inNeg = this.isPointInAnyArea(pNeg.x, pNeg.y);
+
+                if (inPos && !inNeg) {
+                    finalSide = -1; // Negative side is outside
+                } else if (!inPos && inNeg) {
+                    finalSide = 1;  // Positive side is outside
+                }
+
+                // Apply strict orientation logic aligned to the normal
+                const wallAngle = Math.atan2(dy, dx);
+                finalRotation = finalSide === 1 ? wallAngle : wallAngle + Math.PI;
+
+                // Apply Normal Offset from the actual wall face (handling alignment)
+                const faceOffset = finalSide === 1 ? lOff(closestWall) : rOff(closestWall);
+                const structDepth = Math.abs(struct.properties?.depth?.length ?? struct.depth ?? 500);
+                const OFFSET = faceOffset + (structDepth / 2) + 2;
+
+                finalX = snappedPt.x + nx * finalSide * OFFSET;
+                finalY = snappedPt.y + ny * finalSide * OFFSET;
+
+                // Sync altitude with underlying hole (door/window)
+                const hole = this.findHoleAt(finalX, finalY);
+                if (hole) {
+                    const holeH = hole.properties?.height?.length ?? (hole.type === 'window' ? 1800 : 2090.928);
+                    const holeAlt = hole.properties?.altitude?.length ?? (hole.type === 'window' ? 900 : 0);
+                    const topEdge = holeAlt + holeH;
+                    alt = (hole.type === 'window' || topEdge > 2400) ? 2700 : 2090.928;
+                } else {
+                    alt = 2090.928;
+                }
+            } else {
+                valid = false;
+            }
+        } else {
+            alt = 2700;
+        }
+
+        return { x: finalX, y: finalY, rotation: finalRotation, altitude: alt, valid };
+    }
+
+    private isPointInAnyArea(x: number, y: number): boolean {
+        for (const area of Object.values(this.activeLayer.areas) as any[]) {
+            if (!area.vertices || area.vertices.length < 3) continue;
+            const verts = area.vertices.map((vid: string) => this.activeLayer.vertices[vid]).filter(Boolean);
+            if (verts.length < 3) continue;
+            let inside = false;
+            for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+                const xi = verts[i].x, yi = verts[i].y;
+                const xj = verts[j].x, yj = verts[j].y;
+                if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) {
+                    inside = !inside;
+                }
+            }
+            if (inside) return true;
+        }
+        return false;
+    }
+
+    /** Find a hole (door/window) at the given scene coordinates by querying nearby walls. */
+    private findHoleAt(x: number, y: number): any | null {
+        const nearWalls = this.spatialIdx.wallsNear(x, y, 1000);
+        let bestHole: any = null;
+        let minTotalDist = Infinity;
+
+        for (const wid of nearWalls) {
+            const wall = this.activeLayer.lines[wid];
+            if (!wall || !wall.holes) continue;
+            const snap = snapToWallLine({ x, y }, wall, this.activeLayer.vertices);
+            if (!snap) continue;
+
+            // Check if point is reasonably close to the wall (within 500mm + half thickness)
+            const distToWall = Math.hypot(x - snap.x, y - snap.y);
+            const wallThickness = wall.properties?.thickness?.length ?? 200;
+            if (distToWall > wallThickness / 2 + 500) continue;
+
+            for (const hid of wall.holes) {
+                const hole = this.activeLayer.holes[hid];
+                if (!hole) continue;
+                const holeW = hole.properties?.width?.length ?? (hole.type === 'door' ? 813 : 1120);
+                const distAlong = Math.abs(snap.offset - hole.offset);
+                const totalDist = Math.hypot(distAlong, distToWall);
+
+                console.log(`[findHoleAt] Candidate ${hole.type} (${hid}): distAlong=${distAlong.toFixed(1)}, distToWall=${distToWall.toFixed(1)}, totalDist=${totalDist.toFixed(1)}, threshold=${(holeW * 0.75).toFixed(1)}`);
+
+                // Use a more relaxed threshold for sunshades (allow 1.5x half-width = 0.75x full width)
+                if (distAlong <= holeW * 0.75) {
+                    if (totalDist < minTotalDist) {
+                        minTotalDist = totalDist;
+                        bestHole = hole;
+                    }
+                }
+            }
+        }
+
+        if (bestHole) {
+            console.log(`[SunShade] Selected: type="${bestHole.type}", id=${bestHole.id}, dist=${minTotalDist.toFixed(1)}mm`);
+        }
+        return bestHole;
     }
 
     // Helper: redraw all lines that share a given vertex (for drag repaints)
@@ -9340,14 +9545,13 @@ class EditorWorker {
         // Structure preview
         if (this.previewStructure && this.ui.tool === 'structure') {
             const ps = this.previewStructure;
-            const sw = ps.width || 500;
-            const sd = ps.depth || 500;
+            const sw = Math.abs(ps.properties?.width?.length ?? ps.width ?? 500);
+            const sd = Math.abs(ps.properties?.depth?.length ?? ps.depth ?? 500);
             const sType = ps.structure_type || 'squarecolumn';
             const px = ps.x || 0;
             const py = ps.y || 0;
+            const rot = ps.rotation || 0;
 
-            // Draw shape directly at (px, py) using translation — overlayGfx is shared so we
-            // cannot rely on container position (it gets reset at the end).
             if (sType === 'circlecolumn') {
                 const radius = Math.min(sw, sd) / 2;
                 this.overlayGfx.circle(px, py, radius)
@@ -9357,12 +9561,34 @@ class EditorWorker {
                 this.overlayGfx.circle(px, py, radius + 4)
                     .stroke({ color: 0x0ea5a4, width: 1, alignment: 0 });
             } else {
-                this.overlayGfx.rect(px - sw / 2, py - sd / 2, sw, sd)
-                    .fill({ color: 0xA7F3D0, alpha: 0.45 })
-                    .stroke({ color: 0x0ea5a4, width: 2, alignment: 0 });
+                const cos = Math.cos(rot);
+                const sin = Math.sin(rot);
+                const corners = [
+                    { x: px + cos * (-sw / 2) - sin * (-sd / 2), y: py + sin * (-sw / 2) + cos * (-sd / 2) },
+                    { x: px + cos * (sw / 2) - sin * (-sd / 2), y: py + sin * (sw / 2) + cos * (-sd / 2) },
+                    { x: px + cos * (sw / 2) - sin * (sd / 2), y: py + sin * (sw / 2) + cos * (sd / 2) },
+                    { x: px + cos * (-sw / 2) - sin * (sd / 2), y: py + sin * (-sw / 2) + cos * (sd / 2) }
+                ];
+
+                this.overlayGfx.beginPath();
+                this.overlayGfx.moveTo(corners[0].x, corners[0].y);
+                for (let i = 1; i < 4; i++) this.overlayGfx.lineTo(corners[i].x, corners[i].y);
+                this.overlayGfx.closePath();
+                this.overlayGfx.fill({ color: 0xA7F3D0, alpha: 0.45 });
+                this.overlayGfx.stroke({ color: 0x0ea5a4, width: 2, alignment: 0 });
+
                 // Dashed outer border
-                this.overlayGfx.rect(px - sw / 2 - 4, py - sd / 2 - 4, sw + 8, sd + 8)
-                    .stroke({ color: 0x0ea5a4, width: 1, alignment: 0 });
+                const pad = 4;
+                const dCorners = [
+                    { x: px + cos * (-sw / 2 - pad) - sin * (-sd / 2 - pad), y: py + sin * (-sw / 2 - pad) + cos * (-sd / 2 - pad) },
+                    { x: px + cos * (sw / 2 + pad) - sin * (-sd / 2 - pad), y: py + sin * (sw / 2 + pad) + cos * (-sd / 2 - pad) },
+                    { x: px + cos * (sw / 2 + pad) - sin * (sd / 2 + pad), y: py + sin * (sw / 2 + pad) + cos * (sd / 2 + pad) },
+                    { x: px + cos * (-sw / 2 - pad) - sin * (sd / 2 + pad), y: py + sin * (-sw / 2 - pad) + cos * (sd / 2 + pad) }
+                ];
+                this.overlayGfx.moveTo(dCorners[0].x, dCorners[0].y);
+                for (let i = 1; i < 4; i++) this.overlayGfx.lineTo(dCorners[i].x, dCorners[i].y);
+                this.overlayGfx.closePath();
+                this.overlayGfx.stroke({ color: 0x0ea5a4, width: 1, alignment: 0 });
             }
 
             const lbl = this.getOverlayText({

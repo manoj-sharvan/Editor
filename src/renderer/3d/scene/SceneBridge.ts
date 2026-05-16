@@ -29,6 +29,7 @@ import { computeJoins, lOff, rOff } from '../../../core/geometry/wallGeometry';
 import type {
     WireWall, WireItem, WireArea, WireStructure, SceneUpdatePayload,
     RaycastHitPayload, CameraSyncPayload, WireHole, PlacementResultPayload,
+    WireCustomLight
 } from '../worker/protocol';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -122,6 +123,36 @@ function wallToWire(
         layerAltitude,
         materialInner: wall.inner_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
         materialOuter: wall.outer_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
+        customInnerShapes: wall.inner_properties?.customShapes?.map(s => ({
+            id: s.id,
+            points: s.points.map(p => ({ x: p.x, y: p.y })),
+            material: s.material ? {
+                color: s.material.color,
+                mapUrl: s.material.mapUrl,
+                roughness: s.material.roughness,
+                metalness: s.material.metalness,
+                opacity: s.material.opacity,
+                repeatX: s.material.repeatX,
+                repeatY: s.material.repeatY,
+                rotation: s.material.rotation,
+                flipY: s.material.flipY,
+            } : undefined,
+        })),
+        customOuterShapes: wall.outer_properties?.customShapes?.map(s => ({
+            id: s.id,
+            points: s.points.map(p => ({ x: p.x, y: p.y })),
+            material: s.material ? {
+                color: s.material.color,
+                mapUrl: s.material.mapUrl,
+                roughness: s.material.roughness,
+                metalness: s.material.metalness,
+                opacity: s.material.opacity,
+                repeatX: s.material.repeatX,
+                repeatY: s.material.repeatY,
+                rotation: s.material.rotation,
+                flipY: s.material.flipY,
+            } : undefined,
+        })),
     };
 }
 
@@ -372,6 +403,7 @@ export class SceneBridge {
     private prevAreas: Record<string, Area> = {};
     private prevExternalAreas: Record<string, any> = {};
     private prevStructures: Record<string, any> = {};
+    private prevCustomLights: Record<string, any> = {};
     private prevStructureLayerIds: Record<string, string> = {}; // tracks which layer each structure is on
     private prevWallTransparency: boolean = false;
     private prevActiveLayerId: string = '';
@@ -386,6 +418,9 @@ export class SceneBridge {
 
     // Camera sync back-pressure — don't echo if worker is the source
     private receivingCameraSync = false;
+
+    // Auto-fit: only center camera on very first scene load
+    private _hasAutoFit = false;
 
     constructor() { }
 
@@ -460,7 +495,8 @@ export class SceneBridge {
                 state.assetLightTemperature !== prev.assetLightTemperature ||
                 state.envUrl !== prev.envUrl ||
                 state.envEnabled !== prev.envEnabled ||
-                state.envBackground !== prev.envBackground
+                state.envBackground !== prev.envBackground ||
+                state.realisticLightPreview !== prev.realisticLightPreview
             );
 
             if (lightingOrModeChanged) {
@@ -484,6 +520,7 @@ export class SceneBridge {
                     envUrl: state.envUrl,
                     envEnabled: state.envEnabled,
                     envBackground: state.envBackground,
+                    realisticLightPreview: state.realisticLightPreview,
                 });
             }
 
@@ -545,7 +582,7 @@ export class SceneBridge {
                         altitude: p.altitude ?? 0,
                         layerAltitude: layerAlt,
                     });
-                } else if (!state.previewHole && !state.previewStructure) {
+                } else if (!state.previewHole && !state.previewStructure && !state.previewCustomLight) {
                     RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
                 }
             }
@@ -565,7 +602,7 @@ export class SceneBridge {
                         holeType: hType,
                         layerAltitude: layerAlt,
                     });
-                } else if (!state.previewItem && !state.previewStructure) {
+                } else if (!state.previewItem && !state.previewStructure && !state.previewCustomLight) {
                     RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
                 }
             }
@@ -584,7 +621,23 @@ export class SceneBridge {
                         structure_type: s.structure_type,
                         layerAltitude: layerAlt,
                     });
-                } else if (!state.previewItem && !state.previewHole) {
+                } else if (!state.previewItem && !state.previewHole && !state.previewCustomLight) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
+                }
+            }
+
+            // ─ previewCustomLight ────────────────────────────────────────────────
+            if (state.previewCustomLight !== prev.previewCustomLight) {
+                const l = state.previewCustomLight;
+                if (l) {
+                    RenderWorkerManager.send('PLACEMENT_MODE', {
+                        mode: 'customLight',
+                        glbUrl: null,
+                        altitude: l.altitude ?? 0,
+                        lightType: l.lightType,
+                        layerAltitude: layerAlt,
+                    });
+                } else if (!state.previewItem && !state.previewHole && !state.previewStructure) {
                     RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
                 }
             }
@@ -605,6 +658,7 @@ export class SceneBridge {
         const areas: Record<string, Area> = {};
         const externalAreas: Record<string, any> = {};
         const structures: Record<string, any> = {};
+        const customLights: Record<string, any> = {};
 
         const layerByEntity: Record<string, Layer> = {};
 
@@ -639,6 +693,10 @@ export class SceneBridge {
             if (layer.structures) {
                 Object.assign(structures, layer.structures);
                 for (const id in layer.structures) layerByEntity[id] = layer;
+            }
+            if (layer.customLights) {
+                Object.assign(customLights, layer.customLights);
+                for (const id in layer.customLights) layerByEntity[id] = layer;
             }
         }
 
@@ -901,6 +959,37 @@ export class SceneBridge {
             }
         });
 
+        // ── Custom Lights ────────────────────────────────────────────────────
+        const prevCustomLightIds = new Set(Object.keys(this.prevCustomLights || {}));
+        const nextCustomLightIds = new Set(Object.keys(customLights));
+
+        prevCustomLightIds.forEach(id => { if (!nextCustomLightIds.has(id)) removes.push(id); });
+
+        nextCustomLightIds.forEach(id => {
+            const l = customLights[id];
+            if (l !== (this.prevCustomLights?.[id]) || altForced.has(id)) {
+                const layer = layerByEntity[id];
+                const layerAlt = showAll ? (layer.altitude ?? 0) : 0;
+                const wire: WireCustomLight = {
+                    id,
+                    type: 'customLight',
+                    lightType: l.lightType,
+                    x: l.x,
+                    y: l.y,
+                    altitude: l.altitude,
+                    rotationY: l.rotationY,
+                    tiltAngle: l.tiltAngle,
+                    coneAngle: l.coneAngle,
+                    color: l.color,
+                    brightness: l.brightness,
+                    isOn: l.isOn,
+                    layerAltitude: layerAlt
+                };
+                if (prevCustomLightIds.has(id)) updates.push({ id, changes: wire });
+                else adds.push(wire);
+            }
+        });
+
         let activeEntityIds: string[] | null = null;
         if (showAll) {
             activeEntityIds = [];
@@ -912,6 +1001,7 @@ export class SceneBridge {
                 if (actL.areas) activeEntityIds.push(...Object.keys(actL.areas));
                 if (actL.externalAreas) activeEntityIds.push(...Object.keys(actL.externalAreas));
                 if (actL.structures) activeEntityIds.push(...Object.keys(actL.structures));
+                if (actL.customLights) activeEntityIds.push(...Object.keys(actL.customLights));
             }
         }
 
@@ -938,6 +1028,7 @@ export class SceneBridge {
         this.prevAreas = areas;
         this.prevExternalAreas = externalAreas;
         this.prevStructures = structures;
+        this.prevCustomLights = customLights;
 
         // Save layer altitudes
         const newAlts: Record<string, number> = {};
@@ -963,6 +1054,8 @@ export class SceneBridge {
             this._fullSceneSync();
             this._fullLightingSync();
             this._fullCameraSync();
+            // Auto-fit camera to scene on first load — zero GPU cost
+            this._autoFitCameraOnce();
         });
 
         // Fallback: if READY never arrives (worker blocked, old build, etc.)
@@ -975,10 +1068,94 @@ export class SceneBridge {
             this._fullSceneSync();
             this._fullLightingSync();
             this._fullCameraSync();
+            // Auto-fit camera to scene on first load — zero GPU cost
+            this._autoFitCameraOnce();
         }, 1000);
 
         // Cancel the timer if the bridge is disposed before the timeout fires
         this.unsubscribers.push(() => clearTimeout(timer));
+    }
+
+    /**
+     * Auto-fit: positions the perspective camera to cover the entire floor-plan
+     * bounding box on first load only. Pure vertex math — zero GPU overhead.
+     *
+     * Algorithm:
+     *  1. Collect all vertex positions (mm) from every visible layer.
+     *  2. Compute 2D bounding box (X/Z plane; vertices have no Y in scene coords).
+     *  3. Place target at bounding-box centre, at floor height (Y=0 in 3D).
+     *  4. Choose camera height and distance so the FOV frustum comfortably
+     *     covers the footprint diagonal with a small margin.
+     *  5. Send CAMERA_UPDATE with computed position + target.
+     */
+    private _autoFitCameraOnce(): void {
+        if (this._hasAutoFit) return;
+
+        const sceneState = useSceneStore.getState();
+        const project = sceneState.project;
+        if (!project || !project.layers) return;
+
+        // ── Collect all vertices across all visible layers ──────────────────
+        let minX = Infinity, maxX = -Infinity;
+        let minY = Infinity, maxY = -Infinity; // Y here = 2D plan Y (= 3D Z)
+
+        let vertexCount = 0;
+        for (const layerId in project.layers) {
+            const layer = project.layers[layerId];
+            if (!layer.vertices) continue;
+            for (const vid in layer.vertices) {
+                const v = layer.vertices[vid];
+                if (v.x < minX) minX = v.x;
+                if (v.x > maxX) maxX = v.x;
+                if (v.y < minY) minY = v.y;
+                if (v.y > maxY) maxY = v.y;
+                vertexCount++;
+            }
+        }
+
+        // No geometry yet — skip; the flag stays false so we retry on next call
+        if (vertexCount === 0 || !isFinite(minX)) return;
+
+        this._hasAutoFit = true;
+
+        // ── Convert mm → metres (3D world units) ────────────────────────────
+        const MM = 1 / 1000;
+        const cx = ((minX + maxX) / 2) * MM;   // 3D X centre
+        const cz = ((minY + maxY) / 2) * MM;   // 3D Z centre
+        const spanX = (maxX - minX) * MM;       // width in metres
+        const spanZ = (maxY - minY) * MM;       // depth in metres
+
+        // Use 10m as minimum span to avoid extreme close-ups on tiny rooms
+        const span = Math.max(spanX, spanZ, 10);
+
+        // ── Camera geometry ──────────────────────────────────────────────────
+        // FOV in vertical (degrees); default from CAMERA_DEFAULTS is 50°
+        const fovDeg = 50;
+        const fovRad = (fovDeg * Math.PI) / 180;
+
+        // Distance needed so the span fits within the FOV with a 30% padding margin
+        const halfSpan = (span * 1.3) / 2;
+        const distFromTarget = halfSpan / Math.tan(fovRad / 2);
+
+        // Camera sits at ~45° elevation (equal horizontal & vertical distance)
+        const elevation = distFromTarget * 0.75;   // Y height above target
+        const backOffset = distFromTarget * 0.75;   // horizontal distance from target
+
+        // Approach from front-left to give a classic 3D architectural view
+        const camX = cx + backOffset * 0.7;
+        const camZ = cz + backOffset * 0.7;
+        const camY = Math.max(elevation, 3);        // always at least 3m above floor
+
+        const position: [number, number, number] = [camX, camY, camZ];
+        const target: [number, number, number] = [cx, 0, cz];
+
+        console.log(
+            `[SceneBridge] Auto-fit camera: span=${span.toFixed(1)}m ` +
+            `center=(${cx.toFixed(1)}, ${cz.toFixed(1)}) ` +
+            `cam=(${camX.toFixed(1)}, ${camY.toFixed(1)}, ${camZ.toFixed(1)})`
+        );
+
+        RenderWorkerManager.send('CAMERA_UPDATE', { position, target });
     }
 
     private _fullSceneSync(): void {
@@ -1014,6 +1191,7 @@ export class SceneBridge {
             envUrl: ui.envUrl,
             envEnabled: ui.envEnabled,
             envBackground: ui.envBackground,
+            realisticLightPreview: ui.realisticLightPreview,
         });
     }
 
@@ -1044,7 +1222,7 @@ export class SceneBridge {
             const state = useSceneStore.getState();
             const activeLayer = state.activeLayer;
 
-            let { wallId, holeId, itemId, structureId, areaId } = payload;
+            let { wallId, holeId, itemId, structureId, areaId, customLightId } = payload;
 
             if (ui.interactionMode3D === 'EDIT' && state.project.showAllFloors) {
                 if (wallId && !activeLayer?.lines?.[wallId]) wallId = null;
@@ -1062,6 +1240,8 @@ export class SceneBridge {
                 ui.select('item', itemId);
             } else if (structureId) {
                 ui.select('structure', structureId);
+            } else if (customLightId) {
+                ui.select('customLight', customLightId);
             } else if (areaId) {
                 if (activeLayer?.externalAreas?.[areaId]) {
                     ui.select('external_area', areaId);
@@ -1150,6 +1330,23 @@ export class SceneBridge {
             });
         });
 
+        const unsubCustomLightTransform = RenderWorkerManager.onMessage('CUSTOM_LIGHT_TRANSFORM', (payload) => {
+            if (payload.isDragging) return;
+            const { lightId, x, y, altitude, rotationY } = payload;
+
+            const sceneState = useSceneStore.getState();
+            const showAll = sceneState.project.showAllFloors;
+            const layerAltitude = showAll ? (sceneState.activeLayer?.altitude ?? 0) : 0;
+            const localAlt = altitude - layerAltitude;
+
+            useSceneStore.getState().updateCustomLight(lightId, {
+                x,
+                y,
+                altitude: localAlt,
+                rotationY,
+            });
+        });
+
         // ── Placement commit: worker → sceneStore ──────────────────────────────────────────────────
         // PLACEMENT_RESULT fires each time the user left-clicks in placement mode.
         // We call the same sceneStore actions as the 2D editor.
@@ -1157,7 +1354,7 @@ export class SceneBridge {
             this._commitPlacement(payload);
         });
 
-        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubStructureTransform, unsubCompilingStart, unsubCompilingEnd, unsubPlacement);
+        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubStructureTransform, unsubCustomLightTransform, unsubCompilingStart, unsubCompilingEnd, unsubPlacement);
 
         // ── Material editor close → dismiss the editor dialog ──
         const unsubMatClose = RenderWorkerManager.onMessage('MATERIAL_EDITOR_CLOSED', () => {
@@ -1339,6 +1536,32 @@ export class SceneBridge {
             });
 
             ui.setPreviewStructure(null);
+            ui.clearSelection();
+            ui.setTool('select');
+        }
+
+        // ─ Custom Light ───────────────────────────────────────────────────────────
+        else if (payload.mode === 'customLight') {
+            const p = ui.previewCustomLight;
+            if (!p) return;
+            scene.addCustomLight({
+                name: 'Light',
+                category: 'basic',
+                lightType: p.lightType,
+                x: payload.x,
+                y: payload.y,
+                altitude: payload.altitude,
+                rotationY: -payload.rotation,
+                tiltAngle: 0,
+                coneAngle: 45,
+                color: '#ffffff',
+                colorTemp: 4000,
+                brightness: 1,
+                isOn: true,
+                castShadow: false,
+            });
+
+            ui.setPreviewCustomLight(null);
             ui.clearSelection();
             ui.setTool('select');
         }

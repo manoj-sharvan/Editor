@@ -4,6 +4,7 @@ export type structureType =
     | "squarecolumn"
     | "circlecolumn"
     | "beam"
+    | "sunshade"
     | "flooropening"
     | "niche"
     | "staircase"
@@ -99,6 +100,8 @@ export interface Structure extends BaseElement {
     offset: number;
     /** Y-axis rotation in degrees (negated convention: sceneStore = -threejsRotY deg) */
     rotation: number;
+    /** Optional top-level altitude for worker-calculated levitation (e.g. sunshades) */
+    altitude?: number;
     /** X-axis rotation (pitch) in radians — reserved for future gizmo ROT_X support */
     rotationX?: number;
     /** Z-axis rotation (roll) in radians — reserved for future gizmo ROT_Z support */

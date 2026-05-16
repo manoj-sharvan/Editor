@@ -6,8 +6,9 @@ import type { Hole } from './Hole';
 import type { ExternalArea } from './ExternalArea';
 import type { Structure } from './Structure';
 import type { ProjectTool } from './Tool';
+import type { CustomLight } from './CustomLight';
 
-export type { Vertex, Line, Area, Item, Hole, ExternalArea, Structure };
+export type { Vertex, Line, Area, Item, Hole, ExternalArea, Structure, CustomLight };
 export type { DimensionData, GridLineData, ProjectTool } from './Tool';
 
 export type Units = 'mm' | 'cm' | 'm' | 'ft' | 'in';
@@ -30,6 +31,7 @@ export interface Layer {
     holes: Record<string, Hole>;
     externalAreas: Record<string, ExternalArea>;
     structures: Record<string, Structure>;
+    customLights?: Record<string, CustomLight>;
     tool?: ProjectTool;
 
 }

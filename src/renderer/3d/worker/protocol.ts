@@ -33,7 +33,7 @@ export interface InitPayload {
 
 // ── SCENE UPDATE ──────────────────────────────────────────────────────────────
 
-export type SceneEntityType = 'wall' | 'item' | 'area' | 'externalArea' | 'structure';
+export type SceneEntityType = 'wall' | 'item' | 'area' | 'externalArea' | 'structure' | 'customLight';
 
 /** Material config sent to the worker (serializable snapshot) */
 export interface WireMatConfig {
@@ -65,6 +65,14 @@ export interface WireHole {
     isLock?: boolean;
 }
 
+/** A custom shape painted on a wall face — UV-space coords [0..wallW, 0..wallH] in mm */
+export interface WireWallCustomShape {
+    id: string;
+    /** Perimeter points in wall UV-space: x = 0..wallLength mm, y = 0..height mm */
+    points: { x: number; y: number }[];
+    material?: WireMatConfig;
+}
+
 /** Wall entity sent to the worker */
 export interface WireWall {
     id: string;
@@ -76,6 +84,10 @@ export interface WireWall {
     holes: WireHole[];
     materialOuter?: WireMatConfig;
     materialInner?: WireMatConfig;
+    /** Custom shape overlays painted on the outer (left) face */
+    customOuterShapes?: WireWallCustomShape[];
+    /** Custom shape overlays painted on the inner (right) face */
+    customInnerShapes?: WireWallCustomShape[];
     visible: boolean;
     transparent?: boolean;
     layerAltitude?: number;
@@ -96,6 +108,24 @@ export interface WireItem {
     itemDepth: number; // mm (z)
     itemHeight: number; // mm (y)
     materials?: Record<string, WireItemMaterialOverride>;
+    layerAltitude?: number;
+}
+
+/** Custom Light symbol entity */
+export interface WireCustomLight {
+    id: string;
+    type: 'customLight';
+    lightType: string;
+    x: number;
+    y: number;
+    altitude: number; // mm
+    rotationY: number; // radians
+    tiltAngle: number; // degrees
+    coneAngle: number; // degrees
+    color: string;
+    brightness: number;
+    isOn: boolean;
+    castShadow?: boolean;
     layerAltitude?: number;
 }
 
@@ -235,11 +265,11 @@ export interface WireItemMaterialOverride {
 /** Partial update — only the changed fields */
 export interface WireEntityUpdate {
     id: string;
-    changes: Partial<WireWall> | Partial<WireItem> | Partial<WireArea> | Partial<WireStructure>;
+    changes: Partial<WireWall> | Partial<WireItem> | Partial<WireArea> | Partial<WireStructure> | Partial<WireCustomLight>;
 }
 
 export interface SceneUpdatePayload {
-    adds?: Array<WireWall | WireItem | WireArea | WireStructure>;
+    adds?: Array<WireWall | WireItem | WireArea | WireStructure | WireCustomLight>;
     updates?: WireEntityUpdate[];
     removes?: string[];   // ids
     /** Whole-scene transparency toggle */
@@ -291,6 +321,7 @@ export interface LightingUpdatePayload {
     envUrl?: string;
     envEnabled?: boolean;
     envBackground?: boolean;
+    realisticLightPreview?: boolean;
 }
 
 // ── ASSET LOAD ────────────────────────────────────────────────────────────────
@@ -308,7 +339,7 @@ export interface AssetLoadPayload {
  * mode=null  → deactivate
  */
 export interface PlacementModePayload {
-    mode: 'item' | 'hole' | 'structure' | null;
+    mode: 'item' | 'hole' | 'structure' | 'customLight' | null;
     glbUrl?: string | null;
     width?: number;           // mm
     depth?: number;           // mm
@@ -316,6 +347,7 @@ export interface PlacementModePayload {
     altitude?: number;        // mm  (item/structure altitude)
     holeType?: 'door' | 'window';
     structure_type?: string;
+    lightType?: string;
     layerAltitude?: number;   // mm  (layer base height)
 }
 
@@ -339,7 +371,7 @@ export interface PlacementMovePayload {
  * Main thread calls addItem / addHole / addStructure.
  */
 export interface PlacementResultPayload {
-    mode: 'item' | 'hole' | 'structure';
+    mode: 'item' | 'hole' | 'structure' | 'customLight';
     /** World X in mm (= 2D plan x) */
     x: number;
     /** World Y (depth) in mm (= 2D plan y) */
@@ -400,7 +432,7 @@ export interface InputEventPayload {
     canvasLeft?: number;
     canvasTop?: number;
     /** Gizmo-specific fields */
-    gizmoItemId?: string;           // id of item being dragged
+    gizmoItemId?: string;           // id of item or light being dragged
     gizmoMode?: 'translate' | 'rotate'; // current mode
     /** Axis constraint for the current gizmo op.
      *  Translate: 'X' | 'Z' | 'XZ' | 'Y' | 'FREE'
@@ -464,6 +496,7 @@ export interface RaycastHitPayload {
     holeId: string | null;   // door / window GLB that was clicked
     itemId: string | null;
     structureId?: string | null;
+    customLightId?: string | null;
     /** Area (floor / ceiling slab) that was clicked */
     areaId?: string;
     /** true = floor face, false = ceiling face */
@@ -521,6 +554,15 @@ export interface StructureTransformPayload {
     isDragging: boolean;
 }
 
+export interface CustomLightTransformPayload {
+    lightId: string;
+    x: number;          // mm
+    y: number;          // mm
+    altitude: number;   // mm
+    rotationY: number;  // radians
+    isDragging: boolean;
+}
+
 export interface ScreenshotPayload {
     imageData: Uint8ClampedArray;
     width: number;
@@ -567,5 +609,6 @@ export type WorkerOutMessage =
     | { type: 'PLACEMENT_RESULT'; payload: PlacementResultPayload }
     | { type: 'MATERIAL_EDITOR_READY'; payload: MaterialEditorReadyPayload }
     | { type: 'MATERIAL_EDITOR_CLOSED'; payload: MaterialEditorClosedPayload }
-    | { type: 'CAMERA_STUDIO_SCREENSHOT'; payload: ScreenshotPayload };
+    | { type: 'CAMERA_STUDIO_SCREENSHOT'; payload: ScreenshotPayload }
+    | { type: 'CUSTOM_LIGHT_TRANSFORM'; payload: CustomLightTransformPayload };
 

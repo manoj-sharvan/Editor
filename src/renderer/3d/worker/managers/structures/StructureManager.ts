@@ -279,6 +279,46 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
             break;
         }
 
+        // ── Sunshade ──────────────────────────────────────────────────────────
+        case 'sunshade': {
+            const mat = getMat('Sun Shade');
+            mat.name = 'Sun Shade';
+
+            // Default slope of 8 degrees for rainwater drainage
+            const slopeDeg = data.slope ?? 5;
+            const slopeRad = (slopeDeg * Math.PI) / 180;
+            const dh = d * Math.tan(slopeRad);
+
+            const shape = new THREE.Shape();
+            // Profile in XY: X is depth (front/back), Y is height
+            // Wall-side at X = -d/2, Front at X = d/2
+
+            // Realistic construction proportions: 1:2 tapering (front is 50% of wall thickness)
+            const wallTop = h;
+            const wallBottom = 0;
+            const frontTop = h - dh;
+            // Front thickness is 50% of wall thickness for a solid construction look
+            const frontThickness = Math.max(h * 0.5, 0.04); // Min 40mm for realistic structural integrity
+            const frontBottom = frontTop - frontThickness;
+
+            shape.moveTo(-d / 2, wallBottom);    // Bottom wall-side
+            shape.lineTo(-d / 2, wallTop);       // Top wall-side
+            shape.lineTo(d / 2, frontTop);       // Top front-side
+            shape.lineTo(d / 2, frontBottom);    // Bottom front-side
+            shape.closePath();
+
+            const geo = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
+            geo.translate(0, 0, -w / 2);
+            geo.rotateY(-Math.PI / 2);
+
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.name = 'Sun Shade';
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+            break;
+        }
+
         // ── Floor Opening ─────────────────────────────────────────────────────
         case 'flooropening': {
             // Invisible thin plate for raycasting selection only.
@@ -554,7 +594,6 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
             shape.lineTo(runLen / 2, effH);
             shape.lineTo(runLen / 2, 0);
             shape.lineTo(-runLen / 2, 0);
-
             const geo = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
             geo.translate(0, 0, -w / 2);
             geo.rotateY(-Math.PI / 2);
