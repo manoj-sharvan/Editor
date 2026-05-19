@@ -69,8 +69,8 @@ interface MaterialEditorCanvasProps {
     onEdgeDragStart?: (shapeId: string, edgeIndex: number, isVertical: boolean, clientX: number, clientY: number) => void;
     onEdgeDragMove?: (clientX: number, clientY: number, worldScale: number) => void;
     onEdgeDragEnd?: () => void;
-    wallTopOffsets?: { left: number; center: number; right: number };
-    onWallTopOffsetsChange?: (next: { left: number; center: number; right: number }) => void;
+    wallTopOffsets?: { left: number; center: number; right: number; centerX?: number };
+    onWallTopOffsetsChange?: (next: { left: number; center: number; right: number; centerX?: number }) => void;
 }
 
 /**
@@ -144,8 +144,9 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     const primitiveDragActiveRef = useRef(false);
     const wallTopDotDragRef = useRef<{
         key: 'left' | 'center' | 'right';
+        startClientX: number;
         startClientY: number;
-        startDisplayOffsets: { left: number; center: number; right: number };
+        startDisplayOffsets: { left: number; center: number; right: number; centerX: number };
     } | null>(null);
 
     // Hidden <img> element for texture loading
@@ -188,13 +189,13 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             return { innerWidthMm: centerWidth, outerWidthMm: centerWidth, heightMm };
         }
 
-        const rdx = elementJoin.end.right.x - elementJoin.start.right.x;
-        const rdy = elementJoin.end.right.y - elementJoin.start.right.y;
-        const innerWidthMm = Math.sqrt(rdx * rdx + rdy * rdy);
-
         const ldx = elementJoin.end.left.x - elementJoin.start.left.x;
         const ldy = elementJoin.end.left.y - elementJoin.start.left.y;
-        const outerWidthMm = Math.sqrt(ldx * ldx + ldy * ldy);
+        const innerWidthMm = Math.sqrt(ldx * ldx + ldy * ldy);
+
+        const rdx = elementJoin.end.right.x - elementJoin.start.right.x;
+        const rdy = elementJoin.end.right.y - elementJoin.start.right.y;
+        const outerWidthMm = Math.sqrt(rdx * rdx + rdy * rdy);
 
         return { innerWidthMm, outerWidthMm, heightMm };
     }, [isFloor, element, vertices, allLines]);
@@ -508,8 +509,8 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
 
         } else if (!isFloor && element) {
             const displayOffsets = wallTopOffsets
-                ? getDisplayWallTopOffsets(side, wallTopOffsets)
-                : { left: 0, center: 0, right: 0 };
+                ? getDisplayWallTopOffsets(side, wallTopOffsets, faceWidthMm)
+                : { left: 0, center: 0, right: 0, centerX: faceWidthMm / 2 };
 
             drawWallRect(
                 ctx,
@@ -763,16 +764,17 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 const wx = (e.clientX - rect.left - cx) / scale + polyCX;
                 const wy = (e.clientY - rect.top - cy) / scale + polyCY;
                 const hitThreshold = 14 / scale;
-                const displayOffsets = getDisplayWallTopOffsets(side, wallTopOffsets);
+                const displayOffsets = getDisplayWallTopOffsets(side, wallTopOffsets, faceWidthMm);
                 const dots: Array<{ key: 'left' | 'center' | 'right'; x: number; y: number }> = [
                     { key: 'left', x: 0, y: displayOffsets.left },
-                    { key: 'center', x: faceWidthMm / 2, y: displayOffsets.center },
+                    { key: 'center', x: displayOffsets.centerX, y: displayOffsets.center },
                     { key: 'right', x: faceWidthMm, y: displayOffsets.right },
                 ];
                 for (const dot of dots) {
                     if (Math.hypot(wx - dot.x, wy - dot.y) <= hitThreshold) {
                         wallTopDotDragRef.current = {
                             key: dot.key,
+                            startClientX: e.clientX,
                             startClientY: e.clientY,
                             startDisplayOffsets: displayOffsets,
                         };
@@ -876,13 +878,20 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         if (wallTopDotDragRef.current && onWallTopOffsetsChange) {
             const { scale } = floorTransformRef.current;
             if (scale > 0) {
-                const clamp = (v: number) => Math.max(0, Math.min(faceHeightMm, v));
+                const clampY = (v: number) => Math.max(0, Math.min(faceHeightMm, v));
+                const clampX = (v: number) => Math.max(0, Math.min(faceWidthMm, v));
                 const dyWorld = (e.clientY - wallTopDotDragRef.current.startClientY) / scale;
+                const dxWorld = (e.clientX - wallTopDotDragRef.current.startClientX) / scale;
                 const nextDisplay = { ...wallTopDotDragRef.current.startDisplayOffsets };
-                nextDisplay[wallTopDotDragRef.current.key] = clamp(
-                    wallTopDotDragRef.current.startDisplayOffsets[wallTopDotDragRef.current.key] + dyWorld,
-                );
-                onWallTopOffsetsChange(getStoreWallTopOffsetsFromDisplay(side, nextDisplay));
+                if (wallTopDotDragRef.current.key === 'center') {
+                    nextDisplay.centerX = clampX(wallTopDotDragRef.current.startDisplayOffsets.centerX + dxWorld);
+                    nextDisplay.center = clampY(wallTopDotDragRef.current.startDisplayOffsets.center + dyWorld);
+                } else {
+                    nextDisplay[wallTopDotDragRef.current.key] = clampY(
+                        wallTopDotDragRef.current.startDisplayOffsets[wallTopDotDragRef.current.key] + dyWorld,
+                    );
+                }
+                onWallTopOffsetsChange(getStoreWallTopOffsetsFromDisplay(side, nextDisplay, faceWidthMm));
             }
             return;
         }
@@ -1000,7 +1009,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         stateRef.current.panX = panStart.current.px + (e.clientX - panStart.current.x);
         stateRef.current.panY = panStart.current.py + (e.clientY - panStart.current.y);
         scheduleDraw();
-    }, [scheduleDraw, isDrawingMode, hasShapeSupport, onCanvasMouseMove, splitLines, onSplitLineDrag, customShapes, onShapeDrag, selectedShapeId, onEdgeHover, onEdgeDragMove, onWallTopOffsetsChange, faceHeightMm]);
+    }, [scheduleDraw, isDrawingMode, hasShapeSupport, onCanvasMouseMove, splitLines, onSplitLineDrag, customShapes, onShapeDrag, selectedShapeId, onEdgeHover, onEdgeDragMove, onWallTopOffsetsChange, faceHeightMm, faceWidthMm, side]);
 
     const handlePointerUp = useCallback((e: React.PointerEvent) => {
         if (wallTopDotDragRef.current) {
@@ -1137,7 +1146,7 @@ function drawWallRect(
     material: LineMaterial,
     side: 'inner' | 'outer',
     unit: Unit,
-    topOffsets: { left: number; center: number; right: number },
+    topOffsets: { left: number; center: number; right: number; centerX: number },
 ) {
     const paddingH = 120;
     const paddingV = 80;
@@ -1157,10 +1166,11 @@ function drawWallRect(
     const topL = clamp(topOffsets.left);
     const topC = clamp(topOffsets.center);
     const topR = clamp(topOffsets.right);
+    const centerX = Math.max(0, Math.min(faceWidthMm, topOffsets.centerX));
 
     const poly = [
         { x: rx, y: ry + topL * scale },
-        { x: rx + rectW / 2, y: ry + topC * scale },
+        { x: rx + centerX * scale, y: ry + topC * scale },
         { x: rx + rectW, y: ry + topR * scale },
         { x: rx + rectW, y: ry + rectH },
         { x: rx, y: ry + rectH },
@@ -1237,40 +1247,51 @@ function drawWallRect(
 
 function getDisplayWallTopOffsets(
     side: 'inner' | 'outer',
-    offsets: { left: number; center: number; right: number },
-): { left: number; center: number; right: number } {
+    offsets: { left: number; center: number; right: number; centerX?: number },
+    faceWidthMm: number,
+): { left: number; center: number; right: number; centerX: number } {
+    const safeWidth = Number.isFinite(faceWidthMm) && faceWidthMm > 0 ? faceWidthMm : 1;
+    const centerX = Number.isFinite(offsets.centerX) ? Number(offsets.centerX) : safeWidth / 2;
     if (side === 'inner') {
         return {
             left: offsets.right,
             center: offsets.center,
             right: offsets.left,
+            centerX: Math.max(0, Math.min(safeWidth, safeWidth - centerX)),
         };
     }
-    return offsets;
+    return { left: offsets.left, center: offsets.center, right: offsets.right, centerX: Math.max(0, Math.min(safeWidth, centerX)) };
 }
 
 function getStoreWallTopOffsetsFromDisplay(
     side: 'inner' | 'outer',
-    displayOffsets: { left: number; center: number; right: number },
-): { left: number; center: number; right: number } {
+    displayOffsets: { left: number; center: number; right: number; centerX: number },
+    faceWidthMm: number,
+): { left: number; center: number; right: number; centerX?: number } {
     if (side === 'inner') {
         return {
             left: displayOffsets.right,
             center: displayOffsets.center,
             right: displayOffsets.left,
+            centerX: Math.max(0, Math.min(faceWidthMm, faceWidthMm - displayOffsets.centerX)),
         };
     }
-    return displayOffsets;
+    return {
+        left: displayOffsets.left,
+        center: displayOffsets.center,
+        right: displayOffsets.right,
+        centerX: Math.max(0, Math.min(faceWidthMm, displayOffsets.centerX)),
+    };
 }
 
 function drawWallTopControls(
     ctx: CanvasRenderingContext2D,
     toCanvas: (pt: { x: number; y: number }) => { x: number; y: number },
     faceWidthMm: number,
-    offsets: { left: number; center: number; right: number },
+    offsets: { left: number; center: number; right: number; centerX: number },
 ) {
     const left = toCanvas({ x: 0, y: offsets.left });
-    const center = toCanvas({ x: faceWidthMm / 2, y: offsets.center });
+    const center = toCanvas({ x: offsets.centerX, y: offsets.center });
     const right = toCanvas({ x: faceWidthMm, y: offsets.right });
 
     ctx.save();

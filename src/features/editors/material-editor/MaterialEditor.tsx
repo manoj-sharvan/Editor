@@ -170,8 +170,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         const h = wallElement.properties.height.length;
         const joins = computeJoins(allLines, vertices);
         const j = joins.get(wallElement.id);
-        const innerW = j ? Math.hypot(j.end.right.x - j.start.right.x, j.end.right.y - j.start.right.y) : centerW;
-        const outerW = j ? Math.hypot(j.end.left.x - j.start.left.x, j.end.left.y - j.start.left.y) : centerW;
+        const innerW = j ? Math.hypot(j.end.left.x - j.start.left.x, j.end.left.y - j.start.left.y) : centerW;
+        const outerW = j ? Math.hypot(j.end.right.x - j.start.right.x, j.end.right.y - j.start.right.y) : centerW;
         return { innerW, outerW, h };
     }, [isSurface, wallElement, vertices, allLines]);
 
@@ -226,19 +226,20 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         };
     }, [isSurface, wallElement]);
 
-    const storeWallTopOffsets = useMemo<{ left: number; center: number; right: number } | null>(() => {
+    const storeWallTopOffsets = useMemo<{ left: number; center: number; right: number; centerX?: number } | null>(() => {
         if (isSurface || !wallElement) return null;
         const raw = wallElement.properties.customHeight;
         return {
             left: Number.isFinite(raw?.left) ? Number(raw?.left) : 0,
             center: Number.isFinite(raw?.center) ? Number(raw?.center) : 0,
             right: Number.isFinite(raw?.right) ? Number(raw?.right) : 0,
+            centerX: Number.isFinite(raw?.centerX) ? Number(raw?.centerX) : undefined,
         };
     }, [isSurface, wallElement]);
 
     const [draftWallMaterials, setDraftWallMaterials] = useState<{ inner: LineMaterial; outer: LineMaterial } | null>(null);
     const [draftWallShapes, setDraftWallShapes] = useState<{ inner: CustomShape[]; outer: CustomShape[] }>({ inner: [], outer: [] });
-    const [draftWallTopOffsets, setDraftWallTopOffsets] = useState<{ left: number; center: number; right: number }>({ left: 0, center: 0, right: 0 });
+    const [draftWallTopOffsets, setDraftWallTopOffsets] = useState<{ left: number; center: number; right: number; centerX?: number }>({ left: 0, center: 0, right: 0, centerX: undefined });
     const [draftSurfaceMaterial, setDraftSurfaceMaterial] = useState<AreaMaterialConfig | null>(null);
     const [draftSurfaceShapes, setDraftSurfaceShapes] = useState<import('../../../core/models/Area').CustomShape[]>([]);
 

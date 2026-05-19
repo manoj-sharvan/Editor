@@ -158,15 +158,20 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     const [wallTopDraft, setWallTopDraft] = useState<{ left: string; center: string; right: string }>({
         left: '0', center: '0', right: '0',
     });
+    const [editingWallTop, setEditingWallTop] = useState<{ left: boolean; center: boolean; right: boolean }>({
+        left: false,
+        center: false,
+        right: false,
+    });
 
     useEffect(() => {
         if (!wallTopOffsets) return;
-        setWallTopDraft({
-            left: String(wallTopOffsets.left),
-            center: String(wallTopOffsets.center),
-            right: String(wallTopOffsets.right),
-        });
-    }, [wallTopOffsets]);
+        setWallTopDraft(prev => ({
+            left: editingWallTop.left ? prev.left : formatDimension(wallTopOffsets.left, unit),
+            center: editingWallTop.center ? prev.center : formatDimension(wallTopOffsets.center, unit),
+            right: editingWallTop.right ? prev.right : formatDimension(wallTopOffsets.right, unit),
+        }));
+    }, [wallTopOffsets, editingWallTop, unit]);
 
     const commitWidth = useCallback(() => {
         setEditingWidth(false);
@@ -211,20 +216,23 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     const commitWallTop = useCallback((key: 'left' | 'center' | 'right') => {
         if (!onWallTopOffsetChange || !wallTopOffsets) return;
         const raw = wallTopDraft[key].trim();
-        const parsed = Number(raw);
+        const parsed = parseDimension(raw, unit);
         if (!Number.isFinite(parsed)) {
-            setWallTopDraft(prev => ({ ...prev, [key]: String(wallTopOffsets[key]) }));
+            setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(wallTopOffsets[key], unit) }));
+            setEditingWallTop(prev => ({ ...prev, [key]: false }));
             return;
         }
         const next = Math.max(0, parsed);
         onWallTopOffsetChange(key, next);
-        setWallTopDraft(prev => ({ ...prev, [key]: String(next) }));
-    }, [onWallTopOffsetChange, wallTopOffsets, wallTopDraft]);
+        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(next, unit) }));
+        setEditingWallTop(prev => ({ ...prev, [key]: false }));
+    }, [onWallTopOffsetChange, wallTopOffsets, wallTopDraft, unit]);
 
     const handleWallTopFocus = useCallback((key: 'left' | 'center' | 'right') => {
         const current = wallTopOffsets?.[key] ?? 0;
-        setWallTopDraft(prev => ({ ...prev, [key]: String(current) }));
-    }, [wallTopOffsets]);
+        setEditingWallTop(prev => ({ ...prev, [key]: true }));
+        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(current, unit) }));
+    }, [wallTopOffsets, unit]);
 
     const handleWallTopChange = useCallback((key: 'left' | 'center' | 'right', value: string) => {
         setWallTopDraft(prev => ({ ...prev, [key]: value }));
@@ -298,7 +306,7 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
             {!isFloor && wallTopOffsets && onWallTopOffsetChange && (
                 <div style={sectionStyle}>
                     <div style={{ fontSize: 13, fontWeight: 600, color: '#1f2937', marginBottom: 12 }}>
-                        Wall Custom Height
+                        Wall Top Custom Height
                     </div>
                     {/* <InfoRow label="Center (mm)" value={`${wallTopOffsets.center.toFixed(1)} mm`} /> */}
                     {(['left', 'center', 'right'] as const).map((key) => (
@@ -308,7 +316,7 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
                             </span>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 <input
-                                    type="number"
+                                    type="text"
                                     value={wallTopDraft[key]}
                                     onFocus={() => handleWallTopFocus(key)}
                                     onChange={(e) => handleWallTopChange(key, e.target.value)}
@@ -318,7 +326,7 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
                                     }}
                                     style={inputStyle}
                                 />
-                                <span style={unitLabelStyle}>mm</span>
+                                <span style={unitLabelStyle}>{unit}</span>
                             </div>
                         </div>
                     ))}
