@@ -25,6 +25,12 @@ export interface LineProperties extends Record<string, any> {
     thickness: { length: number };
     bearingType: boolean;
     alignment: 'center' | 'left' | 'right';
+    /** Material-editor wall-top control values in mm. */
+    customHeight?: {
+        left: number;
+        center: number;
+        right: number;
+    };
     /** Perpendicular shift (scene units, along CCW normal) applied at render time.
      *  Keeps the wall body fixed when alignment changes — no vertex movement. */
     lineOffset?: number;

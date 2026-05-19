@@ -226,8 +226,19 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         };
     }, [isSurface, wallElement]);
 
+    const storeWallTopOffsets = useMemo<{ left: number; center: number; right: number } | null>(() => {
+        if (isSurface || !wallElement) return null;
+        const raw = wallElement.properties.customHeight;
+        return {
+            left: Number.isFinite(raw?.left) ? Number(raw?.left) : 0,
+            center: Number.isFinite(raw?.center) ? Number(raw?.center) : 0,
+            right: Number.isFinite(raw?.right) ? Number(raw?.right) : 0,
+        };
+    }, [isSurface, wallElement]);
+
     const [draftWallMaterials, setDraftWallMaterials] = useState<{ inner: LineMaterial; outer: LineMaterial } | null>(null);
     const [draftWallShapes, setDraftWallShapes] = useState<{ inner: CustomShape[]; outer: CustomShape[] }>({ inner: [], outer: [] });
+    const [draftWallTopOffsets, setDraftWallTopOffsets] = useState<{ left: number; center: number; right: number }>({ left: 0, center: 0, right: 0 });
     const [draftSurfaceMaterial, setDraftSurfaceMaterial] = useState<AreaMaterialConfig | null>(null);
     const [draftSurfaceShapes, setDraftSurfaceShapes] = useState<import('../../../core/models/Area').CustomShape[]>([]);
 
@@ -250,6 +261,10 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     useEffect(() => {
         if (storeWallShapes) setDraftWallShapes(storeWallShapes);
     }, [storeWallShapes]);
+
+    useEffect(() => {
+        if (storeWallTopOffsets) setDraftWallTopOffsets(storeWallTopOffsets);
+    }, [storeWallTopOffsets]);
 
     const activeWallShapes = useMemo(() => draftWallShapes[activeSide] ?? [], [draftWallShapes, activeSide]);
 
@@ -549,12 +564,15 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 inner: { ...storeWallMaterials.inner },
                 outer: { ...storeWallMaterials.outer },
             });
+            if (storeWallTopOffsets) {
+                setDraftWallTopOffsets({ ...storeWallTopOffsets });
+            }
             if (storeWallShapes) {
                 setDraftWallShapes(storeWallShapes);
                 floorDrawing.replaceShapes(storeWallShapes[activeSide] ?? []);
             }
         }
-    }, [isSurface, storeSurfaceMaterial, storeSurfaceShapes, storeWallMaterials, storeWallShapes, activeSide, floorDrawing]);
+    }, [isSurface, storeSurfaceMaterial, storeSurfaceShapes, storeWallMaterials, storeWallTopOffsets, storeWallShapes, activeSide, floorDrawing]);
 
     const handleFinish = useCallback(() => {
         if (isSurface) {
@@ -574,11 +592,14 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 }
             }
         } else if (draftWallMaterials) {
-            updateWall(elementId, { inner_properties: { material: draftWallMaterials.inner, customShapes: draftWallShapes.inner } } as Partial<Line>);
-            updateWall(elementId, { outer_properties: { material: draftWallMaterials.outer, customShapes: draftWallShapes.outer } } as Partial<Line>);
+            updateWall(elementId, {
+                properties: { customHeight: draftWallTopOffsets } as any,
+                inner_properties: { material: draftWallMaterials.inner, customShapes: draftWallShapes.inner },
+                outer_properties: { material: draftWallMaterials.outer, customShapes: draftWallShapes.outer },
+            } as Partial<Line>);
         }
         onClose();
-    }, [isSurface, isExternalArea, draftSurfaceMaterial, draftSurfaceShapes, draftWallMaterials, draftWallShapes, updateArea, updateExternalArea, updateWall, elementId, surfaceKey, onClose]);
+    }, [isSurface, isExternalArea, draftSurfaceMaterial, draftSurfaceShapes, draftWallMaterials, draftWallShapes, draftWallTopOffsets, updateArea, updateExternalArea, updateWall, elementId, surfaceKey, onClose]);
 
     const handleCancel = useCallback(() => {
         onClose();
@@ -694,6 +715,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                         onEdgeDragStart={supportsShapes ? floorDrawing.startEdgeDrag : undefined}
                         onEdgeDragMove={supportsShapes ? floorDrawing.moveEdge : undefined}
                         onEdgeDragEnd={supportsShapes ? floorDrawing.commitEdgeDrag : undefined}
+                        wallTopOffsets={!isSurface ? draftWallTopOffsets : undefined}
+                        onWallTopOffsetsChange={!isSurface ? setDraftWallTopOffsets : undefined}
                     />
 
                     {/* Paving context menu — appears when a shape is selected */}
@@ -764,6 +787,12 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                                     });
                                 }
                             }
+                        }
+                        : undefined}
+                    wallTopOffsets={!isSurface ? draftWallTopOffsets : undefined}
+                    onWallTopOffsetChange={!isSurface
+                        ? (key, value) => {
+                            setDraftWallTopOffsets(prev => ({ ...prev, [key]: value }));
                         }
                         : undefined}
                 />
