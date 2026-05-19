@@ -110,6 +110,7 @@ export const RightPanel: React.FC = () => {
 
     const wallCount = useSceneStore(s => Object.keys(s.activeLayer.lines).length);
     const roomCount = useSceneStore(s => Object.keys(s.activeLayer.areas).length);
+    const selectedType = useUIStore(s => s.selectedType);
 
     const t = appTheme === 'dark' ? dk : lt;
     const styles = React.useMemo(() => getSharedStyles(t), [t]);
@@ -129,7 +130,7 @@ export const RightPanel: React.FC = () => {
     const is2D = viewMode === '2d';
     const is3DEdit = viewMode === '3d' && interactionMode3D === 'EDIT';
     const is3DCamera = viewMode === '3d' && (interactionMode3D === 'WALK' || interactionMode3D === 'RENDER');
-    const selectedType = useUIStore(s => s.selectedType);
+    
 
     // Show properties panel:
     // 1. In 2D or 3D-EDIT for everything EXCEPT custom lights
