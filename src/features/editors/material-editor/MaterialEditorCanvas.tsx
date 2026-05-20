@@ -535,17 +535,21 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             const paddingH = 120, paddingV = 80;
             const availW2 = w - paddingH * 2;
             const availH2 = h - paddingV * 2;
+            // Keep scale based on wall height so the wall never shrinks when dots go above
+            const minOffsetY = Math.min(0, displayOffsets.left, displayOffsets.center, displayOffsets.right);
             const wallScaleBase = Math.min(availW2 / maxFaceWidthMm, availH2 / faceHeightMm) * FIT_SCALE_FACTOR;
             const wallScale = wallScaleBase * zoom;
             const wallCx = w / 2 + panX, wallCy = h / 2 + panY;
+            // Shift center upward to keep dots visible without shrinking the wall
+            const visibleCenterY = (minOffsetY + faceHeightMm) / 2;
             floorTransformRef.current = {
-                polyCX: faceWidthMm / 2, polyCY: faceHeightMm / 2,
+                polyCX: faceWidthMm / 2, polyCY: visibleCenterY,
                 scale: wallScale, cx: wallCx, cy: wallCy,
             };
 
             const toWallCanvas = (pt: { x: number; y: number }) => ({
                 x: (pt.x - faceWidthMm / 2) * wallScale + wallCx,
-                y: (pt.y - faceHeightMm / 2) * wallScale + wallCy,
+                y: (pt.y - visibleCenterY) * wallScale + wallCy,
             });
 
             if (wallTopOffsets) {
@@ -878,7 +882,8 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         if (wallTopDotDragRef.current && onWallTopOffsetsChange) {
             const { scale } = floorTransformRef.current;
             if (scale > 0) {
-                const clampY = (v: number) => Math.max(0, Math.min(faceHeightMm, v));
+                // Allow negative Y (above wall top) for heights exceeding wall height
+                const clampY = (v: number) => Math.min(faceHeightMm, v);
                 const clampX = (v: number) => Math.max(0, Math.min(faceWidthMm, v));
                 const dyWorld = (e.clientY - wallTopDotDragRef.current.startClientY) / scale;
                 const dxWorld = (e.clientX - wallTopDotDragRef.current.startClientX) / scale;
@@ -1152,28 +1157,42 @@ function drawWallRect(
     const paddingV = 80;
     const availW = w - paddingH * 2;
     const availH = h - paddingV * 2;
+
+    // Keep scale based on wall height so the wall never shrinks when dots go above
+    const minOffsetY = Math.min(0, topOffsets.left, topOffsets.center, topOffsets.right);
     const scaleBase = Math.min(availW / maxFaceWidthMm, availH / faceHeightMm) * FIT_SCALE_FACTOR;
     const scale = scaleBase * zoom;
 
-    const rectW = faceWidthMm * scale;
-    const rectH = faceHeightMm * scale;
     const cx = w / 2 + panX;
     const cy = h / 2 + panY;
-    const rx = cx - rectW / 2;
-    const ry = cy - rectH / 2;
+    const visibleCenterY = (minOffsetY + faceHeightMm) / 2;
 
-    const clamp = (v: number) => Math.max(0, Math.min(faceHeightMm, v));
-    const topL = clamp(topOffsets.left);
-    const topC = clamp(topOffsets.center);
-    const topR = clamp(topOffsets.right);
+    // Transform: world coords (0..faceWidthMm, minOffsetY..faceHeightMm) → canvas
+    const toCanvas = (wx: number, wy: number) => ({
+        x: (wx - faceWidthMm / 2) * scale + cx,
+        y: (wy - visibleCenterY) * scale + cy,
+    });
+
+    // Wall base rectangle corners (for dimensions and texture tiling)
+    const tl = toCanvas(0, 0);
+    const br = toCanvas(faceWidthMm, faceHeightMm);
+    const rx = tl.x;
+    const ry = tl.y;
+    const rectW = br.x - tl.x;
+    const rectH = br.y - tl.y;
+
+    // Custom top profile — no clamping, allow above wall top (negative offsets)
+    const topL = topOffsets.left;
+    const topC = topOffsets.center;
+    const topR = topOffsets.right;
     const centerX = Math.max(0, Math.min(faceWidthMm, topOffsets.centerX));
 
     const poly = [
-        { x: rx, y: ry + topL * scale },
-        { x: rx + centerX * scale, y: ry + topC * scale },
-        { x: rx + rectW, y: ry + topR * scale },
-        { x: rx + rectW, y: ry + rectH },
-        { x: rx, y: ry + rectH },
+        toCanvas(0, topL),
+        toCanvas(centerX, topC),
+        toCanvas(faceWidthMm, topR),
+        toCanvas(faceWidthMm, faceHeightMm),
+        toCanvas(0, faceHeightMm),
     ];
 
     // Shadow
@@ -1203,8 +1222,11 @@ function drawWallRect(
         const tileSizeYMm = Number.isFinite(material.repeatY) && material.repeatY! > 0 ? material.repeatY! : faceHeightMm;
         const tileW = Math.max(rectW * (tileSizeXMm / faceWidthMm), 4);
         const tileH = Math.max(rectH * (tileSizeYMm / faceHeightMm), 4);
+        // Extend tiling area to cover polygon above base wall rect
+        const polyMinY = Math.min(poly[0].y, poly[1].y, poly[2].y);
+        const tileStartY = polyMinY - ((ry - polyMinY) % tileH || 0);
         for (let tx = rx; tx < rx + rectW; tx += tileW) {
-            for (let ty = ry; ty < ry + rectH; ty += tileH) {
+            for (let ty = tileStartY; ty < ry + rectH; ty += tileH) {
                 const dw = Math.min(tileW, rx + rectW - tx);
                 const dh = Math.min(tileH, ry + rectH - ty);
                 const sw = (dw / tileW) * texImg.naturalWidth;
@@ -1239,10 +1261,12 @@ function drawWallRect(
     ctx.fillStyle = WALL_DIM_TEXT_COLOR;
     ctx.textAlign = 'center';
 
-    drawDimensionLine(ctx, rx, ry - 24, rx + rectW, ry - 24, widthLabel, 'horizontal');
+    // Position top dimension line above the polygon's highest point (not base wall top)
+    const polyTopY = Math.min(poly[0].y, poly[1].y, poly[2].y);
+    drawDimensionLine(ctx, rx, polyTopY - 24, rx + rectW, polyTopY - 24, widthLabel, 'horizontal');
     drawDimensionLine(ctx, rx, ry + rectH + 24, rx + rectW, ry + rectH + 24, widthLabel, 'horizontal');
-    drawDimensionLine(ctx, rx - 24, ry, rx - 24, ry + rectH, heightLabel, 'vertical');
-    drawDimensionLine(ctx, rx + rectW + 24, ry, rx + rectW + 24, ry + rectH, heightLabel, 'vertical');
+    drawDimensionLine(ctx, rx - 24, polyTopY, rx - 24, ry + rectH, heightLabel, 'vertical');
+    drawDimensionLine(ctx, rx + rectW + 24, polyTopY, rx + rectW + 24, ry + rectH, heightLabel, 'vertical');
 }
 
 function getDisplayWallTopOffsets(
@@ -1254,7 +1278,8 @@ function getDisplayWallTopOffsets(
     const safeWidth = Number.isFinite(faceWidthMm) && faceWidthMm > 0 ? faceWidthMm : 1;
     const centerX = Number.isFinite(offsets.centerX) ? Number(offsets.centerX) : safeWidth / 2;
     // Stored values represent height at that point; convert to visual offset from top
-    const toOffset = (v: number) => Math.max(0, faceHeightMm - v);
+    // Negative offset means the point is above the wall top (height > wall height)
+    const toOffset = (v: number) => faceHeightMm - v;
     if (side === 'inner') {
         return {
             left: toOffset(offsets.right),
@@ -1273,6 +1298,7 @@ function getStoreWallTopOffsetsFromDisplay(
     faceHeightMm: number,
 ): { left: number; center: number; right: number; centerX?: number } {
     // Convert visual offset from top back to height at that point
+    // Negative offset (above wall top) → height > wall height
     const toHeight = (v: number) => Math.max(0, faceHeightMm - v);
     if (side === 'inner') {
         return {
