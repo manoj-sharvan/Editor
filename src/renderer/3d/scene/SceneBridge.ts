@@ -117,6 +117,7 @@ function wallToWire(
         footprint,
         height: wall.properties.height.length,
         thickness: wall.properties.thickness.length,
+        customHeight: wall.properties.customHeight ?? null,
         holes: wireHoles,
         visible: wall.visible !== false && wall.properties?.visible !== false,
         transparent,

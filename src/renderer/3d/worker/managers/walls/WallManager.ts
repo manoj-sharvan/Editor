@@ -92,7 +92,7 @@ export class WallManager {
         this.removeWall(data.id);
         if (!data.visible) return;
         const geo = new THREE.BufferGeometry();
-        applyBuffers(geo, buildWallGeometry(data.footprint, data.height, data.holes));
+        applyBuffers(geo, buildWallGeometry(data.footprint, data.height, data.holes, data.customHeight));
 
         const outerMat = _wallMat(data.materialOuter);
         const innerMat = _wallMat(data.materialInner);
@@ -136,13 +136,15 @@ export class WallManager {
         const ch = update.changes as Partial<WireWall>;
         const prev = mesh.userData as WireWall;
 
-        if (ch.footprint !== undefined || ch.height !== undefined || ch.holes !== undefined) {
+        if (ch.footprint !== undefined || ch.height !== undefined || ch.customHeight !== undefined || ch.holes !== undefined) {
             const footprint = ch.footprint ?? prev.footprint;
             const height = ch.height ?? prev.height;
             const holes = ch.holes ?? prev.holes;
+            const customHeightRaw = ch.customHeight !== undefined ? ch.customHeight : prev.customHeight;
+            const finalCustomHeight = customHeightRaw === null ? undefined : customHeightRaw;
 
             removeEdgesFromMesh(mesh);
-            applyBuffers(mesh.geometry as THREE.BufferGeometry, buildWallGeometry(footprint, height, holes));
+            applyBuffers(mesh.geometry as THREE.BufferGeometry, buildWallGeometry(footprint, height, holes, finalCustomHeight));
             addGlobalEdges(mesh, true);
 
             if (this.sunLight) this.sunLight.shadow.needsUpdate = true;

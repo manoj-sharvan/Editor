@@ -81,6 +81,12 @@ export interface WireWall {
     footprint: number[];
     height: number;    // mm
     thickness: number; // mm
+    customHeight?: {
+        left: number;
+        center: number;
+        right: number;
+        centerX?: number; // mm from left edge
+    } | null;
     holes: WireHole[];
     materialOuter?: WireMatConfig;
     materialInner?: WireMatConfig;

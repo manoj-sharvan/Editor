@@ -562,7 +562,7 @@ export class ItemManager {
         const lod0Url = data.glbUrl!.replace(/\.glb$/, '_LOD0.glb');
         const lod1Url = data.glbUrl!.replace(/\.glb$/, '_LOD1.glb');
 
-        const loadLOD0 = workerAssetCache.load(lod0Url).catch(() => workerAssetCache.load(data.glbUrl!));
+        const loadLOD0 = workerAssetCache.load(lod0Url).catch(() => null);
         const loadLOD1 = workerAssetCache.load(lod1Url).catch(() => null);
 
         Promise.all([loadLOD0, loadLOD1]).then(([lod0, lod1]) => {
@@ -676,7 +676,7 @@ export class ItemManager {
                     // buildSafeGLBMaterialSlot preserves multi-material arrays —
                     // each slot keeps its own name so override lookup still matches.
                     m.material = buildSafeGLBMaterialSlot(m.material) as any;
-                    m.castShadow = true; m.receiveShadow = true;
+                    m.castShadow = true; m.receiveShadow = false;
                 }
             });
             // Complex assets: restrict LOD0 to very short range so the GPU
@@ -695,7 +695,7 @@ export class ItemManager {
                 const m = obj as THREE.Mesh;
                 if (m.isMesh) {
                     m.material = buildSafeGLBMaterialSlot(m.material) as any;
-                    m.castShadow = true; m.receiveShadow = true;
+                    m.castShadow = true; m.receiveShadow = false;
                 }
             });
             // For complex/ultra-complex assets, show LOD1 immediately (distance 0
