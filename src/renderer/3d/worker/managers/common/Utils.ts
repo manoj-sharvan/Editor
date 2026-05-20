@@ -6,6 +6,317 @@ export const EPS = 0.001;
 
 export function sc(v: number) { return v * SCALE; }
 
+export interface WallSnapResult {
+    wallId: string;
+    dist: number;
+    snapX: number;  // metres
+    snapZ: number;  // metres
+    normalX: number;
+    normalZ: number;
+    thickness: number;
+}
+
+/**
+ * Compute the actual bounding-box footprint for multi-flight staircases.
+ * Returns { footprintW, footprintD } in metres — the full assembly size
+ * that the snap logic should use instead of the single-flight width/depth.
+ */
+export function computeStairFootprint(
+    config: WallSnapConfig,
+): { footprintW: number; footprintD: number } {
+    const wM = config.width / 1000;   // single-flight width in metres
+    const dM = config.depth / 1000;   // store depth in metres
+
+    const stairType = config.stairType ?? 'straight';
+    const flights = config.stairFlights;
+
+    if (!flights || flights.length < 2) {
+        // Straight staircase or missing flight data — use store values as-is
+        return { footprintW: wM, footprintD: dM };
+    }
+
+    const f1 = flights[0];
+    const f2 = flights[1];
+    const f1Count = f1.step_count ?? 10;
+    const f2Count = f2.step_count ?? 10;
+    const totalSteps = f1Count + f2Count;
+
+    // Compute step sizing the same way StructureManager does
+    const treadMm = (f1.tread_depth && f1.tread_depth > 0) ? f1.tread_depth : null;
+
+    const effD = treadMm !== null ? (totalSteps * treadMm) / 1000 : dM;
+    const stepD = effD / totalSteps;
+
+    const f1D = f1Count * stepD;
+    const f2D = f2Count * stepD;
+
+    if (stairType === 'l_shaped') {
+        // L-shaped: flight1 runs along Z, flight2 turns 90° along X
+        const gap = (f1.landing_length ?? 0) / 1000;
+        const totalW = wM + gap + f2D;
+        const totalD = f1D + wM + gap;
+        return { footprintW: totalW, footprintD: totalD };
+    }
+
+    if (stairType === 'u_shaped') {
+        // U-shaped: two parallel flights side-by-side, connected by landing
+        const gap = (f1.landing_length ?? 0) / 1000;
+        const totalW = wM * 2 + gap;
+        const totalD = Math.max(f1D, f2D) + wM;  // landing depth = flight width
+        return { footprintW: totalW, footprintD: totalD };
+    }
+
+    if (stairType === 'winder') {
+        // Winder: turn area is a square (wM x wM), flights overlap in X
+        const totalW = wM + f2D;
+        const totalD = f1D + wM;
+        return { footprintW: totalW, footprintD: totalD };
+    }
+
+    // Other — use store values
+    return { footprintW: wM, footprintD: dM };
+}
+
+/** Config for computeWallSnap with optional stair properties */
+export interface WallSnapConfig {
+    width: number;        // mm (single flight width)
+    depth: number;        // mm (store depth value)
+    structureType?: string;
+    isStructure?: boolean;
+    stairType?: string;
+    stairFlights?: Array<{ step_count: number; riser_height: number; tread_depth: number; landing_length?: number }>;
+    stairTurnDir?: string;
+}
+
+/**
+ * Improved wall snapping that chooses between width and depth alignment
+ * based on which one is closer to the wall face.
+ * Includes a tiny 2mm overlap to ensure no visual gaps appear in 3D.
+ */
+export function computeWallSnap(
+    x: number,
+    z: number,
+    nearbyWalls: WallSnapResult[],
+    snapThreshold: number,
+    config: WallSnapConfig
+) {
+    if (nearbyWalls.length === 0) return null;
+
+    // For multi-flight staircases, compute the actual assembly footprint
+    const isStaircase = config.structureType === 'staircase';
+    const isMultiFlight = isStaircase && (
+        ['l_shaped', 'u_shaped', 'winder'].includes(config.stairType ?? '') ||
+        ((config.stairFlights?.length ?? 0) >= 2)
+    );
+
+    let wM: number, dM: number;
+    if (isMultiFlight) {
+        const fp = computeStairFootprint(config);
+        wM = fp.footprintW;
+        dM = fp.footprintD;
+    } else {
+        wM = config.width / 1000;
+        dM = config.structureType === 'circlecolumn' ? wM : config.depth / 1000;
+    }
+
+    const isBackPivot = (isStaircase && !isMultiFlight) || config.structureType === 'step';
+    const overlap = 0.020; // 20mm overlap to ensure zero-gap snapping at corners
+
+    // ── Find potential wall-side snaps ──────────────────────────────────────
+    interface SnapCandidate {
+        snap: WallSnapResult;
+        side: number;
+        extent: number;
+        rotOffset: number;
+        edgeDist: number;
+        totalOffset: number;
+    }
+
+    const candidates: SnapCandidate[] = [];
+    for (const snap of nearbyWalls) {
+        const dot = (x - snap.snapX) * snap.normalX + (z - snap.snapZ) * snap.normalZ;
+
+        const isColOrBeam = ['column', 'squarecolumn', 'circlecolumn', 'beam'].includes(config.structureType ?? '');
+        const options = [];
+        if (isStaircase && !isMultiFlight) {
+            // Straight staircase: bottom flush, top flush, side flush
+            options.push(
+                { extent: 0, rotOffset: 0 },
+                { extent: dM, rotOffset: 0 },
+                { extent: wM / 2, rotOffset: Math.PI / 2 }
+            );
+        } else if (isMultiFlight) {
+            // Multi-flight staircases (L, U, Winder): face-on snap on both depth and width
+            options.push(
+                { extent: dM / 2, rotOffset: 0 },
+                { extent: wM / 2, rotOffset: Math.PI / 2 }
+            );
+        } else {
+            options.push(
+                { extent: isBackPivot ? 0 : dM / 2, rotOffset: 0 },
+                { extent: wM / 2, rotOffset: Math.PI / 2 }
+            );
+        }
+
+        for (const opt of options) {
+            // We now generate candidates for both sides (+1 and -1) and focus on 
+            // keeping the column INSIDE the wall boundary (between outer and inner lines).
+            for (const s of [1, -1]) {
+                const sType = config.structureType ?? '';
+                const isOnlyInner = ['falseceiling', 'flooropening'].includes(sType);
+                if (isOnlyInner && s !== -1) continue;
+
+                const isOutside = !isColOrBeam && config.structureType !== 'niche';
+                if (isOutside) {
+                    // For ANY staircase: only treat the cursor as "outside" (outer face)
+                    const cursorSide = isStaircase
+                        ? (dot > snap.thickness / 2 ? 1 : -1)
+                        : (dot >= 0 ? 1 : -1);
+                    if (s !== cursorSide) continue;
+                }
+
+                // Distance of cursor to the wall face (to allow robust snap activation for large items)
+                const cursorDistToWallFace = Math.abs(dot) - snap.thickness / 2;
+
+                // 1. Flush with Face
+                if (isColOrBeam) {
+                    const targets = [
+                        snap.thickness / 2 - opt.extent, // Flush inner (embedded)
+                        snap.thickness / 2,              // Center on wall face line
+                        snap.thickness / 2 + opt.extent  // Flush outer (in-room/out-of-room)
+                    ];
+                    for (const target of targets) {
+                        const distIn = Math.abs(dot - (s * target));
+                        if (cursorDistToWallFace < snapThreshold || distIn < snapThreshold) {
+                            candidates.push({
+                                snap, side: s, extent: opt.extent, rotOffset: opt.rotOffset, edgeDist: distIn,
+                                totalOffset: target
+                            });
+                        }
+                    }
+                } else {
+                    let target;
+                    let totalOffset;
+                    if (config.structureType === 'niche') {
+                        // Niches are recesses embedded inside the wall
+                        target = (snap.thickness / 2) - opt.extent;
+                        totalOffset = target + overlap;
+                    } else {
+                        // For structures (staircases, steps, sunshades, ramps, partition walls) and items,
+                        target = (snap.thickness / 2) + opt.extent;
+                        totalOffset = target - overlap;
+                    }
+
+                    const distIn = Math.abs(dot - (s * target));
+                    if (cursorDistToWallFace < snapThreshold || distIn < snapThreshold) {
+                        candidates.push({
+                            snap, side: s, extent: opt.extent, rotOffset: opt.rotOffset, edgeDist: distIn,
+                            totalOffset: totalOffset
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    if (candidates.length === 0) return null;
+
+    // ── Corner Snap Priority ────────────────────────────────────────────────
+    const supportsCorner = ['squarecolumn', 'circlecolumn', 'beam', 'column', 'niche', 'partitionwall', 'flue', 'ramp', 'falseceiling', 'flooropening'].includes(config.structureType ?? '');
+
+    if (supportsCorner && candidates.length >= 2) {
+        let bestCorner = null;
+        let minCornerScore = Infinity;
+        let foundLateralLateral = false;
+
+        // Try all pairs to find the best corner junction
+        for (let i = 0; i < candidates.length; i++) {
+            for (let j = i + 1; j < candidates.length; j++) {
+                const c1 = candidates[i];
+                const c2 = candidates[j];
+
+                // Allow snapping between side and end of the same wall, or different walls
+                const isDifferentWall = c1.snap.wallId !== c2.snap.wallId;
+                const isEndCapOfSameWall = c1.snap.wallId.includes(c2.snap.wallId) || c2.snap.wallId.includes(c1.snap.wallId);
+
+                if (!isDifferentWall && !isEndCapOfSameWall) continue;
+
+                const isLateralLateral = c1.snap.thickness > 0 && c2.snap.thickness > 0;
+
+                // If we already found a lateral-lateral corner, skip any non-lateral-lateral ones
+                if (foundLateralLateral && !isLateralLateral) continue;
+
+                const n1x = c1.snap.normalX, n1z = c1.snap.normalZ;
+                const n2x = c2.snap.normalX, n2z = c2.snap.normalZ;
+                const dotNormals = n1x * n2x + n1z * n2z;
+
+                // High tolerance for corner detection (approx 20 to 160 degrees)
+                if (Math.abs(dotNormals) < 0.94) {
+                    const C1 = (n1x * c1.snap.snapX + n1z * c1.snap.snapZ) + c1.side * c1.totalOffset;
+                    const C2 = (n2x * c2.snap.snapX + n2z * c2.snap.snapZ) + c2.side * c2.totalOffset;
+
+                    const det = n1x * n2z - n1z * n2x;
+                    if (Math.abs(det) > 0.001) {
+                        const cornerX = (C1 * n2z - C2 * n1z) / det;
+                        const cornerZ = (n1x * C2 - n2x * C1) / det;
+
+                        // Distance from original cursor to the corner point
+                        const distToCorner = Math.sqrt((cornerX - x) ** 2 + (cornerZ - z) ** 2);
+
+                        const cornerScore = distToCorner * 0.5 + (c1.edgeDist + c2.edgeDist);
+
+                        if (distToCorner < snapThreshold) {
+                            if (isLateralLateral && !foundLateralLateral) {
+                                // Discard any cap corners we found previously
+                                foundLateralLateral = true;
+                                minCornerScore = Infinity;
+                                bestCorner = null;
+                            }
+
+                            if (cornerScore < minCornerScore) {
+                                minCornerScore = cornerScore;
+                                // Prefer lateral wall (thickness > 0) for rotation basis
+                                const rotBasis = (c1.snap.thickness > 0) ? c1 : c2;
+                                bestCorner = { x: cornerX, z: cornerZ, rotBasis };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (bestCorner) {
+            const { rotBasis } = bestCorner;
+            const pushX = rotBasis.snap.normalX * rotBasis.side;
+            const pushZ = rotBasis.snap.normalZ * rotBasis.side;
+            const baseRotation = Math.atan2(pushX, pushZ) + rotBasis.rotOffset;
+            const rotation = config.isStructure ? -baseRotation : baseRotation;
+
+            return {
+                x: bestCorner.x,
+                z: bestCorner.z,
+                rotation,
+                wallId: rotBasis.snap.wallId
+            };
+        }
+    }
+
+    // ── Single Wall Fallback ────────────────────────────────────────────────
+    candidates.sort((a, b) => a.edgeDist - b.edgeDist);
+    const best = candidates[0];
+    const pushX = best.snap.normalX * best.side;
+    const pushZ = best.snap.normalZ * best.side;
+    const baseRotation = Math.atan2(pushX, pushZ) + best.rotOffset;
+    const rotation = config.isStructure ? -baseRotation : baseRotation;
+
+    return {
+        x: best.snap.snapX + pushX * best.totalOffset,
+        z: best.snap.snapZ + pushZ * best.totalOffset,
+        rotation,
+        wallId: best.snap.wallId
+    };
+}
+
 export function normalInline(
     ax: number, ay: number, az: number,
     bx: number, by: number, bz: number,
@@ -155,4 +466,25 @@ export function removeEdgesFromMesh(mesh: THREE.Mesh): void {
         // Material is shared (_sharedEdgeMat) — do NOT dispose it
         delete mesh.userData.edges;
     }
+}
+
+export function isPointInRoom(x: number, z: number, areas: Map<string, any>): boolean {
+    for (const [_, entry] of areas) {
+        const poly = entry.data.perimeter;
+        if (!poly || poly.length < 6) continue;
+
+        let inside = false;
+        const n = poly.length / 2;
+        for (let i = 0, j = n - 1; i < n; j = i++) {
+            const xi = poly[i * 2] * 0.001;
+            const zi = poly[i * 2 + 1] * 0.001;
+            const xj = poly[j * 2] * 0.001;
+            const zj = poly[j * 2 + 1] * 0.001;
+            if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) {
+                inside = !inside;
+            }
+        }
+        if (inside) return true;
+    }
+    return false;
 }
