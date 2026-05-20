@@ -1234,7 +1234,12 @@ export class SceneBridge {
             }
 
             if (wallId) {
-                ui.select('wall', wallId);
+                const face = payload.faceGroup === 0 ? 'right' : payload.faceGroup === 1 ? 'left' : null;
+                if (face) {
+                    ui.selectFace(wallId, face);
+                } else {
+                    ui.select('wall', wallId);
+                }
             } else if (holeId) {
                 ui.select('hole', holeId);
             } else if (itemId) {

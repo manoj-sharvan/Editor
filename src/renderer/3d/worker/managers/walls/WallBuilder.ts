@@ -22,15 +22,14 @@ export function buildWallGeometry(points: number[], height: number, holes: WireH
         const hC = sc(customHeight.center);
         const hR = sc(customHeight.right);
         const cx = customHeight.centerX !== undefined ? sc(customHeight.centerX) : cLen / 2;
-        getH = (_u: number) => {
-            const revU = cLen - _u;
-            if (revU <= cx) {
+        getH = (u: number) => {
+            if (u <= cx) {
                 if (cx < EPS) return hL;
-                return hL + (hC - hL) * (revU / cx);
+                return hL + (hC - hL) * (u / cx);
             } else {
                 const rem = cLen - cx;
                 if (rem < EPS) return hC;
-                return hC + (hR - hC) * ((revU - cx) / rem);
+                return hC + (hR - hC) * ((u - cx) / rem);
             }
         };
     }
@@ -47,7 +46,13 @@ export function buildWallGeometry(points: number[], height: number, holes: WireH
     ) => {
         const s = vi;
         verts.push(v0x, v0y, v0z, v1x, v1y, v1z, v2x, v2y, v2z, v3x, v3y, v3z);
-        const [nx, ny, nz] = normalInline(v0x, v0y, v0z, v1x, v1y, v1z, v3x, v3y, v3z);
+        let [nx, ny, nz] = normalInline(v0x, v0y, v0z, v1x, v1y, v1z, v3x, v3y, v3z);
+        if (nx === 0 && ny === 0 && nz === 0) {
+            [nx, ny, nz] = normalInline(v0x, v0y, v0z, v1x, v1y, v1z, v2x, v2y, v2z);
+        }
+        if (nx === 0 && ny === 0 && nz === 0) {
+            [nx, ny, nz] = normalInline(v1x, v1y, v1z, v2x, v2y, v2z, v3x, v3y, v3z);
+        }
         norms.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
         uvs.push(u0, _v0, u1, _v1, u2, _v2, u3, _v3);
         (group === 0 ? idx0 : group === 1 ? idx1 : idx2).push(s, s + 1, s + 2, s, s + 2, s + 3);

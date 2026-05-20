@@ -509,6 +509,7 @@ export interface RaycastHitPayload {
     isFloor?: boolean;
     point: [number, number, number];
     faceNormal: [number, number, number] | null;
+    faceGroup?: number;
     screenX: number;
     screenY: number;
     ctrlKey: boolean;

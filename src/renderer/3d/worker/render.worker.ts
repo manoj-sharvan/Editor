@@ -1420,6 +1420,7 @@ function handleInput(payload: InputEventPayload): void {
                             customLightId: hit.customLightId ?? null,
                             point: [hit.point.x, hit.point.y, hit.point.z],
                             faceNormal: hit.faceNormal ? [hit.faceNormal.x, hit.faceNormal.y, hit.faceNormal.z] : null,
+                            faceGroup: hit.faceGroup ?? undefined,
                             screenX, screenY, ctrlKey, isClick: true,
                         },
                     });
