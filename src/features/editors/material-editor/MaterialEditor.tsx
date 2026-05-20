@@ -791,6 +791,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                         }
                         : undefined}
                     wallTopOffsets={!isSurface ? draftWallTopOffsets : undefined}
+                    wallHeight={!isSurface && wallElement ? wallElement.properties.height.length : undefined}
                     onWallTopOffsetChange={!isSurface
                         ? (key, value) => {
                             setDraftWallTopOffsets(prev => ({ ...prev, [key]: value }));

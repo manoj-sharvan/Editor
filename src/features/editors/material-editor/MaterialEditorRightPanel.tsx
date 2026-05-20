@@ -26,6 +26,7 @@ interface MaterialEditorRightPanelProps {
     /** Callback to update the selected shape's per-shape texture repeat. */
     onShapeRepeatChange?: (repeatX: number, repeatY: number) => void;
     wallTopOffsets?: { left: number; center: number; right: number };
+    wallHeight?: number;
     onWallTopOffsetChange?: (key: 'left' | 'center' | 'right', value: number) => void;
 }
 
@@ -46,6 +47,7 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     selectedShape = null,
     onShapeRepeatChange,
     wallTopOffsets,
+    wallHeight,
     onWallTopOffsetChange,
 }) => {
     const isFloor = editorMode === 'floor' || editorMode === 'ceiling' || editorMode === 'external_area';
@@ -166,12 +168,13 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
 
     useEffect(() => {
         if (!wallTopOffsets) return;
+        const h = wallHeight ?? 0;
         setWallTopDraft(prev => ({
-            left: editingWallTop.left ? prev.left : formatDimension(wallTopOffsets.left, unit),
-            center: editingWallTop.center ? prev.center : formatDimension(wallTopOffsets.center, unit),
-            right: editingWallTop.right ? prev.right : formatDimension(wallTopOffsets.right, unit),
+            left: editingWallTop.left ? prev.left : formatDimension(h - wallTopOffsets.left, unit),
+            center: editingWallTop.center ? prev.center : formatDimension(h - wallTopOffsets.center, unit),
+            right: editingWallTop.right ? prev.right : formatDimension(h - wallTopOffsets.right, unit),
         }));
-    }, [wallTopOffsets, editingWallTop, unit]);
+    }, [wallTopOffsets, wallHeight, editingWallTop, unit]);
 
     const commitWidth = useCallback(() => {
         setEditingWidth(false);
@@ -217,22 +220,25 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
         if (!onWallTopOffsetChange || !wallTopOffsets) return;
         const raw = wallTopDraft[key].trim();
         const parsed = parseDimension(raw, unit);
+        const h = wallHeight ?? 0;
         if (!Number.isFinite(parsed)) {
-            setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(wallTopOffsets[key], unit) }));
+            setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(h - wallTopOffsets[key], unit) }));
             setEditingWallTop(prev => ({ ...prev, [key]: false }));
             return;
         }
-        const next = Math.max(0, parsed);
+        // User enters height at point → offset = wallHeight - entered value
+        const next = Math.max(0, h - parsed);
         onWallTopOffsetChange(key, next);
-        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(next, unit) }));
+        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(h - next, unit) }));
         setEditingWallTop(prev => ({ ...prev, [key]: false }));
-    }, [onWallTopOffsetChange, wallTopOffsets, wallTopDraft, unit]);
+    }, [onWallTopOffsetChange, wallTopOffsets, wallTopDraft, wallHeight, unit]);
 
     const handleWallTopFocus = useCallback((key: 'left' | 'center' | 'right') => {
         const current = wallTopOffsets?.[key] ?? 0;
+        const h = wallHeight ?? 0;
         setEditingWallTop(prev => ({ ...prev, [key]: true }));
-        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(current, unit) }));
-    }, [wallTopOffsets, unit]);
+        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(h - current, unit) }));
+    }, [wallTopOffsets, wallHeight, unit]);
 
     const handleWallTopChange = useCallback((key: 'left' | 'center' | 'right', value: string) => {
         setWallTopDraft(prev => ({ ...prev, [key]: value }));
