@@ -253,7 +253,9 @@ export function computeStructureSnapHelper(
             let isCenterLineVertex = false;
             if (lpt.vertexId) {
                 const V = activeLayer.vertices[lpt.vertexId];
-                if (V && Math.hypot(lpt.x - V.x, lpt.y - V.y) < 2.0) {
+                const wall = lpt.wallId ? activeLayer.lines[lpt.wallId] : null;
+                const align = wall?.properties?.alignment ?? 'center';
+                if (align === 'center' && V && Math.hypot(lpt.x - V.x, lpt.y - V.y) < 2.0) {
                     isCenterLineVertex = true;
                 }
             }
@@ -290,6 +292,7 @@ export function computeStructureSnapHelper(
             const nLeft = { x: -uy, y: ux };
             const nRight = { x: uy, y: -ux };
 
+            
             const join = activeJoins.get(wid);
             if (!join) continue;
             const corners = [
@@ -302,7 +305,9 @@ export function computeStructureSnapHelper(
             for (const c of corners) {
                 // Ignore center corner completely for snapping
                 const V = activeLayer.vertices[c.vertexId];
-                if (V && Math.hypot(c.x - V.x, c.y - V.y) < 2.0) {
+                const wall = activeLayer.lines[c.wallId];
+                const align = wall?.properties?.alignment ?? 'center';
+                if (align === 'center' && V && Math.hypot(c.x - V.x, c.y - V.y) < 2.0) {
                     continue;
                 }
 
@@ -469,11 +474,12 @@ export function computeStructureSnapHelper(
                 };
 
                 const offsetsA = getWallOffsets(wallA);
+                const isFlippedA = wallA.vertices[1] === vertexId;
                 const nLeftA = { x: -uA.y, y: uA.x };
                 const nRightA = { x: uA.y, y: -uA.x };
                 const dotLeftA = nLeftA.x * inDir.x + nLeftA.y * inDir.y;
                 const outNormalA = dotLeftA < 0 ? nLeftA : nRightA;
-                const offsetA = dotLeftA < 0 ? offsetsA.lo : offsetsA.ro;
+                const offsetA = dotLeftA < 0 ? (isFlippedA ? offsetsA.ro : offsetsA.lo) : (isFlippedA ? offsetsA.lo : offsetsA.ro);
                 const outerPtA = { x: V.x + outNormalA.x * offsetA, y: V.y + outNormalA.y * offsetA };
 
                 let outNormalB = { x: 0, y: 0 };
@@ -481,11 +487,12 @@ export function computeStructureSnapHelper(
                 if (wallIdB) {
                     const wallB = activeLayer.lines[wallIdB];
                     const offsetsB = getWallOffsets(wallB);
+                    const isFlippedB = wallB.vertices[1] === vertexId;
                     const nLeftB = { x: -uB.y, y: uB.x };
                     const nRightB = { x: uB.y, y: -uB.x };
                     const dotLeftB = nLeftB.x * inDir.x + nLeftB.y * inDir.y;
                     outNormalB = dotLeftB < 0 ? nLeftB : nRightB;
-                    const offsetB = dotLeftB < 0 ? offsetsB.lo : offsetsB.ro;
+                    const offsetB = dotLeftB < 0 ? (isFlippedB ? offsetsB.ro : offsetsB.lo) : (isFlippedB ? offsetsB.lo : offsetsB.ro);
                     outerPtB = { x: V.x + outNormalB.x * offsetB, y: V.y + outNormalB.y * offsetB };
                 }
 
@@ -624,9 +631,8 @@ export function computeStructureSnapHelper(
             const cursorDist = cursorSnap ? Math.hypot(x - cursorSnap.x, y - cursorSnap.y) : Infinity;
 
             // Use the smaller of the two distances (geometry vs cursor)
-            const useCursorOnly = structureType === 'staircase' || structureType === 'step';
-            const effectiveDist = useCursorOnly ? cursorDist : Math.min(cornerMinDist, cursorDist);
-            const effectiveSnap = (useCursorOnly || cursorDist < cornerMinDist) ? cursorSnap : bestCornerSnap;
+            const effectiveDist = Math.min(cornerMinDist, cursorDist);
+            const effectiveSnap = (cursorDist < cornerMinDist) ? cursorSnap : bestCornerSnap;
 
             // Apply hysteresis bonus to the last snapped wall to prevent flickering
             const isLastSnapped = lastSnappedId === wid || lastSnappedId === wall.id;
@@ -658,40 +664,6 @@ export function computeStructureSnapHelper(
             const dot = (x - snappedPt.x) * nx + (y - snappedPt.y) * ny;
             const side = dot >= 0 ? 1 : -1;
 
-            const join = closestWallId ? activeJoins.get(closestWallId) : null;
-            let faceStart = v0;
-            let faceEnd = v1;
-            if (join && join.start && join.end) {
-                if (side === 1) {
-                    if (join.start.left && join.end.left) {
-                        faceStart = join.start.left;
-                        faceEnd = join.end.left;
-                    }
-                } else {
-                    if (join.start.right && join.end.right) {
-                        faceStart = join.start.right;
-                        faceEnd = join.end.right;
-                    }
-                }
-            }
-            const distStart = (faceStart.x - v0.x) * ux + (faceStart.y - v0.y) * uy;
-            const distEnd = (faceEnd.x - v0.x) * ux + (faceEnd.y - v0.y) * uy;
-            const dMin = Math.min(distStart, distEnd);
-            const dMax = Math.max(distStart, distEnd);
-
-            const distCenter = (snappedPt.x - v0.x) * ux + (snappedPt.y - v0.y) * uy;
-            let distCenterClamped = distCenter;
-            if (dMax - dMin > w) {
-                distCenterClamped = Math.max(dMin + w / 2, Math.min(dMax - w / 2, distCenter));
-            } else {
-                distCenterClamped = (dMin + dMax) / 2;
-            }
-            snappedPt = {
-                x: v0.x + ux * distCenterClamped,
-                y: v0.y + uy * distCenterClamped
-            };
-
-            // Offset direction: wall normal pointing toward cursor side
             const nxSide = nx * side;
             const nySide = ny * side;
 
@@ -741,14 +713,8 @@ export function computeStructureSnapHelper(
                 }
             }
 
-            // Apply Normal Offset (avoid inside-wall issue)
-            const wallThickness = closestWall.properties?.thickness?.length ?? 200;
-
-            // nxSide, nySide already declared above
-
-            // Calculate precise solid vertices
+            // Calculate precise rotated corners
             const localCorners = preLocalCorners;
-
             const cosR = Math.cos(finalRotation);
             const sinR = Math.sin(finalRotation);
 
@@ -757,10 +723,54 @@ export function computeStructureSnapHelper(
                 y: lc.x * sinR + lc.y * cosR
             }));
 
-            let minProj = Infinity;
+            // Find min/max projections along the wall direction to clamp the center coordinate
+            let minProjAlong = Infinity;
+            let maxProjAlong = -Infinity;
+            for (const rc of rotatedCorners) {
+                const proj = rc.x * ux + rc.y * uy;
+                if (proj < minProjAlong) minProjAlong = proj;
+                if (proj > maxProjAlong) maxProjAlong = proj;
+            }
 
-            // Use all rotated vertices to find the closest point to the wall
-            // This works for all stair types (straight, L, U, winder)
+            // Determine clamping boundaries along the wall
+            const join = closestWallId ? activeJoins.get(closestWallId) : null;
+            let faceStart = v0;
+            let faceEnd = v1;
+            if (join && join.start && join.end) {
+                if (side === 1) {
+                    if (join.start.left && join.end.left) {
+                        faceStart = join.start.left;
+                        faceEnd = join.end.left;
+                    }
+                } else {
+                    if (join.start.right && join.end.right) {
+                        faceStart = join.start.right;
+                        faceEnd = join.end.right;
+                    }
+                }
+            }
+            const distStart = (faceStart.x - v0.x) * ux + (faceStart.y - v0.y) * uy;
+            const distEnd = (faceEnd.x - v0.x) * ux + (faceEnd.y - v0.y) * uy;
+            const dMin = Math.min(distStart, distEnd);
+            const dMax = Math.max(distStart, distEnd);
+
+            const distCenter = (snappedPt.x - v0.x) * ux + (snappedPt.y - v0.y) * uy;
+            let distCenterClamped = distCenter;
+            const structSpan = maxProjAlong - minProjAlong;
+
+            if (dMax - dMin > structSpan) {
+                distCenterClamped = Math.max(dMin - minProjAlong, Math.min(dMax - maxProjAlong, distCenter));
+            } else {
+                distCenterClamped = (dMin + dMax) / 2 - (minProjAlong + maxProjAlong) / 2;
+            }
+
+            snappedPt = {
+                x: v0.x + ux * distCenterClamped,
+                y: v0.y + uy * distCenterClamped
+            };
+
+            // Use all rotated vertices to find the closest point perpendicular to the wall
+            let minProj = Infinity;
             for (const rc of rotatedCorners) {
                 const proj = rc.x * nxSide + rc.y * nySide;
                 if (proj < minProj) {
@@ -768,7 +778,17 @@ export function computeStructureSnapHelper(
                 }
             }
 
-            const OFFSET = (wallThickness / 2) - minProj + 2;
+            const getWallOffsets = (w: any) => {
+                const thickness = w.properties?.thickness?.length ?? 200;
+                const align = w.properties?.alignment ?? 'center';
+                const lineOffset = w.properties?.lineOffset ?? 0;
+                const baseLo = align === 'left' ? thickness : (align === 'right' ? 0 : thickness / 2);
+                const baseRo = align === 'left' ? 0 : (align === 'right' ? thickness : thickness / 2);
+                return { lo: baseLo + lineOffset, ro: baseRo - lineOffset };
+            };
+            const offsets = getWallOffsets(closestWall);
+            const wallFaceOffset = side === 1 ? offsets.lo : offsets.ro;
+            const OFFSET = wallFaceOffset - minProj + 2;
 
             let finalX = snappedPt.x + nxSide * OFFSET;
             let finalY = snappedPt.y + nySide * OFFSET;
@@ -849,6 +869,11 @@ export function computeStructureSnapHelper(
                 const pnySide = pny * pside;
 
                 const perpWallThickness = perpWall.properties?.thickness?.length ?? 200;
+                const perpAlign = perpWall.properties?.alignment ?? 'center';
+                const perpLineOffset = perpWall.properties?.lineOffset ?? 0;
+                const perpBaseLo = perpAlign === 'left' ? perpWallThickness : (perpAlign === 'right' ? 0 : perpWallThickness / 2);
+                const perpBaseRo = perpAlign === 'left' ? 0 : (perpAlign === 'right' ? perpWallThickness : perpWallThickness / 2);
+                const perpFaceOffset = pside === 1 ? (perpBaseLo + perpLineOffset) : (perpBaseRo - perpLineOffset);
 
                 // Check global corners projection
                 let minProjPerp = Infinity;
@@ -859,7 +884,7 @@ export function computeStructureSnapHelper(
                     }
                 }
 
-                const targetOffset = (perpWallThickness / 2) + 2;
+                const targetOffset = perpFaceOffset + 2;
                 if (minProjPerp < targetOffset) {
                     const pushDist = targetOffset - minProjPerp;
                     finalX += pnxSide * pushDist;
@@ -912,7 +937,7 @@ export function computeStructureSnapHelper(
     let bestRotation = struct.rotation || 0;
     let isSnapped = false;
     let bestWallId: string | null = null;
-    let bestFaceType: 'left' | 'right' | 'center' | 'center_min' | 'center_max' | null = null;
+    let bestFaceType: 'left' | 'left_inside' | 'right' | 'right_inside' | 'center' | 'center_min' | 'center_max' | null = null;
 
     const projectToFace = (px: number, py: number, faceStart: { x: number; y: number }, faceEnd: { x: number; y: number }) => {
         const fdx = faceEnd.x - faceStart.x;
@@ -981,6 +1006,20 @@ export function computeStructureSnapHelper(
             dragState.lastSnappedFace === 'left';
         const distLeft = Math.hypot(x - targetLeftX, y - targetLeftY) - (isCurrentlyLeft ? 30 : 0);
 
+        let targetLeftInsideX = targetLeftX;
+        let targetLeftInsideY = targetLeftY;
+        let distLeftInside = Infinity;
+        if (isColumnOrBeam) {
+            targetLeftInsideX = snapLeft.x - dirLeftX * (structDepth / 2);
+            targetLeftInsideY = snapLeft.y - dirLeftY * (structDepth / 2);
+            const isCurrentlyLeftInside = dragState &&
+                dragState.type === 'structure' &&
+                dragState.id === struct.id &&
+                dragState.lastSnappedWallId === wid &&
+                dragState.lastSnappedFace === 'left_inside';
+            distLeftInside = Math.hypot(x - targetLeftInsideX, y - targetLeftInsideY) - (isCurrentlyLeftInside ? 30 : 0);
+        }
+
         // 2. Right Face Snap (2nd line of wall)
         const rightFace = { start: join.start.right, end: join.end.right };
         const snapRight = projectToFace(x, y, rightFace.start, rightFace.end);
@@ -1006,6 +1045,20 @@ export function computeStructureSnapHelper(
             dragState.lastSnappedFace === 'right';
         const distRight = Math.hypot(x - targetRightX, y - targetRightY) - (isCurrentlyRight ? 30 : 0);
 
+        let targetRightInsideX = targetRightX;
+        let targetRightInsideY = targetRightY;
+        let distRightInside = Infinity;
+        if (isColumnOrBeam) {
+            targetRightInsideX = snapRight.x - dirRightX * (structDepth / 2);
+            targetRightInsideY = snapRight.y - dirRightY * (structDepth / 2);
+            const isCurrentlyRightInside = dragState &&
+                dragState.type === 'structure' &&
+                dragState.id === struct.id &&
+                dragState.lastSnappedWallId === wid &&
+                dragState.lastSnappedFace === 'right_inside';
+            distRightInside = Math.hypot(x - targetRightInsideX, y - targetRightInsideY) - (isCurrentlyRightInside ? 30 : 0);
+        }
+
         if (allowLeft && distLeft < bestDist) {
             bestDist = distLeft;
             bestSnapX = targetLeftX;
@@ -1014,6 +1067,16 @@ export function computeStructureSnapHelper(
             isSnapped = true;
             bestWallId = wid;
             bestFaceType = 'left';
+        }
+
+        if (isColumnOrBeam && allowLeft && distLeftInside < bestDist) {
+            bestDist = distLeftInside;
+            bestSnapX = targetLeftInsideX;
+            bestSnapY = targetLeftInsideY;
+            bestRotation = wallAngle;
+            isSnapped = true;
+            bestWallId = wid;
+            bestFaceType = 'left_inside';
         }
 
         if (allowRight && distRight < bestDist) {
@@ -1026,8 +1089,18 @@ export function computeStructureSnapHelper(
             bestFaceType = 'right';
         }
 
-        // 3. Centerline Snap (Fallback) - SKIP FOR INSIDE-ONLY STRUCTURES
-        if (!insideOnly) {
+        if (isColumnOrBeam && allowRight && distRightInside < bestDist) {
+            bestDist = distRightInside;
+            bestSnapX = targetRightInsideX;
+            bestSnapY = targetRightInsideY;
+            bestRotation = wallAngle;
+            isSnapped = true;
+            bestWallId = wid;
+            bestFaceType = 'right_inside';
+        }
+
+        // 3. Centerline Snap (Fallback) - SKIP FOR INSIDE-ONLY STRUCTURES AND COLUMNS/BEAMS
+        if (!insideOnly && !isColumnOrBeam) {
             const isCurrentlyCenter = dragState &&
                 dragState.type === 'structure' &&
                 dragState.id === struct.id &&
@@ -1044,59 +1117,17 @@ export function computeStructureSnapHelper(
             const physicalCenterSnapX = centerlineSnap.x + nx * centerOffset;
             const physicalCenterSnapY = centerlineSnap.y + ny * centerOffset;
 
-            if (isColumn) {
-                const isCurrentlyCenterMin = dragState &&
-                    dragState.type === 'structure' &&
-                    dragState.id === struct.id &&
-                    dragState.lastSnappedWallId === wid &&
-                    dragState.lastSnappedFace === 'center_min';
-                const targetMinX = physicalCenterSnapX + nx * (structDepth / 2);
-                const targetMinY = physicalCenterSnapY + ny * (structDepth / 2);
-                const distCenterMin = Math.hypot(x - targetMinX, y - targetMinY) - (isCurrentlyCenterMin ? 30 : 0);
+            const distCenter = Math.hypot(x - physicalCenterSnapX, y - physicalCenterSnapY) - (isCurrentlyCenter ? 30 : 0);
 
-                if (distCenterMin < bestDist) {
-                    bestDist = distCenterMin;
-                    bestSnapX = targetMinX;
-                    bestSnapY = targetMinY;
-                    bestRotation = wallAngle;
-                    isSnapped = true;
-                    bestWallId = wid;
-                    bestFaceType = 'center_min';
-                }
-
-                const isCurrentlyCenterMax = dragState &&
-                    dragState.type === 'structure' &&
-                    dragState.id === struct.id &&
-                    dragState.lastSnappedWallId === wid &&
-                    dragState.lastSnappedFace === 'center_max';
-                const targetMaxX = physicalCenterSnapX - nx * (structDepth / 2);
-                const targetMaxY = physicalCenterSnapY - ny * (structDepth / 2);
-                const distCenterMax = Math.hypot(x - targetMaxX, y - targetMaxY) - (isCurrentlyCenterMax ? 30 : 0);
-
-                if (distCenterMax < bestDist) {
-                    bestDist = distCenterMax;
-                    bestSnapX = targetMaxX;
-                    bestSnapY = targetMaxY;
-                    bestRotation = wallAngle;
-                    isSnapped = true;
-                    bestWallId = wid;
-                    bestFaceType = 'center_max';
-                }
-            } else {
-                const distCenter = Math.hypot(x - physicalCenterSnapX, y - physicalCenterSnapY) - (isCurrentlyCenter ? 30 : 0);
-
-                if (distCenter < bestDist) {
-                    bestDist = distCenter;
-                    bestSnapX = physicalCenterSnapX;
-                    bestSnapY = physicalCenterSnapY;
-                    bestRotation = wallAngle;
-                    isSnapped = true;
-                    bestWallId = wid;
-                    bestFaceType = 'center';
-                }
+            if (distCenter < bestDist) {
+                bestDist = distCenter;
+                bestSnapX = physicalCenterSnapX;
+                bestSnapY = physicalCenterSnapY;
+                bestRotation = wallAngle;
+                isSnapped = true;
+                bestWallId = wid;
+                bestFaceType = 'center';
             }
-
-
         }
     }
 

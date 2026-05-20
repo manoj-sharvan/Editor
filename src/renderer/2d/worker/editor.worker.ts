@@ -1,6 +1,6 @@
 import './mockDOM';
 import { Application, Container, Graphics, Text, TextStyle, Sprite, Texture, TilingSprite } from 'pixi.js';
-import { computeStructureSnapHelper } from './structureSnapHelper';
+import { computeStructureSnapHelper } from '../components/structureSnapHelper.ts';
 
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import RBush from 'rbush';
@@ -7510,6 +7510,7 @@ class EditorWorker {
         struct: any
     ): { x: number; y: number; rotation: number; altitude: number; valid: boolean } {
         const structureType = struct.structure_type || 'squarecolumn';
+        const structDepth = Math.abs(struct.properties?.depth?.length ?? struct.depth ?? 500);
 
         // --------------------------------------------------------------------
         // 1. SUNSHADE INITIAL STATE APPROACH
@@ -7570,9 +7571,17 @@ class EditorWorker {
                 }
 
                 // Apply Normal Offset (avoid inside-wall issue)
-                const wallThickness = closestWall.properties?.thickness?.length ?? 200;
-                const structDepth = Math.abs(struct.properties?.depth?.length ?? struct.depth ?? 500);
-                const OFFSET = (wallThickness / 2) + (structDepth / 2) + 2;
+                const getWallOffsets = (w: any) => {
+                    const thickness = w.properties?.thickness?.length ?? 200;
+                    const align = w.properties?.alignment ?? 'center';
+                    const lineOffset = w.properties?.lineOffset ?? 0;
+                    const baseLo = align === 'left' ? thickness : (align === 'right' ? 0 : thickness / 2);
+                    const baseRo = align === 'left' ? 0 : (align === 'right' ? thickness : thickness / 2);
+                    return { lo: baseLo + lineOffset, ro: baseRo - lineOffset };
+                };
+                const offsets = getWallOffsets(closestWall);
+                const wallFaceOffset = side === 1 ? offsets.lo : offsets.ro;
+                const OFFSET = wallFaceOffset + (structDepth / 2) + 2;
 
                 const finalX = snappedPt.x + nx * side * OFFSET;
                 const finalY = snappedPt.y + ny * side * OFFSET;
