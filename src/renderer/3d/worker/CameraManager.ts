@@ -473,10 +473,10 @@ export class CameraManager {
         const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(qYaw);
         const right = new THREE.Vector3(1, 0, 0).applyQuaternion(qYaw);
 
-        if (keys.has('w')) this._walkCam.position.addScaledVector(fwd, speed);
-        if (keys.has('s')) this._walkCam.position.addScaledVector(fwd, -speed);
-        if (keys.has('a')) this._walkCam.position.addScaledVector(right, -speed);
-        if (keys.has('d')) this._walkCam.position.addScaledVector(right, speed);
+        if (keys.has('w') || keys.has('arrowup'))    this._walkCam.position.addScaledVector(fwd, speed);
+        if (keys.has('s') || keys.has('arrowdown'))  this._walkCam.position.addScaledVector(fwd, -speed);
+        if (keys.has('a') || keys.has('arrowleft'))  this._walkCam.position.addScaledVector(right, -speed);
+        if (keys.has('d') || keys.has('arrowright')) this._walkCam.position.addScaledVector(right, speed);
 
         // Always lock Y to eye height in walk mode
         this._walkCam.position.y = this._walkEyeHeight;

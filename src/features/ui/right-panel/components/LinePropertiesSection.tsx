@@ -24,6 +24,22 @@ export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
 
     if (!selection) return null;
 
+    const syncCustomHeightWithWallHeight = (nextHeight: number) => {
+        const prev = selection.properties.customHeight;
+        const nextCustom = {
+            left: nextHeight,
+            center: nextHeight,
+            right: nextHeight,
+            ...(Number.isFinite(prev?.centerX) ? { centerX: Number(prev?.centerX) } : {}),
+        };
+        updateWall(selectedId, {
+            properties: {
+                height: { length: nextHeight },
+                customHeight: nextCustom,
+            },
+        } as any);
+    };
+
 
 
     return (
@@ -52,14 +68,14 @@ export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
                     <input
                         type="range" min="0" max="6000" step="10"
                         value={selection.properties.height.length}
-                        onChange={(e) => updateWall(selectedId, { properties: { height: { length: Number(e.target.value) } } } as any)}
+                        onChange={(e) => syncCustomHeightWithWallHeight(Number(e.target.value))}
                         style={rangeInputStyle}
                     />
                 </div>
                 <SliderValueInput
                     value={selection.properties.height.length}
                     unit={unit}
-                    onChange={(v) => updateWall(selectedId, { properties: { height: { length: v } } } as any)}
+                    onChange={(v) => syncCustomHeightWithWallHeight(v)}
                     style={valInputStyle}
                     unitLabelStyle={unitLabelStyle}
                 />

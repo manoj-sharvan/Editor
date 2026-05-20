@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WireWall, WireEntityUpdate } from '../../protocol';
+import type { WireWall, WireEntityUpdate, WireWallCustomShape } from '../../protocol';
 import { applyBuffers, sc, addGlobalEdges, removeEdgesFromMesh } from '../common/Utils';
 import { createMaterial, applyTexture } from '../common/MaterialUtils';
 import { buildWallGeometry } from './WallBuilder';
@@ -10,8 +10,15 @@ function _wallMat(cfg: any, doubleSide: boolean = false): THREE.MeshStandardMate
     return createMaterial(cfg || {}, doubleSide);
 }
 
+// ── Entry storing the base mesh + custom-shape overlay groups ──
+interface WallEntry {
+    mesh: THREE.Mesh;
+    outerShapes: THREE.Mesh[];
+    innerShapes: THREE.Mesh[];
+}
+
 export class WallManager {
-    private walls = new Map<string, THREE.Mesh>();
+    private walls = new Map<string, WallEntry>();
     private wallMatsTransparent = [createMaterial({ opacity: 0.3 }), createMaterial({ opacity: 0.3 }), createMaterial({ opacity: 0.3 })];
     private wallTransparency = false;
     private sunLight: THREE.DirectionalLight | null = null;
@@ -25,7 +32,7 @@ export class WallManager {
     }
 
     getWalls() {
-        return this.walls;
+        return new Map([...this.walls.entries()].map(([k, v]) => [k, v.mesh]));
     }
 
     setSunLight(light: THREE.DirectionalLight): void {
@@ -34,24 +41,28 @@ export class WallManager {
 
     setWallTransparency(transparent: boolean): void {
         this.wallTransparency = transparent;
-        this.walls.forEach((mesh) => {
+        this.walls.forEach((entry) => {
+            const { mesh, data } = { mesh: entry.mesh, data: entry.mesh.userData as WireWall };
             if (transparent) {
                 mesh.material = this.wallMatsTransparent;
             } else {
-                const data = mesh.userData as WireWall;
-                const outerMat = _wallMat(data.materialOuter); // Outer
-                const innerMat = _wallMat(data.materialInner); // Inner
+                const outerMat = _wallMat(data.materialOuter);
+                const innerMat = _wallMat(data.materialInner);
                 const capMat = _wallMat({ color: '#f5f5f5' });
                 mesh.material = [outerMat, innerMat, capMat];
                 applyTexture(mesh, data.materialOuter ?? {}, 0).catch(() => { });
                 applyTexture(mesh, data.materialInner ?? {}, 1).catch(() => { });
             }
+            // Hide or show custom shape overlays (they have their own materials)
+            for (const m of entry.outerShapes) m.visible = !transparent;
+            for (const m of entry.innerShapes) m.visible = !transparent;
         });
     }
 
     getNearbyWalls(x: number, z: number, radius: number): Array<{ wallId: string; dist: number; snapX: number; snapZ: number; normalX: number; normalZ: number; thickness: number }> {
         const results: Array<{ wallId: string; dist: number; snapX: number; snapZ: number; normalX: number; normalZ: number; thickness: number }> = [];
-        this.walls.forEach((mesh, wallId) => {
+        this.walls.forEach((entry, wallId) => {
+            const mesh = entry.mesh;
             const data = mesh.userData as WireWall;
             if (!data.footprint || data.footprint.length < 8) return;
             const cx0 = (sc(data.footprint[0]) + sc(data.footprint[6])) / 2;
@@ -106,7 +117,7 @@ export class WallManager {
     }
 
     getWallMeshes(): THREE.Mesh[] {
-        return [...this.walls.values()];
+        return [...this.walls.values()].map(e => e.mesh);
     }
 
     addWall(data: WireWall): void {
@@ -129,7 +140,7 @@ export class WallManager {
         mesh.position.y = sc(data.layerAltitude ?? 0);
 
         this.scene.add(mesh);
-        this.walls.set(data.id, mesh);
+        // this.walls.set(data.id, mesh);
         addGlobalEdges(mesh, true);
 
         if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
@@ -139,12 +150,21 @@ export class WallManager {
             applyTexture(mesh, data.materialInner ?? {}, 1).catch(() => { });
         }
 
+        // ── Custom shape overlays ─────────────────────────────────────────────
+        const outerShapes = this._buildShapeOverlays(data, 'outer');
+        const innerShapes = this._buildShapeOverlays(data, 'inner');
+        // Attach overlays to the base mesh so they move with it
+        for (const s of [...outerShapes, ...innerShapes]) mesh.add(s);
+
+        this.walls.set(data.id, { mesh, outerShapes, innerShapes });
+
         this.holeManager.loadHoleModels(data.id, data.footprint, data.holes ?? [], (id: string) => this.walls.has(id), data.layerAltitude ?? 0);
     }
 
     updateWall(update: WireEntityUpdate): void {
-        const mesh = this.walls.get(update.id);
-        if (!mesh) return;
+        const entry = this.walls.get(update.id);
+        if (!entry) return;
+        const { mesh } = entry;
 
         const ch = update.changes as Partial<WireWall>;
         const prev = mesh.userData as WireWall;
@@ -154,13 +174,7 @@ export class WallManager {
             const height = ch.height ?? prev.height;
             const holes = ch.holes ?? prev.holes;
 
-            // ── Remove stale edges BEFORE rebuilding geometry ───────────────
-            // removeEdgesFromMesh purges both the deferred _edgeQueue entry AND
-            // any already-attached LineSegments child, eliminating the ghost
-            // wireframe that appears when height/footprint changes faster than
-            // the deferred edge-build setTimeout fires.
             removeEdgesFromMesh(mesh);
-
             applyBuffers(mesh.geometry as THREE.BufferGeometry, buildWallGeometry(footprint, height, holes));
             addGlobalEdges(mesh, true);
 
@@ -188,6 +202,28 @@ export class WallManager {
 
         Object.assign(mesh.userData, ch);
 
+        // ── Rebuild custom shape overlays if they changed ─────────────────────
+        const merged = mesh.userData as WireWall;
+        const shapesChanged =
+            ch.customOuterShapes !== undefined ||
+            ch.customInnerShapes !== undefined ||
+            ch.footprint !== undefined ||
+            ch.height !== undefined;
+
+        if (shapesChanged) {
+            // Remove old overlays
+            for (const s of [...entry.outerShapes, ...entry.innerShapes]) {
+                mesh.remove(s);
+                s.geometry.dispose();
+                const mats = Array.isArray(s.material) ? s.material : [s.material];
+                mats.forEach((m: THREE.Material) => m.dispose());
+            }
+            // Build fresh overlays from merged data
+            entry.outerShapes = this._buildShapeOverlays(merged, 'outer');
+            entry.innerShapes = this._buildShapeOverlays(merged, 'inner');
+            for (const s of [...entry.outerShapes, ...entry.innerShapes]) mesh.add(s);
+        }
+
         if (ch.holes !== undefined || ch.footprint !== undefined) {
             this.holeManager.removeHoleModels(update.id);
             const footprint = (ch.footprint ?? prev.footprint) ?? [];
@@ -198,21 +234,226 @@ export class WallManager {
 
     removeWall(id: string): void {
         this.holeManager.removeHoleModels(id);
-        const mesh = this.walls.get(id);
-        if (!mesh) return;
+        const entry = this.walls.get(id);
+        if (!entry) return;
+        const { mesh } = entry;
+        // Dispose custom shape overlays
+        for (const s of [...entry.outerShapes, ...entry.innerShapes]) {
+            s.geometry.dispose();
+            const mats = Array.isArray(s.material) ? s.material : [s.material];
+            mats.forEach((m: THREE.Material) => m.dispose());
+        }
         this.scene.remove(mesh);
         (mesh.geometry as THREE.BufferGeometry).dispose();
         this.walls.delete(id);
     }
 
     dispose(): void {
-        this.walls.forEach(m => {
-            this.scene.remove(m);
-            m.geometry.dispose();
-            const mats = Array.isArray(m.material) ? m.material : [m.material];
-            mats.forEach(mat => mat?.dispose());
-        });
+        [...this.walls.keys()].forEach(id => this.removeWall(id));
         this.walls.clear();
         this.wallMatsTransparent.forEach(m => m.dispose());
     }
+
+    // ── Custom shape overlay builder ───────────────────────────────────────────
+    //
+    // Wall custom shapes are stored in the Material Editor's UV-space:
+    //   x = distance along the wall centre-line from the left vertex (mm)
+    //   y = height from the floor (mm)
+    //
+    // Strategy:
+    //   1. Compute the outer (or inner) face's 3D corners from the footprint.
+    //   2. Build a pair of basis vectors: `uAxis` (along wall) and `vAxis` (up).
+    //   3. For each shape point, lerp along uAxis and vAxis to get world XZ.
+    //   4. Triangulate the polygon via ShapeUtils.triangulateShape.
+    //   5. Offset by a tiny epsilon on the normal so z-fighting is avoided.
+    //
+    private _buildShapeOverlays(data: WireWall, side: 'outer' | 'inner'): THREE.Mesh[] {
+        const shapes: WireWallCustomShape[] = side === 'outer'
+            ? (data.customOuterShapes ?? [])
+            : (data.customInnerShapes ?? []);
+
+        if (!shapes.length || !data.footprint || data.footprint.length < 8) return [];
+
+        const fp = data.footprint;
+
+        // Face axis: Material Editor UV x=0 is left side as the viewer faces the wall.
+        //   Outer: p0 (start-left)  → p1 (end-left)
+        //   Inner: p3 (start-right) → p2 (end-right)  [matches WallBuilder UV r direction]
+        let ax: number, az: number, bx: number, bz: number;
+        if (side === 'outer') {
+            ax = sc(fp[0]); az = sc(fp[1]); // p0
+            bx = sc(fp[2]); bz = sc(fp[3]); // p1
+        } else {
+            ax = sc(fp[6]); az = sc(fp[7]); // p3
+            bx = sc(fp[4]); bz = sc(fp[5]); // p2
+        }
+
+        const wallLen = Math.sqrt((bx - ax) ** 2 + (bz - az) ** 2);
+        if (wallLen < 1e-6) return [];
+
+        const ux = (bx - ax) / wallLen;
+        const uz = (bz - az) / wallLen;
+
+        // Normal via dir × up = (-uz, 0, ux). DoubleSide mat makes direction irrelevant
+        // for visibility; we use it only for the physical OVERLAY_OFFSET push.
+        const normalX = -uz;
+        const normalZ = ux;
+        const OVERLAY_OFFSET = 0.002;
+
+        // Wall dimensions in mm
+        const wallLenMm = wallLen * 1000;
+        const wallHeightMm = data.height; // mm
+        const wallHeightM = sc(data.height); // metres
+        // The Material Editor canvas has y=0 at the TOP (standard HTML canvas).
+        // 3D world has y=0 at the floor. We must flip: 3D_y = wallHeight - canvas_y.
+
+        const meshes: THREE.Mesh[] = [];
+
+        shapes.forEach((shape, idx) => {
+            if (!shape.points || shape.points.length < 3) return;
+
+            const contour: THREE.Vector2[] = shape.points.map(pt =>
+                new THREE.Vector2(pt.x, pt.y)
+            );
+
+            // ── Compute shape bounding box for hole overlap test ─────────────
+            let sxMin = Infinity, sxMax = -Infinity, syMin = Infinity, syMax = -Infinity;
+            for (const p of contour) {
+                if (p.x < sxMin) sxMin = p.x;
+                if (p.x > sxMax) sxMax = p.x;
+                if (p.y < syMin) syMin = p.y;
+                if (p.y > syMax) syMax = p.y;
+            }
+
+            // ── Build hole contours in UV-space ──────────────────────────────
+            // Hole offset is measured along wall center-line in mm from the start.
+            // Both outer and inner UV x increase from start→end, so no mirroring.
+            // Inner UV uses p3→p2 which is also start→end, so offset maps directly.
+            const holeContours: THREE.Vector2[][] = [];
+            for (const hole of (data.holes ?? [])) {
+                const hCenter = hole.offset; // mm along wall center-line
+                const hHalfW = hole.width / 2;
+                // Convert hole altitude (from floor) → canvas-space y (canvas top = wall top)
+                // hAltCanvas = wallHeightMm - (altitude + height)  [canvas y=0 at top]
+                const hAltCanvasB = wallHeightMm - (hole.altitude + hole.height); // canvas-y of visual top
+                const hAltCanvasT = wallHeightMm - hole.altitude;                 // canvas-y of visual bottom
+
+                const hxL = Math.max(0, hCenter - hHalfW);
+                const hxR = Math.min(wallLenMm, hCenter + hHalfW);
+                if (hxR <= hxL || hAltCanvasT <= hAltCanvasB) continue;
+
+                // Quick overlap reject against shape bounding box (canvas-space)
+                if (hxR <= sxMin || hxL >= sxMax || hAltCanvasT <= syMin || hAltCanvasB >= syMax) continue;
+
+                const cxL = Math.max(hxL, sxMin);
+                const cxR = Math.min(hxR, sxMax);
+                const cyB = Math.max(hAltCanvasB, syMin);
+                const cyT = Math.min(hAltCanvasT, syMax);
+                if (cxR <= cxL || cyT <= cyB) continue;
+
+                holeContours.push([
+                    new THREE.Vector2(cxL, cyB),
+                    new THREE.Vector2(cxL, cyT),
+                    new THREE.Vector2(cxR, cyT),
+                    new THREE.Vector2(cxR, cyB),
+                ]);
+            }
+
+            // ── Build combined vertex list (contour + hole vertices) ─────────
+            const allPoints: THREE.Vector2[] = [...contour];
+            for (const h of holeContours) for (const p of h) allPoints.push(p);
+
+            const verts: number[] = [];
+            for (const pt of allPoints) {
+                const u = pt.x / 1000;
+                // Flip Y: canvas y=0 is wall TOP; 3D y=0 is floor.
+                const v = wallHeightM - (pt.y / 1000);
+                verts.push(ax + ux * u + normalX * OVERLAY_OFFSET, v, az + uz * u + normalZ * OVERLAY_OFFSET);
+            }
+
+            // ── Triangulate with holes ───────────────────────────────────────
+            let faces: number[][];
+            try {
+                faces = THREE.ShapeUtils.triangulateShape(contour, holeContours);
+            } catch {
+                return;
+            }
+
+            // ── Build GPU buffers ────────────────────────────────────────────
+            const positions: number[] = [];
+            const normals: number[] = [];
+            const uvsFinal: number[] = [];
+            const indices: number[] = [];
+
+
+            for (let i = 0; i < verts.length / 3; i++) {
+                positions.push(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]);
+                normals.push(normalX, 0, normalZ);
+                // UV in world-space metres — same convention as wall/floor geometry.
+                // applyTexture scales via texture.repeat = 1000/repeatX, so a 1000mm
+                // tile covers exactly 1m, matching the wall base-material appearance.
+                uvsFinal.push(allPoints[i].x / 1000, allPoints[i].y / 1000);
+            }
+
+            // Winding check (full 3D cross product — vertical plane needs Y component)
+            for (const face of faces) {
+                let a = face[0], b = face[1], c = face[2];
+                const e1x = positions[b * 3] - positions[a * 3];
+                const e1y = positions[b * 3 + 1] - positions[a * 3 + 1];
+                const e1z = positions[b * 3 + 2] - positions[a * 3 + 2];
+                const e2x = positions[c * 3] - positions[a * 3];
+                const e2y = positions[c * 3 + 1] - positions[a * 3 + 1];
+                const e2z = positions[c * 3 + 2] - positions[a * 3 + 2];
+                const cnx = e1y * e2z - e1z * e2y;
+                const cnz = e1x * e2y - e1y * e2x;
+                if (cnx * normalX + cnz * normalZ < 0) { const t = b; b = c; c = t; }
+                indices.push(a, b, c);
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+            geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normals), 3));
+            geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvsFinal), 2));
+            geo.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
+            geo.computeBoundingSphere();
+
+            const mat = new THREE.MeshStandardMaterial({
+                // Use white base so the texture renders at full brightness, matching
+                // how applyTexture resets color to 0xffffff when a mapUrl is present.
+                color: shape.material?.color
+                    ? new THREE.Color(shape.material.color.startsWith('#') ? shape.material.color : `#${shape.material.color}`)
+                    : new THREE.Color(0xffffff),
+                // Match AreaManager._colorMat roughness (0.88) used for floor/ceil
+                // custom shapes. High roughness distributes diffuse light evenly across
+                // all surface angles — prevents walls looking dark vs floors under
+                // typical overhead lighting.
+                roughness: shape.material?.roughness ?? 0.88,
+                metalness: shape.material?.metalness ?? 0.0,
+                opacity: shape.material?.opacity ?? 1,
+                transparent: (shape.material?.opacity ?? 1) < 1,
+                side: THREE.DoubleSide,
+                polygonOffset: true,
+                polygonOffsetFactor: -(1 + idx),
+                polygonOffsetUnits: -(1 + idx),
+            });
+
+
+
+            const overlayMesh = new THREE.Mesh(geo, mat);
+            overlayMesh.name = `wall-${data.id}-${side}-shape-${shape.id}`;
+            overlayMesh.frustumCulled = false;
+            overlayMesh.userData = { wallId: data.id, side, shapeId: shape.id, isWallShape: true };
+            overlayMesh.visible = !this.wallTransparency;
+
+            meshes.push(overlayMesh);
+
+            // Async texture load
+            if (shape.material?.mapUrl) {
+                applyTexture(overlayMesh, shape.material as any, 0).catch(() => { });
+            }
+        });
+
+        return meshes;
+    }
 }
+

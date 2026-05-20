@@ -131,6 +131,7 @@ interface UIStore {
         altitude: number;
         structure_type: string;
         stair_subtype?: string;
+        properties?: any;
         valid: boolean;
     } | null;
 
@@ -563,6 +564,53 @@ export const useUIStore = create<UIStore>((set) => ({
     setPreviewStructureAndTool: (structureType, stairSubtype) => {
         // Build default dimensions based on structure type
         const defaults = getStructureDefaults(structureType, stairSubtype);
+        const properties: any = {
+            width: { length: defaults.width },
+            depth: { length: defaults.depth },
+            height: { length: defaults.height },
+            altitude: { length: defaults.altitude },
+        };
+
+        if (structureType === 'staircase') {
+            const isMultiFlight = stairSubtype && ['l_shaped', 'u_shaped', 'winder'].includes(stairSubtype);
+            properties.stair = {
+                total_height: 3048,
+                stair_type: stairSubtype || 'straight',
+                width: defaults.width,
+                flights: isMultiFlight ? [
+                    { id: 'flight-1', step_count: 6, riser_height: 152.4, tread_depth: 254, width: defaults.width, direction: 'forward' },
+                    { id: 'flight-2', step_count: 6, riser_height: 152.4, tread_depth: 254, width: defaults.width, direction: 'left' },
+                ] : [
+                    { id: 'flight-1', step_count: 12, riser_height: 152.4, tread_depth: 254, width: defaults.width, direction: 'forward' },
+                ],
+                auto_calculate_steps: true,
+                bottom_type: 'stepped',
+                turn_direction: 'left',
+            };
+        }
+
+        if (structureType === 'step') {
+            properties.stair = {
+                total_height: 750,
+                stair_type: 'straight',
+                width: defaults.width,
+                flights: [
+                    { id: 'flight-1', step_count: 5, riser_height: 150, tread_depth: 250, width: defaults.width, direction: 'forward' },
+                ],
+                auto_calculate_steps: true,
+            };
+        }
+
+        if (structureType === 'ramp') {
+            properties.slope = 10;
+            properties.run_length = { length: 2000 };
+        }
+
+        if (structureType === 'falseceiling') {
+            properties.drop_height = { length: 200 };
+            properties.pattern_type = 'coffered';
+        }
+
         set({
             tool: 'structure' as Tool2D,
             previewStructure: {
@@ -573,6 +621,7 @@ export const useUIStore = create<UIStore>((set) => ({
                 altitude: defaults.altitude,
                 structure_type: structureType,
                 stair_subtype: stairSubtype,
+                properties,
                 valid: true,
             },
             previewItem: null,

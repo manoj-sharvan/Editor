@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Line } from '../../../core/models/Line';
 import type { Area, CustomShape } from '../../../core/models/Area';
 import type { EditorMode } from '../shared/editorTypes';
@@ -25,6 +25,9 @@ interface MaterialEditorRightPanelProps {
     selectedShape?: CustomShape | null;
     /** Callback to update the selected shape's per-shape texture repeat. */
     onShapeRepeatChange?: (repeatX: number, repeatY: number) => void;
+    wallTopOffsets?: { left: number; center: number; right: number };
+    wallHeight?: number;
+    onWallTopOffsetChange?: (key: 'left' | 'center' | 'right', value: number) => void;
 }
 
 export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> = React.memo(({
@@ -43,6 +46,9 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     editorMode = 'wall',
     selectedShape = null,
     onShapeRepeatChange,
+    wallTopOffsets,
+    wallHeight,
+    onWallTopOffsetChange,
 }) => {
     const isFloor = editorMode === 'floor' || editorMode === 'ceiling' || editorMode === 'external_area';
     // When a custom shape is selected (any kind), show its per-shape texture repeat.
@@ -151,6 +157,24 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     const [editingDepth, setEditingDepth] = useState(false);
     const [widthDraft, setWidthDraft] = useState('');
     const [depthDraft, setDepthDraft] = useState('');
+    const [wallTopDraft, setWallTopDraft] = useState<{ left: string; center: string; right: string }>({
+        left: '0', center: '0', right: '0',
+    });
+    const [editingWallTop, setEditingWallTop] = useState<{ left: boolean; center: boolean; right: boolean }>({
+        left: false,
+        center: false,
+        right: false,
+    });
+
+    useEffect(() => {
+        if (!wallTopOffsets) return;
+        const h = wallHeight ?? 0;
+        setWallTopDraft(prev => ({
+            left: editingWallTop.left ? prev.left : formatDimension(h - wallTopOffsets.left, unit),
+            center: editingWallTop.center ? prev.center : formatDimension(h - wallTopOffsets.center, unit),
+            right: editingWallTop.right ? prev.right : formatDimension(h - wallTopOffsets.right, unit),
+        }));
+    }, [wallTopOffsets, wallHeight, editingWallTop, unit]);
 
     const commitWidth = useCallback(() => {
         setEditingWidth(false);
@@ -191,6 +215,34 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     const handleDepthKeyDown = useCallback((e: React.KeyboardEvent) => {
         if (e.key === 'Enter') commitDepth();
     }, [commitDepth]);
+
+    const commitWallTop = useCallback((key: 'left' | 'center' | 'right') => {
+        if (!onWallTopOffsetChange || !wallTopOffsets) return;
+        const raw = wallTopDraft[key].trim();
+        const parsed = parseDimension(raw, unit);
+        const h = wallHeight ?? 0;
+        if (!Number.isFinite(parsed)) {
+            setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(h - wallTopOffsets[key], unit) }));
+            setEditingWallTop(prev => ({ ...prev, [key]: false }));
+            return;
+        }
+        // User enters height at point → offset = wallHeight - entered value
+        const next = Math.max(0, h - parsed);
+        onWallTopOffsetChange(key, next);
+        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(h - next, unit) }));
+        setEditingWallTop(prev => ({ ...prev, [key]: false }));
+    }, [onWallTopOffsetChange, wallTopOffsets, wallTopDraft, wallHeight, unit]);
+
+    const handleWallTopFocus = useCallback((key: 'left' | 'center' | 'right') => {
+        const current = wallTopOffsets?.[key] ?? 0;
+        const h = wallHeight ?? 0;
+        setEditingWallTop(prev => ({ ...prev, [key]: true }));
+        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(h - current, unit) }));
+    }, [wallTopOffsets, wallHeight, unit]);
+
+    const handleWallTopChange = useCallback((key: 'left' | 'center' | 'right', value: string) => {
+        setWallTopDraft(prev => ({ ...prev, [key]: value }));
+    }, []);
 
     return (
         <div style={panelStyle}>
@@ -256,6 +308,36 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
                     </div>
                 </div>
             </div>
+
+            {!isFloor && wallTopOffsets && onWallTopOffsetChange && (
+                <div style={sectionStyle}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#1f2937', marginBottom: 12 }}>
+                        Wall Top Custom Height
+                    </div>
+                    {/* <InfoRow label="Center (mm)" value={`${wallTopOffsets.center.toFixed(1)} mm`} /> */}
+                    {(['left', 'center', 'right'] as const).map((key) => (
+                        <div key={key} style={{ marginBottom: key === 'right' ? 0 : 10 }}>
+                            <span style={{ ...labelStyle, display: 'block', marginBottom: 4, textTransform: 'capitalize' }}>
+                                {key}
+                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <input
+                                    type="text"
+                                    value={wallTopDraft[key]}
+                                    onFocus={() => handleWallTopFocus(key)}
+                                    onChange={(e) => handleWallTopChange(key, e.target.value)}
+                                    onBlur={() => commitWallTop(key)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') commitWallTop(key);
+                                    }}
+                                    style={inputStyle}
+                                />
+                                <span style={unitLabelStyle}>{unit}</span>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
 
             {/* Spacer */}
             <div style={{ flex: 1 }} />
