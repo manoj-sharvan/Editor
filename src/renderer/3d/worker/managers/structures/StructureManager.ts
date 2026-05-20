@@ -241,6 +241,7 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
     switch (data.structure_type) {
 
         // ── Square Column ─────────────────────────────────────────────────────
+        case 'column':
         case 'squarecolumn': {
             const mat = getMat('Column');
             mat.name = 'Column';
@@ -412,7 +413,7 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
 
             if (stairType === 'straight') {
                 const fg = buildStraightFlight(f1Count, stepH, stepD, w, effH, effD, bottomType, mats, matArrBox);
-                fg.position.z = -effD / 2;
+                fg.position.z = 0;
                 group.add(fg);
 
             } else if (stairType === 'l_shaped') {
@@ -423,23 +424,36 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
                 const f1D = f1Steps * stepD;
                 const f2H = f2Steps * stepH;
                 const f2D = f2Steps * stepD;
-                const landLen = w + sc(f1?.landing_length ?? 0);
+                const gap = sc(f1?.landing_length ?? 0);
+                const landLen = w + gap;
                 const landThick = stepH;
 
+                // Center the entire assembly on X and Z
+                const f1x = 0;
+                const f2x = turnSign * (w / 2 + gap);
+                const minX = Math.min(f1x - w / 2, f2x, f2x + turnSign * f2D);
+                const maxX = Math.max(f1x + w / 2, f2x, f2x + turnSign * f2D);
+                const centerX = (minX + maxX) / 2;
+
+                const totalD = f1D + landLen;
+                const centerZ = totalD / 2;
+
                 const fg1 = buildStraightFlight(f1Steps, stepH, stepD, w, f1H, f1D, bottomType, mats, matArrBox);
-                fg1.position.z = -effD / 2;
+                fg1.position.x = f1x - centerX;
+                fg1.position.z = -centerZ;
                 group.add(fg1);
 
                 const landing = buildLanding(w, landLen, landThick, matLArrBox);
+                landing.position.x = f1x - centerX;
                 landing.position.y = f1H - landThick / 2;
-                landing.position.z = -effD / 2 + f1D + landLen / 2;
+                landing.position.z = f1D + landLen / 2 - centerZ;
                 group.add(landing);
 
                 const fg2 = buildStraightFlight(f2Steps, stepH, stepD, w, f2H, f2D, bottomType, mats, matArrBox);
                 fg2.rotation.y = turnSign * (Math.PI / 2);
-                fg2.position.x = turnSign * w / 2;
+                fg2.position.x = f2x - centerX;
                 fg2.position.y = f1H;
-                fg2.position.z = -effD / 2 + f1D + landLen - w / 2;
+                fg2.position.z = f1D + landLen - w / 2 - centerZ;
                 group.add(fg2);
 
             } else if (stairType === 'u_shaped') {
@@ -455,21 +469,30 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
                 const landLen = w;
                 const landThick = stepH;
 
+                // Ensure entire structure starts at z=0 even if second flight is longer
+                const zOffset = Math.max(0, f2D - f1D);
+
+                const totalD = Math.max(f1D, f2D) + landLen;
+                const centerZ = totalD / 2;
+
+                const xShift = -turnSign * (w + gap) / 2;
+
                 const fg1 = buildStraightFlight(f1Steps, stepH, stepD, w, f1H, f1D, bottomType, mats, matArrBox);
-                fg1.position.z = -effD / 2;
+                fg1.position.x = xShift;
+                fg1.position.z = zOffset - centerZ;
                 group.add(fg1);
 
                 const landing = buildLanding(landWidth, landLen, landThick, matLArrBox);
-                landing.position.x = turnSign * (w + gap) / 2;
+                landing.position.x = 0; // Centered
                 landing.position.y = f1H - landThick / 2;
-                landing.position.z = -effD / 2 + f1D + landLen / 2;
+                landing.position.z = zOffset + f1D + landLen / 2 - centerZ;
                 group.add(landing);
 
                 const fg2 = buildStraightFlight(f2Steps, stepH, stepD, w, f2H, f2D, bottomType, mats, matArrBox);
                 fg2.rotation.y = Math.PI;
-                fg2.position.x = turnSign * (w + gap);
+                fg2.position.x = xShift + turnSign * (w + gap);
                 fg2.position.y = f1H;
-                fg2.position.z = -effD / 2 + f1D;
+                fg2.position.z = zOffset + f1D - centerZ;
                 group.add(fg2);
 
             } else if (stairType === 'winder') {
@@ -483,14 +506,24 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
                 const f2H = f2Steps * stepH;
                 const f2D = f2Steps * stepD;
 
+                // Center the entire assembly on X and Z
+                const f1x = 0;
+                const f2x = turnSign * w / 2;
+                const minX = Math.min(f1x - w / 2, f2x, f2x + turnSign * f2D);
+                const maxX = Math.max(f1x + w / 2, f2x, f2x + turnSign * f2D);
+                const centerX = (minX + maxX) / 2;
+
+                const totalD = f1D + w;
+                const centerZ = totalD / 2;
+
                 const fg1 = buildStraightFlight(f1Steps, stepH, stepD, w, f1H, f1D, bottomType, mats, matArrBox);
-                fg1.position.z = -effD / 2;
+                fg1.position.x = f1x - centerX;
+                fg1.position.z = -centerZ;
                 group.add(fg1);
 
                 const winderR = w;
                 const winderAngle = (Math.PI / 2) / winderCount;
-                const winderStartY = f1H;
-                const winderCenterZ = -effD / 2 + f1D;
+                const winderCenterZ = f1D;
 
                 for (let i = 0; i < winderCount; i++) {
                     const a0 = i * winderAngle;
@@ -506,7 +539,6 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
 
                     const pieGeo = new THREE.ExtrudeGeometry(pie, { steps: 1, depth: stepH, bevelEnabled: false });
                     pieGeo.rotateX(-Math.PI / 2);
-                    // Assign face groups by normal
                     pieGeo.computeVertexNormals();
                     pieGeo.clearGroups();
                     const piePos = pieGeo.attributes.position;
@@ -526,20 +558,20 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
 
                     const pieMesh = new THREE.Mesh(pieGeo, mats);
                     pieMesh.name = 'Staircase';
-                    pieMesh.position.y = winderStartY + i * stepH;
-                    pieMesh.position.z = winderCenterZ;
-                    pieMesh.position.x = turnSign * w / 2;
+                    pieMesh.position.y = f1H + i * stepH;
+                    pieMesh.position.z = winderCenterZ - centerZ;
+                    pieMesh.position.x = f2x - centerX;
                     pieMesh.castShadow = true;
                     pieMesh.receiveShadow = true;
                     group.add(pieMesh);
                 }
 
-                const winderTopY = winderStartY + winderCount * stepH;
+                const winderTopY = f1H + winderCount * stepH;
                 const fg2 = buildStraightFlight(f2Steps, stepH, stepD, w, f2H, f2D, bottomType, mats, matArrBox);
                 fg2.rotation.y = turnSign * (Math.PI / 2);
-                fg2.position.x = turnSign * w / 2;
+                fg2.position.x = f2x - centerX;
                 fg2.position.y = winderTopY;
-                fg2.position.z = winderCenterZ + w / 2;
+                fg2.position.z = winderCenterZ + w / 2 - centerZ;
                 group.add(fg2);
             }
             break;
@@ -569,7 +601,7 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
             const geo = new THREE.ExtrudeGeometry(shape, { steps: 1, depth: w, bevelEnabled: false });
             geo.translate(0, 0, -w / 2);
             geo.rotateY(-Math.PI / 2);
-            geo.translate(0, 0, -d / 2);
+            geo.translate(0, 0, 0);
 
             const mesh = new THREE.Mesh(geo, mat);
             mesh.name = 'Step';

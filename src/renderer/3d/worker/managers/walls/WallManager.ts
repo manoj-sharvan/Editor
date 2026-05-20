@@ -77,8 +77,40 @@ export class WallManager {
             const dist = Math.sqrt((x - nx) ** 2 + (z - nz) ** 2);
             if (dist < radius) {
                 const len = Math.sqrt(lenSq);
-                const thickness = Math.sqrt((sc(data.footprint[0]) - sc(data.footprint[6])) ** 2 + (sc(data.footprint[1]) - sc(data.footprint[7])) ** 2);
+                const thickness = data.thickness !== undefined
+                    ? sc(data.thickness)
+                    : Math.sqrt((sc(data.footprint[0]) - sc(data.footprint[6])) ** 2 + (sc(data.footprint[1]) - sc(data.footprint[7])) ** 2);
+
+                // 1. Lateral Side Snap (Standard wall face)
                 results.push({ wallId, dist, snapX: nx, snapZ: nz, normalX: -dz / len, normalZ: dx / len, thickness });
+
+                // 2. Longitudinal Cap Snaps (For wall ends/edges)
+                // If cursor is near an end, add a snap candidate for the end face.
+                const distToStart = Math.sqrt((x - cx0) ** 2 + (z - cz0) ** 2);
+                const distToEnd = Math.sqrt((x - cx1) ** 2 + (z - cz1) ** 2);
+
+                if (distToStart < radius) {
+                    results.push({
+                        wallId: `${wallId}_start`,
+                        dist: distToStart,
+                        snapX: cx0,
+                        snapZ: cz0,
+                        normalX: -dx / len,
+                        normalZ: -dz / len,
+                        thickness: 0 // End face is treated as a plane at the segment boundary
+                    });
+                }
+                if (distToEnd < radius) {
+                    results.push({
+                        wallId: `${wallId}_end`,
+                        dist: distToEnd,
+                        snapX: cx1,
+                        snapZ: cz1,
+                        normalX: dx / len,
+                        normalZ: dz / len,
+                        thickness: 0
+                    });
+                }
             }
         });
         return results.sort((a, b) => a.dist - b.dist);
@@ -108,6 +140,7 @@ export class WallManager {
         mesh.position.y = sc(data.layerAltitude ?? 0);
 
         this.scene.add(mesh);
+        // this.walls.set(data.id, mesh);
         addGlobalEdges(mesh, true);
 
         if (this.sunLight) this.sunLight.shadow.needsUpdate = true;
