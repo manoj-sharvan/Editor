@@ -229,10 +229,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     const storeWallTopOffsets = useMemo<{ left: number; center: number; right: number; centerX?: number } | null>(() => {
         if (isSurface || !wallElement) return null;
         const raw = wallElement.properties.customHeight;
+        const h = wallElement.properties.height.length;
         return {
-            left: Number.isFinite(raw?.left) ? Number(raw?.left) : 0,
-            center: Number.isFinite(raw?.center) ? Number(raw?.center) : 0,
-            right: Number.isFinite(raw?.right) ? Number(raw?.right) : 0,
+            left: Number.isFinite(raw?.left) ? Number(raw?.left) : h,
+            center: Number.isFinite(raw?.center) ? Number(raw?.center) : h,
+            right: Number.isFinite(raw?.right) ? Number(raw?.right) : h,
             centerX: Number.isFinite(raw?.centerX) ? Number(raw?.centerX) : undefined,
         };
     }, [isSurface, wallElement]);
@@ -791,7 +792,6 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                         }
                         : undefined}
                     wallTopOffsets={!isSurface ? draftWallTopOffsets : undefined}
-                    wallHeight={!isSurface && wallElement ? wallElement.properties.height.length : undefined}
                     onWallTopOffsetChange={!isSurface
                         ? (key, value) => {
                             setDraftWallTopOffsets(prev => ({ ...prev, [key]: value }));
