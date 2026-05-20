@@ -509,7 +509,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
 
         } else if (!isFloor && element) {
             const displayOffsets = wallTopOffsets
-                ? getDisplayWallTopOffsets(side, wallTopOffsets, faceWidthMm)
+                ? getDisplayWallTopOffsets(side, wallTopOffsets, faceWidthMm, faceHeightMm)
                 : { left: 0, center: 0, right: 0, centerX: faceWidthMm / 2 };
 
             drawWallRect(
@@ -764,7 +764,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 const wx = (e.clientX - rect.left - cx) / scale + polyCX;
                 const wy = (e.clientY - rect.top - cy) / scale + polyCY;
                 const hitThreshold = 14 / scale;
-                const displayOffsets = getDisplayWallTopOffsets(side, wallTopOffsets, faceWidthMm);
+                const displayOffsets = getDisplayWallTopOffsets(side, wallTopOffsets, faceWidthMm, faceHeightMm);
                 const dots: Array<{ key: 'left' | 'center' | 'right'; x: number; y: number }> = [
                     { key: 'left', x: 0, y: displayOffsets.left },
                     { key: 'center', x: displayOffsets.centerX, y: displayOffsets.center },
@@ -891,7 +891,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                         wallTopDotDragRef.current.startDisplayOffsets[wallTopDotDragRef.current.key] + dyWorld,
                     );
                 }
-                onWallTopOffsetsChange(getStoreWallTopOffsetsFromDisplay(side, nextDisplay, faceWidthMm));
+                onWallTopOffsetsChange(getStoreWallTopOffsetsFromDisplay(side, nextDisplay, faceWidthMm, faceHeightMm));
             }
             return;
         }
@@ -1249,37 +1249,43 @@ function getDisplayWallTopOffsets(
     side: 'inner' | 'outer',
     offsets: { left: number; center: number; right: number; centerX?: number },
     faceWidthMm: number,
+    faceHeightMm: number,
 ): { left: number; center: number; right: number; centerX: number } {
     const safeWidth = Number.isFinite(faceWidthMm) && faceWidthMm > 0 ? faceWidthMm : 1;
     const centerX = Number.isFinite(offsets.centerX) ? Number(offsets.centerX) : safeWidth / 2;
+    // Stored values represent height at that point; convert to visual offset from top
+    const toOffset = (v: number) => Math.max(0, faceHeightMm - v);
     if (side === 'inner') {
         return {
-            left: offsets.right,
-            center: offsets.center,
-            right: offsets.left,
+            left: toOffset(offsets.right),
+            center: toOffset(offsets.center),
+            right: toOffset(offsets.left),
             centerX: Math.max(0, Math.min(safeWidth, safeWidth - centerX)),
         };
     }
-    return { left: offsets.left, center: offsets.center, right: offsets.right, centerX: Math.max(0, Math.min(safeWidth, centerX)) };
+    return { left: toOffset(offsets.left), center: toOffset(offsets.center), right: toOffset(offsets.right), centerX: Math.max(0, Math.min(safeWidth, centerX)) };
 }
 
 function getStoreWallTopOffsetsFromDisplay(
     side: 'inner' | 'outer',
     displayOffsets: { left: number; center: number; right: number; centerX: number },
     faceWidthMm: number,
+    faceHeightMm: number,
 ): { left: number; center: number; right: number; centerX?: number } {
+    // Convert visual offset from top back to height at that point
+    const toHeight = (v: number) => Math.max(0, faceHeightMm - v);
     if (side === 'inner') {
         return {
-            left: displayOffsets.right,
-            center: displayOffsets.center,
-            right: displayOffsets.left,
+            left: toHeight(displayOffsets.right),
+            center: toHeight(displayOffsets.center),
+            right: toHeight(displayOffsets.left),
             centerX: Math.max(0, Math.min(faceWidthMm, faceWidthMm - displayOffsets.centerX)),
         };
     }
     return {
-        left: displayOffsets.left,
-        center: displayOffsets.center,
-        right: displayOffsets.right,
+        left: toHeight(displayOffsets.left),
+        center: toHeight(displayOffsets.center),
+        right: toHeight(displayOffsets.right),
         centerX: Math.max(0, Math.min(faceWidthMm, displayOffsets.centerX)),
     };
 }

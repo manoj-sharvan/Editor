@@ -26,11 +26,10 @@ export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
 
     const syncCustomHeightWithWallHeight = (nextHeight: number) => {
         const prev = selection.properties.customHeight;
-        const clamp = (v: number) => Math.max(0, Math.min(nextHeight, v));
         const nextCustom = {
-            left: clamp(Number.isFinite(prev?.left) ? Number(prev?.left) : 0),
-            center: clamp(Number.isFinite(prev?.center) ? Number(prev?.center) : 0),
-            right: clamp(Number.isFinite(prev?.right) ? Number(prev?.right) : 0),
+            left: nextHeight,
+            center: nextHeight,
+            right: nextHeight,
             ...(Number.isFinite(prev?.centerX) ? { centerX: Number(prev?.centerX) } : {}),
         };
         updateWall(selectedId, {
