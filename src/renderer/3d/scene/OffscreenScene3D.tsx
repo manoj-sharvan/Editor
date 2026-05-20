@@ -508,15 +508,21 @@ export const OffscreenScene3D: React.FC = () => {
         const handleKeyDown = (e: KeyboardEvent) => {
             // Don't steal events from inputs / overlays
             const t = e.target as HTMLElement;
+            const walkKeys = ['w', 'a', 's', 'd', 'W', 'A', 'S', 'D', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
             if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) {
-                // Feature: Auto-blur numeric/range inputs (like FOV sliders) when pressing WASD to allow instant walk-mode movement
+                // Feature: Auto-blur numeric/range inputs (like FOV sliders) when pressing WASD/arrow keys to allow instant walk-mode movement
                 const type = (t as HTMLInputElement).type;
-                if ((type === 'range' || type === 'number') && ['w','a','s','d','W','A','S','D'].includes(e.key)) {
+                if ((type === 'range' || type === 'number') && walkKeys.includes(e.key)) {
                     t.blur(); // Drop focus to restore canvas control
                     // Event falls through and gets sent to the worker below!
                 } else {
                     return; // Normal text typing, ignore global listener
                 }
+            }
+
+            // Prevent arrow keys from scrolling the page during walkthrough
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                e.preventDefault();
             }
 
             // ── Escape: cancel placement (or clear selection if not placing) ──

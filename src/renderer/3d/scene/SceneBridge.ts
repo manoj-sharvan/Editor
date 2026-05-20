@@ -123,6 +123,36 @@ function wallToWire(
         layerAltitude,
         materialInner: wall.inner_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
         materialOuter: wall.outer_properties?.material ?? (wall.properties?.color ? { color: wall.properties.color } : undefined),
+        customInnerShapes: wall.inner_properties?.customShapes?.map(s => ({
+            id: s.id,
+            points: s.points.map(p => ({ x: p.x, y: p.y })),
+            material: s.material ? {
+                color: s.material.color,
+                mapUrl: s.material.mapUrl,
+                roughness: s.material.roughness,
+                metalness: s.material.metalness,
+                opacity: s.material.opacity,
+                repeatX: s.material.repeatX,
+                repeatY: s.material.repeatY,
+                rotation: s.material.rotation,
+                flipY: s.material.flipY,
+            } : undefined,
+        })),
+        customOuterShapes: wall.outer_properties?.customShapes?.map(s => ({
+            id: s.id,
+            points: s.points.map(p => ({ x: p.x, y: p.y })),
+            material: s.material ? {
+                color: s.material.color,
+                mapUrl: s.material.mapUrl,
+                roughness: s.material.roughness,
+                metalness: s.material.metalness,
+                opacity: s.material.opacity,
+                repeatX: s.material.repeatX,
+                repeatY: s.material.repeatY,
+                rotation: s.material.rotation,
+                flipY: s.material.flipY,
+            } : undefined,
+        })),
     };
 }
 
@@ -388,6 +418,9 @@ export class SceneBridge {
 
     // Camera sync back-pressure — don't echo if worker is the source
     private receivingCameraSync = false;
+
+    // Auto-fit: only center camera on very first scene load
+    private _hasAutoFit = false;
 
     constructor() { }
 
@@ -1021,6 +1054,8 @@ export class SceneBridge {
             this._fullSceneSync();
             this._fullLightingSync();
             this._fullCameraSync();
+            // Auto-fit camera to scene on first load — zero GPU cost
+            this._autoFitCameraOnce();
         });
 
         // Fallback: if READY never arrives (worker blocked, old build, etc.)
@@ -1033,10 +1068,94 @@ export class SceneBridge {
             this._fullSceneSync();
             this._fullLightingSync();
             this._fullCameraSync();
+            // Auto-fit camera to scene on first load — zero GPU cost
+            this._autoFitCameraOnce();
         }, 1000);
 
         // Cancel the timer if the bridge is disposed before the timeout fires
         this.unsubscribers.push(() => clearTimeout(timer));
+    }
+
+    /**
+     * Auto-fit: positions the perspective camera to cover the entire floor-plan
+     * bounding box on first load only. Pure vertex math — zero GPU overhead.
+     *
+     * Algorithm:
+     *  1. Collect all vertex positions (mm) from every visible layer.
+     *  2. Compute 2D bounding box (X/Z plane; vertices have no Y in scene coords).
+     *  3. Place target at bounding-box centre, at floor height (Y=0 in 3D).
+     *  4. Choose camera height and distance so the FOV frustum comfortably
+     *     covers the footprint diagonal with a small margin.
+     *  5. Send CAMERA_UPDATE with computed position + target.
+     */
+    private _autoFitCameraOnce(): void {
+        if (this._hasAutoFit) return;
+
+        const sceneState = useSceneStore.getState();
+        const project = sceneState.project;
+        if (!project || !project.layers) return;
+
+        // ── Collect all vertices across all visible layers ──────────────────
+        let minX = Infinity, maxX = -Infinity;
+        let minY = Infinity, maxY = -Infinity; // Y here = 2D plan Y (= 3D Z)
+
+        let vertexCount = 0;
+        for (const layerId in project.layers) {
+            const layer = project.layers[layerId];
+            if (!layer.vertices) continue;
+            for (const vid in layer.vertices) {
+                const v = layer.vertices[vid];
+                if (v.x < minX) minX = v.x;
+                if (v.x > maxX) maxX = v.x;
+                if (v.y < minY) minY = v.y;
+                if (v.y > maxY) maxY = v.y;
+                vertexCount++;
+            }
+        }
+
+        // No geometry yet — skip; the flag stays false so we retry on next call
+        if (vertexCount === 0 || !isFinite(minX)) return;
+
+        this._hasAutoFit = true;
+
+        // ── Convert mm → metres (3D world units) ────────────────────────────
+        const MM = 1 / 1000;
+        const cx = ((minX + maxX) / 2) * MM;   // 3D X centre
+        const cz = ((minY + maxY) / 2) * MM;   // 3D Z centre
+        const spanX = (maxX - minX) * MM;       // width in metres
+        const spanZ = (maxY - minY) * MM;       // depth in metres
+
+        // Use 10m as minimum span to avoid extreme close-ups on tiny rooms
+        const span = Math.max(spanX, spanZ, 10);
+
+        // ── Camera geometry ──────────────────────────────────────────────────
+        // FOV in vertical (degrees); default from CAMERA_DEFAULTS is 50°
+        const fovDeg = 50;
+        const fovRad = (fovDeg * Math.PI) / 180;
+
+        // Distance needed so the span fits within the FOV with a 30% padding margin
+        const halfSpan = (span * 1.3) / 2;
+        const distFromTarget = halfSpan / Math.tan(fovRad / 2);
+
+        // Camera sits at ~45° elevation (equal horizontal & vertical distance)
+        const elevation = distFromTarget * 0.75;   // Y height above target
+        const backOffset = distFromTarget * 0.75;   // horizontal distance from target
+
+        // Approach from front-left to give a classic 3D architectural view
+        const camX = cx + backOffset * 0.7;
+        const camZ = cz + backOffset * 0.7;
+        const camY = Math.max(elevation, 3);        // always at least 3m above floor
+
+        const position: [number, number, number] = [camX, camY, camZ];
+        const target: [number, number, number] = [cx, 0, cz];
+
+        console.log(
+            `[SceneBridge] Auto-fit camera: span=${span.toFixed(1)}m ` +
+            `center=(${cx.toFixed(1)}, ${cz.toFixed(1)}) ` +
+            `cam=(${camX.toFixed(1)}, ${camY.toFixed(1)}, ${camZ.toFixed(1)})`
+        );
+
+        RenderWorkerManager.send('CAMERA_UPDATE', { position, target });
     }
 
     private _fullSceneSync(): void {
