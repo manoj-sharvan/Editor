@@ -360,6 +360,13 @@ export class ItemManager {
                 this._resizeLOD(lod, d);
             }
 
+            // Keep lod.userData in sync with wireData so that re-opening
+            // the material editor reads the latest saved overrides from
+            // userData.materials (see render.worker.ts handleEnterMaterialEditor).
+            if (ch.materials !== undefined) {
+                lod.userData.materials = d.materials;
+            }
+
             if (this._selectItemId === update.id) this._selectBoxHelper.update();
             if (this._hoverItemId === update.id) this._hoverBoxHelper.update();
             return;
