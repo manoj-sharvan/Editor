@@ -75,6 +75,9 @@ class WorkerTextureCache {
             if (!res.ok) throw new Error(`[WorkerTextureCache] HTTP ${res.status} for ${resolved}`);
             const blob = await res.blob();
             const bitmap = await createImageBitmap(blob);
+            if (!bitmap.width || !bitmap.height) {
+                throw new Error(`[WorkerTextureCache] Empty bitmap (${bitmap.width}x${bitmap.height}) for ${resolved}`);
+            }
             tex = new THREE.Texture(bitmap as unknown as HTMLImageElement);
         }
 
