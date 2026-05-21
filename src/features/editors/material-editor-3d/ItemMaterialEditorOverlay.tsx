@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { flushSync } from 'react-dom';
 import {
     Box,
@@ -23,8 +23,7 @@ import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import { useTextureStore } from '../../../store/textureStore';
 import CommonTextField from '../../../components/CommonTextField';
-import { TextureCategorySelector } from '../shared';
-import type { TextureCategory, TextureLibraryItem } from '../shared/editorTypes';
+import type { TextureLibraryItem } from '../shared/editorTypes';
 import type { MaterialConfig } from '../../../core/models/Item';
 import type { Item } from '../../../core/models/Item';
 import type { Hole, HoleMaterialConfig } from '../../../core/models/Hole';
@@ -283,7 +282,6 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
 
     // Texture store
     const fetchCategories = useTextureStore((s) => s.fetchCategories);
-    const fetchLibrary = useTextureStore((s) => s.fetchLibraryByCategory);
     const categories = useTextureStore((s) => s.categories);
     const allData = useTextureStore((s) => s.allData);
     const isFetchingAll = useTextureStore((s) => s.allDataLoading);
@@ -292,6 +290,7 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
 
     // ── Filtering & Lazy Loading State ──
     const [searchQuery, setSearchQuery] = useState('');
+    const deferredSearchQuery = useDeferredValue(searchQuery);
     const [visibleCount, setVisibleCount] = useState(30);
 
     // Fetch all textures for frontend filtering
@@ -304,23 +303,22 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
     // Apply Filters
     const filteredItems = useMemo(() => {
         let items = allData;
-        const query = searchQuery.trim().toLowerCase();
+        const query = deferredSearchQuery.trim().toLowerCase();
+
+        if (localCategoryId !== 'all') {
+            items = items.filter(t => String(t.textureCategoryId) === String(localCategoryId));
+        }
 
         if (textureTabValue === 0 && query) {
-            // Search operates over the ENTIRE texture library (cross-category)
             items = items.filter(t => {
                 const name = t.textureLibraryName ? String(t.textureLibraryName).toLowerCase() : '';
                 const tags = t.tags ? String(t.tags).toLowerCase() : '';
                 return name.includes(query) || tags.includes(query);
             });
-        } else {
-            // No search query, filter by category if not 'all'
-            if (localCategoryId !== 'all') {
-                items = items.filter(t => String(t.textureCategoryId) === String(localCategoryId));
-            }
         }
+
         return items;
-    }, [allData, localCategoryId, searchQuery, textureTabValue]);
+    }, [allData, localCategoryId, deferredSearchQuery, textureTabValue]);
 
     const visibleItems = useMemo(() => {
         return filteredItems.slice(0, visibleCount);
@@ -926,9 +924,9 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
                         {/* Scrollable content container with sticky header */}
                         <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                             {/* Sticky Header: Search + Categories */}
-                            <Box sx={{ 
-                                p: textureTabValue === 0 ? '12px 16px 0' : 0, 
-                                flexShrink: 0, 
+                            <Box sx={{
+                                p: textureTabValue === 0 ? '12px 16px 0' : 0,
+                                flexShrink: 0,
                                 bgcolor: isDark ? '#0e1621' : 'transparent',
                                 borderBottom: (textureTabValue === 0 && isDark) ? '1px solid rgba(0, 229, 255, 0.1)' : (textureTabValue === 0 ? '1px solid rgba(0,0,0,0.05)' : 'none'),
                                 zIndex: 10
@@ -968,11 +966,11 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
                                         />
                                     </Box>
                                 )}
-                                
+
                                 {/* Custom Category Tabs */}
                                 {textureTabValue === 0 && (
                                     <Box sx={{ display: 'flex', gap: 1.5, overflowX: 'auto', scrollbarWidth: 'none', pb: 1.5, '&::-webkit-scrollbar': { display: 'none' } }}>
-                                        <Box 
+                                        <Box
                                             id="category-chip-all"
                                             onClick={() => handleCategorySelect('all')}
                                             sx={{
@@ -993,7 +991,7 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
                                             </Typography>
                                         </Box>
                                         {categories.map(cat => (
-                                            <Box 
+                                            <Box
                                                 key={cat.textureCategory_Id}
                                                 id={`category-chip-${cat.textureCategory_Id}`}
                                                 onClick={() => handleCategorySelect(cat.textureCategory_Id)}
@@ -1024,9 +1022,9 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
                                     </Box>
                                 )}
                             </Box>
-                            
+
                             {/* Scrollable Grid Area */}
-                            <Box 
+                            <Box
                                 id="texture-grid-scroll-container"
                                 sx={{ flex: 1, overflowY: 'auto', px: 2, py: 1.5 }}
                                 onScroll={(e) => {
@@ -1056,8 +1054,8 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
                                         ) : visibleItems.length > 0 ? (
                                             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gridAutoRows: '1fr', gap: 2, rowGap: 2.5, alignItems: 'stretch' }}>
                                                 {visibleItems.map(tex => (
-                                                    <Box 
-                                                        key={tex.textureLibrary_Id} 
+                                                    <Box
+                                                        key={tex.textureLibrary_Id}
                                                         id={`texture-card-${tex.textureLibraryName.replace(/\s+/g, '_')}`}
                                                         sx={{ width: '100%', minWidth: 0 }}
                                                     >
@@ -1076,7 +1074,7 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
                                                 </Typography>
                                             </Box>
                                         )}
-                                        
+
                                         {/* Texture Tint */}
                                         <Box sx={{ mt: 3, pt: 2, borderTop: isDark ? '1px solid rgba(0, 229, 255, 0.1)' : '1px solid rgba(0,0,0,0.05)' }}>
                                             <Typography sx={{ fontSize: '0.8rem', fontWeight: 700, color: isDark ? '#8da0b2' : '#475569', mb: 1 }}>Texture Tint</Typography>
