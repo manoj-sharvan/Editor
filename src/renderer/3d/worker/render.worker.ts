@@ -38,6 +38,7 @@ import { WorkerLightingManager } from './lighting/WorkerLightingManager';
 import { workerAssetCache } from './managers/common/WorkerAssetCache';
 import { setKTX2Loader } from '../../../core/engine/TextureManager';
 import { CameraManager } from './CameraManager';
+import { computeWallSnap, isPointInRoom } from './managers/common/Utils';
 import { PlacementManager } from './managers/placement/PlacementManager';
 import { MaterialEditorManager, type MaterialEditorTarget } from './managers/assets/MaterialEditorManager';
 import { applyItemMaterialOverrides } from './managers/common/MaterialUtils';
@@ -93,8 +94,8 @@ let placementMgr: PlacementManager | null = null;
 
 // ── Gizmo drag state (item transform) ────────────────────────────────────────
 
-const WALL_SNAP_RADIUS = 0.5;
-const WALL_SNAP_DIST = 0.25;
+const WALL_SNAP_RADIUS = 2.5;
+const WALL_SNAP_DIST = 0.4;
 
 const gizmoDrag = {
     active: false,
@@ -436,7 +437,7 @@ function handleCameraUpdate(payload: CameraUpdatePayload): void {
 
 function handleLightingUpdate(payload: LightingUpdatePayload): void {
     lightingManager?.update(payload);
-    
+
     if (payload.realisticLightPreview !== undefined) {
         sceneManager?.setRealisticLightPreview(payload.realisticLightPreview);
     }
@@ -472,6 +473,9 @@ function handlePlacementMode(payload: PlacementModePayload): void {
         structure_type: payload.structure_type,
         lightType: payload.lightType,
         layerAltitude: payload.layerAltitude ?? 0,
+        stairType: payload.stairType,
+        stairFlights: payload.stairFlights,
+        stairTurnDir: payload.stairTurnDir,
     });
 }
 
@@ -733,8 +737,8 @@ function handleInput(payload: InputEventPayload): void {
                         return;
                     }
                 }
-                
-                
+
+
                 // ── Custom Light gizmo drag start ─────────────────────────────────
                 if ((mode === 'EDIT' || mode === 'RENDER') && btn === 0 && selectCustomLightId) {
                     const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
@@ -909,22 +913,21 @@ function handleInput(payload: InputEventPayload): void {
                                 const nearby = sceneManager!.getNearbyWalls(nx, nz, WALL_SNAP_RADIUS);
                                 wallsPayload = nearby.map(w => ({ wallId: w.wallId, dist: w.dist }));
                                 if (nearby.length > 0 && nearby[0].dist < WALL_SNAP_DIST) {
-                                    const w = nearby[0];
                                     const lod = sceneManager!.getItems().get(itemId);
-                                    const itemW = (lod?.userData.itemWidth ?? 1000) / 1000;
-                                    const itemD = (lod?.userData.itemDepth ?? 1000) / 1000;
-                                    let wx = nx - w.snapX, wz = nz - w.snapZ;
-                                    if (wx * wx + wz * wz < 1e-6) { wx = w.normalX; wz = w.normalZ; }
-                                    const pLen = Math.sqrt(wx * wx + wz * wz);
-                                    const pushX = wx / pLen, pushZ = wz / pLen;
-                                    snappedRotY = Math.atan2(pushX, pushZ);
-                                    const nv = new THREE.Vector3(pushX, 0, pushZ);
-                                    const qInv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -snappedRotY);
-                                    nv.applyQuaternion(qInv);
-                                    const ext = 0.5 * (itemW * Math.abs(nv.x) + itemD * Math.abs(nv.z));
-                                    nx = w.snapX + pushX * ((w.thickness / 2) + ext);
-                                    nz = w.snapZ + pushZ * ((w.thickness / 2) + ext);
-                                    wallSnapped = true;
+                                    const itemW = lod?.userData.itemWidth ?? 1000;
+                                    const itemD = lod?.userData.itemDepth ?? 1000;
+
+                                    const snapResult = computeWallSnap(nx, nz, nearby, 2.0, {
+                                        width: itemW,
+                                        depth: itemD,
+                                    });
+
+                                    if (snapResult) {
+                                        nx = snapResult.x;
+                                        nz = snapResult.z;
+                                        snappedRotY = snapResult.rotation;
+                                        wallSnapped = true;
+                                    }
                                 }
                             }
                             deltaPayload = [nx - gizmoDrag.startPosX, 0, nz - gizmoDrag.startPosZ];
@@ -1030,37 +1033,46 @@ function handleInput(payload: InputEventPayload): void {
                                 nx = gizmoDrag.startPosX + dxW;
                                 nz = gizmoDrag.startPosZ + dzW;
 
-                                // Apply sunshade wall snapping
+                                // Apply wall snapping for structures
                                 const group = sceneManager!.getStructures().get(structureId);
                                 const sType = group?.userData?.structure_type;
-                                if (sType === 'sunshade') {
+                                const structuresToSnap = ['sunshade', 'staircase', 'step', 'beam', 'squarecolumn', 'circlecolumn', 'ramp', 'column', 'niche', 'partitionwall', 'flue', 'falseceiling', 'flooropening'];
+                                if (sType && structuresToSnap.includes(sType)) {
                                     const nearby = sceneManager!.getNearbyWalls(nx, nz, WALL_SNAP_RADIUS);
-                                    if (nearby.length > 0 && nearby[0].dist < WALL_SNAP_DIST) {
-                                        const w = nearby[0];
-                                        const structW = (group?.userData?.width ?? 1000) / 1000;
-                                        const structD = (group?.userData?.depth ?? 1000) / 1000;
+                                    const snapResult = computeWallSnap(nx, nz, nearby, 2.0, {
+                                        width: group?.userData?.width ?? 1000,
+                                        depth: group?.userData?.depth ?? 1000,
+                                        structureType: sType,
+                                        isStructure: true,
+                                        stairType: group?.userData?.stairType,
+                                        stairFlights: group?.userData?.stairFlights,
+                                        stairTurnDir: group?.userData?.stairTurnDir,
+                                    });
 
-                                        let wx = nx - w.snapX, wz = nz - w.snapZ;
-                                        if (wx * wx + wz * wz < 1e-6) { wx = w.normalX; wz = w.normalZ; }
-                                        const pLen = Math.sqrt(wx * wx + wz * wz);
-                                        const pushX = wx / pLen, pushZ = wz / pLen;
-                                        snappedRotY = Math.atan2(pushX, pushZ);
-
-                                        const nv = new THREE.Vector3(pushX, 0, pushZ);
-                                        const qInv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -snappedRotY);
-                                        nv.applyQuaternion(qInv);
-                                        const ext = 0.5 * (structW * Math.abs(nv.x) + structD * Math.abs(nv.z));
-
-                                        nx = w.snapX + pushX * ((w.thickness / 2) + ext);
-                                        nz = w.snapZ + pushZ * ((w.thickness / 2) + ext);
+                                    if (snapResult) {
+                                        nx = snapResult.x;
+                                        nz = snapResult.z;
+                                        // computeWallSnap returns the store-ready rotation
+                                        snappedRotY = snapResult.rotation;
                                         wallSnapped = true;
                                     }
                                 }
                             }
                         }
 
+                        const groupObj = sceneManager!.getStructures().get(structureId);
+                        const sTypeObj = groupObj?.userData?.structure_type;
+                        const isOnlyInner = ['falseceiling', 'flooropening'].includes(sTypeObj ?? '');
+                        if (isOnlyInner) {
+                            if (!isPointInRoom(nx, nz, sceneManager!.getAreas())) {
+                                nx = gizmoDrag.startPosX;
+                                nz = gizmoDrag.startPosZ;
+                                wallSnapped = false;
+                            }
+                        }
+
                         sceneManager!.setStructurePosition(structureId, nx, ny, nz);
-                        if (wallSnapped) sceneManager!.setStructureRotationY(structureId, snappedRotY);
+                        if (wallSnapped) sceneManager!.setStructureRotationY(structureId, -snappedRotY);
 
                         send({
                             type: 'STRUCTURE_TRANSFORM',
@@ -1273,6 +1285,7 @@ function handleInput(payload: InputEventPayload): void {
                     canvasRect.width, canvasRect.height,
                     cam,
                     (wx, wz, r) => sceneManager!.getNearbyWalls(wx, wz, r),
+                    (wx, wz) => isPointInRoom(wx, wz, sceneManager!.getAreas()),
                 );
             }
             break;
@@ -1707,6 +1720,7 @@ self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
                 placementMgr.updatePosition(
                     p.x, p.y, p.canvasLeft, p.canvasTop, p.canvasWidth, p.canvasHeight,
                     cam, (wx, wz, r) => sceneManager!.getNearbyWalls(wx, wz, r),
+                    (wx, wz) => isPointInRoom(wx, wz, sceneManager!.getAreas()),
                 );
             }
             break;

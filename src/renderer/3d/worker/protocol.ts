@@ -355,6 +355,10 @@ export interface PlacementModePayload {
     structure_type?: string;
     lightType?: string;
     layerAltitude?: number;   // mm  (layer base height)
+    // Stair-specific (for correct multi-flight wall snap footprint)
+    stairType?: string;
+    stairFlights?: Array<{ step_count: number; riser_height: number; tread_depth: number; landing_length?: number }>;
+    stairTurnDir?: string;
 }
 
 /**

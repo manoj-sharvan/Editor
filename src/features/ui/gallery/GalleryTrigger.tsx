@@ -146,7 +146,7 @@ export const GalleryTrigger: React.FC<GalleryTriggerProps> = ({ defaultCategory 
                             color: isDark ? '#00e5ff' : theme.palette.primary.main
                         }}
                     >
-                        View all assets
+                       View Render images
                     </Button>
                 </Box>
             </Popover>

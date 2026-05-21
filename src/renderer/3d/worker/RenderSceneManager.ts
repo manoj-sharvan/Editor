@@ -104,6 +104,9 @@ export class RenderSceneManager {
         if (this.externalAreaManager.getAreas().has(id)) this.externalAreaManager.removeArea(id);
         else this.areaManager.removeArea(id);
     }
+    getAreas() {
+        return this.areaManager.getAreas();
+    }
 
     // ── Structures ────────────────────────────────────────────────────────
 
