@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { workerAssetCache } from '../common/WorkerAssetCache';
 import type { WireHole } from '../../protocol';
 import { sc, disposeObject, addGlobalEdges } from '../common/Utils';
-import { applyItemMaterialOverrides } from '../common/MaterialUtils';
+import { applyItemMaterialOverrides, buildSafeGLBMaterialSlot } from '../common/MaterialUtils';
 import { InstanceGroupManager } from '../assets/InstanceGroupManager';
 import { computeGroupKey, computeMaterialHash, type InstanceMode } from '../assets/InstanceRecord';
 
@@ -384,9 +384,11 @@ export class HoleManager {
         cloned0.traverse(child => {
             const m = child as THREE.Mesh;
             if (!m.isMesh) return;
-            if (Array.isArray(m.material)) m.material = m.material.map(mat => mat.clone());
-            else if (m.material) m.material = (m.material as THREE.Material).clone();
-            m.castShadow = true; m.receiveShadow = true;
+            // Use buildSafeGLBMaterialSlot to get fully isolated MeshStandardMaterial
+            // instances — prevents emissive highlight & custom material bleeding
+            // across all instances of the same cached GLB asset.
+            m.material = buildSafeGLBMaterialSlot(m.material) as any;
+            m.castShadow = true; m.receiveShadow = false;
         });
 
         lod.addLevel(cloned0, 0);
@@ -397,7 +399,10 @@ export class HoleManager {
             cloned1.position.set(-center.x * scaleX * fx, -center.y * scaleY, -center.z * scaleZ * fz);
             cloned1.traverse(child => {
                 const m = child as THREE.Mesh;
-                if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
+                if (m.isMesh) {
+                    m.material = buildSafeGLBMaterialSlot(m.material) as any;
+                    m.castShadow = true; m.receiveShadow = false;
+                }
             });
             lod.addLevel(cloned1, 8);
         }

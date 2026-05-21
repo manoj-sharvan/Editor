@@ -102,8 +102,15 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     // 2D mode: user picks side in left panel (internal state)
     // 3D mode: side is fixed from prop
     // Floor mode: no sides
-    const [localSide, setLocalSide] = useState<WallSide>('outer');
-    const activeSide: WallSide = sideProp ?? localSide;
+    const [localSide, setLocalSide] = useState<WallSide>(sideProp ?? 'outer');
+    const activeSide: WallSide = localSide;
+
+    useEffect(() => {
+        if (sideProp) {
+            setLocalSide(sideProp);
+        }
+    }, [sideProp]);
+
 
     const [activeTab, setActiveTab] = useState<TextureTab>('textures');
 
@@ -654,8 +661,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     onColorChange={handleColorChange}
                     onColorClear={handleColorClear}
                     onClose={handleCancel}
-                    side={!isSurface && !sideProp ? localSide : undefined}
-                    onSideChange={!isSurface && !sideProp ? setLocalSide : undefined}
+                    side={!isSurface ? localSide : undefined}
+                    onSideChange={!isSurface ? setLocalSide : undefined}
                     editorMode={editorMode}
                     activeTab={activeTab}
                     onTabChange={setActiveTab}

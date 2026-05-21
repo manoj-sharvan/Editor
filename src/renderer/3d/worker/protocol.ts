@@ -81,6 +81,12 @@ export interface WireWall {
     footprint: number[];
     height: number;    // mm
     thickness: number; // mm
+    customHeight?: {
+        left: number;
+        center: number;
+        right: number;
+        centerX?: number; // mm from left edge
+    } | null;
     holes: WireHole[];
     materialOuter?: WireMatConfig;
     materialInner?: WireMatConfig;
@@ -507,6 +513,7 @@ export interface RaycastHitPayload {
     isFloor?: boolean;
     point: [number, number, number];
     faceNormal: [number, number, number] | null;
+    faceGroup?: number;
     screenX: number;
     screenY: number;
     ctrlKey: boolean;

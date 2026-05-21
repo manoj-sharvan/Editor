@@ -117,6 +117,7 @@ function wallToWire(
         footprint,
         height: wall.properties.height.length,
         thickness: wall.properties.thickness.length,
+        customHeight: wall.properties.customHeight ?? null,
         holes: wireHoles,
         visible: wall.visible !== false && wall.properties?.visible !== false,
         transparent,
@@ -1240,7 +1241,12 @@ export class SceneBridge {
             }
 
             if (wallId) {
-                ui.select('wall', wallId);
+                const face = payload.faceGroup === 0 ? 'right' : payload.faceGroup === 1 ? 'left' : null;
+                if (face) {
+                    ui.selectFace(wallId, face);
+                } else {
+                    ui.select('wall', wallId);
+                }
             } else if (holeId) {
                 ui.select('hole', holeId);
             } else if (itemId) {

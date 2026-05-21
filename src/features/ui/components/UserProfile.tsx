@@ -131,22 +131,7 @@ const UserProfile: React.FC = () => {
                         </Box>
                     </Box>
 
-                    <Button 
-                        fullWidth 
-                        size="small"
-                        sx={{ 
-                            mt: 2, 
-                            bgcolor: t.accent + '22', 
-                            color: t.accent,
-                            fontWeight: 800,
-                            borderRadius: '8px',
-                            textTransform: 'none',
-                            fontSize: '12px',
-                            '&:hover': { bgcolor: t.accent + '33' }
-                        }}
-                    >
-                        View Profile
-                    </Button>
+                    
 
                     <Button 
                         fullWidth 
