@@ -522,13 +522,14 @@ function handleRenderControl(payload: RenderControlPayload): void {
         }
     } else if (payload.action === 'screenshot' && payload.renderParams) {
         const { width, height, clearAreaPercentage = 100 } = payload.renderParams;
+        if (!width || !height || width < 1 || height < 1) return;
         const cam = camMgr.activeCamera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
 
         // Save original camera state
         const originalAspect = (cam as THREE.PerspectiveCamera).aspect;
 
-        const clearAreaWidth = Math.round((clearAreaPercentage / 100) * width);
-        const clearAreaHeight = Math.round((clearAreaPercentage / 100) * height);
+        const clearAreaWidth = Math.max(1, Math.round((clearAreaPercentage / 100) * width));
+        const clearAreaHeight = Math.max(1, Math.round((clearAreaPercentage / 100) * height));
 
         const offsetX = Math.round((width - clearAreaWidth) / 2);
         const offsetY = Math.round((height - clearAreaHeight) / 2);
