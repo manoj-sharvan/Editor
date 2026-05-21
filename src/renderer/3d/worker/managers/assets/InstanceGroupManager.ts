@@ -144,7 +144,7 @@ export class InstanceGroup {
             const instancedMesh = new THREE.InstancedMesh(bakedGeo, material, capacity);
             instancedMesh.frustumCulled = false; // bounding sphere is often empty initially
             instancedMesh.castShadow = true;
-            instancedMesh.receiveShadow = true;
+            instancedMesh.receiveShadow = false;
             instancedMesh.count = 0; // start with 0 visible instances
             instancedMesh.userData.groupKey = this.key;
             instancedMesh.name = `instanced-${this.key}-${meshes.indexOf(mesh)}`;

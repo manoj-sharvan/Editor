@@ -102,8 +102,15 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     // 2D mode: user picks side in left panel (internal state)
     // 3D mode: side is fixed from prop
     // Floor mode: no sides
-    const [localSide, setLocalSide] = useState<WallSide>('outer');
-    const activeSide: WallSide = sideProp ?? localSide;
+    const [localSide, setLocalSide] = useState<WallSide>(sideProp ?? 'outer');
+    const activeSide: WallSide = localSide;
+
+    useEffect(() => {
+        if (sideProp) {
+            setLocalSide(sideProp);
+        }
+    }, [sideProp]);
+
 
     const [activeTab, setActiveTab] = useState<TextureTab>('textures');
 
@@ -230,12 +237,15 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         if (isSurface || !wallElement) return null;
         const raw = wallElement.properties.customHeight;
         const h = wallElement.properties.height.length;
-        return {
-            left: Number.isFinite(raw?.left) ? Number(raw?.left) : h,
-            center: Number.isFinite(raw?.center) ? Number(raw?.center) : h,
-            right: Number.isFinite(raw?.right) ? Number(raw?.right) : h,
-            centerX: Number.isFinite(raw?.centerX) ? Number(raw?.centerX) : undefined,
-        };
+        if (!raw) return { left: h, center: h, right: h };
+        const left = Number.isFinite(raw.left) ? Math.max(0, Number(raw.left)) : h;
+        const center = Number.isFinite(raw.center) ? Math.max(0, Number(raw.center)) : h;
+        const right = Number.isFinite(raw.right) ? Math.max(0, Number(raw.right)) : h;
+        // Treat all-zeros as legacy "no offset" data → default to wall height
+        if (left === 0 && center === 0 && right === 0) {
+            return { left: h, center: h, right: h, centerX: Number.isFinite(raw.centerX) ? Number(raw.centerX) : undefined };
+        }
+        return { left, center, right, centerX: Number.isFinite(raw.centerX) ? Number(raw.centerX) : undefined };
     }, [isSurface, wallElement]);
 
     const [draftWallMaterials, setDraftWallMaterials] = useState<{ inner: LineMaterial; outer: LineMaterial } | null>(null);
@@ -651,8 +661,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     onColorChange={handleColorChange}
                     onColorClear={handleColorClear}
                     onClose={handleCancel}
-                    side={!isSurface && !sideProp ? localSide : undefined}
-                    onSideChange={!isSurface && !sideProp ? setLocalSide : undefined}
+                    side={!isSurface ? localSide : undefined}
+                    onSideChange={!isSurface ? setLocalSide : undefined}
                     editorMode={editorMode}
                     activeTab={activeTab}
                     onTabChange={setActiveTab}

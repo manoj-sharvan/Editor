@@ -442,7 +442,7 @@ const SelectionContextMenuInner: React.FC = () => {
     if (viewMode !== '3d' || !selectedId || !selectedType) return null;
 
     const entityType: EntityType | null =
-        selectedType === 'wall' ? 'wall' :
+        (selectedType === 'wall' || selectedType === 'face') ? 'wall' :
             selectedType === 'area' ? 'floor' :
                 selectedType === 'item' ? 'item' :
                     selectedType === 'hole' ? 'hole' :

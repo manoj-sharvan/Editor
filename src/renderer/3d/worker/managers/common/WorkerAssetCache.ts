@@ -251,8 +251,14 @@ export class WorkerAssetCache {
         try {
             return await this._fetch(url);
         } catch (e) {
-            // Mark as failed so future load() calls skip immediately
-            this._failedUrls.add(url);
+            // Only permanently cache 404s for LOD-variant files (_LOD0.glb, _LOD1.glb).
+            // These are expected to be missing for older assets and will never appear.
+            // Base GLB URLs may fail transiently (auth expiry, network) and should
+            // be retried on the next load() call rather than blocked forever.
+            const isLodVariant = /_LOD\d+\.glb/i.test(url);
+            if (isLodVariant) {
+                this._failedUrls.add(url);
+            }
             throw e;
         }
     }

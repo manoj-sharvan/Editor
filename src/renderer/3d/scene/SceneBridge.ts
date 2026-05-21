@@ -117,6 +117,7 @@ function wallToWire(
         footprint,
         height: wall.properties.height.length,
         thickness: wall.properties.thickness.length,
+        customHeight: wall.properties.customHeight ?? null,
         holes: wireHoles,
         visible: wall.visible !== false && wall.properties?.visible !== false,
         transparent,
@@ -611,6 +612,7 @@ export class SceneBridge {
             if (state.previewStructure !== prev.previewStructure) {
                 const s = state.previewStructure;
                 if (s) {
+                    const isMultiFlight = s.structure_type === 'staircase' && s.stair_subtype && ['l_shaped', 'u_shaped', 'winder'].includes(s.stair_subtype);
                     RenderWorkerManager.send('PLACEMENT_MODE', {
                         mode: 'structure',
                         glbUrl: null,
@@ -620,6 +622,12 @@ export class SceneBridge {
                         altitude: s.altitude ?? 0,
                         structure_type: s.structure_type,
                         layerAltitude: layerAlt,
+                        stairType: s.stair_subtype,
+                        stairFlights: isMultiFlight ? [
+                            { step_count: 6, riser_height: 152.4, tread_depth: 254 },
+                            { step_count: 6, riser_height: 152.4, tread_depth: 254 }
+                        ] : undefined,
+                        stairTurnDir: 'left',
                     });
                 } else if (!state.previewItem && !state.previewHole && !state.previewCustomLight) {
                     RenderWorkerManager.send('PLACEMENT_MODE', { mode: null });
@@ -1233,7 +1241,12 @@ export class SceneBridge {
             }
 
             if (wallId) {
-                ui.select('wall', wallId);
+                const face = payload.faceGroup === 0 ? 'right' : payload.faceGroup === 1 ? 'left' : null;
+                if (face) {
+                    ui.selectFace(wallId, face);
+                } else {
+                    ui.select('wall', wallId);
+                }
             } else if (holeId) {
                 ui.select('hole', holeId);
             } else if (itemId) {

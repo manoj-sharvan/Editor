@@ -212,6 +212,7 @@ class EditorWorker {
     private wallsC!: Container;
     private dimLabelsC!: Container;
     private overlayGfx!: Graphics;
+    private overlayTextC!: Container;
     private previewStructureGfx!: Graphics;
     private gridLinesOverlayGfx!: Graphics;
     private gridLinesDirty = true;
@@ -295,7 +296,7 @@ class EditorWorker {
             });
             const t = new Text({ text: '', style });
             t.anchor.set(0.5);
-            this.overlayGfx.addChild(t);
+            this.overlayTextC.addChild(t);
             this.textPool.push(t);
         }
         const t = this.textPool[this.textPoolIdx++];
@@ -1037,6 +1038,10 @@ class EditorWorker {
         this.overlayGfx = new Graphics();
         this.overlayGfx.zIndex = 6;
         this.rootC.addChild(this.overlayGfx);
+
+        this.overlayTextC = new Container();
+        this.overlayTextC.zIndex = 6.1;
+        this.rootC.addChild(this.overlayTextC);
 
         this.previewStructureGfx = new Graphics();
         this.previewStructureGfx.zIndex = 6;

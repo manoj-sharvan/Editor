@@ -20,6 +20,7 @@
 
 import * as THREE from 'three';
 import { workerAssetCache } from '../common/WorkerAssetCache';
+import { computeWallSnap, computeStairFootprint, type WallSnapResult } from '../common/Utils';
 
 const MMTOM = 1 / 1000;
 
@@ -36,6 +37,10 @@ export interface PlacementConfig {
     structure_type?: string;
     lightType?: string;
     layerAltitude?: number; // mm  (layer base height)
+    // Stair-specific (for correct multi-flight wall snap footprint)
+    stairType?: string;
+    stairFlights?: Array<{ step_count: number; riser_height: number; tread_depth: number; landing_length?: number }>;
+    stairTurnDir?: string;
 }
 
 export interface PlacementResult {
@@ -54,15 +59,7 @@ export interface PlacementResult {
     offset?: number;
 }
 
-type WallSnapResult = {
-    wallId: string;
-    dist: number;
-    snapX: number;  // metres
-    snapZ: number;  // metres
-    normalX: number;
-    normalZ: number;
-    thickness: number;
-};
+// ── Types ─────────────────────────────────────────────────────────────────────
 
 // ── PlacementManager ─────────────────────────────────────────────────────────
 
@@ -156,6 +153,7 @@ export class PlacementManager {
         canvasHeight: number,
         camera: THREE.Camera,
         getNearbyWalls: (x: number, z: number, radius: number) => WallSnapResult[],
+        checkInRoom?: (x: number, z: number) => boolean,
     ): void {
         if (!this._active || !this._config) return;
 
@@ -178,7 +176,7 @@ export class PlacementManager {
         } else if (this._config.mode === 'customLight') {
             this._updateCustomLightPosition(getNearbyWalls);
         } else {
-            this._updateItemStructurePosition(getNearbyWalls);
+            this._updateItemStructurePosition(getNearbyWalls, checkInRoom);
         }
 
         this._applyGhostTransform();
@@ -233,7 +231,10 @@ export class PlacementManager {
 
     // ── Position update helpers ───────────────────────────────────────────────
 
-    private _updateItemStructurePosition(getNearbyWalls: (x: number, z: number, radius: number) => WallSnapResult[]): void {
+    private _updateItemStructurePosition(
+        getNearbyWalls: (x: number, z: number, radius: number) => WallSnapResult[],
+        checkInRoom?: (x: number, z: number) => boolean,
+    ): void {
         const floorY = this._floorY;
         this._floorPlane.constant = -floorY;
         const ok = this._rc.ray.intersectPlane(this._floorPlane, this._hitPt);
@@ -256,36 +257,41 @@ export class PlacementManager {
 
         // Apply item wall snapping if very close to a wall
         const sType = this._config?.structure_type;
-        if (this._config && (this._config.mode === 'item' || sType === 'sunshade')) {
+        const structuresToSnap = ['sunshade', 'staircase', 'step', 'beam', 'squarecolumn', 'circlecolumn', 'ramp', 'column', 'niche', 'partitionwall', 'flue', 'falseceiling', 'flooropening'];
+        const isSnappableStructure = !!(sType && structuresToSnap.includes(sType));
+
+        if (this._config && (this._config.mode === 'item' || isSnappableStructure)) {
             const nearby = getNearbyWalls(targetX, targetZ, this.WALL_SNAP_RADIUS);
-            if (nearby.length > 0 && nearby[0].dist < 0.3) { // 30cm snap dist
-                const snap = nearby[0];
-                targetX = snap.snapX;
-                targetZ = snap.snapZ;
+            const snapResult = computeWallSnap(targetX, targetZ, nearby, 2.0, {
+                width: this._config.width,
+                depth: this._config.depth,
+                structureType: sType,
+                isStructure: isSnappableStructure,
+                stairType: this._config.stairType,
+                stairFlights: this._config.stairFlights,
+                stairTurnDir: this._config.stairTurnDir,
+            });
 
-                // When an item snaps to a wall, naturally face it outward
-                const pushX = snap.normalX;
-                const pushZ = snap.normalZ;
-                this._rotY = Math.atan2(pushX, pushZ);
-
-                // Add item depth offset so the back sits flush to the wall surface
-                const itemW = (this._config.width ?? 1000) / 1000;
-                const itemD = (this._config.depth ?? 1000) / 1000;
-
-                const normVec = new THREE.Vector3(pushX, 0, pushZ);
-                const qInv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -this._rotY);
-                normVec.applyQuaternion(qInv);
-                const assetExtent = 0.5 * (itemW * Math.abs(normVec.x) + itemD * Math.abs(normVec.z));
-                const totalOffset = (snap.thickness / 2) + assetExtent;
-
-                targetX = snap.snapX + pushX * totalOffset;
-                targetZ = snap.snapZ + pushZ * totalOffset;
+            if (snapResult) {
+                targetX = snapResult.x;
+                targetZ = snapResult.z;
+                this._rotY = snapResult.rotation;
             }
         }
+
 
         this._posX = targetX;
         this._posZ = targetZ;
         this._valid = true;
+
+        if (this._config) {
+            const isOnlyInner = ['falseceiling', 'flooropening'].includes(sType ?? '');
+            if (isOnlyInner && checkInRoom) {
+                if (!checkInRoom(targetX, targetZ)) {
+                    this._valid = false;
+                }
+            }
+        }
     }
 
     private _updateCustomLightPosition(
@@ -446,9 +452,30 @@ export class PlacementManager {
         if (!this._config) return;
         const cfg = this._config;
 
-        const W = Math.max(cfg.width * MMTOM, 0.08);
-        const D = Math.max(cfg.depth * MMTOM, 0.08);
+        const sType = cfg.structure_type;
+        let W = Math.max(cfg.width * MMTOM, 0.08);
+        let D = Math.max(cfg.depth * MMTOM, 0.08);
         const H = Math.max(cfg.height * MMTOM, 0.08);
+
+        const isStaircase = sType === 'staircase';
+        const isMultiFlight = isStaircase && (
+            ['l_shaped', 'u_shaped', 'winder'].includes(cfg.stairType ?? '') ||
+            ((cfg.stairFlights?.length ?? 0) >= 2)
+        );
+
+        if (isMultiFlight) {
+            const fp = computeStairFootprint({
+                width: cfg.width,
+                depth: cfg.depth,
+                structureType: sType,
+                isStructure: true,
+                stairType: cfg.stairType,
+                stairFlights: cfg.stairFlights,
+                stairTurnDir: cfg.stairTurnDir,
+            });
+            W = Math.max(fp.footprintW, 0.08);
+            D = Math.max(fp.footprintD, 0.08);
+        }
 
         const group = new THREE.Group();
         group.name = 'placement-ghost';
@@ -459,26 +486,38 @@ export class PlacementManager {
             const lightGeo = new THREE.SphereGeometry(0.15, 16, 16);
             const lightMat = new THREE.MeshBasicMaterial({ color: 0xffff00, wireframe: true });
             box = new THREE.Mesh(lightGeo, lightMat);
-        } else if (cfg.structure_type === 'sunshade') {
-            const slopeDeg = 8; // Default ghost slope
+        } else if (cfg.structure_type === 'sunshade' || cfg.structure_type === 'ramp') {
+            const isRamp = cfg.structure_type === 'ramp';
+            const slopeDeg = isRamp ? (cfg as any).slope ?? 15 : 8; // Default ramp slope 15, sunshade 8
             const slopeRad = (slopeDeg * Math.PI) / 180;
             const dh = D * Math.tan(slopeRad);
-            const shape = new THREE.Shape();
-            const wallTop = H;
-            const wallBottom = 0;
-            const frontTop = H - dh;
-            // Realistic 1:2 tapering (front is 50% of wall thickness)
-            const frontThickness = Math.max(H * 0.5, 0.04);
-            const frontBottom = frontTop - frontThickness;
 
-            shape.moveTo(-D / 2, wallBottom);
-            shape.lineTo(-D / 2, wallTop);
-            shape.lineTo(D / 2, frontTop);
-            shape.lineTo(D / 2, frontBottom);
-            shape.closePath();
+            const shape = new THREE.Shape();
+            if (isRamp) {
+                // Simple triangular ramp
+                shape.moveTo(-D / 2, 0);
+                shape.lineTo(D / 2, H);
+                shape.lineTo(D / 2, 0);
+                shape.lineTo(-D / 2, 0);
+            } else {
+                // Tapered sunshade
+                const wallTop = H;
+                const wallBottom = 0;
+                const frontTop = H - dh;
+                const frontThickness = Math.max(H * 0.5, 0.04);
+                const frontBottom = frontTop - frontThickness;
+
+                shape.moveTo(-D / 2, wallBottom);
+                shape.lineTo(-D / 2, wallTop);
+                shape.lineTo(D / 2, frontTop);
+                shape.lineTo(D / 2, frontBottom);
+                shape.closePath();
+            }
+
             const geo = new THREE.ExtrudeGeometry(shape, { depth: W, bevelEnabled: false });
             geo.translate(0, 0, -W / 2);
             geo.rotateY(-Math.PI / 2);
+
             const mat = new THREE.MeshStandardMaterial({
                 color: 0x4fc3f7,
                 roughness: 0.55,
@@ -503,6 +542,12 @@ export class PlacementManager {
                 depthWrite: false,
             });
             box = new THREE.Mesh(geo, mat);
+            if (sType === 'staircase' || sType === 'step') {
+                const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(cfg.stairType ?? '');
+                if (!isMultiFlight) {
+                    geo.translate(0, 0, D / 2);
+                }
+            }
             box.position.y = H / 2;
             const edgeGeo = new THREE.EdgesGeometry(geo);
             const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthTest: false });
@@ -612,7 +657,8 @@ export class PlacementManager {
     private _applyGhostTransform(): void {
         if (!this._ghost) return;
         this._ghost.position.set(this._posX, this._posY, this._posZ);
-        this._ghost.rotation.y = this._rotY;
+        const isStructure = this._config?.mode === 'structure';
+        this._ghost.rotation.y = isStructure ? -this._rotY : this._rotY;
 
         // Tint: blue=valid, red=invalid — only update materials when state changes
         if (this._valid !== this._lastAppliedValid) {
