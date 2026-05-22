@@ -195,7 +195,7 @@ export const Editor2D: React.FC = () => {
             holes: { ...initialFloor.holes },
             items: { ...initialFloor.items },
             structures: { ...(initialFloor.structures || {}) },
-            referenceFloor: initPrevFloor ? { lines: initPrevFloor.lines, vertices: initPrevFloor.vertices } : null,
+            referenceFloor: initPrevFloor ? { lines: initPrevFloor.lines, vertices: initPrevFloor.vertices, externalAreas: initPrevFloor.externalAreas } : null,
             crossFloorVertices: collectCrossFloorVertices(initState.project),
         };
         worker.postMessage({ type: 'PATCH_FLOOR', payload: initPatch });
@@ -854,18 +854,21 @@ export const Editor2D: React.FC = () => {
             prevFloorRef.current = newFloor;
             const worker = workerRef.current;
             if (!worker) return;
-            const patch = computeFloorDelta(prevFloor, newFloor);
-            if (!patch) return;
+            let patch = computeFloorDelta(prevFloor, newFloor);
+            const newSelected = state.project.selectedLayer;
+            const isLayerChanged = newSelected !== prevSelectedRef.current;
+            if (!patch && !isLayerChanged) return;
+
+            if (!patch) patch = {};
 
             // When the selected layer changes, attach reference floor data to the patch
-            const newSelected = state.project.selectedLayer;
-            if (newSelected !== prevSelectedRef.current) {
+            if (isLayerChanged) {
                 prevSelectedRef.current = newSelected;
                 const sorted = Object.values(state.project.layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
                 const activeIdx = sorted.findIndex(l => l.id === newSelected);
                 const prevLayer = activeIdx > 0 ? sorted[activeIdx - 1] : null;
                 patch.referenceFloor = prevLayer
-                    ? { lines: { ...prevLayer.lines }, vertices: { ...prevLayer.vertices } }
+                    ? { lines: { ...prevLayer.lines }, vertices: { ...prevLayer.vertices }, externalAreas: { ...prevLayer.externalAreas } }
                     : null;
                 // Also send cross-floor vertices for snapping on layer switch
                 patch.crossFloorVertices = collectCrossFloorVertices(state.project);

@@ -244,7 +244,7 @@ class EditorWorker {
     private activeLayer: any = { lines: {}, vertices: {}, areas: {}, externalAreas: {}, holes: {}, items: {}, structures: {} };
 
     // ── Reference floor (previous floor, rendered as grey outlines) ──────
-    private referenceLayer: { lines: Record<string, any>; vertices: Record<string, any> } | null = null;
+    private referenceLayer: { lines: Record<string, any>; vertices: Record<string, any>; externalAreas?: Record<string, any> } | null = null;
     private floorOutlineGfx!: Graphics; // Single graphics for all reference outlines
 
     // ── Cross-floor vertices (from ALL other floors, for snapping) ─────
@@ -482,6 +482,84 @@ class EditorWorker {
             }
         }
         return inside;
+    }
+
+    private closestPointOnPolygon(px: number, py: number, polygon: { x: number; y: number }[]): { x: number; y: number } {
+        let minD = Infinity;
+        let closestX = px;
+        let closestY = py;
+
+        for (let i = 0; i < polygon.length; i++) {
+            const a = polygon[i];
+            const b = polygon[(i + 1) % polygon.length];
+
+            const ab = { x: b.x - a.x, y: b.y - a.y };
+            const len2 = ab.x * ab.x + ab.y * ab.y;
+            if (len2 === 0) continue;
+
+            let t = ((px - a.x) * ab.x + (py - a.y) * ab.y) / len2;
+            t = Math.max(0, Math.min(1, t));
+
+            const cx = a.x + ab.x * t;
+            const cy = a.y + ab.y * t;
+            const dx = px - cx;
+            const dy = py - cy;
+            const d = dx * dx + dy * dy;
+
+            if (d < minD) {
+                minD = d;
+                closestX = cx;
+                closestY = cy;
+            }
+        }
+        return { x: closestX, y: closestY };
+    }
+
+    private constrainPointToReferenceExternalAreas(pt: { x: number; y: number }): { x: number; y: number } {
+        if (!this.referenceLayer?.externalAreas) return pt;
+        const eas = Object.values(this.referenceLayer.externalAreas);
+        if (eas.length === 0) return pt;
+
+        const vertices = this.referenceLayer.vertices;
+        let isInside = false;
+        const validPolygons: { x: number; y: number }[][] = [];
+
+        for (const ea of eas as any[]) {
+            if (!ea.vertices || ea.vertices.length < 3) continue;
+            const eaVerts = ea.vertices.map((vid: string) => vertices[vid]).filter(Boolean);
+            if (eaVerts.length < 3) continue;
+            validPolygons.push(eaVerts);
+            if (this.isPointInPolygon(pt.x, pt.y, eaVerts)) {
+                isInside = true;
+            }
+        }
+
+        if (validPolygons.length === 0) return pt;
+        if (isInside) return pt;
+
+        let closestPt = pt;
+        let minD2 = Infinity;
+
+        for (const poly of validPolygons) {
+            const cp = this.closestPointOnPolygon(pt.x, pt.y, poly);
+            const dx = pt.x - cp.x;
+            const dy = pt.y - cp.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < minD2) {
+                minD2 = d2;
+                closestPt = cp;
+            }
+        }
+
+        return closestPt;
+    }
+
+    private isPointInsideReferenceExternalAreas(pt: { x: number; y: number }): boolean {
+        if (!this.referenceLayer?.externalAreas) return true;
+        const eas = Object.values(this.referenceLayer.externalAreas);
+        if (eas.length === 0) return true;
+        const constrained = this.constrainPointToReferenceExternalAreas(pt);
+        return Math.hypot(pt.x - constrained.x, pt.y - constrained.y) < 0.01;
     }
 
     private resetOverlayTexts() {
@@ -1180,6 +1258,7 @@ class EditorWorker {
             this.markAdjacentWallsDirtyFromPatch(patch);
         }
 
+
         // Handle reference floor data if present in the patch
         if ('referenceFloor' in patch) {
             this.referenceLayer = patch.referenceFloor ?? null;
@@ -1233,7 +1312,7 @@ class EditorWorker {
 
         if (!this.referenceLayer) return;
 
-        const { lines, vertices } = this.referenceLayer;
+        const { lines, vertices, externalAreas } = this.referenceLayer;
         const STROKE_COLOR = 0xA0A6AD; // Light grey
         // Zoom-independent width so outlines stay visible at any zoom level
         const strokeWidth = 3 / (this.ui.zoom || 1);
@@ -1248,6 +1327,25 @@ class EditorWorker {
                 .moveTo(v0.x, v0.y)
                 .lineTo(v1.x, v1.y)
                 .stroke({ width: strokeWidth, color: STROKE_COLOR, alpha: 0.5 });
+        }
+
+        if (externalAreas) {
+            const z = this.ui.zoom || 1;
+            const strokeWidth = 2 / z;
+            const dashLen = 6 / z;
+            const gapLen = 6 / z;
+            for (const ea of Object.values(externalAreas) as any[]) {
+                if (!ea.vertices || ea.vertices.length < 3) continue;
+                const eaVerts = ea.vertices.map((vid: string) => vertices[vid]).filter(Boolean);
+                if (eaVerts.length < 3) continue;
+
+                // Draw dashed line for each edge of the reference external area
+                for (let i = 0; i < eaVerts.length; i++) {
+                    const v0 = eaVerts[i];
+                    const v1 = eaVerts[(i + 1) % eaVerts.length];
+                    this.drawDashedLine(v0.x, v0.y, v1.x, v1.y, dashLen, gapLen, STROKE_COLOR, strokeWidth, 0.5, this.floorOutlineGfx);
+                }
+            }
         }
     }
 
@@ -1451,6 +1549,11 @@ class EditorWorker {
                 this.measureStart = null;
                 this.measureEnd = null;
                 this.measureFinalized = false;
+            }
+            // Clear external area drawing state when switching away
+            if (prevTool === 'external_area') {
+                this.externalAreaPoints = [];
+                self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
             }
             // Clear grid line drawing state when switching away
             if (prevTool === 'gridLine') {
@@ -1945,6 +2048,12 @@ class EditorWorker {
             }
         }
 
+        if (this.ui.tool === 'external_area') {
+            const constrained = this.constrainPointToReferenceExternalAreas({ x: snapped.x, y: snapped.y });
+            snapped.x = constrained.x;
+            snapped.y = constrained.y;
+        }
+
         this.mouse = { x: snapped.x, y: snapped.y, guide: snapped.guide, guides: snapped.guides, snappedVertexId: snapped.snappedVertexId };
 
         switch (e.type) {
@@ -2050,6 +2159,14 @@ class EditorWorker {
                 }
             }
 
+            const dragId = this.dragState.id;
+            const isEAVertex = Object.values(this.activeLayer.externalAreas || {}).some(
+                (ea: any) => ea.vertices && ea.vertices.includes(dragId)
+            );
+            if (isEAVertex) {
+                pos = this.constrainPointToReferenceExternalAreas(pos);
+            }
+
             // Optimistically update local vertex so preview redraws immediately
             this.activeLayer.vertices[this.dragState.id] = {
                 ...this.activeLayer.vertices[this.dragState.id],
@@ -2079,20 +2196,38 @@ class EditorWorker {
         if (this.dragState?.type === 'external_area') {
             const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
             const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
-            const ddx = dx - (this.dragState.lastDx || 0);
-            const ddy = dy - (this.dragState.lastDy || 0);
             const ea = this.activeLayer.externalAreas[this.dragState.id];
+            let allInside = true;
             if (ea) {
-                for (const vid of ea.vertices as string[]) {
-                    const v = this.activeLayer.vertices[vid];
-                    if (v) this.activeLayer.vertices[vid] = { ...v, x: v.x + ddx, y: v.y + ddy };
+                if (this.referenceLayer?.externalAreas && Object.keys(this.referenceLayer.externalAreas).length > 0) {
+                    for (const vid of ea.vertices as string[]) {
+                        const orig = this.dragState.origPositions?.get(vid);
+                        if (orig) {
+                            const newPt = { x: orig.x + dx, y: orig.y + dy };
+                            if (!this.isPointInsideReferenceExternalAreas(newPt)) {
+                                allInside = false;
+                                break;
+                            }
+                        }
+                    }
                 }
             }
-            this.dragState.lastDx = dx;
-            this.dragState.lastDy = dy;
+            if (allInside) {
+                if (ea) {
+                    for (const vid of ea.vertices as string[]) {
+                        const orig = this.dragState.origPositions?.get(vid);
+                        const v = this.activeLayer.vertices[vid];
+                        if (orig && v) {
+                            this.activeLayer.vertices[vid] = { ...v, x: orig.x + dx, y: orig.y + dy };
+                        }
+                    }
+                }
+                this.dragState.lastDx = dx;
+                this.dragState.lastDy = dy;
+            }
             self.postMessage({
                 type: 'COMMIT_EXTERNAL_AREA_MOVE',
-                payload: { id: this.dragState.id, dx, dy, done: false }
+                payload: { id: this.dragState.id, dx: this.dragState.lastDx || 0, dy: this.dragState.lastDy || 0, done: false }
             });
             this.redrawExternalArea(this.dragState.id);
             this.renderOverlay();
@@ -4306,10 +4441,16 @@ class EditorWorker {
                 } else if (hit.type === 'external_area') {
                     const ea = this.activeLayer.externalAreas[hit.id];
                     if (ea && !ea.isLock) {
+                        const origPositions = new Map<string, { x: number; y: number }>();
+                        for (const vid of ea.vertices || []) {
+                            const v = this.activeLayer.vertices[vid];
+                            if (v) origPositions.set(vid, { x: v.x, y: v.y });
+                        }
                         this.dragState = {
                             type: 'external_area', id: hit.id,
                             startX: e.clientX, startY: e.clientY,
                             lastDx: 0, lastDy: 0,
+                            origPositions,
                         };
                     }
                 } else if (hit.type === 'hole') {
@@ -4449,6 +4590,14 @@ class EditorWorker {
                     if (Math.abs(rawPos.x - gridX) < threshold) pos.x = gridX;
                     if (Math.abs(rawPos.y - gridY) < threshold) pos.y = gridY;
                 }
+            }
+
+            const dragId = this.dragState.id;
+            const isEAVertex = Object.values(this.activeLayer.externalAreas || {}).some(
+                (ea: any) => ea.vertices && ea.vertices.includes(dragId)
+            );
+            if (isEAVertex) {
+                pos = this.constrainPointToReferenceExternalAreas(pos);
             }
 
             // Only commit to history if position actually changed
@@ -4621,13 +4770,13 @@ class EditorWorker {
                 });
             }
         } else if (this.dragState?.type === 'external_area') {
-            const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
-            const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
-            const noChange = Math.hypot(dx, dy) < 1;
+            const finalDx = this.dragState.lastDx || 0;
+            const finalDy = this.dragState.lastDy || 0;
+            const noChange = Math.hypot(finalDx, finalDy) < 1;
             if (!noChange) {
                 self.postMessage({
                     type: 'COMMIT_EXTERNAL_AREA_MOVE',
-                    payload: { id: this.dragState.id, dx, dy, done: true }
+                    payload: { id: this.dragState.id, dx: finalDx, dy: finalDy, done: true }
                 });
             }
         } else if (this.dragState?.type === 'hole') {
@@ -5216,6 +5365,14 @@ class EditorWorker {
         // External Areas
         Object.keys((patch as any).externalAreas ?? {}).forEach((id: string) => this.redrawExternalArea(id));
         (patch.removed as any)?.externalAreas?.forEach((id: string) => this.destroyExternalArea(id));
+
+        if ('referenceFloor' in patch) {
+            if (this.activeLayer?.externalAreas) {
+                Object.keys(this.activeLayer.externalAreas).forEach((id: string) => {
+                    this.redrawExternalArea(id);
+                });
+            }
+        }
 
         // When vertices move, redraw external areas whose polygons reference those vertices
         if (patch.vertices) {
@@ -7434,14 +7591,15 @@ class EditorWorker {
         const uy = dy / dist;
         const strokeStyle = { color, width, alpha }; // cached outside loop
         let t = 0;
+        gfx.beginPath();
         while (t < dist) {
             const end = Math.min(t + dashLen, dist);
             gfx
                 .moveTo(x1 + ux * t, y1 + uy * t)
-                .lineTo(x1 + ux * end, y1 + uy * end)
-                .stroke(strokeStyle);
+                .lineTo(x1 + ux * end, y1 + uy * end);
             t = end + gapLen;
         }
+        gfx.stroke(strokeStyle);
     }
 
     // ── Helper: clip an infinite line (origin + direction) to a viewport rect ──
@@ -8911,11 +9069,17 @@ class EditorWorker {
             }
             // End alignment crosshair guides
 
-            this.overlayGfx.beginPath();
-            this.overlayGfx.moveTo(pts[0].x, pts[0].y);
-            for (let i = 1; i < pts.length; i++) this.overlayGfx.lineTo(pts[i].x, pts[i].y);
-            this.overlayGfx.lineTo(this.mouse.x, this.mouse.y);
-            this.overlayGfx.stroke({ color: 0x4CAF50, width: 2 / z });
+            const strokeColor = 0x4CAF50;
+            const strokeWidth = 2 / z;
+            const dashLen = 6 / z;
+            const gapLen = 6 / z;
+            // Draw dashed lines for the segments placed so far
+            for (let i = 0; i < pts.length - 1; i++) {
+                this.drawDashedLine(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, dashLen, gapLen, strokeColor, strokeWidth, 1.0, this.overlayGfx);
+            }
+            // Draw dashed line for the segment from the last placed point to the mouse cursor
+            const lastPt = pts[pts.length - 1];
+            this.drawDashedLine(lastPt.x, lastPt.y, this.mouse.x, this.mouse.y, dashLen, gapLen, strokeColor, strokeWidth, 1.0, this.overlayGfx);
             // Vertex dots
             for (const p of pts) {
                 this.overlayGfx.circle(p.x, p.y, 5 / z).fill({ color: 0x4CAF50 });
@@ -8924,12 +9088,10 @@ class EditorWorker {
             if (pts.length >= 3) {
                 const firstDist = Math.hypot(this.mouse.x - pts[0].x, this.mouse.y - pts[0].y);
                 const CLOSE_RADIUS = 12 / z; // reduced from 20 for tighter tolerance
+                const firstPointColor = 0x4CAF50;
                 this.overlayGfx.circle(pts[0].x, pts[0].y, CLOSE_RADIUS)
-                    .stroke({ color: firstDist < CLOSE_RADIUS ? 0xFFD700 : 0x4CAF50, width: 2 / z });
+                    .stroke({ color: firstDist < CLOSE_RADIUS ? 0xFFD700 : firstPointColor, width: 2 / z });
             }
-
-            // Live dimension label for the active segment being drawn
-            const lastPt = pts[pts.length - 1];
 
             const dx = this.mouse.x - lastPt.x;
             const dy = this.mouse.y - lastPt.y;
