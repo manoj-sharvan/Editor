@@ -11,8 +11,12 @@ interface TextureState {
     libraryLoading: boolean;
     selectedCategoryId: number | null;
 
+    allData: TextureLibraryItem[];
+    allDataLoading: boolean;
+
     fetchCategories: () => Promise<void>;
     fetchLibraryByCategory: (categoryId: number) => Promise<void>;
+    fetchAllData: (categories: TextureCategory[]) => Promise<void>;
     clearLibrary: () => void;
 }
 
@@ -28,6 +32,9 @@ export const useTextureStore = create<TextureState>((set, get) => ({
     libraryItems: [],
     libraryLoading: false,
     selectedCategoryId: null,
+
+    allData: [],
+    allDataLoading: false,
 
     fetchCategories: async () => {
         if (get().categoriesLoaded || get().categoriesLoading) return;
@@ -82,5 +89,32 @@ export const useTextureStore = create<TextureState>((set, get) => ({
         }
     },
 
-    clearLibrary: () => set({ libraryItems: [], selectedCategoryId: null }),
+    fetchAllData: async (categories: TextureCategory[]) => {
+        if (categories.length === 0 || get().allData.length > 0 || get().allDataLoading) return;
+        set({ allDataLoading: true });
+        try {
+            const promises = categories.map(c => 
+                axios.get(`/TextureMaster/GetAllTextureLibraryByCategory?TextureCategoryId=${c.textureCategory_Id}`)
+            );
+            const results = await Promise.all(promises);
+            let combined: any[] = [];
+            results.forEach(res => {
+                const resVal = res as any;
+                const raw = Array.isArray(resVal) ? resVal
+                    : Array.isArray(resVal?.result) ? resVal.result
+                    : Array.isArray(resVal?.data) ? resVal.data
+                    : [];
+                combined = combined.concat(raw);
+            });
+            set({
+                allData: (combined as TextureLibraryItem[]).filter(t => t.isActive !== false && !t.is_Asset_Texture),
+                allDataLoading: false,
+            });
+        } catch (e) {
+            console.error('[TextureStore] Failed to fetch all libraries', e);
+            set({ allDataLoading: false });
+        }
+    },
+
+    clearLibrary: () => set({ libraryItems: [], selectedCategoryId: null, allData: [] }),
 }));
