@@ -4,6 +4,7 @@ import { useTextureStore } from '../../../store/textureStore';
 import type { TextureCategory, TextureLibraryItem, WallSide, TextureTab, EditorMode } from '../shared/editorTypes';
 import type { LineMaterial } from '../../../core/models/Line';
 import { ArrowBack } from '@mui/icons-material';
+import { PaintColorSelector } from './PaintColorSelector';
 
 interface MaterialEditorLeftPanelProps {
     currentMaterial: LineMaterial;
@@ -142,15 +143,20 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
                         </div>
                     </div>
                 ) : (
-                    <div style={{ padding: '12px 16px' }}>
-                        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748B', marginBottom: 12 }}>
-                            Select a color for the surface
+                    <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', height: '100%' }}>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748B', marginBottom: 12, flexShrink: 0 }}>
+                            Select a custom color or choose from the palette below
                         </div>
                         <input
                             type="color"
                             value={currentMaterial.color ? `#${currentMaterial.color.replace('#', '')}` : '#333333'}
                             onChange={e => onColorChange(e.target.value)}
-                            style={{ ...colorInputStyle, width: '100%', height: 60 }}
+                            style={{ ...colorInputStyle, width: '100%', height: 40, flexShrink: 0 }}
+                        />
+                        
+                        <PaintColorSelector 
+                            onSelect={onColorChange} 
+                            selectedColor={currentMaterial.color} 
                         />
                     </div>
                 )}

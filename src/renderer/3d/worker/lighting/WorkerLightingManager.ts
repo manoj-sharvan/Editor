@@ -56,11 +56,13 @@ export class WorkerLightingManager {
     private envBackground = false;
     private theme: 'light' | 'dark' = 'light';
 
-    private fpsStats: number[] = [];
-    private frameCount = 0;
-    private perfStatus: 'high' | 'low' | 'init' = 'init';
     private shadowReady = false;
     private _isCompiling = false;
+
+    // Default values if no config is applied yet
+    private _shadowFrustumSize = 50;
+    private _maxActiveLightsWalk = 5;
+    private _maxActiveLightsRender = 8;
 
     constructor(scene: THREE.Scene) {
         this.scene = scene;
@@ -223,37 +225,10 @@ export class WorkerLightingManager {
             renderer.outputColorSpace = THREE.SRGBColorSpace;
             renderer.shadowMap.enabled = true;
             // Apply Soft Shadows on first run or when switching back from edit mode
-            if (!this.shadowReady || this.perfStatus === 'init') {
-                this.perfStatus = 'high';
+            if (!this.shadowReady) {
                 this.shadowReady = true;
                 applySoftShadows(renderer, this.scene, camera, { size: 35, focus: 0.5, samples: 16 });
-                console.log('[WorkerLightingManager] Activated High Quality Soft Shadows');
-            }
-
-            // Performance Monitor: Track FPS and downgrade shadows if needed.
-            if (delta > 0) {
-                this.frameCount++;
-                if (this.frameCount % 10 === 0) {
-                    const fps = 1.0 / delta;
-                    this.fpsStats.push(fps);
-                    if (this.fpsStats.length > 15) this.fpsStats.shift();
-
-                    if (this.fpsStats.length === 15) {
-                        const avgFps = this.fpsStats.reduce((a, b) => a + b, 0) / this.fpsStats.length;
-
-                        if (this.perfStatus === 'high' && avgFps < 25) {
-                            this.perfStatus = 'low';
-                            console.warn(`[WorkerLightingManager] Performance drop detected (Avg FPS: ${avgFps.toFixed(1)}). Downgrading Soft Shadows.`);
-                            applySoftShadows(renderer, this.scene, camera, { size: 20, focus: 0.2, samples: 6 });
-                            this.fpsStats = []; // reset to prevent immediate jitter
-                        } else if (this.perfStatus === 'low' && avgFps >= 50) {
-                            this.perfStatus = 'high';
-                            console.log(`[WorkerLightingManager] Performance recovered (Avg FPS: ${avgFps.toFixed(1)}). Restoring High Quality Soft Shadows.`);
-                            applySoftShadows(renderer, this.scene, camera, { size: 35, focus: 0.5, samples: 16 });
-                            this.fpsStats = [];
-                        }
-                    }
-                }
+                console.log('[WorkerLightingManager] Activated Default Quality Soft Shadows');
             }
 
             this.realLights.update(
@@ -275,7 +250,7 @@ export class WorkerLightingManager {
                 sun.target.position.copy(camera.position);
 
                 // Maintain shadow frustum size focused on the camera area
-                const d = 50;
+                const d = this._shadowFrustumSize;
                 sun.shadow.camera.left = -d;
                 sun.shadow.camera.right = d;
                 sun.shadow.camera.top = d;
@@ -344,7 +319,7 @@ export class WorkerLightingManager {
             return;
         }
 
-        const limit = this.mode === 'RENDER' ? MAX_ACTIVE_LIGHTS_RENDER : MAX_ACTIVE_LIGHTS_WALK;
+        const limit = this.mode === 'RENDER' ? this._maxActiveLightsRender : this._maxActiveLightsWalk;
 
         // Build frustum from current camera
         _projMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -461,5 +436,32 @@ export class WorkerLightingManager {
         this.realLights.dispose(this.scene);
         this.hdr.dispose(this.scene);
         this.assetLights.forEach(l => l.dispose());
+    }
+
+    applyQualityConfig(config: import('../AdaptiveQualityController').QualityConfig, renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
+        this._shadowFrustumSize = config.shadowFrustum;
+        this._maxActiveLightsWalk = config.maxActiveLights;
+        this._maxActiveLightsRender = config.maxActiveLights;
+
+        // Apply soft shadows config
+        const shadowSizeMap: Record<number, number> = { 16: 35, 8: 25, 4: 15 };
+        const shadowFocusMap: Record<number, number> = { 16: 0.5, 8: 0.35, 4: 0.2 };
+        
+        applySoftShadows(renderer, this.scene, camera, { 
+            size: shadowSizeMap[config.shadowSamples] || 20, 
+            focus: shadowFocusMap[config.shadowSamples] || 0.3, 
+            samples: config.shadowSamples 
+        });
+
+        // Update shadow map resolution
+        const sun = this.realLights.getSun();
+        if (sun.shadow.mapSize.width !== config.shadowMapSize) {
+            sun.shadow.mapSize.set(config.shadowMapSize, config.shadowMapSize);
+            // Need to recreate the render target to apply the new size
+            if (sun.shadow.map) {
+                sun.shadow.map.dispose();
+                sun.shadow.map = null as any;
+            }
+        }
     }
 }
