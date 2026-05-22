@@ -1,6 +1,9 @@
-import React, { useCallback, useState, useMemo, useEffect } from 'react';
+import React, { useCallback, useState, useMemo, useEffect, useRef } from 'react';
+import { v4 as uuid } from 'uuid';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
+import { useNotificationStore } from '../../../store/notificationStore';
+import { useMaterialEditorHistory, type MaterialEditorSnapshot } from './useMaterialEditorHistory';
 import type { LineMaterial } from '../../../core/models/Line';
 import type { Line } from '../../../core/models/Line';
 import type { AreaMaterialConfig } from '../../../core/models/Area';
@@ -9,7 +12,7 @@ import type { ExternalAreaMaterialConfig } from '../../../core/models/ExternalAr
 import type { TextureLibraryItem, WallSide, EditorMode, TextureTab } from '../shared/editorTypes';
 import { calculateInnerPolygon } from '../../../core/geometry/polygonUtils';
 import type { Point2D } from '../../../core/geometry/polygonUtils';
-import { isPointInPolygon } from '../../../core/geometry/polygonUtils';
+import { isPointInPolygon, isPointInOrOnPolygon } from '../../../core/geometry/polygonUtils';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
 import type { CustomShape } from '../../../core/models/Area';
 import { getBaseTexture, getNormalTexture, getRoughnessTexture, getMetallicTexture } from '../../../core/utils/imageUtils';
@@ -25,13 +28,14 @@ import {
     EMPTY_MATERIAL_URLS,
     DEFAULT_EDGE_HALF_THICKNESS_MM,
     INNER_POLYGON_SAFETY_MARGIN_MM,
+    SHAPE_COPY_OFFSET_MM,
 } from '../../../core/constants/materialConstants';
 import { MaterialEditorLeftPanel } from './MaterialEditorLeftPanel';
 import { MaterialEditorCanvas } from './MaterialEditorCanvas';
 import { MaterialEditorRightPanel } from './MaterialEditorRightPanel';
 import { CurrentTextureIndicator } from './CurrentTextureIndicator';
 import { useFloorDrawingMode } from './useFloorDrawingMode';
-import { Delete as DeleteIcon, DragIndicator as DragIndicatorIcon } from '@mui/icons-material';
+import { Delete as DeleteIcon, ContentCopy as CopyIcon, DragIndicator as DragIndicatorIcon } from '@mui/icons-material';
 import { DrawToolbar } from './DrawToolbar';
 
 /** Normalize ExternalAreaMaterialConfig to AreaMaterialConfig for editing.
@@ -254,6 +258,54 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     const [draftSurfaceMaterial, setDraftSurfaceMaterial] = useState<AreaMaterialConfig | null>(null);
     const [draftSurfaceShapes, setDraftSurfaceShapes] = useState<import('../../../core/models/Area').CustomShape[]>([]);
 
+    // ── Local undo/redo history ──
+    const history = useMaterialEditorHistory();
+    const showNotification = useNotificationStore(s => s.showNotification);
+    /** Suppress history recording while we apply an undo/redo snapshot. */
+    const applyingRef = useRef(false);
+
+    const currentSnapshot = useMemo<MaterialEditorSnapshot>(() => ({
+        wallMaterials: draftWallMaterials,
+        wallShapes: draftWallShapes,
+        wallTopOffsets: draftWallTopOffsets,
+        surfaceMaterial: draftSurfaceMaterial,
+        surfaceShapes: draftSurfaceShapes,
+    }), [draftWallMaterials, draftWallShapes, draftWallTopOffsets, draftSurfaceMaterial, draftSurfaceShapes]);
+
+    /** Snapshot the latest draft state via a ref so callbacks don't need
+     *  to depend on every draft field (which would break their memoization). */
+    const snapshotRef = useRef(currentSnapshot);
+    snapshotRef.current = currentSnapshot;
+
+    const recordHistory = useCallback((coalesceKey?: string) => {
+        if (applyingRef.current) return;
+        history.record(snapshotRef.current, coalesceKey);
+    }, [history]);
+
+    const applySnapshot = useCallback((snap: MaterialEditorSnapshot) => {
+        applyingRef.current = true;
+        try {
+            setDraftWallMaterials(snap.wallMaterials);
+            setDraftWallShapes(snap.wallShapes);
+            setDraftWallTopOffsets(snap.wallTopOffsets);
+            setDraftSurfaceMaterial(snap.surfaceMaterial);
+            setDraftSurfaceShapes(snap.surfaceShapes);
+        } finally {
+            // Release on next tick so React-batched state updates settle first.
+            queueMicrotask(() => { applyingRef.current = false; });
+        }
+    }, []);
+
+    const handleUndo = useCallback(() => {
+        const prev = history.undo(snapshotRef.current);
+        if (prev) applySnapshot(prev);
+    }, [history, applySnapshot]);
+
+    const handleRedo = useCallback(() => {
+        const next = history.redo(snapshotRef.current);
+        if (next) applySnapshot(next);
+    }, [history, applySnapshot]);
+
     useEffect(() => {
         if (storeWallMaterials) {
             setDraftWallMaterials(storeWallMaterials);
@@ -281,12 +333,13 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     const activeWallShapes = useMemo(() => draftWallShapes[activeSide] ?? [], [draftWallShapes, activeSide]);
 
     const handleShapesChange = useCallback((shapes: import('../../../core/models/Area').CustomShape[]) => {
+        recordHistory('shapes-change');
         if (isSurface) {
             setDraftSurfaceShapes(shapes);
         } else {
             setDraftWallShapes(prev => ({ ...prev, [activeSide]: shapes }));
         }
-    }, [isSurface, activeSide]);
+    }, [isSurface, activeSide, recordHistory]);
 
     const drawingPolygon = isSurface ? innerFloorPolygon : wallSurfacePolygon;
     const drawingShapes = isSurface ? draftSurfaceShapes : activeWallShapes;
@@ -326,13 +379,43 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         }
     }, [floorDrawing]);
 
+    /** Copy a custom shape with a fixed offset. If the offset copy would extend outside
+     *  the target surface polygon, show an error notification ("Shape is too big to copy")
+     *  and abort. Mirrors the 2D editor's behaviour. */
+    const handleCopyShape = useCallback((shapeId: string) => {
+        const shape = floorDrawing.shapes.find(s => s.id === shapeId);
+        if (!shape) return;
+        const offset = SHAPE_COPY_OFFSET_MM;
+        const candidatePoints = shape.points.map(p => ({ x: p.x + offset, y: p.y + offset }));
+
+        // Bounds check: every vertex of the candidate must lie inside (or on) the surface polygon.
+        const polygon = drawingPolygon;
+        const fits = polygon.length >= 3 && candidatePoints.every(p => isPointInOrOnPolygon(p, polygon));
+        if (!fits) {
+            showNotification('Shape is too big to copy', 'error');
+            return;
+        }
+
+        const copy: CustomShape = {
+            id: uuid(),
+            points: candidatePoints,
+            material: shape.material ? { ...shape.material } : undefined,
+        };
+        const newShapes = [...floorDrawing.shapes, copy];
+        // handleShapesChange records history + propagates to draft state; the hook
+        // then resyncs internal shapes via its initialShapes effect.
+        handleShapesChange(newShapes);
+    }, [floorDrawing.shapes, drawingPolygon, handleShapesChange, showNotification]);
+
     // Paving context menu handler
     const handlePavingMenuSelect = useCallback((action: string) => {
         if (!floorDrawing.selectedShapeId) return;
         if (action === 'delete') {
             floorDrawing.deleteShape(floorDrawing.selectedShapeId);
+        } else if (action === 'copy') {
+            handleCopyShape(floorDrawing.selectedShapeId);
         }
-    }, [floorDrawing]);
+    }, [floorDrawing, handleCopyShape]);
 
     // Unified current material — both LineMaterial and AreaMaterialConfig share code, color, mapUrl, repeatX, repeatY, roughness, metalness
     const currentMaterial = useMemo<LineMaterial>(() => {
@@ -389,12 +472,14 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 floorDrawing.updateShapeMaterial(floorDrawing.selectedShapeId, materialUpdate);
                 return;
             }
+            recordHistory();
             setDraftSurfaceMaterial(materialUpdate as AreaMaterialConfig);
         } else {
             if (floorDrawing.selectedShapeId) {
                 floorDrawing.updateShapeMaterial(floorDrawing.selectedShapeId, materialUpdate);
                 return;
             }
+            recordHistory();
             setDraftWallMaterials(prev => {
                 if (!prev) return prev;
                 return {
@@ -403,7 +488,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 };
             });
         }
-    }, [activeSide, currentMaterial, isSurface, floorDrawing]);
+    }, [activeSide, currentMaterial, isSurface, floorDrawing, recordHistory]);
 
     // Texture drag-and-drop handler — works for both floor and wall modes
     const handleCanvasDrop = useCallback((worldPt: { x: number; y: number }, e: React.DragEvent) => {
@@ -447,6 +532,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 if (hitShapeId) {
                     floorDrawing.updateShapeMaterial(hitShapeId, materialUpdate);
                 } else {
+                    recordHistory();
                     setDraftSurfaceMaterial(materialUpdate as AreaMaterialConfig);
                 }
             } else {
@@ -462,6 +548,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 if (hitShapeId) {
                     floorDrawing.updateShapeMaterial(hitShapeId, materialUpdate);
                 } else {
+                    recordHistory();
                     setDraftWallMaterials(prev => {
                         if (!prev) return prev;
                         return {
@@ -474,7 +561,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         } catch (err) {
             console.error('Error parsing dropped texture', err);
         }
-    }, [isSurface, activeSide, currentMaterial, floorDrawing]);
+    }, [isSurface, activeSide, currentMaterial, floorDrawing, recordHistory]);
 
     const handleColorChange = useCallback((color: string) => {
         const hexColor = color.startsWith('#') ? color : `#${color}`;
@@ -490,12 +577,14 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 floorDrawing.updateShapeMaterial(floorDrawing.selectedShapeId, materialUpdate);
                 return;
             }
+            recordHistory();
             setDraftSurfaceMaterial(materialUpdate as AreaMaterialConfig);
         } else {
             if (floorDrawing.selectedShapeId) {
                 floorDrawing.updateShapeMaterial(floorDrawing.selectedShapeId, materialUpdate);
                 return;
             }
+            recordHistory();
             setDraftWallMaterials(prev => {
                 if (!prev) return prev;
                 return {
@@ -504,7 +593,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 };
             });
         }
-    }, [activeTab, activeSide, currentMaterial, isSurface, floorDrawing]);
+    }, [activeTab, activeSide, currentMaterial, isSurface, floorDrawing, recordHistory]);
 
     const handleColorClear = useCallback(() => {
         const materialUpdate = {
@@ -518,12 +607,14 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 floorDrawing.updateShapeMaterial(floorDrawing.selectedShapeId, materialUpdate);
                 return;
             }
+            recordHistory();
             setDraftSurfaceMaterial(materialUpdate as AreaMaterialConfig);
         } else {
             if (floorDrawing.selectedShapeId) {
                 floorDrawing.updateShapeMaterial(floorDrawing.selectedShapeId, materialUpdate);
                 return;
             }
+            recordHistory();
             setDraftWallMaterials(prev => {
                 if (!prev) return prev;
                 return {
@@ -532,11 +623,12 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 };
             });
         }
-    }, [activeSide, currentMaterial, isSurface, floorDrawing]);
+    }, [activeSide, currentMaterial, isSurface, floorDrawing, recordHistory]);
 
     // Width/Depth inputs: value arrives already in mm from the right panel
     const handleRepeatXChange = useCallback((mmVal: number) => {
         if (!Number.isFinite(mmVal) || mmVal <= 0) return;
+        recordHistory('repeat-x');
         if (isSurface) {
             setDraftSurfaceMaterial(prev => prev ? { ...prev, repeatX: mmVal } : prev);
         } else {
@@ -548,10 +640,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 };
             });
         }
-    }, [activeSide, isSurface]);
+    }, [activeSide, isSurface, recordHistory]);
 
     const handleRepeatYChange = useCallback((mmVal: number) => {
         if (!Number.isFinite(mmVal) || mmVal <= 0) return;
+        recordHistory('repeat-y');
         if (isSurface) {
             setDraftSurfaceMaterial(prev => prev ? { ...prev, repeatY: mmVal } : prev);
         } else {
@@ -563,9 +656,10 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 };
             });
         }
-    }, [activeSide, isSurface]);
+    }, [activeSide, isSurface, recordHistory]);
 
     const handleReset = useCallback(() => {
+        recordHistory();
         if (isSurface) {
             if (storeSurfaceMaterial) {
                 setDraftSurfaceMaterial({ ...storeSurfaceMaterial });
@@ -584,7 +678,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 floorDrawing.replaceShapes(storeWallShapes[activeSide] ?? []);
             }
         }
-    }, [isSurface, storeSurfaceMaterial, storeSurfaceShapes, storeWallMaterials, storeWallTopOffsets, storeWallShapes, activeSide, floorDrawing]);
+    }, [isSurface, storeSurfaceMaterial, storeSurfaceShapes, storeWallMaterials, storeWallTopOffsets, storeWallShapes, activeSide, floorDrawing, recordHistory]);
 
     const handleFinish = useCallback(() => {
         if (isSurface) {
@@ -616,6 +710,31 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     const handleCancel = useCallback(() => {
         onClose();
     }, [onClose]);
+
+    // Local Undo/Redo keyboard handler — registered on capture phase so it always
+    // wins over the global App.tsx handler while the Material Editor is open.
+    // Ctrl/Cmd+Z = undo;  Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z = redo.
+    useEffect(() => {
+        const handleKey = (e: KeyboardEvent) => {
+            const mod = e.ctrlKey || e.metaKey;
+            if (!mod) return;
+            const key = e.key.toLowerCase();
+            const isUndo = key === 'z' && !e.shiftKey;
+            const isRedo = key === 'y' || (key === 'z' && e.shiftKey);
+            if (!isUndo && !isRedo) return;
+            // Ignore when focus is in a text input (so users can use native undo in fields).
+            const t = e.target as HTMLElement | null;
+            const tag = t?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || t?.isContentEditable) return;
+            e.stopImmediatePropagation();
+            e.stopPropagation();
+            e.preventDefault();
+            if (isUndo) handleUndo();
+            else handleRedo();
+        };
+        window.addEventListener('keydown', handleKey, true);
+        return () => window.removeEventListener('keydown', handleKey, true);
+    }, [handleUndo, handleRedo]);
 
     // Escape key handler — registered on the CAPTURE phase so it always
     // fires before Editor2D's bubble-phase handler on `window`, regardless
@@ -688,6 +807,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                             drawMode={floorDrawing.drawMode}
                             onStartDrawing={handleStartDrawing}
                             onStopDrawing={floorDrawing.stopDrawing}
+                            onUndo={handleUndo}
+                            onRedo={handleRedo}
+                            canUndo={history.canUndo}
+                            canRedo={history.canRedo}
+                            hideShapeTools={isExternalArea}
                         />
                     )}
                     <MaterialEditorCanvas
@@ -728,7 +852,12 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                         onEdgeDragMove={supportsShapes ? floorDrawing.moveEdge : undefined}
                         onEdgeDragEnd={supportsShapes ? floorDrawing.commitEdgeDrag : undefined}
                         wallTopOffsets={!isSurface ? draftWallTopOffsets : undefined}
-                        onWallTopOffsetsChange={!isSurface ? setDraftWallTopOffsets : undefined}
+                        onWallTopOffsetsChange={!isSurface
+                            ? ((updater) => {
+                                recordHistory('topoffset-canvas');
+                                setDraftWallTopOffsets(updater);
+                            }) as typeof setDraftWallTopOffsets
+                            : undefined}
                     />
 
                     {/* Paving context menu — appears when a shape is selected */}
@@ -738,6 +867,13 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                                 <DragIndicatorIcon style={{ fontSize: 16, color: '#fff', transform: 'rotate(90deg)' }} />
                             </div>
                             <div style={pavingMenuRow}>
+                                <button
+                                    onClick={handlePavingMenuSelect.bind(null, 'copy')}
+                                    style={pavingMenuBtnStyle}
+                                    title="Copy"
+                                >
+                                    <CopyIcon style={{ fontSize: 20, color: '#fff' }} />
+                                </button>
                                 <button
                                     onClick={handlePavingMenuSelect.bind(null, 'delete')}
                                     style={pavingMenuBtnStyle}
@@ -804,6 +940,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     wallTopOffsets={!isSurface ? draftWallTopOffsets : undefined}
                     onWallTopOffsetChange={!isSurface
                         ? (key, value) => {
+                            recordHistory(`topoffset-${key}`);
                             setDraftWallTopOffsets(prev => ({ ...prev, [key]: value }));
                         }
                         : undefined}
