@@ -26,7 +26,7 @@ export const CommonToaster: React.FC = () => {
             }}
             anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
             TransitionComponent={TransitionLeft}
-            sx={{ mt: 7 }} // Below the top bar
+            sx={{ mt: 7, zIndex: 30000 }} // Below the top bar, above editor overlays (which use 20000)
         >
             <Alert 
                 onClose={hideNotification} 

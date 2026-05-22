@@ -67,6 +67,17 @@ class AssetStreamQueue {
         this._flush();
     }
 
+    /** Reprioritize an existing pending task. */
+    reprioritize(key: string, newPriority: LoadPriority): void {
+        const existing = this.queue.findIndex(t => t.key === key);
+        if (existing >= 0) {
+            if (newPriority !== this.queue[existing].priority) {
+                this.queue[existing].priority = newPriority;
+                this._sort();
+            }
+        }
+    }
+
     /** Cancel a pending (not yet inflight) task. */
     cancel(key: string): void {
         this.queue = this.queue.filter(t => t.key !== key);

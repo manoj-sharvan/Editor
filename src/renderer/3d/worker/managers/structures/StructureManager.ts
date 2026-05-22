@@ -391,7 +391,6 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
             const stepCount = isMultiFlight ? f1Count + f2Count : f1Count;
             const bottomType = data.stairBottomType ?? 'stepped';
 
-            // Parametric sizing (riser/tread in mm → metres)
             const riserMm = (f1?.riser_height && f1.riser_height > 0) ? f1.riser_height : null;
             const treadMm = (f1?.tread_depth && f1.tread_depth > 0) ? f1.tread_depth : null;
 
@@ -413,7 +412,7 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
 
             if (stairType === 'straight') {
                 const fg = buildStraightFlight(f1Count, stepH, stepD, w, effH, effD, bottomType, mats, matArrBox);
-                fg.position.z = 0;
+                fg.position.z = -effD / 2;
                 group.add(fg);
 
             } else if (stairType === 'l_shaped') {
@@ -428,15 +427,11 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
                 const landLen = w + gap;
                 const landThick = stepH;
 
-                // Center the entire assembly on X and Z
-                const f1x = 0;
-                const f2x = turnSign * (w / 2 + gap);
-                const minX = Math.min(f1x - w / 2, f2x, f2x + turnSign * f2D);
-                const maxX = Math.max(f1x + w / 2, f2x, f2x + turnSign * f2D);
-                const centerX = (minX + maxX) / 2;
+                const centerX = 0;
+                const centerZ = effD / 2;
 
-                const totalD = f1D + landLen;
-                const centerZ = totalD / 2;
+                const f1x = 0;
+                const f2x = turnSign * w / 2;
 
                 const fg1 = buildStraightFlight(f1Steps, stepH, stepD, w, f1H, f1D, bottomType, mats, matArrBox);
                 fg1.position.x = f1x - centerX;
@@ -469,28 +464,25 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
                 const landLen = w;
                 const landThick = stepH;
 
-                // Ensure entire structure starts at z=0 even if second flight is longer
                 const zOffset = Math.max(0, f2D - f1D);
-
-                const totalD = Math.max(f1D, f2D) + landLen;
-                const centerZ = totalD / 2;
-
-                const xShift = -turnSign * (w + gap) / 2;
+                const centerX = 0;
+                const centerZ = effD / 2 + zOffset;
+                const xShift = 0;
 
                 const fg1 = buildStraightFlight(f1Steps, stepH, stepD, w, f1H, f1D, bottomType, mats, matArrBox);
-                fg1.position.x = xShift;
+                fg1.position.x = xShift - centerX;
                 fg1.position.z = zOffset - centerZ;
                 group.add(fg1);
 
                 const landing = buildLanding(landWidth, landLen, landThick, matLArrBox);
-                landing.position.x = 0; // Centered
+                landing.position.x = turnSign * (w + gap) / 2;
                 landing.position.y = f1H - landThick / 2;
                 landing.position.z = zOffset + f1D + landLen / 2 - centerZ;
                 group.add(landing);
 
                 const fg2 = buildStraightFlight(f2Steps, stepH, stepD, w, f2H, f2D, bottomType, mats, matArrBox);
                 fg2.rotation.y = Math.PI;
-                fg2.position.x = xShift + turnSign * (w + gap);
+                fg2.position.x = xShift + turnSign * (w + gap) - centerX;
                 fg2.position.y = f1H;
                 fg2.position.z = zOffset + f1D - centerZ;
                 group.add(fg2);
@@ -506,15 +498,11 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
                 const f2H = f2Steps * stepH;
                 const f2D = f2Steps * stepD;
 
-                // Center the entire assembly on X and Z
+                const centerX = 0;
+                const centerZ = effD / 2;
+
                 const f1x = 0;
                 const f2x = turnSign * w / 2;
-                const minX = Math.min(f1x - w / 2, f2x, f2x + turnSign * f2D);
-                const maxX = Math.max(f1x + w / 2, f2x, f2x + turnSign * f2D);
-                const centerX = (minX + maxX) / 2;
-
-                const totalD = f1D + w;
-                const centerZ = totalD / 2;
 
                 const fg1 = buildStraightFlight(f1Steps, stepH, stepD, w, f1H, f1D, bottomType, mats, matArrBox);
                 fg1.position.x = f1x - centerX;

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { WireWall, WireEntityUpdate, WireWallCustomShape } from '../../protocol';
-import { applyBuffers, sc, addGlobalEdges, removeEdgesFromMesh } from '../common/Utils';
+import { applyBuffers, sc, addGlobalEdges, removeEdgesFromMesh, type GeoBuffers } from '../common/Utils';
 import { createMaterial, applyTexture } from '../common/MaterialUtils';
-import { buildWallGeometry } from './WallBuilder';
+import { buildWallGeometry, mergeGeoBuffers } from './WallBuilder';
 import type { HoleManager } from '../holes/HoleManager';
 
 // ── Inline material factory ──
@@ -22,6 +22,7 @@ export class WallManager {
     private wallMatsTransparent = [createMaterial({ opacity: 0.3 }), createMaterial({ opacity: 0.3 }), createMaterial({ opacity: 0.3 })];
     private wallTransparency = false;
     private sunLight: THREE.DirectionalLight | null = null;
+    private chunkMeshes: THREE.Mesh[] = [];
 
     private readonly scene: THREE.Scene;
     private readonly holeManager: HoleManager;
@@ -41,6 +42,7 @@ export class WallManager {
 
     setWallTransparency(transparent: boolean): void {
         this.wallTransparency = transparent;
+        this.unmergeStaticWalls();
         this.walls.forEach((entry) => {
             const { mesh, data } = { mesh: entry.mesh, data: entry.mesh.userData as WireWall };
             if (transparent) {
@@ -121,6 +123,7 @@ export class WallManager {
     }
 
     addWall(data: WireWall): void {
+        this.unmergeStaticWalls();
         this.removeWall(data.id);
         if (!data.visible) return;
         const geo = new THREE.BufferGeometry();
@@ -162,6 +165,7 @@ export class WallManager {
     }
 
     updateWall(update: WireEntityUpdate): void {
+        this.unmergeStaticWalls();
         const entry = this.walls.get(update.id);
         if (!entry) return;
         const { mesh } = entry;
@@ -235,6 +239,7 @@ export class WallManager {
     }
 
     removeWall(id: string): void {
+        this.unmergeStaticWalls();
         this.holeManager.removeHoleModels(id);
         const entry = this.walls.get(id);
         if (!entry) return;
@@ -251,9 +256,87 @@ export class WallManager {
     }
 
     dispose(): void {
+        this.unmergeStaticWalls();
         [...this.walls.keys()].forEach(id => this.removeWall(id));
         this.walls.clear();
         this.wallMatsTransparent.forEach(m => m.dispose());
+    }
+
+    unmergeStaticWalls(): void {
+        if (this.chunkMeshes.length === 0) return;
+        
+        for (const chunk of this.chunkMeshes) {
+            this.scene.remove(chunk);
+            chunk.geometry.dispose();
+            const mats = Array.isArray(chunk.material) ? chunk.material : [chunk.material];
+            mats.forEach(m => m.dispose());
+        }
+        this.chunkMeshes = [];
+
+        this.walls.forEach(entry => {
+            entry.mesh.geometry.setDrawRange(0, Infinity);
+        });
+    }
+
+    mergeStaticWalls(): void {
+        this.unmergeStaticWalls();
+        if (this.wallTransparency || this.walls.size === 0) return;
+
+        const groups = new Map<string, {
+            data: WireWall;
+            buffers: GeoBuffers[];
+        }>();
+
+        this.walls.forEach(entry => {
+            const data = entry.mesh.userData as WireWall;
+            if (!data.visible) return;
+
+            // Generate GeoBuffers for this wall
+            const buffers = buildWallGeometry(data.footprint, data.height, data.holes, data.customHeight);
+            
+            // Adjust buffers to match world altitude if layerAltitude exists
+            const alt = sc(data.layerAltitude ?? 0);
+            if (alt !== 0) {
+                for (let i = 1; i < buffers.position.length; i += 3) {
+                    buffers.position[i] += alt;
+                }
+            }
+
+            // Simple hash of material state
+            const hash = JSON.stringify({ o: data.materialOuter, i: data.materialInner });
+            
+            if (!groups.has(hash)) {
+                groups.set(hash, { data, buffers: [] });
+            }
+            groups.get(hash)!.buffers.push(buffers);
+            
+            // Hide the base mesh geometry so it doesn't render, but children (shapes) still do!
+            entry.mesh.geometry.setDrawRange(0, 0);
+        });
+
+        groups.forEach(group => {
+            const merged = mergeGeoBuffers(group.buffers);
+            if (!merged) return;
+
+            const geo = new THREE.BufferGeometry();
+            applyBuffers(geo, merged);
+
+            const outerMat = _wallMat(group.data.materialOuter);
+            const innerMat = _wallMat(group.data.materialInner);
+            const capMat = _wallMat({ color: '#f5f5f5' });
+            
+            const chunk = new THREE.Mesh(geo, [outerMat, innerMat, capMat]);
+            chunk.name = 'wall-chunk';
+            chunk.castShadow = true;
+            chunk.receiveShadow = true;
+            chunk.frustumCulled = false;
+            
+            applyTexture(chunk, group.data.materialOuter ?? {}, 0).catch(() => {});
+            applyTexture(chunk, group.data.materialInner ?? {}, 1).catch(() => {});
+
+            this.scene.add(chunk);
+            this.chunkMeshes.push(chunk);
+        });
     }
 
     // ── Custom shape overlay builder ───────────────────────────────────────────

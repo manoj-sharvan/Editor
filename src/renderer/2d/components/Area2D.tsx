@@ -201,12 +201,14 @@ export function updateAreaLabel(
     }
 
     nameLabel.text = textStr;
-    nameLabel.position.set(c.x, c.y);
+    nameLabel.position.set(0, 0);
     nameLabel.anchor.set(0.5);
+    labelContainer.position.set(c.x, c.y);
 
-    // Update font size based on current zoom so labels stay readable
+    // Counter-scale so text stays at a constant screen size while remaining
+    // crisp (text is rasterized at fixed high resolution, not shrunk).
     if (zoom && zoom > 0) {
-        nameLabel.style.fontSize = 14 / zoom;
+        labelContainer.scale.set(1 / zoom);
     }
 }
 
@@ -218,14 +220,19 @@ export function makeAreaLabel(zoom: number): Container {
 
     const nameLabel = new Text({
         text: '',
+        resolution: 2,
         style: new TextStyle({
-            fontSize: 14 / zoom,
-            fill: 0x00d4ff,
+            fontSize: 13,
+            fill: 0x171819,
+            stroke: { color: 0xffffff, width: 1.3 },
             fontFamily: 'Inter, sans-serif',
+            fontWeight: '400',
+            align: 'center',
+            lineHeight: 13 * 1.2,
         }),
     });
-    nameLabel.alpha = 0.6;
 
     container.addChild(nameLabel);
+    if (zoom && zoom > 0) container.scale.set(1 / zoom);
     return container;
 }

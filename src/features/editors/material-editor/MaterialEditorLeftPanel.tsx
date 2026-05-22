@@ -4,6 +4,7 @@ import { useTextureStore } from '../../../store/textureStore';
 import type { TextureCategory, TextureLibraryItem, WallSide, TextureTab, EditorMode } from '../shared/editorTypes';
 import type { LineMaterial } from '../../../core/models/Line';
 import { ArrowBack, Search, Close } from '@mui/icons-material';
+import { PaintColorSelector } from './PaintColorSelector';
 
 interface MaterialEditorLeftPanelProps {
     currentMaterial: LineMaterial;
@@ -297,7 +298,12 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
                             type="color"
                             value={currentMaterial.color ? `#${currentMaterial.color.replace('#', '')}` : '#333333'}
                             onChange={e => onColorChange(e.target.value)}
-                            style={{ ...colorInputStyle, width: '100%', height: 60 }}
+                            style={{ ...colorInputStyle, width: '100%', height: 40, flexShrink: 0 }}
+                        />
+                        
+                        <PaintColorSelector 
+                            onSelect={onColorChange} 
+                            selectedColor={currentMaterial.color} 
                         />
                     </div>
                 )}
