@@ -197,8 +197,6 @@ export const Editor2D: React.FC = () => {
             structures: { ...(initialFloor.structures || {}) },
             referenceFloor: initPrevFloor ? { lines: initPrevFloor.lines, vertices: initPrevFloor.vertices, externalAreas: initPrevFloor.externalAreas } : null,
             crossFloorVertices: collectCrossFloorVertices(initState.project),
-            name: initialFloor.name,
-            altitude: initialFloor.altitude,
         };
         worker.postMessage({ type: 'PATCH_FLOOR', payload: initPatch });
 
@@ -862,8 +860,6 @@ export const Editor2D: React.FC = () => {
             if (!patch && !isLayerChanged) return;
 
             if (!patch) patch = {};
-            patch.name = newFloor.name;
-            patch.altitude = newFloor.altitude;
 
             // When the selected layer changes, attach reference floor data to the patch
             if (isLayerChanged) {

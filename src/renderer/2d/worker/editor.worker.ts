@@ -242,8 +242,6 @@ class EditorWorker {
 
     // ── Local layer copy (worker-owned, updated via PATCH_FLOOR) ──────────
     private activeLayer: any = { lines: {}, vertices: {}, areas: {}, externalAreas: {}, holes: {}, items: {}, structures: {} };
-    private activeLayerName: string = 'Ground Floor';
-    private activeLayerAltitude: number = 0;
 
     // ── Reference floor (previous floor, rendered as grey outlines) ──────
     private referenceLayer: { lines: Record<string, any>; vertices: Record<string, any>; externalAreas?: Record<string, any> } | null = null;
@@ -1260,12 +1258,6 @@ class EditorWorker {
             this.markAdjacentWallsDirtyFromPatch(patch);
         }
 
-        if (patch.name !== undefined) {
-            this.activeLayerName = patch.name;
-        }
-        if (patch.altitude !== undefined) {
-            this.activeLayerAltitude = patch.altitude;
-        }
 
         // Handle reference floor data if present in the patch
         if ('referenceFloor' in patch) {
@@ -1557,6 +1549,11 @@ class EditorWorker {
                 this.measureStart = null;
                 this.measureEnd = null;
                 this.measureFinalized = false;
+            }
+            // Clear external area drawing state when switching away
+            if (prevTool === 'external_area') {
+                this.externalAreaPoints = [];
+                self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
             }
             // Clear grid line drawing state when switching away
             if (prevTool === 'gridLine') {
@@ -5369,7 +5366,7 @@ class EditorWorker {
         Object.keys((patch as any).externalAreas ?? {}).forEach((id: string) => this.redrawExternalArea(id));
         (patch.removed as any)?.externalAreas?.forEach((id: string) => this.destroyExternalArea(id));
 
-        if (patch.name !== undefined || patch.altitude !== undefined) {
+        if ('referenceFloor' in patch) {
             if (this.activeLayer?.externalAreas) {
                 Object.keys(this.activeLayer.externalAreas).forEach((id: string) => {
                     this.redrawExternalArea(id);
@@ -6210,32 +6207,16 @@ class EditorWorker {
         const color = parseInt(colorHex.replace('#', ''), 16);
         const z = this.ui.zoom;
 
-        const isGroundFloor = this.activeLayerName === 'Ground Floor' || this.activeLayerAltitude === 0;
-
-        if (isGroundFloor) {
-            // ── Fill polygon ──
-            const hasExistingTexture = !!entry.texContainer;
-            const willLoadTexture = isPresentationMode && !!ea.material?.mapUrl;
-            const fillAlpha = (hasExistingTexture || willLoadTexture) ? 0 : (isSelected ? 0.55 : 0.4);
-            entry.gfx.beginPath();
-            entry.gfx.moveTo(verts[0].x, verts[0].y);
-            for (let i = 1; i < verts.length; i++) entry.gfx.lineTo(verts[i].x, verts[i].y);
-            entry.gfx.closePath();
-            entry.gfx.fill({ color, alpha: fillAlpha });
-            entry.gfx.stroke({ color: isSelected ? 0x4CAF50 : 0x5F8A8B, width: (isSelected ? 3 : 1.5) / z });
-        } else {
-            // Dotted outline, site area color, no fill
-            const strokeColor = isSelected ? 0x4CAF50 : 0x5F8A8B;
-            const strokeWidth = (isSelected ? 3 : 1.5) / z;
-            const dashLen = 6 / z;
-            const gapLen = 6 / z;
-            // Draw dashed line for each edge of the closed polygon
-            for (let i = 0; i < verts.length; i++) {
-                const v0 = verts[i];
-                const v1 = verts[(i + 1) % verts.length];
-                this.drawDashedLine(v0.x, v0.y, v1.x, v1.y, dashLen, gapLen, strokeColor, strokeWidth, 1.0, entry.gfx);
-            }
-        }
+        // ── Fill polygon ──
+        const hasExistingTexture = !!entry.texContainer;
+        const willLoadTexture = isPresentationMode && !!ea.material?.mapUrl;
+        const fillAlpha = (hasExistingTexture || willLoadTexture) ? 0 : (isSelected ? 0.55 : 0.4);
+        entry.gfx.beginPath();
+        entry.gfx.moveTo(verts[0].x, verts[0].y);
+        for (let i = 1; i < verts.length; i++) entry.gfx.lineTo(verts[i].x, verts[i].y);
+        entry.gfx.closePath();
+        entry.gfx.fill({ color, alpha: fillAlpha });
+        entry.gfx.stroke({ color: isSelected ? 0x4CAF50 : 0x5F8A8B, width: (isSelected ? 3 : 1.5) / z });
         // Corner dots — small by default (looks like lines joined), highlighted on hover/selection
         const isHovered = this.hoveredExternalAreaId === id;
         for (const v of verts) {
@@ -6333,19 +6314,7 @@ class EditorWorker {
                     for (let i = 1; i < pts.length; i++) currentEntry.gfx.lineTo(pts[i].x, pts[i].y);
                     currentEntry.gfx.closePath();
                     currentEntry.gfx.fill({ color: 0xffffff, alpha: 0.0 });
-                    if (isGroundFloor) {
-                        currentEntry.gfx.stroke({ color: isSelected ? 0x4CAF50 : 0x5F8A8B, width: (isSelected ? 3 : 1.5) / this.ui.zoom });
-                    } else {
-                        const strokeColor = isSelected ? 0x4CAF50 : 0x5F8A8B;
-                        const strokeWidth = (isSelected ? 3 : 1.5) / this.ui.zoom;
-                        const dashLen = 6 / this.ui.zoom;
-                        const gapLen = 6 / this.ui.zoom;
-                        for (let i = 0; i < pts.length; i++) {
-                            const v0 = pts[i];
-                            const v1 = pts[(i + 1) % pts.length];
-                            this.drawDashedLine(v0.x, v0.y, v1.x, v1.y, dashLen, gapLen, strokeColor, strokeWidth, 1.0, currentEntry.gfx);
-                        }
-                    }
+                    currentEntry.gfx.stroke({ color: isSelected ? 0x4CAF50 : 0x5F8A8B, width: (isSelected ? 3 : 1.5) / this.ui.zoom });
 
                     this.scheduleRender(true);
                 }).catch(() => { /* keep flat color fallback */ });
@@ -9100,26 +9069,17 @@ class EditorWorker {
             }
             // End alignment crosshair guides
 
-            const isGroundFloor = this.activeLayerName === 'Ground Floor' || this.activeLayerAltitude === 0;
-            if (isGroundFloor) {
-                this.overlayGfx.beginPath();
-                this.overlayGfx.moveTo(pts[0].x, pts[0].y);
-                for (let i = 1; i < pts.length; i++) this.overlayGfx.lineTo(pts[i].x, pts[i].y);
-                this.overlayGfx.lineTo(this.mouse.x, this.mouse.y);
-                this.overlayGfx.stroke({ color: 0x4CAF50, width: 2 / z });
-            } else {
-                const strokeColor = 0x4CAF50;
-                const strokeWidth = 2 / z;
-                const dashLen = 6 / z;
-                const gapLen = 6 / z;
-                // Draw dashed lines for the segments placed so far
-                for (let i = 0; i < pts.length - 1; i++) {
-                    this.drawDashedLine(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, dashLen, gapLen, strokeColor, strokeWidth, 1.0, this.overlayGfx);
-                }
-                // Draw dashed line for the segment from the last placed point to the mouse cursor
-                const lastPt = pts[pts.length - 1];
-                this.drawDashedLine(lastPt.x, lastPt.y, this.mouse.x, this.mouse.y, dashLen, gapLen, strokeColor, strokeWidth, 1.0, this.overlayGfx);
+            const strokeColor = 0x4CAF50;
+            const strokeWidth = 2 / z;
+            const dashLen = 6 / z;
+            const gapLen = 6 / z;
+            // Draw dashed lines for the segments placed so far
+            for (let i = 0; i < pts.length - 1; i++) {
+                this.drawDashedLine(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, dashLen, gapLen, strokeColor, strokeWidth, 1.0, this.overlayGfx);
             }
+            // Draw dashed line for the segment from the last placed point to the mouse cursor
+            const lastPt = pts[pts.length - 1];
+            this.drawDashedLine(lastPt.x, lastPt.y, this.mouse.x, this.mouse.y, dashLen, gapLen, strokeColor, strokeWidth, 1.0, this.overlayGfx);
             // Vertex dots
             for (const p of pts) {
                 this.overlayGfx.circle(p.x, p.y, 5 / z).fill({ color: 0x4CAF50 });
@@ -9132,9 +9092,6 @@ class EditorWorker {
                 this.overlayGfx.circle(pts[0].x, pts[0].y, CLOSE_RADIUS)
                     .stroke({ color: firstDist < CLOSE_RADIUS ? 0xFFD700 : firstPointColor, width: 2 / z });
             }
-
-            // Live dimension label for the active segment being drawn
-            const lastPt = pts[pts.length - 1];
 
             const dx = this.mouse.x - lastPt.x;
             const dy = this.mouse.y - lastPt.y;

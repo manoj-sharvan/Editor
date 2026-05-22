@@ -173,8 +173,6 @@ export interface PatchFloorPayload {
     } | null;
     /** Vertices from ALL other floors for cross-floor snapping */
     crossFloorVertices?: Vertex[];
-    name?: string;
-    altitude?: number;
 }
 
 /**
