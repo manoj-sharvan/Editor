@@ -226,7 +226,7 @@ export function computeStructureSnapHelper(
 
     const isColumn = structureType === 'squarecolumn' || structureType === 'circlecolumn';
     const isColumnOrBeam = isColumn || structureType === 'beam';
-    const isCornerSnapAllowed = isColumnOrBeam || insideOnly || structureType === 'ramp';
+    const isCornerSnapAllowed = isColumnOrBeam || insideOnly;
 
     const SNAP_RADIUS = 400;
     let searchRadius = SNAP_RADIUS;
@@ -563,6 +563,7 @@ export function computeStructureSnapHelper(
     const isStairOrRamp = structureType === 'staircase' || structureType === 'step' || structureType === 'ramp';
     if (isStairOrRamp) {
         const SNAP_RADIUS_FACE = 400;
+        const EXIT_THRESHOLD = 450;
         const preLocalCorners = getStructureSolidVertices(struct);
         // Expand search radius by structure actual footprint half-diagonal so walls near the preview edges are found
         let maxDist = 0;
@@ -573,167 +574,17 @@ export function computeStructureSnapHelper(
         const structHalfDiag = maxDist > 0 ? maxDist : Math.hypot(w, d) / 2;
         const expandedRadius = SNAP_RADIUS_FACE + structHalfDiag;
         const nearbyWallIds = spatialIdx.wallsNear(x, y, expandedRadius);
-        let closestWall: any = null;
-        let closestWallId: string | null = null;
-        let minWallDist = Infinity;
-        let snappedPt: { x: number; y: number } | null = null;
 
-        const lastSnappedId = (dragState && dragState.type === 'structure' && dragState.id === struct.id)
-            ? dragState.lastSnappedWallId
-            : struct.lastSnappedWallId;
-
-        const snapToWallLineLocal = (pt: { x: number; y: number }, wall: any, vertices: any) => {
-            const v0 = vertices[wall.vertices[0]];
-            const v1 = vertices[wall.vertices[1]];
-            if (!v0 || !v1) return null;
-            const fdx = v1.x - v0.x;
-            const fdy = v1.y - v0.y;
-            const flen = Math.hypot(fdx, fdy);
-            if (flen < 0.1) return { x: v0.x, y: v0.y };
-            const fux = fdx / flen;
-            const fuy = fdy / flen;
-            const vx = pt.x - v0.x;
-            const vy = pt.y - v0.y;
-            let t = (vx * fux + vy * fuy) / flen;
-            t = Math.max(0, Math.min(1, t));
-            return { x: v0.x + fux * t * flen, y: v0.y + fuy * t * flen };
+        const getWallOffsets = (w: any) => {
+            const thickness = w.properties?.thickness?.length ?? 200;
+            const align = w.properties?.alignment ?? 'center';
+            const lineOffset = w.properties?.lineOffset ?? 0;
+            const baseLo = align === 'left' ? thickness : (align === 'right' ? 0 : thickness / 2);
+            const baseRo = align === 'left' ? 0 : (align === 'right' ? thickness : thickness / 2);
+            return { lo: baseLo + lineOffset, ro: baseRo - lineOffset };
         };
 
-        // Pre-compute rotated structure corners for geometry-based distance checks
-        const preRotation = struct.rotation || 0;
-        const preCos = Math.cos(preRotation);
-        const preSin = Math.sin(preRotation);
-        const preGlobalCorners = preLocalCorners.map(lc => ({
-            x: x + (lc.x * preCos - lc.y * preSin),
-            y: y + (lc.x * preSin + lc.y * preCos)
-        }));
-
-        for (const wid of nearbyWallIds) {
-            const wall = activeLayer.lines[wid];
-            if (!wall) continue;
-
-            // Find closest distance from any structure corner to this wall
-            let cornerMinDist = Infinity;
-            let bestCornerSnap: { x: number; y: number } | null = null;
-            for (const gc of preGlobalCorners) {
-                const cSnap = snapToWallLineLocal(gc, wall, activeLayer.vertices);
-                if (cSnap) {
-                    const cDist = Math.hypot(gc.x - cSnap.x, gc.y - cSnap.y);
-                    if (cDist < cornerMinDist) {
-                        cornerMinDist = cDist;
-                        bestCornerSnap = cSnap;
-                    }
-                }
-            }
-
-            // Also check cursor-to-wall distance as fallback
-            const cursorSnap = snapToWallLineLocal({ x, y }, wall, activeLayer.vertices);
-            const cursorDist = cursorSnap ? Math.hypot(x - cursorSnap.x, y - cursorSnap.y) : Infinity;
-
-            // Use the smaller of the two distances (geometry vs cursor)
-            const effectiveDist = Math.min(cornerMinDist, cursorDist);
-            const effectiveSnap = (cursorDist < cornerMinDist) ? cursorSnap : bestCornerSnap;
-
-            // Apply hysteresis bonus to the last snapped wall to prevent flickering
-            const isLastSnapped = lastSnappedId === wid || lastSnappedId === wall.id;
-            const comparisonDist = isLastSnapped ? effectiveDist - 150 : effectiveDist;
-
-            if (effectiveDist < SNAP_RADIUS_FACE && comparisonDist < minWallDist && effectiveSnap) {
-                minWallDist = comparisonDist;
-                closestWall = wall;
-                closestWallId = wid;
-                // Always project cursor onto wall for the snapped center position
-                snappedPt = cursorSnap || effectiveSnap;
-            }
-        }
-
-        if (closestWall && snappedPt) {
-            const v0 = activeLayer.vertices[closestWall.vertices[0]];
-            const v1 = activeLayer.vertices[closestWall.vertices[1]];
-            const dx = v1.x - v0.x;
-            const dy = v1.y - v0.y;
-            const wallLen = Math.hypot(dx, dy);
-            const ux = dx / wallLen;
-            const uy = dy / wallLen;
-
-            // Normal calculation (perpendicular to wall)
-            const nx = -uy;
-            const ny = ux;
-
-            // Determine side of the wall cursor is on
-            const dot = (x - snappedPt.x) * nx + (y - snappedPt.y) * ny;
-            const side = dot >= 0 ? 1 : -1;
-
-            const nxSide = nx * side;
-            const nySide = ny * side;
-
-            // Apply strict orientation logic
-            const adx = Math.abs(dx);
-            const ady = Math.abs(dy);
-            let finalRotation = struct.rotation || 0;
-
-            // Snap to nearest cardinal angle for axis-aligned walls
-            if (adx > ady) {
-                // Horizontal wall -> 0 or PI
-                finalRotation = (side === 1) ? 0 : Math.PI;
-            } else if (ady > adx) {
-                // Vertical wall -> 90 or 270
-                finalRotation = (side === 1) ? Math.PI / 2 : -Math.PI / 2;
-            }
-
-            // Multi-flight stair orientation correction:
-            // Ensure flight 2 extends AWAY from the wall, not into it
-            const _stairType = struct.properties?.stair?.stair_type || 'straight';
-            const _isMultiFlight = structureType === 'staircase' && ['l_shaped', 'u_shaped', 'winder'].includes(_stairType);
-
-            if (_isMultiFlight) {
-                const turnDir = struct.properties?.stair?.turn_direction || 'left';
-                const turnSign = turnDir === 'left' ? 1 : -1;
-
-                // Flight 2 pivot in local space (where flight 2 extends toward)
-                const f2LocalX = (turnSign * w / 2) * (struct.flipX ? -1 : 1);
-                const f2LocalY = (d / 4) * (struct.flipZ ? -1 : 1); // approximate center of landing area (positive Y = away from entry)
-
-                // Rotate flight 2 pivot to world-relative coordinates
-                let cosTest = Math.cos(finalRotation);
-                let sinTest = Math.sin(finalRotation);
-                const f2WorldX = f2LocalX * cosTest - f2LocalY * sinTest;
-                const f2WorldY = f2LocalX * sinTest + f2LocalY * cosTest;
-
-                // Project flight 2 pivot onto wall normal direction (nxSide, nySide)
-                // If projection is negative, flight 2 extends TOWARD the wall → bad, need to flip
-                const f2NormalProj = f2WorldX * nxSide + f2WorldY * nySide;
-
-                // If flight 2 extends toward the wall (negative normal proj), flip rotation
-                if (f2NormalProj < -1) {
-                    finalRotation += Math.PI;
-                    // Normalize to [-PI, PI]
-                    while (finalRotation > Math.PI) finalRotation -= 2 * Math.PI;
-                    while (finalRotation < -Math.PI) finalRotation += 2 * Math.PI;
-                }
-            }
-
-            // Calculate precise rotated corners
-            const localCorners = preLocalCorners;
-            const cosR = Math.cos(finalRotation);
-            const sinR = Math.sin(finalRotation);
-
-            const rotatedCorners = localCorners.map(lc => ({
-                x: lc.x * cosR - lc.y * sinR,
-                y: lc.x * sinR + lc.y * cosR
-            }));
-
-            // Find min/max projections along the wall direction to clamp the center coordinate
-            let minProjAlong = Infinity;
-            let maxProjAlong = -Infinity;
-            for (const rc of rotatedCorners) {
-                const proj = rc.x * ux + rc.y * uy;
-                if (proj < minProjAlong) minProjAlong = proj;
-                if (proj > maxProjAlong) maxProjAlong = proj;
-            }
-
-            // Determine clamping boundaries along the wall
-            const join = closestWallId ? activeJoins.get(closestWallId) : null;
+        const getWallFaceEndpoints = (wall: any, side: number, join: any, v0: any, v1: any) => {
             let faceStart = v0;
             let faceEnd = v1;
             if (join && join.start && join.end) {
@@ -749,59 +600,329 @@ export function computeStructureSnapHelper(
                     }
                 }
             }
-            const distStart = (faceStart.x - v0.x) * ux + (faceStart.y - v0.y) * uy;
-            const distEnd = (faceEnd.x - v0.x) * ux + (faceEnd.y - v0.y) * uy;
-            const dMin = Math.min(distStart, distEnd);
-            const dMax = Math.max(distStart, distEnd);
+            return { start: faceStart, end: faceEnd };
+        };
 
-            const distCenter = (snappedPt.x - v0.x) * ux + (snappedPt.y - v0.y) * uy;
-            let distCenterClamped = distCenter;
-            const structSpan = maxProjAlong - minProjAlong;
+        // Extract shape parameters and get valid local edges
+        const stairType = struct.properties?.stair?.stair_type || struct.stair_subtype || 'straight';
+        const flight1 = struct.properties?.stair?.flights?.[0];
+        const flight2 = struct.properties?.stair?.flights?.[1];
+        const f1Count = flight1?.step_count || 10;
+        const f2Count = flight2?.step_count || 10;
+        const stepCount = f1Count + f2Count;
+        const treadDepth = (flight1?.tread_depth && flight1.tread_depth > 0) ? flight1.tread_depth : null;
+        const effectiveD = treadDepth !== null ? stepCount * treadDepth : d;
+        const stepDepth = effectiveD / stepCount;
+        const turnDir = struct.properties?.stair?.turn_direction || 'left';
+        const turnSign = turnDir === 'left' ? 1 : -1;
+        const f1D = f1Count * stepDepth;
+        const f2D = f2Count * stepDepth;
+        const landingLen = (stairType === 'winder') ? w : (w + (flight1?.landing_length || 0));
 
-            if (dMax - dMin > structSpan) {
-                distCenterClamped = Math.max(dMin - minProjAlong, Math.min(dMax - maxProjAlong, distCenter));
+        const fx = struct.flipX ? -1 : 1;
+        const fz = struct.flipZ ? -1 : 1;
+        const flipPt = (pt: { x: number; y: number }) => ({ x: pt.x * fx, y: pt.y * fz });
+
+        let validLocalEdges: { p1: { x: number; y: number }; p2: { x: number; y: number } }[] = [];
+
+        if (structureType !== 'staircase' || stairType === 'straight') {
+            const v0 = { x: -w / 2, y: -d / 2 };
+            const v1 = { x: w / 2, y: -d / 2 };
+            const v2 = { x: w / 2, y: d / 2 };
+            const v3 = { x: -w / 2, y: d / 2 };
+            if (structureType === 'ramp' || structureType === 'step') {
+                validLocalEdges = [
+                    { p1: flipPt(v0), p2: flipPt(v1) }
+                ];
             } else {
-                distCenterClamped = (dMin + dMax) / 2 - (minProjAlong + maxProjAlong) / 2;
+                validLocalEdges = [
+                    { p1: flipPt(v3), p2: flipPt(v0) },
+                    { p1: flipPt(v1), p2: flipPt(v2) }
+                ];
             }
+        } else if (stairType === 'l_shaped' || stairType === 'winder') {
+            if (turnSign === 1) {
+                const v_entry_left = { x: -w / 2, y: -effectiveD / 2 };
+                const v_entry_right = { x: w / 2, y: -effectiveD / 2 };
+                const v_f1_right_end = { x: w / 2, y: -effectiveD / 2 + f1D + landingLen - w };
+                const v_f2_inner_end = { x: w / 2 + f2D, y: -effectiveD / 2 + f1D + landingLen - w };
+                const v_f2_outer_end = { x: w / 2 + f2D, y: -effectiveD / 2 + f1D + landingLen };
+                const v_landing_outer_left = { x: -w / 2, y: -effectiveD / 2 + f1D + landingLen };
 
-            snappedPt = {
-                x: v0.x + ux * distCenterClamped,
-                y: v0.y + uy * distCenterClamped
-            };
+                validLocalEdges = [
+                    { p1: v_entry_right, p2: v_f1_right_end },
+                    { p1: v_f1_right_end, p2: v_f2_inner_end },
+                    { p1: v_f2_outer_end, p2: v_landing_outer_left },
+                    { p1: v_landing_outer_left, p2: v_entry_left }
+                ];
+            } else {
+                const v_entry_left = { x: -w / 2, y: -effectiveD / 2 };
+                const v_entry_right = { x: w / 2, y: -effectiveD / 2 };
+                const v_f1_left_end = { x: -w / 2, y: -effectiveD / 2 + f1D + landingLen - w };
+                const v_f2_inner_end = { x: -w / 2 - f2D, y: -effectiveD / 2 + f1D + landingLen - w };
+                const v_f2_outer_end = { x: -w / 2 - f2D, y: -effectiveD / 2 + f1D + landingLen };
+                const v_landing_outer_right = { x: w / 2, y: -effectiveD / 2 + f1D + landingLen };
 
-            // Use all rotated vertices to find the closest point perpendicular to the wall
-            let minProj = Infinity;
-            for (const rc of rotatedCorners) {
-                const proj = rc.x * nxSide + rc.y * nySide;
-                if (proj < minProj) {
-                    minProj = proj;
+                validLocalEdges = [
+                    { p1: v_entry_left, p2: v_f1_left_end },
+                    { p1: v_f1_left_end, p2: v_f2_inner_end },
+                    { p1: v_f2_outer_end, p2: v_landing_outer_right },
+                    { p1: v_landing_outer_right, p2: v_entry_right }
+                ];
+            }
+            validLocalEdges = validLocalEdges.map(e => ({ p1: flipPt(e.p1), p2: flipPt(e.p2) }));
+        } else if (stairType === 'u_shaped') {
+            const customLanding = flight1?.landing_length || 0;
+            const landingGap = customLanding;
+            const landingWidth = w * 2 + landingGap;
+            const landingX = turnSign === 1 ? -w / 2 : -w / 2 - w - landingGap;
+
+            if (turnSign === 1) {
+                const v_f1_entry_left = { x: -w / 2, y: -effectiveD / 2 };
+                const v_f1_entry_right = { x: w / 2, y: -effectiveD / 2 };
+                const v_f2_entry_left = { x: w / 2 + landingGap, y: -effectiveD / 2 + f1D - f2D };
+                const v_f2_entry_right = { x: 1.5 * w + landingGap, y: -effectiveD / 2 + f1D - f2D };
+                const v_landing_top_left = { x: -w / 2, y: -effectiveD / 2 + f1D + landingLen };
+                const v_landing_top_right = { x: 1.5 * w + landingGap, y: -effectiveD / 2 + f1D + landingLen };
+
+                validLocalEdges = [
+                    { p1: v_f1_entry_left, p2: v_landing_top_left },
+                    { p1: v_landing_top_left, p2: v_landing_top_right },
+                    { p1: v_landing_top_right, p2: v_f2_entry_right },
+                    { p1: v_f1_entry_right, p2: { x: w / 2, y: -effectiveD / 2 + f1D } },
+                    { p1: v_f2_entry_left, p2: { x: w / 2 + landingGap, y: -effectiveD / 2 + f1D } }
+                ];
+            } else {
+                const v_f1_entry_left = { x: -w / 2, y: -effectiveD / 2 };
+                const v_f1_entry_right = { x: w / 2, y: -effectiveD / 2 };
+                const v_f2_entry_left = { x: -1.5 * w - landingGap, y: -effectiveD / 2 + f1D - f2D };
+                const v_f2_entry_right = { x: -w / 2 - landingGap, y: -effectiveD / 2 + f1D - f2D };
+                const v_landing_top_left = { x: -1.5 * w - landingGap, y: -effectiveD / 2 + f1D + landingLen };
+                const v_landing_top_right = { x: w / 2, y: -effectiveD / 2 + f1D + landingLen };
+
+                validLocalEdges = [
+                    { p1: v_f1_entry_right, p2: v_landing_top_right },
+                    { p1: v_landing_top_right, p2: v_landing_top_left },
+                    { p1: v_landing_top_left, p2: v_f2_entry_left },
+                    { p1: v_f1_entry_left, p2: { x: -w / 2, y: -effectiveD / 2 + f1D } },
+                    { p1: v_f2_entry_right, p2: { x: -w / 2 - landingGap, y: -effectiveD / 2 + f1D } }
+                ];
+            }
+            validLocalEdges = validLocalEdges.map(e => ({ p1: flipPt(e.p1), p2: flipPt(e.p2) }));
+        }
+
+        const projectToFaceLocal = (px: number, py: number, faceStart: { x: number; y: number }, faceEnd: { x: number; y: number }) => {
+            const fdx = faceEnd.x - faceStart.x;
+            const fdy = faceEnd.y - faceStart.y;
+            const flen = Math.hypot(fdx, fdy);
+            if (flen < 0.1) return { x: faceStart.x, y: faceStart.y };
+            const fux = fdx / flen;
+            const fuy = fdy / flen;
+            const vx = px - faceStart.x;
+            const vy = py - faceStart.y;
+            let t = (vx * fux + vy * fuy) / flen;
+            t = Math.max(0, Math.min(1, t));
+            return { x: faceStart.x + fux * t * flen, y: faceStart.y + fuy * t * flen };
+        };
+
+        const lastSnappedId = (dragState && dragState.type === 'structure' && dragState.id === struct.id)
+            ? dragState.lastSnappedWallId
+            : struct.lastSnappedWallId;
+
+        const getBestCandidateForWalls = (wallIds: string[], snapRadius: number) => {
+            let bestCand: any = null;
+
+            for (const wid of wallIds) {
+                const wall = activeLayer.lines[wid];
+                if (!wall) continue;
+
+                const v0 = activeLayer.vertices[wall.vertices[0]];
+                const v1 = activeLayer.vertices[wall.vertices[1]];
+                if (!v0 || !v1) continue;
+
+                const dx = v1.x - v0.x;
+                const dy = v1.y - v0.y;
+                const wallLen = Math.hypot(dx, dy);
+                if (wallLen < 0.1) continue;
+
+                const ux = dx / wallLen;
+                const uy = dy / wallLen;
+                const nx = -uy;
+                const ny = ux;
+                const wallAngle = Math.atan2(dy, dx);
+
+                const centerlineSnap = projectToFaceLocal(x, y, v0, v1);
+                const dot = (x - centerlineSnap.x) * nx + (y - centerlineSnap.y) * ny;
+                const side = dot >= 0 ? 1 : -1;
+                const nxSide = nx * side;
+                const nySide = ny * side;
+
+                const offsets = getWallOffsets(wall);
+                const wallFaceOffset = side === 1 ? offsets.lo : offsets.ro;
+
+                const join = activeJoins.get(wid);
+                const faceEndpoints = getWallFaceEndpoints(wall, side, join, v0, v1);
+                const faceStart = faceEndpoints.start;
+                const faceEnd = faceEndpoints.end;
+
+                const distStart = (faceStart.x - v0.x) * ux + (faceStart.y - v0.y) * uy;
+                const distEnd = (faceEnd.x - v0.x) * ux + (faceEnd.y - v0.y) * uy;
+                const dMin = Math.min(distStart, distEnd);
+                const dMax = Math.max(distStart, distEnd);
+
+                const currRot = struct.rotation || 0;
+                const currCos = Math.cos(currRot);
+                const currSin = Math.sin(currRot);
+
+                for (const edge of validLocalEdges) {
+                    const L1 = edge.p1;
+                    const L2 = edge.p2;
+
+                    const lx = L2.x - L1.x;
+                    const ly = L2.y - L1.y;
+                    const lenLocal = Math.hypot(lx, ly);
+                    if (lenLocal < 0.1) continue;
+
+                    const alpha_local = Math.atan2(ly, lx);
+                    const theta_1 = wallAngle - alpha_local;
+                    const theta_2 = wallAngle - alpha_local + Math.PI;
+
+                    for (const theta of [theta_1, theta_2]) {
+                        let normTheta = theta;
+                        while (normTheta > Math.PI) normTheta -= 2 * Math.PI;
+                        while (normTheta < -Math.PI) normTheta += 2 * Math.PI;
+
+                        const cos = Math.cos(normTheta);
+                        const sin = Math.sin(normTheta);
+
+                        // Penetration check: check that all structure corners are on the cursor side of the wall face
+                        const projNormal = (L1.x * cos - L1.y * sin) * nxSide + (L1.x * sin + L1.y * cos) * nySide;
+                        let penetrates = false;
+                        for (const vc of preLocalCorners) {
+                            const r_vc_x = vc.x * cos - vc.y * sin;
+                            const r_vc_y = vc.x * sin + vc.y * cos;
+                            const projV = r_vc_x * nxSide + r_vc_y * nySide;
+                            if (projV < projNormal - 10) {
+                                penetrates = true;
+                                break;
+                            }
+                        }
+                        if (penetrates) continue;
+
+                        const wL1 = { x: x + L1.x * currCos - L1.y * currSin, y: y + L1.x * currSin + L1.y * currCos };
+                        const wL2 = { x: x + L2.x * currCos - L2.y * currSin, y: y + L2.x * currSin + L2.y * currCos };
+
+                        // --- Priority 1: Vertex-to-Vertex snaps ---
+                        const vSnaps = [
+                            { shapePt: L1, wShapePt: wL1, wallPt: faceStart },
+                            { shapePt: L1, wShapePt: wL1, wallPt: faceEnd },
+                            { shapePt: L2, wShapePt: wL2, wallPt: faceStart },
+                            { shapePt: L2, wShapePt: wL2, wallPt: faceEnd }
+                        ];
+
+                        for (const snap of vSnaps) {
+                            const d = Math.hypot(snap.wShapePt.x - snap.wallPt.x, snap.wShapePt.y - snap.wallPt.y);
+                            if (d < snapRadius) {
+                                const rLk_x = snap.shapePt.x * cos - snap.shapePt.y * sin;
+                                const rLk_y = snap.shapePt.x * sin + snap.shapePt.y * cos;
+                                let cx = snap.wallPt.x - rLk_x;
+                                let cy = snap.wallPt.y - rLk_y;
+                                cx += nxSide * 2;
+                                cy += nySide * 2;
+
+                                const cand = { priority: 1, snapDist: d, x: cx, y: cy, rotation: normTheta, wallId: wid };
+                                if (!bestCand || cand.priority < bestCand.priority || (cand.priority === bestCand.priority && cand.snapDist < bestCand.snapDist)) {
+                                    bestCand = cand;
+                                }
+                            }
+                        }
+
+                        // --- Priority 2 & 3: Edge-to-Edge and Midpoint snaps ---
+                        const wMid = { x: (wL1.x + wL2.x) / 2, y: (wL1.y + wL2.y) / 2 };
+                        const wMidSnap = projectToFaceLocal(wMid.x, wMid.y, faceStart, faceEnd);
+                        const dEdge = Math.hypot(wMid.x - wMidSnap.x, wMid.y - wMidSnap.y);
+
+                        if (dEdge < snapRadius) {
+                            const t_cursor = (wMidSnap.x - v0.x) * ux + (wMidSnap.y - v0.y) * uy;
+                            const p1 = (L1.x * cos - L1.y * sin) * ux + (L1.x * sin + L1.y * cos) * uy;
+                            const p2 = (L2.x * cos - L2.y * sin) * ux + (L2.x * sin + L2.y * cos) * uy;
+                            const p_min = Math.min(p1, p2);
+                            const p_max = Math.max(p1, p2);
+
+                            let t_center = t_cursor;
+                            if (dMax - dMin > p_max - p_min) {
+                                t_center = Math.max(dMin - p_min, Math.min(dMax - p_max, t_cursor));
+                            } else {
+                                t_center = (dMin + dMax) / 2 - (p_min + p_max) / 2;
+                            }
+
+                            const cx2 = v0.x + ux * t_center + nxSide * (wallFaceOffset - projNormal + 2);
+                            const cy2 = v0.y + uy * t_center + nySide * (wallFaceOffset - projNormal + 2);
+
+                            const cand2 = { priority: 2, snapDist: dEdge, x: cx2, y: cy2, rotation: normTheta, wallId: wid };
+                            if (!bestCand || cand2.priority < bestCand.priority || (cand2.priority === bestCand.priority && cand2.snapDist < bestCand.snapDist)) {
+                                bestCand = cand2;
+                            }
+
+                            const wFaceMid = { x: (faceStart.x + faceEnd.x) / 2, y: (faceStart.y + faceEnd.y) / 2 };
+                            const dMidpoint = Math.hypot(wMid.x - wFaceMid.x, wMid.y - wFaceMid.y);
+                            if (dMidpoint < snapRadius) {
+                                const t_center_mid = (dMin + dMax) / 2 - (p_min + p_max) / 2;
+                                const cx3 = v0.x + ux * t_center_mid + nxSide * (wallFaceOffset - projNormal + 2);
+                                const cy3 = v0.y + uy * t_center_mid + nySide * (wallFaceOffset - projNormal + 2);
+
+                                const cand3 = { priority: 3, snapDist: dMidpoint, x: cx3, y: cy3, rotation: normTheta, wallId: wid };
+                                if (!bestCand || cand3.priority < bestCand.priority || (cand3.priority === bestCand.priority && cand3.snapDist < bestCand.snapDist)) {
+                                    bestCand = cand3;
+                                }
+                            }
+                        }
+                    }
                 }
             }
+            return bestCand;
+        };
 
-            const getWallOffsets = (w: any) => {
-                const thickness = w.properties?.thickness?.length ?? 200;
-                const align = w.properties?.alignment ?? 'center';
-                const lineOffset = w.properties?.lineOffset ?? 0;
-                const baseLo = align === 'left' ? thickness : (align === 'right' ? 0 : thickness / 2);
-                const baseRo = align === 'left' ? 0 : (align === 'right' ? thickness : thickness / 2);
-                return { lo: baseLo + lineOffset, ro: baseRo - lineOffset };
-            };
-            const offsets = getWallOffsets(closestWall);
-            const wallFaceOffset = side === 1 ? offsets.lo : offsets.ro;
-            const OFFSET = wallFaceOffset - minProj + 2;
+        let chosenCand: any = null;
 
-            let finalX = snappedPt.x + nxSide * OFFSET;
-            let finalY = snappedPt.y + nySide * OFFSET;
+        if (lastSnappedId && nearbyWallIds.includes(lastSnappedId)) {
+            chosenCand = getBestCandidateForWalls([lastSnappedId], EXIT_THRESHOLD);
+        }
 
-            // ----------------------------------------------------------------
-            // PERPENDICULAR WALL COLLISION & PUSH-OUT (PREVENT PENETRATING PERP WALLS)
-            // ----------------------------------------------------------------
-            const globalCorners = localCorners.map(lc => ({
+        if (!chosenCand) {
+            chosenCand = getBestCandidateForWalls(nearbyWallIds, SNAP_RADIUS_FACE);
+        }
+
+        if (chosenCand) {
+            let finalX = chosenCand.x;
+            let finalY = chosenCand.y;
+            const finalRotation = chosenCand.rotation;
+            const closestWallId = chosenCand.wallId;
+            const closestWall = activeLayer.lines[closestWallId];
+
+            const v0 = activeLayer.vertices[closestWall.vertices[0]];
+            const v1 = activeLayer.vertices[closestWall.vertices[1]];
+            const dx = v1.x - v0.x;
+            const dy = v1.y - v0.y;
+            const wallLen = Math.hypot(dx, dy);
+            const ux = dx / wallLen;
+            const uy = dy / wallLen;
+
+            const snapCenterline = projectToFaceLocal(finalX, finalY, v0, v1);
+            const dot = (finalX - snapCenterline.x) * (-uy) + (finalY - snapCenterline.y) * ux;
+            const side = dot >= 0 ? 1 : -1;
+            const nxSide = -uy * side;
+            const nySide = ux * side;
+
+            const cosR = Math.cos(finalRotation);
+            const sinR = Math.sin(finalRotation);
+
+            const globalCorners = preLocalCorners.map(lc => ({
                 x: finalX + (lc.x * cosR - lc.y * sinR),
                 y: finalY + (lc.x * sinR + lc.y * cosR)
             }));
 
-            // For multi-flight stairs, search walls near the full footprint
+            const _isMultiFlight = structureType === 'staircase' && ['l_shaped', 'u_shaped', 'winder'].includes(stairType);
             let perpWallIds = nearbyWallIds;
             if (_isMultiFlight) {
                 let gcMinX = Infinity, gcMaxX = -Infinity, gcMinY = Infinity, gcMaxY = -Infinity;
@@ -825,7 +946,6 @@ export function computeStructureSnapHelper(
                 const perpWall = activeLayer.lines[widPerp];
                 if (!perpWall) continue;
 
-                // Calculate perp wall direction
                 const pv0 = activeLayer.vertices[perpWall.vertices[0]];
                 const pv1 = activeLayer.vertices[perpWall.vertices[1]];
                 if (!pv0 || !pv1) continue;
@@ -836,10 +956,8 @@ export function computeStructureSnapHelper(
                 const pux = pdx / pLen;
                 const puy = pdy / pLen;
 
-                // Check if it is perpendicular (or angled close to it)
                 if (Math.abs(ux * pux + uy * puy) > 0.7) continue;
 
-                // Project snapped center onto perp wall centerline
                 const pvx = finalX - pv0.x;
                 const pvy = finalY - pv0.y;
                 let pt = (pvx * pux + pvy * puy) / pLen;
@@ -857,14 +975,10 @@ export function computeStructureSnapHelper(
                     }
                 }
 
-                // Perp wall normal
                 const pnx = -puy;
                 const pny = pux;
-
-                // Side of perp wall
                 const pdot = (finalX - perpSnappedPt.x) * pnx + (finalY - perpSnappedPt.y) * pny;
                 const pside = pdot >= 0 ? 1 : -1;
-
                 const pnxSide = pnx * pside;
                 const pnySide = pny * pside;
 
@@ -875,7 +989,6 @@ export function computeStructureSnapHelper(
                 const perpBaseRo = perpAlign === 'left' ? 0 : (perpAlign === 'right' ? perpWallThickness : perpWallThickness / 2);
                 const perpFaceOffset = pside === 1 ? (perpBaseLo + perpLineOffset) : (perpBaseRo - perpLineOffset);
 
-                // Check global corners projection
                 let minProjPerp = Infinity;
                 for (const gc of globalCorners) {
                     const proj = (gc.x - perpSnappedPt.x) * pnxSide + (gc.y - perpSnappedPt.y) * pnySide;
@@ -890,7 +1003,6 @@ export function computeStructureSnapHelper(
                     finalX += pnxSide * pushDist;
                     finalY += pnySide * pushDist;
 
-                    // Update global corners for subsequent perpendicular walls
                     for (const gc of globalCorners) {
                         gc.x += pnxSide * pushDist;
                         gc.y += pnySide * pushDist;
