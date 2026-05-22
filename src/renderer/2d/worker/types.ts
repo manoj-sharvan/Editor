@@ -169,6 +169,7 @@ export interface PatchFloorPayload {
     referenceFloor?: {
         lines: Record<string, Line>;
         vertices: Record<string, Vertex>;
+        externalAreas?: Record<string, ExternalArea>;
     } | null;
     /** Vertices from ALL other floors for cross-floor snapping */
     crossFloorVertices?: Vertex[];
@@ -181,6 +182,7 @@ export interface PatchFloorPayload {
 export type ReferenceFloorPayload = {
     lines: Record<string, Line>;
     vertices: Record<string, Vertex>;
+    externalAreas?: Record<string, ExternalArea>;
 } | null;
 
 /**
