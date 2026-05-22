@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Line } from '../../../core/models/Line';
 import type { Area, CustomShape } from '../../../core/models/Area';
 import type { EditorMode } from '../shared/editorTypes';
@@ -26,6 +26,7 @@ interface MaterialEditorRightPanelProps {
     /** Callback to update the selected shape's per-shape texture repeat. */
     onShapeRepeatChange?: (repeatX: number, repeatY: number) => void;
     wallTopOffsets?: { left: number; center: number; right: number };
+    wallHeight?: number;
     onWallTopOffsetChange?: (key: 'left' | 'center' | 'right', value: number) => void;
 }
 
@@ -46,6 +47,7 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     selectedShape = null,
     onShapeRepeatChange,
     wallTopOffsets,
+    wallHeight,
     onWallTopOffsetChange,
 }) => {
     const isFloor = editorMode === 'floor' || editorMode === 'ceiling' || editorMode === 'external_area';
@@ -158,25 +160,21 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     const [wallTopDraft, setWallTopDraft] = useState<{ left: string; center: string; right: string }>({
         left: '0', center: '0', right: '0',
     });
-    const wallTopDraftRef = useRef(wallTopDraft);
-    wallTopDraftRef.current = wallTopDraft;
     const [editingWallTop, setEditingWallTop] = useState<{ left: boolean; center: boolean; right: boolean }>({
         left: false,
         center: false,
         right: false,
     });
-    const editingWallTopRef = useRef(editingWallTop);
-    editingWallTopRef.current = editingWallTop;
 
     useEffect(() => {
         if (!wallTopOffsets) return;
-        const editing = editingWallTopRef.current;
-        setWallTopDraft({
-            left: editing.left ? wallTopDraftRef.current.left : formatDimension(wallTopOffsets.left, unit),
-            center: editing.center ? wallTopDraftRef.current.center : formatDimension(wallTopOffsets.center, unit),
-            right: editing.right ? wallTopDraftRef.current.right : formatDimension(wallTopOffsets.right, unit),
-        });
-    }, [wallTopOffsets, unit]);
+        const h = wallHeight ?? 0;
+        setWallTopDraft(prev => ({
+            left: editingWallTop.left ? prev.left : formatDimension(h - wallTopOffsets.left, unit),
+            center: editingWallTop.center ? prev.center : formatDimension(h - wallTopOffsets.center, unit),
+            right: editingWallTop.right ? prev.right : formatDimension(h - wallTopOffsets.right, unit),
+        }));
+    }, [wallTopOffsets, wallHeight, editingWallTop, unit]);
 
     const commitWidth = useCallback(() => {
         setEditingWidth(false);
@@ -220,23 +218,27 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
 
     const commitWallTop = useCallback((key: 'left' | 'center' | 'right') => {
         if (!onWallTopOffsetChange || !wallTopOffsets) return;
-        const raw = wallTopDraftRef.current[key].trim();
+        const raw = wallTopDraft[key].trim();
         const parsed = parseDimension(raw, unit);
-        if (!Number.isFinite(parsed) || parsed < 0) {
-            setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(wallTopOffsets[key], unit) }));
+        const h = wallHeight ?? 0;
+        if (!Number.isFinite(parsed)) {
+            setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(h - wallTopOffsets[key], unit) }));
             setEditingWallTop(prev => ({ ...prev, [key]: false }));
             return;
         }
-        onWallTopOffsetChange(key, parsed);
-        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(parsed, unit) }));
+        // User enters height at point → offset = wallHeight - entered value
+        const next = Math.max(0, h - parsed);
+        onWallTopOffsetChange(key, next);
+        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(h - next, unit) }));
         setEditingWallTop(prev => ({ ...prev, [key]: false }));
-    }, [onWallTopOffsetChange, wallTopOffsets, unit]);
+    }, [onWallTopOffsetChange, wallTopOffsets, wallTopDraft, wallHeight, unit]);
 
     const handleWallTopFocus = useCallback((key: 'left' | 'center' | 'right') => {
         const current = wallTopOffsets?.[key] ?? 0;
+        const h = wallHeight ?? 0;
         setEditingWallTop(prev => ({ ...prev, [key]: true }));
-        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(current, unit) }));
-    }, [wallTopOffsets, unit]);
+        setWallTopDraft(prev => ({ ...prev, [key]: formatDimension(h - current, unit) }));
+    }, [wallTopOffsets, wallHeight, unit]);
 
     const handleWallTopChange = useCallback((key: 'left' | 'center' | 'right', value: string) => {
         setWallTopDraft(prev => ({ ...prev, [key]: value }));
@@ -252,6 +254,8 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
                 </div>
             </div>
 
+            {/* Scrollable content */}
+            <div style={scrollAreaStyle}>
             {/* Element info */}
             <div style={sectionStyle}>
                 {isFloor ? (
@@ -337,10 +341,9 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
                 </div>
             )}
 
-            {/* Spacer */}
-            <div style={{ flex: 1 }} />
+            </div>
 
-            {/* Action buttons */}
+            {/* Action buttons (floating footer) */}
             <div style={footerStyle}>
                 <button onClick={onReset} style={resetBtnStyle}>Reset</button>
                 <button onClick={onFinish} style={finishBtnStyle}>Finish</button>
@@ -377,6 +380,13 @@ const panelStyle: React.CSSProperties = {
 
 const headerStyle: React.CSSProperties = {
     padding: '16px 16px 12px',
+    flexShrink: 0,
+};
+
+const scrollAreaStyle: React.CSSProperties = {
+    flex: 1,
+    minHeight: 0,
+    overflowY: 'auto',
 };
 
 const sectionStyle: React.CSSProperties = {
@@ -414,6 +424,9 @@ const footerStyle: React.CSSProperties = {
     gap: 12,
     padding: '16px',
     borderTop: '1px solid #e5e7eb',
+    background: '#FFFFFF',
+    boxShadow: '0 -6px 16px -8px rgba(0,0,0,0.12)',
+    flexShrink: 0,
 };
 
 const resetBtnStyle: React.CSSProperties = {
