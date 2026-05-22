@@ -127,8 +127,27 @@ export class ItemManager {
 
         this._records.forEach(rec => {
             // ── UNIQUE: delegate to THREE.LOD ───────────────────────────────
-            if (rec.lodObject?.visible) {
-                rec.lodObject.update(camera);
+            if (rec.lodObject) {
+                if (rec.lodObject.visible) {
+                    rec.lodObject.update(camera);
+                }
+
+                // E. Progressive Loading with Frustum-Based Priority
+                if (!rec.lodObject.userData._loaded) {
+                    const d = rec.wireData;
+                    const dx = _camPos.x - d.position[0];
+                    const dz = _camPos.z - d.position[2];
+                    const dist2 = dx * dx + dz * dz;
+                    // Items in frustum (visible) get lower numbers (higher priority)
+                    const priority = rec.lodObject.visible ? dist2 : dist2 + 100000;
+
+                    if (d.glbUrl) {
+                        const lod0Url = d.glbUrl.replace(/\.glb$/, '_LOD0.glb');
+                        const lod1Url = d.glbUrl.replace(/\.glb$/, '_LOD1.glb');
+                        workerAssetCache.setPriority(lod0Url, priority);
+                        workerAssetCache.setPriority(lod1Url, priority);
+                    }
+                }
                 return;
             }
 
@@ -582,6 +601,7 @@ export class ItemManager {
 
             if (!lod0) return;
             this._attachLODLevels(lod, lod0, lod1, data);
+            lod.userData._loaded = true;
 
             if (lod.levels.length > 0) addGlobalEdges(lod.levels[0].object, false);
 

@@ -4,6 +4,8 @@ import {
     CropSquare as RectangleIcon,
     RadioButtonUnchecked as CircleIcon,
     KeyboardArrowDown as ChevronDownIcon,
+    Undo as UndoIcon,
+    Redo as RedoIcon,
 } from '@mui/icons-material';
 import type { DrawMode } from './useFloorDrawingMode';
 
@@ -14,6 +16,12 @@ interface DrawToolbarProps {
     drawMode: DrawMode;
     onStartDrawing: (mode: DrawMode) => void;
     onStopDrawing: () => void;
+    onUndo?: () => void;
+    onRedo?: () => void;
+    canUndo?: boolean;
+    canRedo?: boolean;
+    /** Hide custom-shape drawing tools (pen/rect/circle). Undo/Redo remain visible. */
+    hideShapeTools?: boolean;
 }
 
 interface ToolGroup {
@@ -70,6 +78,11 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = React.memo(({
     drawMode,
     onStartDrawing,
     onStopDrawing,
+    onUndo,
+    onRedo,
+    canUndo,
+    canRedo,
+    hideShapeTools,
 }) => {
     const [openDropdown, setOpenDropdown] = useState<string | null>(null);
     const toolbarRef = useRef<HTMLDivElement>(null);
@@ -117,7 +130,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = React.memo(({
         <div ref={toolbarRef} style={containerStyle}>
             {/* Main toolbar pill */}
             <div style={toolbarPillStyle}>
-                {TOOL_GROUPS.map((group, index) => (
+                {!hideShapeTools && TOOL_GROUPS.map((group, index) => (
                     <React.Fragment key={group.id}>
                         {/* Separator between groups */}
                         {index > 0 && <div style={separatorStyle} />}
@@ -168,6 +181,41 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = React.memo(({
                         </div>
                     </React.Fragment>
                 ))}
+
+                {/* Undo / Redo controls */}
+                {(onUndo || onRedo) && (
+                    <>
+                        {!hideShapeTools && <div style={separatorStyle} />}
+                        <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => { e.currentTarget.blur(); if (canUndo) onUndo?.(); }}
+                            style={{
+                                ...groupButtonStyle,
+                                opacity: canUndo ? 1 : 0.35,
+                                cursor: canUndo ? 'pointer' : 'default',
+                            }}
+                            title="Undo (Ctrl+Z)"
+                            aria-disabled={!canUndo}
+                        >
+                            <span style={iconWrapperStyle}><UndoIcon style={{ fontSize: 18 }} /></span>
+                        </div>
+                        <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => { e.currentTarget.blur(); if (canRedo) onRedo?.(); }}
+                            style={{
+                                ...groupButtonStyle,
+                                opacity: canRedo ? 1 : 0.35,
+                                cursor: canRedo ? 'pointer' : 'default',
+                            }}
+                            title="Redo (Ctrl+Y)"
+                            aria-disabled={!canRedo}
+                        >
+                            <span style={iconWrapperStyle}><RedoIcon style={{ fontSize: 18 }} /></span>
+                        </div>
+                    </>
+                )}
             </div>
 
             {/* Active mode tooltip */}

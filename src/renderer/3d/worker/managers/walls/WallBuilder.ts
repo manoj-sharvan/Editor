@@ -144,3 +144,60 @@ export function buildWallGeometry(points: number[], height: number, holes: WireH
         ],
     };
 }
+
+export function mergeGeoBuffers(buffers: GeoBuffers[]): GeoBuffers | null {
+    let totalVerts  = 0;
+    let totalIdx    = 0;
+
+    for (const b of buffers) {
+        totalVerts += b.position.length / 3;
+        totalIdx   += b.index.length;
+    }
+
+    if (totalVerts === 0) return null;
+
+    const pos    = new Float32Array(totalVerts * 3);
+    const norm   = new Float32Array(totalVerts * 3);
+    const uv     = new Float32Array(totalVerts * 2);
+    const idx    = new Uint32Array(totalIdx);
+    const groups: number[] = [];
+
+    let vCursor  = 0;
+    let iCursor  = 0;
+
+    const matIdxArrays = new Map<number, number[]>();
+
+    for (const b of buffers) {
+        const vOff = vCursor;
+
+        pos.set(b.position, vCursor * 3);
+        norm.set(b.normal,  vCursor * 3);
+        uv.set(b.uv,        vCursor * 2);
+        vCursor += b.position.length / 3;
+
+        for (let g = 0; g < b.groups.length; g += 3) {
+            const gStart  = b.groups[g];
+            const gCount  = b.groups[g + 1];
+            const matIdx  = b.groups[g + 2];
+
+            if (!matIdxArrays.has(matIdx)) matIdxArrays.set(matIdx, []);
+            const arr = matIdxArrays.get(matIdx)!;
+
+            for (let i = gStart; i < gStart + gCount; i++) {
+                arr.push(b.index[i] + vOff);
+            }
+        }
+    }
+
+    const sortedMats = [...matIdxArrays.keys()].sort((a, b) => a - b);
+    for (const matIdx of sortedMats) {
+        const indices = matIdxArrays.get(matIdx)!;
+        const start   = iCursor;
+        for (let i = 0; i < indices.length; i++) {
+            idx[iCursor++] = indices[i];
+        }
+        groups.push(start, indices.length, matIdx);
+    }
+
+    return { position: pos, normal: norm, uv, index: idx, groups };
+}

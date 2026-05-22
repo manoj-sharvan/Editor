@@ -98,7 +98,8 @@ export function computeWallSnap(
     z: number,
     nearbyWalls: WallSnapResult[],
     snapThreshold: number,
-    config: WallSnapConfig
+    config: WallSnapConfig,
+    checkInRoom?: (x: number, z: number) => boolean
 ) {
     if (nearbyWalls.length === 0) return null;
 
@@ -134,23 +135,34 @@ export function computeWallSnap(
 
     const candidates: SnapCandidate[] = [];
     for (const snap of nearbyWalls) {
+        if (isStaircase && checkInRoom) {
+            const testOffset = (snap.thickness / 2) + 0.1;
+            const p1x = snap.snapX + snap.normalX * testOffset;
+            const p1z = snap.snapZ + snap.normalZ * testOffset;
+            const p2x = snap.snapX - snap.normalX * testOffset;
+            const p2z = snap.snapZ - snap.normalZ * testOffset;
+            if (checkInRoom(p1x, p1z) && checkInRoom(p2x, p2z)) {
+                continue;
+            }
+        }
+
         const dot = (x - snap.snapX) * snap.normalX + (z - snap.snapZ) * snap.normalZ;
 
         const isColOrBeam = ['column', 'squarecolumn', 'circlecolumn', 'beam'].includes(config.structureType ?? '');
-        const options = [];
-        if (isStaircase && !isMultiFlight) {
-            // Straight staircase: bottom flush, top flush, side flush
-            options.push(
-                { extent: 0, rotOffset: 0 },
-                { extent: dM, rotOffset: 0 },
-                { extent: wM / 2, rotOffset: Math.PI / 2 }
-            );
-        } else if (isMultiFlight) {
-            // Multi-flight staircases (L, U, Winder): face-on snap on both depth and width
-            options.push(
-                { extent: dM / 2, rotOffset: 0 },
-                { extent: wM / 2, rotOffset: Math.PI / 2 }
-            );
+        const options: { extent: number, rotOffset: number }[] = [];
+        if (isStaircase) {
+            const corners = getStaircaseLocalCorners(config);
+            const orientations = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+            for (const rotOffset of orientations) {
+                const nxLocal = Math.sin(-rotOffset);
+                const nzLocal = Math.cos(-rotOffset);
+                let minProj = Infinity;
+                for (const c of corners) {
+                    const p = c.x * nxLocal + c.z * nzLocal;
+                    if (p < minProj) minProj = p;
+                }
+                options.push({ extent: -minProj, rotOffset });
+            }
         } else {
             options.push(
                 { extent: isBackPivot ? 0 : dM / 2, rotOffset: 0 },
@@ -168,10 +180,8 @@ export function computeWallSnap(
 
                 const isOutside = !isColOrBeam && config.structureType !== 'niche';
                 if (isOutside) {
-                    // For ANY staircase: only treat the cursor as "outside" (outer face)
-                    const cursorSide = isStaircase
-                        ? (dot > snap.thickness / 2 ? 1 : -1)
-                        : (dot >= 0 ? 1 : -1);
+                    // For ANY structure: only treat the cursor as "outside" (outer face)
+                    const cursorSide = (dot >= 0 ? 1 : -1);
                     if (s !== cursorSide) continue;
                 }
 
@@ -487,4 +497,72 @@ export function isPointInRoom(x: number, z: number, areas: Map<string, any>): bo
         if (inside) return true;
     }
     return false;
+}
+
+export function getStaircaseLocalCorners(config: WallSnapConfig): {x: number, z: number}[] {
+    const stairType = config.stairType ?? 'straight';
+    const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(stairType);
+    const flights = config.stairFlights ?? [];
+    const f1 = flights[0];
+    const f2 = flights[1];
+    
+    const w = config.width / 1000;
+    const d = config.depth / 1000;
+    
+    if (!isMultiFlight) {
+        const treadMm = (f1?.tread_depth && f1.tread_depth > 0) ? f1.tread_depth : null;
+        const totalSteps = (f1?.step_count ?? 10);
+        const effD = treadMm !== null ? (totalSteps * treadMm) / 1000 : d;
+        return [
+            {x: -w/2, z: -effD/2},
+            {x: w/2, z: -effD/2},
+            {x: w/2, z: effD/2},
+            {x: -w/2, z: effD/2}
+        ];
+    }
+    
+    const turnSign = config.stairTurnDir === 'right' ? -1 : 1;
+    const f1Count = f1?.step_count ?? 10;
+    const f2Count = f2?.step_count ?? 10;
+    const totalSteps = f1Count + f2Count;
+    const treadMm = (f1?.tread_depth && f1.tread_depth > 0) ? f1.tread_depth : null;
+    const stepD = treadMm !== null ? (treadMm / 1000) : (d / totalSteps);
+    
+    const f1D = f1Count * stepD;
+    const f2D = f2Count * stepD;
+    const gap = (f1?.landing_length ?? 0) / 1000;
+    
+    let minX = 0, maxX = 0, minZ = 0, maxZ = 0;
+    
+    if (stairType === 'l_shaped' || stairType === 'winder') {
+        const centerZ = (f1D + f2D) / 2;
+        minZ = -centerZ;
+        maxZ = f1D + w + gap - centerZ;
+        if (turnSign === 1) {
+            minX = -w/2;
+            maxX = w/2 + f2D;
+        } else {
+            minX = -w/2 - f2D;
+            maxX = w/2;
+        }
+    } else if (stairType === 'u_shaped') {
+        const zOffset = Math.max(0, f2D - f1D);
+        const centerZ = (f1D + f2D) / 2 + zOffset;
+        minZ = -centerZ;
+        maxZ = zOffset + f1D + w - centerZ;
+        if (turnSign === 1) {
+            minX = -w/2;
+            maxX = 1.5 * w + gap;
+        } else {
+            minX = -1.5 * w - gap;
+            maxX = w/2;
+        }
+    }
+    
+    return [
+        {x: minX, z: minZ},
+        {x: maxX, z: minZ},
+        {x: maxX, z: maxZ},
+        {x: minX, z: maxZ}
+    ];
 }

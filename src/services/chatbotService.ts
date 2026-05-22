@@ -1,6 +1,7 @@
 import axios from 'axios';
 
-const CHATBOT_API_URL = "http://103.180.163.161:4457/chat";
+const CHATBOT_API_URL  = import.meta.env.VITE_CHATBOT_API_URL ;
+
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
