@@ -1242,9 +1242,11 @@ export class SceneBridge {
 
             if (wallId) {
                 const face = payload.faceGroup === 0 ? 'right' : payload.faceGroup === 1 ? 'left' : null;
-                if (face) {
+                if (face && !payload.ctrlKey) {
+                    // Single click on a wall face → face-level selection
                     ui.selectFace(wallId, face);
                 } else {
+                    // Ctrl+click or edge click → full wall selection
                     ui.select('wall', wallId);
                 }
             } else if (holeId) {

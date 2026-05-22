@@ -17,12 +17,12 @@ import {
     ChevronRight as ChevronIcon,
     AutoAwesome as SparkleIcon,
     CollectionsOutlined as CollectionsIcon,
+     FormatColorFill as PastMaterial
 } from '@mui/icons-material';
 
 import { useUIStore } from '../../store/uiStore';
 import { useInspirationStore } from '../../store/inspirationStore';
 import { useSaveInspirationStore } from '../saveasinspiration/saveInspirationStore';
-import { useWallSelectState } from '../../renderer/3d/scene/wallSelectState';
 import { useEntityActions, type EntityType, type EntityAction } from '../../hooks/useEntityActions';
 
 // ── Shared subcomponents ─────────────────────────────────────────────────────
@@ -102,7 +102,10 @@ function buildWallMenu(actions: ReturnType<typeof useEntityActions>, wallSelectM
         title: isFaceMode ? 'Wall Face' : 'Full Wall',
         editorLabel: 'Wall Editor',
         editorAction: actions.wallEditor,
-        buttons: isFaceMode ? [] : [
+        buttons: isFaceMode ? [
+            <MenuButton key="copyMat" icon={<DuplicateIcon />} label="Copy Material" onClick={actions.copyMaterial?.handler ?? (() => { })} />,
+            <MenuButton key="pasteMat" icon={<PastMaterial />} label="Paste Material" onClick={actions.pasteMaterial?.handler ?? (() => { })} disabled={actions.pasteMaterial?.disabled} />,
+        ] : [
             <MenuButton key="split" icon={<SplitIcon />} label="Split Wall" onClick={actions.split?.handler ?? (() => { })} />,
             <MenuButton
                 key="view"
@@ -122,6 +125,8 @@ function buildFloorMenu(actions: ReturnType<typeof useEntityActions>, placementM
         editorLabel: isFloor ? 'Floor Editor' : 'Ceiling Editor',
         editorAction: isFloor ? actions.floorEditor : actions.ceilingEditor,
         buttons: [
+            <MenuButton key="copyMat" icon={<DuplicateIcon />} label="Copy Material" onClick={actions.copyMaterial?.handler ?? (() => { })} />,
+            <MenuButton key="pasteMat" icon={<PastMaterial />} label="Paste Material" onClick={actions.pasteMaterial?.handler ?? (() => { })} disabled={actions.pasteMaterial?.disabled} />,
             <MenuButton
                 key="ai"
                 icon={<SparkleIcon />}
@@ -189,6 +194,8 @@ function buildExternalAreaMenu(actions: ReturnType<typeof useEntityActions>): Me
         editorLabel: 'Site Editor',
         editorAction: actions.externalAreaEditor,
         buttons: [
+            <MenuButton key="copyMat" icon={<DuplicateIcon />} label="Copy Material" onClick={actions.copyMaterial?.handler ?? (() => { })} disabled={actions.copyMaterial?.disabled} />,
+            <MenuButton key="pasteMat" icon={<PastMaterial />} label="Paste Material" onClick={actions.pasteMaterial?.handler ?? (() => { })} disabled={actions.pasteMaterial?.disabled} />,
             <MenuButton key="copy" icon={<DuplicateIcon />} label="Duplicate" onClick={actions.copy?.handler ?? (() => { })} disabled={actions.copy?.disabled} />,
             <MenuButton
                 key="lock"
@@ -437,9 +444,16 @@ const SelectionContextMenuInner: React.FC = () => {
     const selectedId = useUIStore(s => s.selectedId);
     const selectedType = useUIStore(s => s.selectedType);
     const viewMode = useUIStore(s => s.viewMode);
-    const { mode: wallSelectMode } = useWallSelectState();
 
     if (viewMode !== '3d' || !selectedId || !selectedType) return null;
+
+    // Derive wall select mode from uiStore.selectedType — 'face' when a single
+    // wall face is clicked, 'full' when Ctrl+clicked (selectedType === 'wall').
+    // wallSelectState.mode is only used by WallFaceTooltip for hover and is
+    // never set to 'face' on click, so we must not rely on it here.
+    const wallSelectMode = selectedType === 'face' ? 'face'
+        : selectedType === 'wall' ? 'full'
+        : undefined;
 
     const entityType: EntityType | null =
         (selectedType === 'wall' || selectedType === 'face') ? 'wall' :
@@ -457,7 +471,7 @@ const SelectionContextMenuInner: React.FC = () => {
             type={entityType}
             entityId={selectedId}
             positionConfig={centeredPosition()}
-            wallSelectMode={wallSelectMode ?? undefined}
+            wallSelectMode={wallSelectMode}
         />
     );
 };
