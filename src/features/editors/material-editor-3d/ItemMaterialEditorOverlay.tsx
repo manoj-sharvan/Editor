@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { flushSync } from 'react-dom';
 import {
     Box,
@@ -10,19 +10,24 @@ import {
     Tabs,
     Tab,
     CircularProgress,
+    InputAdornment
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { ArrowBack, ChevronLeft, ChevronRight } from '@mui/icons-material';
+import SearchIcon from '@mui/icons-material/Search';
+import CloseIcon from '@mui/icons-material/Close';
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
+import GridViewIcon from '@mui/icons-material/GridView';
 
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
 import { useTextureStore } from '../../../store/textureStore';
-import { TextureCategorySelector } from '../shared';
-import type { TextureCategory, TextureLibraryItem } from '../shared/editorTypes';
+import CommonTextField from '../../../components/CommonTextField';
+import type { TextureLibraryItem } from '../shared/editorTypes';
 import type { MaterialConfig } from '../../../core/models/Item';
 import type { Item } from '../../../core/models/Item';
 import type { Hole, HoleMaterialConfig } from '../../../core/models/Hole';
+
 import { getFullImageUrl, getBaseTexture, getNormalTexture, getRoughnessTexture, getMetallicTexture } from '../../../core/utils/imageUtils';
 import { MATERIAL_CODE_TEXTURE, MATERIAL_CODE_DEFAULT, ACCENT_TEAL } from '../../../core/constants/materialConstants';
 import { formatDimension } from '../../../core/utils/units';
@@ -101,66 +106,95 @@ MaterialOptionImage.displayName = 'MaterialOptionImage';
 const LazyTextureImage: React.FC<{
     texture: any;
     isSelected: boolean;
-    onClick: () => void;
-}> = React.memo(({ texture, isSelected, onClick }) => {
-    const ref = useRef<HTMLButtonElement>(null);
-    const [visible, setVisible] = useState(false);
-
-    useEffect(() => {
-        const el = ref.current;
-        if (!el) return;
-        const obs = new IntersectionObserver(
-            ([entry]) => { if (entry.isIntersecting) { setVisible(true); obs.unobserve(el); } },
-            { rootMargin: '100px' },
-        );
-        obs.observe(el);
-        return () => obs.disconnect();
-    }, []);
-
-    const src = visible ? getFullImageUrl(texture.thumbnailIcon || '') : '';
+    onSelect: (texture: any) => void;
+}> = React.memo(({ texture, isSelected, onSelect }) => {
+    const src = getFullImageUrl(texture.thumbnailIcon || '');
+    const handleClick = useCallback(() => {
+        onSelect(texture);
+    }, [onSelect, texture]);
 
     return (
-        <button
-            ref={ref}
-            onClick={onClick}
-            style={{
-                position: 'relative',
-                aspectRatio: '1',
-                borderRadius: 8,
-                overflow: 'hidden',
-                border: isSelected ? `2.5px solid ${ACCENT_TEAL}` : '1.5px solid #e5e7eb',
+        <Box
+            onClick={handleClick}
+            sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 0.75,
                 cursor: 'pointer',
-                padding: 0,
-                background: '#f3f4f6',
-                transition: 'border-color 0.15s, transform 0.1s',
+                width: '100%',
+                height: 'auto',
+                '&:hover .img-box': {
+                    borderColor: isSelected ? ACCENT_TEAL : 'rgba(41, 176, 161, 0.4)',
+                    transform: 'translateY(-2px)'
+                }
             }}
             title={texture.textureLibraryName}
         >
-            {visible && src ? (
-                <img
-                    src={src}
-                    alt={texture.textureLibraryName}
-                    loading="lazy"
-                    decoding="async"
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                />
-            ) : (
-                <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: '#9ca3af' }}>
-                    {texture.textureLibraryName}
-                </div>
-            )}
-            {isSelected && (
-                <div style={{
-                    position: 'absolute', top: 4, right: 4, width: 18, height: 18,
-                    borderRadius: '50%', background: ACCENT_TEAL,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                }}>
-                    <svg width="10" height="8" viewBox="0 0 10 8" fill="none">
-                        <path d="M1 3.5L3.5 6L9 1" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                </div>
-            )}
-        </button>
+            <Box
+                className="img-box"
+                sx={{
+                    position: 'relative',
+                    aspectRatio: '1',
+                    width: '100%',
+                    flexShrink: 0,
+                    borderRadius: 2,
+                    overflow: 'hidden',
+                    border: '2px solid',
+                    borderColor: isSelected ? ACCENT_TEAL : '#e5e7eb',
+                    boxSizing: 'border-box',
+                    bgcolor: '#f3f4f6',
+                    transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+                    boxShadow: isSelected ? '0 4px 12px rgba(41, 176, 161, 0.15)' : 'none',
+                }}
+            >
+                {src ? (
+                    <img
+                        src={src}
+                        alt={texture.textureLibraryName}
+                        loading="lazy"
+                        decoding="async"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', imageRendering: 'auto' }}
+                    />
+                ) : (
+                    <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: '#9ca3af' }}>
+                        Loading...
+                    </div>
+                )}
+                {isSelected && (
+                    <div style={{
+                        position: 'absolute', top: 4, right: 4, width: 18, height: 18,
+                        borderRadius: '50%', background: ACCENT_TEAL,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+                    }}>
+                        <svg width="10" height="8" viewBox="0 0 10 8" fill="none">
+                            <path d="M1 3.5L3.5 6L9 1" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                    </div>
+                )}
+            </Box>
+            <Typography
+                sx={{
+                    height: 20,
+                    lineHeight: '20px',
+                    display: 'block',
+                    flexShrink: 0,
+                    fontSize: '0.75rem',
+                    fontWeight: isSelected ? 800 : 600,
+                    color: isSelected ? ACCENT_TEAL : '#64748B',
+                    textAlign: 'center',
+                    width: '100%',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    px: 0.5,
+                    fontFamily: "'Nunito', sans-serif"
+                }}
+            >
+                {texture.textureLibraryName}
+            </Typography>
+        </Box>
     );
 });
 LazyTextureImage.displayName = 'LazyTextureImage';
@@ -248,12 +282,77 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
 
     // Texture store
     const fetchCategories = useTextureStore((s) => s.fetchCategories);
-    const fetchLibrary = useTextureStore((s) => s.fetchLibraryByCategory);
-    const libraryItems = useTextureStore((s) => s.libraryItems);
-    const libraryLoading = useTextureStore((s) => s.libraryLoading);
-    const storeCategoryId = useTextureStore((s) => s.selectedCategoryId);
-    const [localCategoryId, setLocalCategoryId] = useState<number | null>(null);
-    const selectedCategoryId = localCategoryId ?? storeCategoryId;
+    const categories = useTextureStore((s) => s.categories);
+    const allData = useTextureStore((s) => s.allData);
+    const isFetchingAll = useTextureStore((s) => s.allDataLoading);
+    const fetchAllData = useTextureStore((s) => s.fetchAllData);
+    const [localCategoryId, setLocalCategoryId] = useState<number | 'all'>('all');
+
+    // ── Filtering & Lazy Loading State ──
+    const [searchQuery, setSearchQuery] = useState('');
+    const deferredSearchQuery = useDeferredValue(searchQuery);
+    const [visibleCount, setVisibleCount] = useState(30);
+
+    // Fetch all textures for frontend filtering
+    useEffect(() => {
+        if (categories.length > 0) {
+            fetchAllData(categories);
+        }
+    }, [categories, fetchAllData]);
+
+    // Apply Filters
+    const filteredItems = useMemo(() => {
+        let items = allData;
+        const query = deferredSearchQuery.trim().toLowerCase();
+
+        if (localCategoryId !== 'all') {
+            items = items.filter(t => String(t.textureCategoryId) === String(localCategoryId));
+        }
+
+        if (textureTabValue === 0 && query) {
+            items = items.filter(t => {
+                const name = t.textureLibraryName ? String(t.textureLibraryName).toLowerCase() : '';
+                const tags = t.tags ? String(t.tags).toLowerCase() : '';
+                return name.includes(query) || tags.includes(query);
+            });
+        }
+
+        return items;
+    }, [allData, localCategoryId, deferredSearchQuery, textureTabValue]);
+
+    const visibleItems = useMemo(() => {
+        return filteredItems.slice(0, visibleCount);
+    }, [filteredItems, visibleCount]);
+
+    // Reset lazy load on filter change, and auto-scroll to selected items when returning to texture tab
+    useEffect(() => {
+        setVisibleCount(30);
+
+        if (textureTabValue === 0) {
+            // Give React a frame to mount and layout the texture tab elements
+            const timer = setTimeout(() => {
+                // 1. Auto-scroll category chip into view
+                const chipId = localCategoryId === 'all' ? 'category-chip-all' : `category-chip-${localCategoryId}`;
+                const chipElement = document.getElementById(chipId);
+                if (chipElement) {
+                    chipElement.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                }
+
+                // 2. Auto-scroll texture card into view
+                if (selectedTexture) {
+                    const cardId = `texture-card-${selectedTexture.replace(/\s+/g, '_')}`;
+                    const cardElement = document.getElementById(cardId);
+                    if (cardElement) {
+                        cardElement.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }
+                }
+            }, 100);
+            return () => clearTimeout(timer);
+        } else {
+            const container = document.getElementById('texture-grid-scroll-container');
+            if (container) container.scrollTop = 0;
+        }
+    }, [localCategoryId, searchQuery, textureTabValue, selectedTexture]);
 
     // Draggable materials list
     const [materialsListPosition, setMaterialsListPosition] = useState({ x: 0, y: 20 });
@@ -376,12 +475,13 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
     }, [isMaterialsListDragging, materialsListDragOffset]);
 
     // ── Texture category selection ──
-    const handleCategorySelect = useCallback((cat: TextureCategory) => {
-        latestCategoryIdRef.current = cat.textureCategory_Id;
-        setLocalCategoryId(cat.textureCategory_Id);
+    const handleCategorySelect = useCallback((catId: number | 'all') => {
+        setLocalCategoryId(catId);
         setSelectedTexture(null);
-        fetchLibrary(cat.textureCategory_Id);
-    }, [fetchLibrary]);
+        if (catId !== 'all') {
+            latestCategoryIdRef.current = catId;
+        }
+    }, []);
 
     // ── Texture selection ──
     const handleTextureSelect = useCallback((texture: TextureLibraryItem) => {
@@ -821,72 +921,195 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
                             <Tab label="Colors" />
                         </Tabs>
 
-                        {/* Scrollable content */}
-                        <Box sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
-                            {textureTabValue === 0 ? (
-                                <Box sx={{ p: '12px 16px' }}>
-                                    <TextureCategorySelector selectedCategoryId={selectedCategoryId} onSelect={handleCategorySelect} />
-                                    <Divider sx={{ my: 1.5, opacity: 0.5, borderColor: isDark ? 'rgba(0, 229, 255, 0.1)' : undefined }} />
-                                    {libraryLoading ? (
-                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '4px 0' }}>
-                                            {[0, 1, 2, 3].map((i) => (
-                                                <div key={i} style={{ aspectRatio: '1', borderRadius: 8, background: '#e5e7eb', animation: 'pulse 1.5s infinite' }} />
-                                            ))}
-                                        </div>
-                                    ) : libraryItems.length > 0 ? (
-                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '4px 0' }}>
-                                            {libraryItems
-                                                .filter((ti: any) => !ti.is_Asset_Texture)
-                                                .map((tex: any) => (
-                                                    <LazyTextureImage
-                                                        key={tex.textureLibrary_Id}
-                                                        texture={tex}
-                                                        isSelected={selectedTexture === tex.textureLibraryName}
-                                                        onClick={() => handleTextureSelect(tex)}
-                                                    />
-                                                ))}
-                                        </div>
-                                    ) : (
-                                        <Box sx={{ py: 4, textAlign: 'center' }}>
-                                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 700, color: isDark ? '#4a607a' : '#94A3B8' }}>Texture is not available for this category.</Typography>
-                                            <Typography sx={{ fontSize: '0.75rem', color: isDark ? '#4a607a' : '#CBD5E1', mt: 0.5 }}>Please select a different category</Typography>
-                                        </Box>
-                                    )}
-
-                                    {/* Texture Tint */}
-                                    <Box sx={{ mt: 2 }}>
-                                        <Typography sx={{ fontSize: '0.8rem', fontWeight: 700, color: isDark ? '#8da0b2' : '#475569', mb: 1 }}>Texture Tint</Typography>
-                                        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                                            <Box sx={{ flex: 1, height: 44, borderRadius: '12px', border: `1px solid ${isDark ? 'rgba(0, 229, 255, 0.18)' : 'rgba(0,0,0,0.1)'}`, overflow: 'hidden', position: 'relative', transition: 'all 0.2s ease', bgcolor: isDark ? '#0a1120' : undefined, '&:hover': { borderColor: ACCENT_TEAL } }}>
-                                                <input
-                                                    type="color"
-                                                    value={currentMaterialOverride?.color ? `#${currentMaterialOverride.color.replace('#', '')}` : '#ffffff'}
-                                                    onChange={(e) => handleColorChangeInTextureTab(e.target.value)}
-                                                    style={{ position: 'absolute', top: -10, left: -10, width: 'calc(100% + 20px)', height: 'calc(100% + 20px)', cursor: 'pointer', border: 'none', padding: 0 }}
-                                                />
-                                            </Box>
-                                            <Button variant="outlined" size="small" onClick={handleNoColor} sx={{ minWidth: 'auto', px: 2, height: 44, borderRadius: '12px', borderColor: isDark ? 'rgba(0, 229, 255, 0.18)' : 'rgba(0,0,0,0.1)', color: isDark ? '#8da0b2' : '#64748B', fontWeight: 700, fontSize: '0.75rem', textTransform: 'none', whiteSpace: 'nowrap', '&:hover': { borderColor: t.accent, color: t.accent, bgcolor: 'transparent' } }}>
-                                                Clear
-                                            </Button>
-                                        </Box>
-                                    </Box>
-                                </Box>
-                            ) : (
-                                <Box sx={{ p: '12px 16px' }}>
-                                    <Typography variant="body2" sx={{ fontWeight: 700, color: isDark ? '#8da0b2' : '#475569', mb: 2 }}>Solid Color Picker</Typography>
-                                    <Box sx={{ width: '100%', height: 80, borderRadius: '16px', border: isDark ? '1px solid rgba(0, 229, 255, 0.18)' : '1px solid rgba(0,0,0,0.1)', overflow: 'hidden', position: 'relative', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', transition: 'all 0.3s ease', '&:hover': { borderColor: t.accent, boxShadow: '0 8px 16px rgba(0,0,0,0.1)' } }}>
-                                        <input
-                                            type="color"
-                                            value={currentMaterialOverride?.color ? `#${currentMaterialOverride.color.replace('#', '')}` : masterMaterial?.color ? `#${masterMaterial.color}` : '#ffffff'}
-                                            onChange={(e) => handleColorChangeInColorTab(e.target.value)}
-                                            style={{ position: 'absolute', top: -10, left: -10, width: 'calc(100% + 20px)', height: 'calc(100% + 20px)', cursor: 'pointer', border: 'none', padding: 0 }}
+                        {/* Scrollable content container with sticky header */}
+                        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                            {/* Sticky Header: Search + Categories */}
+                            <Box sx={{
+                                p: textureTabValue === 0 ? '12px 16px 0' : 0,
+                                flexShrink: 0,
+                                bgcolor: isDark ? '#0e1621' : 'transparent',
+                                borderBottom: (textureTabValue === 0 && isDark) ? '1px solid rgba(0, 229, 255, 0.1)' : (textureTabValue === 0 ? '1px solid rgba(0,0,0,0.05)' : 'none'),
+                                zIndex: 10
+                            }}>
+                                {/* Search Input (Only Textures Tab) */}
+                                {textureTabValue === 0 && (
+                                    <Box sx={{ mb: 2 }}>
+                                        <CommonTextField
+                                            placeholder={localCategoryId === 'all' ? 'Search textures...' : `Search ${categories.find(c => c.textureCategory_Id === localCategoryId)?.textureCategoryName.toLowerCase() || ''} textures...`}
+                                            value={searchQuery}
+                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                            size="small"
+                                            margin="none"
+                                            InputProps={{
+                                                startAdornment: (
+                                                    <InputAdornment position="start">
+                                                        <SearchIcon fontSize="small" sx={{ color: isDark ? '#8da0b2' : '#94a3b8' }} />
+                                                    </InputAdornment>
+                                                ),
+                                                endAdornment: searchQuery ? (
+                                                    <InputAdornment position="end">
+                                                        <IconButton size="small" onClick={() => setSearchQuery('')} edge="end">
+                                                            <CloseIcon fontSize="small" />
+                                                        </IconButton>
+                                                    </InputAdornment>
+                                                ) : null,
+                                                sx: {
+                                                    borderRadius: '12px',
+                                                    bgcolor: isDark ? 'rgba(0,0,0,0.2)' : '#f8fafc',
+                                                    '& fieldset': { borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)' },
+                                                    '&:hover fieldset': { borderColor: isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)' },
+                                                    '&.Mui-focused fieldset': { borderColor: ACCENT_TEAL },
+                                                    color: isDark ? '#dde6f0' : '#1e293b',
+                                                    fontSize: '0.85rem'
+                                                }
+                                            }}
                                         />
                                     </Box>
-                                    <Typography variant="caption" sx={{ display: 'block', mt: 2, color: isDark ? '#4a607a' : '#94A3B8', textAlign: 'center' }}>
-                                        Picking a solid color will remove the active texture
-                                    </Typography>
-                                </Box>
-                            )}
+                                )}
+
+                                {/* Custom Category Tabs */}
+                                {textureTabValue === 0 && (
+                                    <Box sx={{ display: 'flex', gap: 1.5, overflowX: 'auto', scrollbarWidth: 'none', pb: 1.5, '&::-webkit-scrollbar': { display: 'none' } }}>
+                                        <Box
+                                            id="category-chip-all"
+                                            onClick={() => handleCategorySelect('all')}
+                                            sx={{
+                                                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, cursor: 'pointer',
+                                                minWidth: 52, opacity: localCategoryId === 'all' ? 1 : 0.7, transition: 'opacity 0.2s', '&:hover': { opacity: 1 }
+                                            }}
+                                        >
+                                            <Box sx={{
+                                                width: 48, height: 48, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                border: localCategoryId === 'all' ? `2px solid ${ACCENT_TEAL}` : '2px solid transparent',
+                                                bgcolor: isDark ? '#1e293b' : '#f8fafc', overflow: 'hidden', transition: 'border-color 0.2s',
+                                                boxShadow: isDark ? 'none' : 'inset 0 0 0 1px rgba(0,0,0,0.05)'
+                                            }}>
+                                                <GridViewIcon sx={{ fontSize: 24, color: localCategoryId === 'all' ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b') }} />
+                                            </Box>
+                                            <Typography sx={{ fontSize: '0.65rem', fontWeight: localCategoryId === 'all' ? 800 : 600, color: localCategoryId === 'all' ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b'), maxWidth: 64, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                All
+                                            </Typography>
+                                        </Box>
+                                        {categories.map(cat => (
+                                            <Box
+                                                key={cat.textureCategory_Id}
+                                                id={`category-chip-${cat.textureCategory_Id}`}
+                                                onClick={() => handleCategorySelect(cat.textureCategory_Id)}
+                                                sx={{
+                                                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, cursor: 'pointer',
+                                                    minWidth: 52, opacity: localCategoryId === cat.textureCategory_Id ? 1 : 0.7, transition: 'opacity 0.2s', '&:hover': { opacity: 1 }
+                                                }}
+                                            >
+                                                <Box sx={{
+                                                    width: 48, height: 48, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                    border: localCategoryId === cat.textureCategory_Id ? `2px solid ${ACCENT_TEAL}` : '2px solid transparent',
+                                                    bgcolor: isDark ? '#1e293b' : '#f8fafc', overflow: 'hidden', transition: 'border-color 0.2s',
+                                                    boxShadow: isDark ? 'none' : 'inset 0 0 0 1px rgba(0,0,0,0.05)'
+                                                }}>
+                                                    {cat.thumbnailIcon ? (
+                                                        <img src={getFullImageUrl(cat.thumbnailIcon)} alt={cat.textureCategoryName} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                                    ) : (
+                                                        <Typography sx={{ fontSize: 16, fontWeight: 700, color: localCategoryId === cat.textureCategory_Id ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b') }}>
+                                                            {cat.textureCategoryName.charAt(0)}
+                                                        </Typography>
+                                                    )}
+                                                </Box>
+                                                <Typography sx={{ fontSize: '0.65rem', fontWeight: localCategoryId === cat.textureCategory_Id ? 800 : 600, color: localCategoryId === cat.textureCategory_Id ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b'), maxWidth: 64, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                    {cat.textureCategoryName}
+                                                </Typography>
+                                            </Box>
+                                        ))}
+                                    </Box>
+                                )}
+                            </Box>
+
+                            {/* Scrollable Grid Area */}
+                            <Box
+                                id="texture-grid-scroll-container"
+                                sx={{ flex: 1, overflowY: 'auto', px: 2, py: 1.5 }}
+                                onScroll={(e) => {
+                                    const target = e.target as HTMLDivElement;
+                                    if (target.scrollHeight - target.scrollTop <= target.clientHeight + 100) {
+                                        if (visibleCount < filteredItems.length) {
+                                            setVisibleCount(prev => prev + 20);
+                                        }
+                                    }
+                                }}
+                            >
+                                {textureTabValue === 0 ? (
+                                    <>
+                                        {isFetchingAll ? (
+                                            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gridAutoRows: '1fr', gap: 2, rowGap: 2.5, alignItems: 'stretch' }}>
+                                                {[0, 1, 2, 3].map((i) => (
+                                                    <Box key={i} sx={{ width: '100%', minWidth: 0 }}>
+                                                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, width: '100%', height: 'auto' }}>
+                                                            <Box sx={{ width: '100%', aspectRatio: '1', flexShrink: 0, borderRadius: 2, border: '2px solid transparent', boxSizing: 'border-box', bgcolor: '#e5e7eb', animation: 'pulse 1.5s infinite' }} />
+                                                            <Box sx={{ height: 20, width: '100%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                                <Box sx={{ height: 14, width: '70%', borderRadius: 1, bgcolor: '#e5e7eb', animation: 'pulse 1.5s infinite' }} />
+                                                            </Box>
+                                                        </Box>
+                                                    </Box>
+                                                ))}
+                                            </Box>
+                                        ) : visibleItems.length > 0 ? (
+                                            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gridAutoRows: '1fr', gap: 2, rowGap: 2.5, alignItems: 'stretch' }}>
+                                                {visibleItems.map(tex => (
+                                                    <Box
+                                                        key={tex.textureLibrary_Id}
+                                                        id={`texture-card-${tex.textureLibraryName.replace(/\s+/g, '_')}`}
+                                                        sx={{ width: '100%', minWidth: 0 }}
+                                                    >
+                                                        <LazyTextureImage
+                                                            texture={tex}
+                                                            isSelected={selectedTexture === tex.textureLibraryName}
+                                                            onSelect={handleTextureSelect}
+                                                        />
+                                                    </Box>
+                                                ))}
+                                            </Box>
+                                        ) : (
+                                            <Box sx={{ py: 4, textAlign: 'center' }}>
+                                                <Typography sx={{ fontSize: '0.85rem', fontWeight: 700, color: isDark ? '#4a607a' : '#94A3B8' }}>
+                                                    {searchQuery ? "No textures found" : "No items found"}
+                                                </Typography>
+                                            </Box>
+                                        )}
+
+                                        {/* Texture Tint */}
+                                        <Box sx={{ mt: 3, pt: 2, borderTop: isDark ? '1px solid rgba(0, 229, 255, 0.1)' : '1px solid rgba(0,0,0,0.05)' }}>
+                                            <Typography sx={{ fontSize: '0.8rem', fontWeight: 700, color: isDark ? '#8da0b2' : '#475569', mb: 1 }}>Texture Tint</Typography>
+                                            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                                                <Box sx={{ flex: 1, height: 44, borderRadius: '12px', border: `1px solid ${isDark ? 'rgba(0, 229, 255, 0.18)' : 'rgba(0,0,0,0.1)'}`, overflow: 'hidden', position: 'relative', transition: 'all 0.2s ease', bgcolor: isDark ? '#0a1120' : undefined, '&:hover': { borderColor: ACCENT_TEAL } }}>
+                                                    <input
+                                                        type="color"
+                                                        value={currentMaterialOverride?.color ? `#${currentMaterialOverride.color.replace('#', '')}` : '#ffffff'}
+                                                        onChange={(e) => handleColorChangeInTextureTab(e.target.value)}
+                                                        style={{ position: 'absolute', top: -10, left: -10, width: 'calc(100% + 20px)', height: 'calc(100% + 20px)', cursor: 'pointer', border: 'none', padding: 0 }}
+                                                    />
+                                                </Box>
+                                                <Button variant="outlined" size="small" onClick={handleNoColor} sx={{ minWidth: 'auto', px: 2, height: 44, borderRadius: '12px', borderColor: isDark ? 'rgba(0, 229, 255, 0.18)' : 'rgba(0,0,0,0.1)', color: isDark ? '#8da0b2' : '#64748B', fontWeight: 700, fontSize: '0.75rem', textTransform: 'none', whiteSpace: 'nowrap', '&:hover': { borderColor: t.accent, color: t.accent, bgcolor: 'transparent' } }}>
+                                                    Clear
+                                                </Button>
+                                            </Box>
+                                        </Box>
+                                    </>
+                                ) : (
+                                    <Box>
+                                        <Typography variant="body2" sx={{ fontWeight: 700, color: isDark ? '#8da0b2' : '#475569', mb: 2 }}>Solid Color Picker</Typography>
+                                        <Box sx={{ width: '100%', height: 80, borderRadius: '16px', border: isDark ? '1px solid rgba(0, 229, 255, 0.18)' : '1px solid rgba(0,0,0,0.1)', overflow: 'hidden', position: 'relative', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', transition: 'all 0.3s ease', '&:hover': { borderColor: t.accent, boxShadow: '0 8px 16px rgba(0,0,0,0.1)' } }}>
+                                            <input
+                                                type="color"
+                                                value={currentMaterialOverride?.color ? `#${currentMaterialOverride.color.replace('#', '')}` : masterMaterial?.color ? `#${masterMaterial.color}` : '#ffffff'}
+                                                onChange={(e) => handleColorChangeInColorTab(e.target.value)}
+                                                style={{ position: 'absolute', top: -10, left: -10, width: 'calc(100% + 20px)', height: 'calc(100% + 20px)', cursor: 'pointer', border: 'none', padding: 0 }}
+                                            />
+                                        </Box>
+                                        <Typography variant="caption" sx={{ display: 'block', mt: 2, color: isDark ? '#4a607a' : '#94A3B8', textAlign: 'center' }}>
+                                            Picking a solid color will remove the active texture
+                                        </Typography>
+                                    </Box>
+                                )}
+                            </Box>
                         </Box>
                     </Box>
 

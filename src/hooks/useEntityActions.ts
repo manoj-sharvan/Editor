@@ -1,6 +1,14 @@
 import { useCallback, useMemo } from 'react';
 import { useSceneStore } from '../store/sceneStore';
 import { useUIStore } from '../store/uiStore';
+import {
+    copyWallFaceMaterial,
+    pasteWallFaceMaterial,
+    copySurfaceMaterial,
+    pasteSurfaceMaterial,
+    useMaterialClipboard,
+} from '../store/wallMaterialClipboard';
+import { useNotificationStore } from '../store/notificationStore';
 
 export type EntityType = 'wall' | 'floor' | 'area' | 'item' | 'hole' | 'external_area' | 'structure';
 
@@ -49,6 +57,9 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
     const openEditorDialog = useUIStore(s => s.openEditorDialog);
     const openReplaceModelPanel = useUIStore(s => s.openReplaceModelPanel);
     const selectedFace = useUIStore(s => s.selectedFace);
+    const clipboard = useMaterialClipboard();
+    const showNotification = useNotificationStore(s => s.showNotification);
+    const placementMode = useUIStore(s => s.placementMode);
 
     // Reactive entity data for conditional logic (lock/visibility state)
     const layer = useSceneStore(s => s.activeLayer);
@@ -100,6 +111,25 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
                 },
                 label: 'Wall Editor',
             };
+
+            // ── Wall face material copy / paste (3D face-select only) ────
+            if (selectedFace) {
+                actions.copyMaterial = {
+                    handler: () => {
+                        const ok = copyWallFaceMaterial(entityId, selectedFace);
+                        if (ok) showNotification('Wall material copied', 'success', 2000);
+                    },
+                    label: 'Copy Material',
+                };
+                actions.pasteMaterial = {
+                    handler: () => {
+                        const ok = pasteWallFaceMaterial(entityId, selectedFace);
+                        if (ok) showNotification('Wall material applied', 'success', 2000);
+                    },
+                    label: 'Paste Material',
+                    disabled: !clipboard.material,
+                };
+            }
         }
 
         // ── Area/Floor actions ──────────────────────────────────────────
@@ -119,6 +149,25 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
             actions.ceilingEditor = {
                 handler: () => openEditorDialog('ceiling_editor', entityId),
                 label: 'Ceiling Editor',
+            };
+
+            // ── Floor / Ceiling material copy / paste ────────────────────
+            const surfaceKind = placementMode === 'CEILING' ? 'ceiling' as const : 'floor' as const;
+            const surfaceLabel = placementMode === 'CEILING' ? 'Ceiling' : 'Floor';
+            actions.copyMaterial = {
+                handler: () => {
+                    const ok = copySurfaceMaterial(surfaceKind, entityId);
+                    if (ok) showNotification(`${surfaceLabel} material copied`, 'success', 2000);
+                },
+                label: 'Copy Material',
+            };
+            actions.pasteMaterial = {
+                handler: () => {
+                    const ok = pasteSurfaceMaterial(surfaceKind, entityId);
+                    if (ok) showNotification(`${surfaceLabel} material applied`, 'success', 2000);
+                },
+                label: 'Paste Material',
+                disabled: !clipboard.material,
             };
         }
 
@@ -177,6 +226,24 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
                 label: 'Material Editor',
                 disabled: locked,
             };
+
+            // ── External area material copy / paste ──────────────────────
+            actions.copyMaterial = {
+                handler: () => {
+                    const ok = copySurfaceMaterial('external_area', entityId);
+                    if (ok) showNotification('Site material copied', 'success', 2000);
+                },
+                label: 'Copy Material',
+                disabled: locked,
+            };
+            actions.pasteMaterial = {
+                handler: () => {
+                    const ok = pasteSurfaceMaterial('external_area', entityId);
+                    if (ok) showNotification('Site material applied', 'success', 2000);
+                },
+                label: 'Paste Material',
+                disabled: locked || !clipboard.material,
+            };
         }
 
         // ── Structure actions ─────────────────────────────────────────────
@@ -203,5 +270,6 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
         deleteHole, copyHole, lockHole, flipHoleHorizontal, flipHoleVertical, centerHole,
         copyExternalArea, lockExternalArea, deleteExternalArea,
         copyStructure, flipStructureHorizontal, flipStructureVertical, lockStructure, deleteStructure,
-        openEditorDialog, openReplaceModelPanel, selectedFace]);
+        openEditorDialog, openReplaceModelPanel, selectedFace,
+        clipboard, showNotification, placementMode]);
 }
