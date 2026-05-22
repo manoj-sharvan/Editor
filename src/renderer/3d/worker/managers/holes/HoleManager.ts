@@ -219,6 +219,13 @@ export class HoleManager {
         if (!rec) return;
 
         rec.wireData.materials = materials;
+
+        // Keep lodObject.userData.materials in sync so the material editor
+        // can read saved overrides when re-opened.
+        if (rec.lodObject) {
+            rec.lodObject.userData.materials = materials;
+        }
+
         const matHash = computeMaterialHash(materials);
         
         if (matHash !== 'default' && rec.mode === 'INSTANCED') {
@@ -424,6 +431,7 @@ export class HoleManager {
             holeWidth: hole.width,
             holeHeight: hole.height,
             holeThickness: hole.thickness,
+            materials: hole.materials ?? undefined,
             isLODGroup: true,
         };
         group.add(lod);
