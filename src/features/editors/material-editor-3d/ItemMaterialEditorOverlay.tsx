@@ -284,7 +284,10 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
     const fetchCategories = useTextureStore((s) => s.fetchCategories);
     const categories = useTextureStore((s) => s.categories);
     const allData = useTextureStore((s) => s.allData);
-    const isFetchingAll = useTextureStore((s) => s.allDataLoading);
+    const allDataLoading = useTextureStore((s) => s.allDataLoading);
+    const categoriesLoading = useTextureStore((s) => s.categoriesLoading);
+    const categoriesLoaded = useTextureStore((s) => s.categoriesLoaded);
+    const isFetchingAll = allDataLoading || categoriesLoading || !categoriesLoaded;
     const fetchAllData = useTextureStore((s) => s.fetchAllData);
     const [localCategoryId, setLocalCategoryId] = useState<number | 'all'>('all');
 
@@ -437,6 +440,30 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
 
     const currentMaterialOverride = selectedMaterial ? overrides[selectedMaterial] : null;
     const masterMaterial = selectedMaterial && bridge.masterMaterials ? bridge.masterMaterials[selectedMaterial] : null;
+
+    // ── Restore selectedTexture + localCategoryId from saved overrides ──
+    // Runs whenever selectedMaterial changes (e.g. user clicks a material swatch)
+    // or when allData finishes loading (async). This ensures the correct texture
+    // card stays highlighted and the right category chip is active when the
+    // overlay is reopened for an entity that already has saved textures.
+    useEffect(() => {
+        if (!selectedMaterial || allData.length === 0) return;
+        const savedMapUrl = (overrides[selectedMaterial] as any)?.mapUrl as string | undefined;
+        if (!savedMapUrl) {
+            setSelectedTexture(null);
+            return;
+        }
+        const match = allData.find(tex => {
+            const urls = tex.low_Resolution_Url || [];
+            return urls.some(u => u.includes(savedMapUrl) || savedMapUrl.includes(u));
+        });
+        if (match) {
+            setSelectedTexture(match.textureLibraryName);
+            setLocalCategoryId(match.textureCategoryId);
+        } else {
+            setSelectedTexture(null);
+        }
+    }, [selectedMaterial, overrides, allData]);
 
     // ── Initial position for draggable materials list ──
     useEffect(() => {
