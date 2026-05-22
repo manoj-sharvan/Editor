@@ -56,8 +56,81 @@ export class RenderSceneManager {
         return this.itemManager.getInstanceGroupManager();
     }
 
+    private _frustum = new THREE.Frustum();
+    private _projMatrix = new THREE.Matrix4();
+    private _sphere = new THREE.Sphere();
+
+    private _intersectsGroup(group: THREE.Object3D): boolean {
+        // If it's a Mesh with geometry, we can use intersectsObject directly
+        if ((group as THREE.Mesh).isMesh && (group as THREE.Mesh).geometry) {
+            return this._frustum.intersectsObject(group);
+        }
+
+        if (!group.userData.localSphere) {
+            // Compute local bounding sphere and cache it
+            const oldPos = group.position.clone();
+            const oldQuat = group.quaternion.clone();
+            const oldScale = group.scale.clone();
+            
+            group.position.set(0, 0, 0);
+            group.quaternion.identity();
+            group.scale.set(1, 1, 1);
+            group.updateMatrixWorld(true);
+            
+            const box = new THREE.Box3().setFromObject(group);
+            const sphere = new THREE.Sphere();
+            
+            if (!box.isEmpty()) {
+                box.getBoundingSphere(sphere);
+            } else {
+                sphere.radius = 2; // fallback 2m radius
+            }
+            
+            // Restore transform
+            group.position.copy(oldPos);
+            group.quaternion.copy(oldQuat);
+            group.scale.copy(oldScale);
+            group.updateMatrixWorld(true);
+            
+            group.userData.localSphere = sphere;
+        }
+
+        this._sphere.copy(group.userData.localSphere).applyMatrix4(group.matrixWorld);
+        return this._frustum.intersectsSphere(this._sphere);
+    }
+
     updateVisibility(camera: THREE.Camera): void {
         this.areaManager.updateVisibility(camera);
+
+        // Build frustum
+        this._projMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        this._frustum.setFromProjectionMatrix(this._projMatrix);
+
+        // Frustum cull items
+        this.itemManager.getItems().forEach((lod) => {
+            const baseVisible = lod.userData.baseVisible !== false;
+            lod.visible = baseVisible && this._intersectsGroup(lod);
+        });
+
+        // Frustum cull structures
+        this.structureManager.getStructures().forEach((group) => {
+            const baseVisible = group.userData.baseVisible !== false;
+            group.visible = baseVisible && this._intersectsGroup(group);
+        });
+
+        // Frustum cull holes
+        this.holeManager.getHoleModels().forEach((lists) => {
+            lists.forEach(group => {
+                const baseVisible = group.userData.baseVisible !== false;
+                group.visible = baseVisible && this._intersectsGroup(group);
+            });
+        });
+
+        // Frustum cull walls (using bounding spheres via intersectObject, assuming walls have them)
+        this.wallManager.getWallMeshes().forEach((mesh) => {
+            const baseVisible = mesh.userData.baseVisible !== false;
+            mesh.visible = baseVisible && this._frustum.intersectsObject(mesh);
+        });
     }
 
     // ── Walls ─────────────────────────────────────────────────────────────
@@ -65,6 +138,7 @@ export class RenderSceneManager {
     addWall(data: WireWall): void { this.wallManager.addWall(data); }
     updateWall(update: WireEntityUpdate): void { this.wallManager.updateWall(update); }
     removeWall(id: string): void { this.wallManager.removeWall(id); }
+    mergeStaticWalls(): void { this.wallManager.mergeStaticWalls(); }
     setWallTransparency(transparent: boolean): void { this.wallManager.setWallTransparency(transparent); }
     getNearbyWalls(x: number, z: number, radius: number) { return this.wallManager.getNearbyWalls(x, z, radius); }
 

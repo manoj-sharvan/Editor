@@ -130,7 +130,7 @@ export class WorkerAssetCache {
 
     // ── Concurrency limiter ──────────────────────────────────────────────
     private _activeLoads = 0;
-    private _queue: Array<{ resolve: (v: THREE.Group) => void; reject: (e: any) => void; url: string }> = [];
+    private _queue: Array<{ resolve: (v: THREE.Group) => void; reject: (e: any) => void; url: string; priority: number }> = [];
 
     constructor() {
         this.draco = new DRACOLoader();
@@ -165,7 +165,7 @@ export class WorkerAssetCache {
     // ── Public API ────────────────────────────────────────────────────────
 
     /** Returns a deep clone ready to add to scene. */
-    async load(url: string): Promise<THREE.Group> {
+    async load(url: string, priority: number = 1000): Promise<THREE.Group> {
         // 0. Fast-reject: URL previously returned 404 or invalid content
         if (this._failedUrls.has(url)) {
             throw new Error(`[WorkerAssetCache] Skipping previously failed URL: ${url}`);
@@ -177,10 +177,13 @@ export class WorkerAssetCache {
 
         // 2. Coalesce concurrent requests for the same URL
         const existing = this.inflight.get(url);
-        if (existing) return (await existing).clone(true) as THREE.Group;
+        if (existing) {
+            this.setPriority(url, priority);
+            return (await existing).clone(true) as THREE.Group;
+        }
 
         // 3. Throttled load — wait for a concurrency slot
-        const promise = this._enqueue(url);
+        const promise = this._enqueue(url, priority);
         this.inflight.set(url, promise);
 
         try {
@@ -188,6 +191,14 @@ export class WorkerAssetCache {
             return template.clone(true) as THREE.Group;
         } finally {
             this.inflight.delete(url);
+        }
+    }
+
+    /** Dynamically update priority for an item still in the pending queue. Lower number = higher priority. */
+    setPriority(url: string, priority: number): void {
+        const item = this._queue.find(q => q.url === url);
+        if (item) {
+            item.priority = priority;
         }
     }
 
@@ -220,15 +231,15 @@ export class WorkerAssetCache {
      * frees up.
      *
      * This prevents 50+ simultaneous GLB parses from starving the render loop.
-     * The queue is FIFO so assets load in scene-add order (deterministic).
+     * The queue is sorted by priority so closest visible items load first.
      */
-    private _enqueue(url: string): Promise<THREE.Group> {
+    private _enqueue(url: string, priority: number): Promise<THREE.Group> {
         return new Promise<THREE.Group>((resolve, reject) => {
             if (this._activeLoads < MAX_CONCURRENT_LOADS) {
                 this._activeLoads++;
                 this._runLoad(url).then(resolve, reject).finally(() => this._onLoadComplete());
             } else {
-                this._queue.push({ resolve, reject, url });
+                this._queue.push({ resolve, reject, url, priority });
             }
         });
     }
@@ -237,6 +248,8 @@ export class WorkerAssetCache {
         this._activeLoads--;
         // Drain the queue — start the next pending load
         if (this._queue.length > 0 && this._activeLoads < MAX_CONCURRENT_LOADS) {
+            // Sort by priority (lowest number first)
+            this._queue.sort((a, b) => a.priority - b.priority);
             const next = this._queue.shift()!;
             this._activeLoads++;
             this._runLoad(next.url).then(next.resolve, next.reject).finally(() => this._onLoadComplete());

@@ -87,6 +87,20 @@ export class HoleManager {
                             (child as THREE.LOD).update(camera);
                         }
                     });
+
+                    if (!rec.lodObject.userData._loaded) {
+                        const dx = camPos.x - rec.pose.x;
+                        const dz = camPos.z - rec.pose.z;
+                        const distSq = dx * dx + dz * dz;
+                        const priority = rec.lodObject.visible ? distSq : distSq + 100000;
+                        const d = rec.wireData;
+                        if (d.glbUrl) {
+                            const lod0Url = d.glbUrl.replace(/\.glb$/, '_LOD0.glb');
+                            const lod1Url = d.glbUrl.replace(/\.glb$/, '_LOD1.glb');
+                            workerAssetCache.setPriority(lod0Url, priority);
+                            workerAssetCache.setPriority(lod1Url, priority);
+                        }
+                    }
                 }
             }
         }
@@ -210,6 +224,9 @@ export class HoleManager {
 
             if (hasWall(rec.wallId)) {
                 this._placeHoleModel(rec, primary, lod1 as THREE.Object3D | null);
+                if (rec.lodObject) {
+                    rec.lodObject.userData._loaded = true;
+                }
             }
         }).catch(err => console.error('[HoleManager] Unique GLB failed:', baseUrl, err));
     }

@@ -38,6 +38,7 @@ import { WorkerLightingManager } from './lighting/WorkerLightingManager';
 import { workerAssetCache } from './managers/common/WorkerAssetCache';
 import { setKTX2Loader } from '../../../core/engine/TextureManager';
 import { CameraManager } from './CameraManager';
+import { AdaptiveQualityController } from './AdaptiveQualityController';
 import { computeWallSnap, isPointInRoom } from './managers/common/Utils';
 import { PlacementManager } from './managers/placement/PlacementManager';
 import { MaterialEditorManager, type MaterialEditorTarget } from './managers/assets/MaterialEditorManager';
@@ -50,6 +51,7 @@ let camMgr: CameraManager | null = null;
 let sceneManager: RenderSceneManager | null = null;
 let lightingManager: WorkerLightingManager | null = null;
 let matEditor: MaterialEditorManager | null = null;
+let adaptiveQuality: AdaptiveQualityController | null = null;
 let running = false;
 let previewMode = false;   // throttled 10fps preview (docked panel in 2D view)
 let cameraStudioMode = false;  // true when camera studio is driving the camera
@@ -213,6 +215,7 @@ function handleInit(payload: InitPayload): void {
     lightingManager = new WorkerLightingManager(sceneManager.scene);
     placementMgr = new PlacementManager(sceneManager.scene);
     matEditor = new MaterialEditorManager();
+    adaptiveQuality = new AdaptiveQualityController();
     sceneManager.setSunLight(lightingManager.getSunLight());
     sceneManager.updateOutlineResolution(size.width, size.height);
 
@@ -283,10 +286,25 @@ function _loop(now: number): void {
         matEditor.rehideNewObjects(sceneManager.scene);
     }
 
+    if (adaptiveQuality) {
+        const newLevel = adaptiveQuality.tick(delta);
+        if (newLevel) {
+            console.log(`[render.worker] Adaptive Quality changed to ${newLevel}`);
+            const config = adaptiveQuality.getConfig();
+            lightingManager.applyQualityConfig(config, renderer, cam as THREE.PerspectiveCamera);
+            const safeDpr = (typeof self !== 'undefined' && 'devicePixelRatio' in self ? (self as any).devicePixelRatio : 1);
+            renderer.setPixelRatio(Math.min(safeDpr || 1, config.maxPixelRatio));
+        }
+    }
+
     // Actual illumination from custom lights
     sceneManager.setCustomLightsVisible(camMgr.mode !== 'EDIT');
 
-    lightingManager.tick(delta, cam as any, renderer);
+    lightingManager.tick(delta, cam as THREE.PerspectiveCamera, renderer);
+
+    if (previewMode && !cameraStudioMode) {
+        renderer.shadowMap.enabled = false;
+    }
 
     // Toggle global edges on Layer 1 natively via camera bitmask
     if (camMgr.mode === 'EDIT') {
