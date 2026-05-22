@@ -270,7 +270,7 @@ export class PlacementManager {
                 stairType: this._config.stairType,
                 stairFlights: this._config.stairFlights,
                 stairTurnDir: this._config.stairTurnDir,
-            });
+            }, checkInRoom);
 
             if (snapResult) {
                 targetX = snapResult.x;
@@ -544,8 +544,39 @@ export class PlacementManager {
             box = new THREE.Mesh(geo, mat);
             if (sType === 'staircase' || sType === 'step') {
                 const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(cfg.stairType ?? '');
-                if (!isMultiFlight) {
-                    geo.translate(0, 0, D / 2);
+                let transX = 0;
+                let transZ = 0;
+                
+                if (isMultiFlight) {
+                    const flights = cfg.stairFlights ?? [];
+                    const f1 = flights[0];
+                    const f2 = flights[1];
+                    const f1Count = f1?.step_count ?? 10;
+                    const f2Count = f2?.step_count ?? 10;
+                    const totalSteps = f1Count + f2Count;
+                    const treadMm = (f1?.tread_depth && f1.tread_depth > 0) ? f1.tread_depth : null;
+                    const effD = treadMm !== null ? (totalSteps * treadMm) / 1000 : cfg.depth / 1000;
+                    const stepD = effD / totalSteps;
+                    const f1D = f1Count * stepD;
+                    const f2D = f2Count * stepD;
+                    const wM = cfg.width / 1000;
+                    const turnSign = cfg.stairTurnDir === 'right' ? -1 : 1;
+                    
+                    if (cfg.stairType === 'l_shaped' || cfg.stairType === 'winder') {
+                        const gap = cfg.stairType === 'l_shaped' ? (f1?.landing_length ?? 0) / 1000 : 0;
+                        transX = turnSign * f2D / 2;
+                        transZ = (wM + gap - f2D) / 2;
+                    } else if (cfg.stairType === 'u_shaped') {
+                        const gap = (f1?.landing_length ?? 0) / 1000;
+                        transX = turnSign * (wM + gap) / 2;
+                        const minZ = Math.min(-(f1D + f2D) / 2, (f1D - 3 * f2D) / 2);
+                        const maxZ = f1D + wM - (f1D + f2D) / 2;
+                        transZ = (minZ + maxZ) / 2;
+                    }
+                }
+                
+                if (transX !== 0 || transZ !== 0) {
+                    geo.translate(transX, 0, transZ);
                 }
             }
             box.position.y = H / 2;

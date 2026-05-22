@@ -1048,7 +1048,7 @@ function handleInput(payload: InputEventPayload): void {
                                         stairType: group?.userData?.stairType,
                                         stairFlights: group?.userData?.stairFlights,
                                         stairTurnDir: group?.userData?.stairTurnDir,
-                                    });
+                                    }, (px, pz) => isPointInRoom(px, pz, sceneManager!.getAreas()));
 
                                     if (snapResult) {
                                         nx = snapResult.x;
