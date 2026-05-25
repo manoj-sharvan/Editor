@@ -104,6 +104,8 @@ export class PlacementManager {
 
     private readonly WALL_SNAP_RADIUS = 2.5; // metres
 
+    private _manualRotOffset: number = 0;
+
     constructor(scene: THREE.Scene) {
         this.scene = scene;
     }
@@ -120,6 +122,7 @@ export class PlacementManager {
         this._clearGhost();
         this._active = false;
         this._config = null;
+        this._manualRotOffset = 0;
 
         if (!cfg || !cfg.mode) return;
 
@@ -185,6 +188,7 @@ export class PlacementManager {
     /** Rotate ghost (R key / scroll override). */
     rotate(deltaRad: number): void {
         if (!this._active || this._config?.mode === 'hole') return;
+        this._manualRotOffset = (this._manualRotOffset + deltaRad) % (Math.PI * 2);
         this._rotY += deltaRad;
         this._applyGhostTransform();
     }
@@ -262,7 +266,7 @@ export class PlacementManager {
 
         if (this._config && (this._config.mode === 'item' || isSnappableStructure)) {
             const nearby = getNearbyWalls(targetX, targetZ, this.WALL_SNAP_RADIUS);
-            const snapResult = computeWallSnap(targetX, targetZ, nearby, 2.0, {
+            const snapResult = computeWallSnap(targetX, targetZ, nearby, 0.5, {
                 width: this._config.width,
                 depth: this._config.depth,
                 structureType: sType,
@@ -270,6 +274,7 @@ export class PlacementManager {
                 stairType: this._config.stairType,
                 stairFlights: this._config.stairFlights,
                 stairTurnDir: this._config.stairTurnDir,
+                manualRotOffset: this._manualRotOffset,
             }, checkInRoom);
 
             if (snapResult) {

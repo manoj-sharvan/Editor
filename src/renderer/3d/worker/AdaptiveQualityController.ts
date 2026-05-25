@@ -49,7 +49,7 @@ export class AdaptiveQualityController {
         // Evaluate every 10 frames
         if (this.framesSinceChange % 10 !== 0) return null;
 
-        const fps = deltaMs > 0 ? 1000 / deltaMs : 0; // Wait, deltaMs or delta in seconds? Usually delta is in seconds.
+        // const fps = deltaMs > 0 ? 1000 / deltaMs : 0; // Wait, deltaMs or delta in seconds? Usually delta is in seconds.
         // If delta is seconds: fps = 1.0 / delta
         // Let's assume delta is seconds based on previous WorkerLightingManager logic: `const fps = 1.0 / delta;`
         const actualFps = deltaMs > 0 ? 1.0 / deltaMs : 0;
