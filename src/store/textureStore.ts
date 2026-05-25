@@ -79,13 +79,18 @@ export const useTextureStore = create<TextureState>((set, get) => ({
                 : Array.isArray(res?.result) ? res.result
                 : Array.isArray(res?.data) ? res.data
                 : [];
+
+            if (get().selectedCategoryId !== categoryId) return;
+
             set({
                 libraryItems: (raw as TextureLibraryItem[]).filter(t => t.isActive !== false),
                 libraryLoading: false,
             });
         } catch (e) {
             console.error('[TextureStore] Failed to fetch library', e);
-            set({ libraryLoading: false, libraryItems: [] });
+            if (get().selectedCategoryId === categoryId) {
+                set({ libraryLoading: false, libraryItems: [] });
+            }
         }
     },
 
@@ -107,7 +112,7 @@ export const useTextureStore = create<TextureState>((set, get) => ({
                 combined = combined.concat(raw);
             });
             set({
-                allData: (combined as TextureLibraryItem[]).filter(t => t.isActive !== false && !t.is_Asset_Texture),
+                allData: (combined as TextureLibraryItem[]).filter(t => t.isActive !== false),
                 allDataLoading: false,
             });
         } catch (e) {

@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useMemo, useDeferredValue, useRef } from 'react';
 import { TextureCategorySelector, TextureGrid } from '../shared';
 import { useTextureStore } from '../../../store/textureStore';
 import type { TextureCategory, TextureLibraryItem, WallSide, TextureTab, EditorMode } from '../shared/editorTypes';
 import type { LineMaterial } from '../../../core/models/Line';
-import { ArrowBack } from '@mui/icons-material';
+import { ArrowBack, Search, Close } from '@mui/icons-material';
 import { PaintColorSelector } from './PaintColorSelector';
 
 interface MaterialEditorLeftPanelProps {
@@ -39,30 +39,110 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
     const fetchLibrary = useTextureStore(s => s.fetchLibraryByCategory);
     const storeCategoryId = useTextureStore(s => s.selectedCategoryId);
     const libraryItems = useTextureStore(s => s.libraryItems);
-    const [localCategoryId, setLocalCategoryId] = useState<number | null>(null);
-    const selectedCategoryId = localCategoryId ?? storeCategoryId;
+    const libraryLoading = useTextureStore(s => s.libraryLoading);
+    const categories = useTextureStore(s => s.categories);
+    const allData = useTextureStore(s => s.allData);
+    const allDataLoading = useTextureStore(s => s.allDataLoading);
+    const categoriesLoading = useTextureStore(s => s.categoriesLoading);
+    const categoriesLoaded = useTextureStore(s => s.categoriesLoaded);
+    const fetchAllData = useTextureStore(s => s.fetchAllData);
+
+    const [localCategoryId, setLocalCategoryId] = useState<number | 'all' | null>('all');
+    const selectedCategoryId = localCategoryId ?? storeCategoryId ?? 'all';
+
+    const lastTargetUrlRef = useRef<string | null>(null);
+    const hasMatchedRef = useRef<boolean>(false);
+
+    const [searchQuery, setSearchQuery] = useState('');
+    const deferredSearchQuery = useDeferredValue(searchQuery);
+
+    // Fetch all textures on mount/categories load to support cross-category search and "All" category view
+    useEffect(() => {
+        if (categories.length > 0) {
+            fetchAllData(categories);
+        }
+    }, [categories, fetchAllData]);
+
+    const currentItems = useMemo(() => {
+        if (selectedCategoryId === 'all') {
+            return allData;
+        }
+        return libraryItems;
+    }, [selectedCategoryId, allData, libraryItems]);
+
+    const filteredItems = useMemo(() => {
+        const query = deferredSearchQuery.trim().toLowerCase();
+        if (!query) return currentItems;
+        return currentItems.filter(t => {
+            const name = t.textureLibraryName ? String(t.textureLibraryName).toLowerCase() : '';
+            const tags = t.tags ? String(t.tags).toLowerCase() : '';
+            return name.includes(query) || tags.includes(query);
+        });
+    }, [currentItems, deferredSearchQuery]);
+
+    const isLoading = selectedCategoryId === 'all'
+        ? (allDataLoading || categoriesLoading || !categoriesLoaded)
+        : libraryLoading;
 
     // Sync texture highlight when a shape is selected/deselected
     useEffect(() => {
         // Determine which mapUrl to match: selected shape's texture, or the floor's global texture
         const targetUrl = selectedShapeMapUrl || currentMaterial.mapUrl || '';
+
+        // If targetUrl changed, reset matching flags
+        if (lastTargetUrlRef.current !== targetUrl) {
+            lastTargetUrlRef.current = targetUrl;
+            hasMatchedRef.current = false;
+        }
+
         if (!targetUrl) {
             setSelectedTextureId(null);
+            if (!hasMatchedRef.current) {
+                setLocalCategoryId('all');
+                hasMatchedRef.current = true;
+            }
             return;
         }
-        const match = libraryItems.find(tex => {
+
+        const lookupSource = allData.length > 0 ? allData : libraryItems;
+        if (lookupSource.length === 0) {
+            return;
+        }
+
+        const match = lookupSource.find(tex => {
             const urls = tex.low_Resolution_Url || [];
             const thumbUrl = tex.thumbnailIcon || '';
             return urls.some(u => u.includes(targetUrl) || targetUrl.includes(u)) ||
                 thumbUrl.includes(targetUrl) ||
                 targetUrl.includes(thumbUrl);
         });
-        setSelectedTextureId(match ? match.textureLibrary_Id : null);
-    }, [selectedShapeMapUrl, currentMaterial.mapUrl, libraryItems]);
 
-    const handleCategorySelect = useCallback((cat: TextureCategory) => {
-        setLocalCategoryId(cat.textureCategory_Id);
-        fetchLibrary(cat.textureCategory_Id);
+        if (match) {
+            setSelectedTextureId(match.textureLibrary_Id);
+            if (!hasMatchedRef.current) {
+                setLocalCategoryId(match.textureCategoryId);
+                fetchLibrary(match.textureCategoryId);
+                hasMatchedRef.current = true;
+            }
+        } else {
+            const isLoaded = allData.length > 0 ? !allDataLoading : !libraryLoading;
+            if (isLoaded) {
+                setSelectedTextureId(null);
+                if (!hasMatchedRef.current) {
+                    setLocalCategoryId('all');
+                    hasMatchedRef.current = true;
+                }
+            }
+        }
+    }, [selectedShapeMapUrl, currentMaterial.mapUrl, libraryItems, allData, allDataLoading, libraryLoading]);
+
+    const handleCategorySelect = useCallback((cat: TextureCategory | 'all') => {
+        if (cat === 'all') {
+            setLocalCategoryId('all');
+        } else {
+            setLocalCategoryId(cat.textureCategory_Id);
+            fetchLibrary(cat.textureCategory_Id);
+        }
     }, [fetchLibrary]);
 
     const handleTextureSelect = useCallback((tex: TextureLibraryItem) => {
@@ -109,43 +189,110 @@ export const MaterialEditorLeftPanel: React.FC<MaterialEditorLeftPanelProps> = R
                     <TabBtn active={resolvedTab === 'textures'} label="Textures" onClick={() => handleTabChange('textures')} />
                     <TabBtn active={resolvedTab === 'color'} label="Color" onClick={() => handleTabChange('color')} />
                 </div>
-            </div>
-
-            {/* Scrollable content area */}
+            </div>            {/* Scrollable content area */}
             <div style={scrollAreaStyle}>
                 {resolvedTab === 'textures' ? (
-                    <div style={{ padding: '12px 16px' }}>
-                        <TextureCategorySelector
-                            selectedCategoryId={selectedCategoryId}
-                            onSelect={handleCategorySelect}
-                        />
-
-                        {/* Divider */}
-                        <div style={{ borderTop: '1px solid rgba(0,0,0,0.12)', margin: '10px 0' }} />
-
-                        <TextureGrid
-                            selectedTextureId={selectedTextureId}
-                            onSelect={handleTextureSelect}
-                        />
-
-                        {/* Color section at bottom */}
-                        <div style={{ marginTop: 16 }}>
-                            <div style={sectionLabelStyle}>Color</div>
-                            <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                    <React.Fragment>
+                        {/* Search Input and Category Selector (Fixed) */}
+                        <div style={{ padding: '12px 16px 0', flexShrink: 0 }}>
+                            {/* Search Input */}
+                            <div style={{ position: 'relative', marginBottom: 12 }}>
+                                <span style={{
+                                    position: 'absolute',
+                                    left: 10,
+                                    top: '50%',
+                                    transform: 'translateY(-50%)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    color: '#94a3b8',
+                                    pointerEvents: 'none',
+                                }}>
+                                    <Search style={{ fontSize: 18 }} />
+                                </span>
                                 <input
-                                    type="color"
-                                    value={currentMaterial.color ? `#${currentMaterial.color.replace('#', '')}` : '#333333'}
-                                    onChange={e => onColorChange(e.target.value)}
-                                    style={colorInputStyle}
+                                    type="text"
+                                    placeholder={selectedCategoryId === 'all' ? 'Search textures...' : `Search ${categories.find(c => c.textureCategory_Id === selectedCategoryId)?.textureCategoryName.toLowerCase() || ''} textures...`}
+                                    value={searchQuery}
+                                    onChange={e => setSearchQuery(e.target.value)}
+                                    style={{
+                                        width: '100%',
+                                        padding: '8px 10px 8px 34px',
+                                        fontSize: '0.8rem',
+                                        border: '1px solid #E5E7EB',
+                                        borderRadius: 8,
+                                        outline: 'none',
+                                        fontFamily: "'Nunito', sans-serif",
+                                        boxSizing: 'border-box',
+                                        transition: 'border-color 0.15s, box-shadow 0.15s',
+                                    }}
+                                    onFocus={e => {
+                                        e.target.style.borderColor = '#29B0A1';
+                                        e.target.style.boxShadow = '0 0 0 2px rgba(41, 176, 161, 0.15)';
+                                    }}
+                                    onBlur={e => {
+                                        e.target.style.borderColor = '#E5E7EB';
+                                        e.target.style.boxShadow = 'none';
+                                    }}
                                 />
-                                <button onClick={onColorClear} style={noColorBtnStyle}>No Color</button>
+                                {searchQuery && (
+                                    <button
+                                        onClick={() => setSearchQuery('')}
+                                        style={{
+                                            position: 'absolute',
+                                            right: 10,
+                                            top: '50%',
+                                            transform: 'translateY(-50%)',
+                                            background: 'none',
+                                            border: 'none',
+                                            cursor: 'pointer',
+                                            color: '#94a3b8',
+                                            padding: 0,
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                        }}
+                                    >
+                                        <Close style={{ fontSize: 16 }} />
+                                    </button>
+                                )}
+                            </div>
+
+                            <TextureCategorySelector
+                                selectedCategoryId={selectedCategoryId}
+                                onSelect={handleCategorySelect}
+                            />
+
+                            {/* Divider */}
+                            <div style={{ borderTop: '1px solid rgba(0,0,0,0.12)', margin: '10px 0' }} />
+                        </div>
+
+                        {/* Texture Grid and Color Tint (Scrollable) */}
+                        <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '0 16px 12px' }}>
+                            <TextureGrid
+                                selectedTextureId={selectedTextureId}
+                                onSelect={handleTextureSelect}
+                                items={filteredItems}
+                                loading={isLoading}
+                            />
+
+                            {/* Color section at bottom */}
+                            <div style={{ marginTop: 16 }}>
+                                <div style={sectionLabelStyle}>Color</div>
+                                <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                                    <input
+                                        type="color"
+                                        value={currentMaterial.color ? `#${currentMaterial.color.replace('#', '')}` : '#333333'}
+                                        onChange={e => onColorChange(e.target.value)}
+                                        style={colorInputStyle}
+                                    />
+                                    <button onClick={onColorClear} style={noColorBtnStyle}>No Color</button>
+                                </div>
                             </div>
                         </div>
-                    </div>
+                    </React.Fragment>
                 ) : (
-                    <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', height: '100%' }}>
-                        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748B', marginBottom: 12, flexShrink: 0 }}>
-                            Select a custom color or choose from the palette below
+                    <div style={{ padding: '12px 16px', flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748B', marginBottom: 12 }}>
+                            Select a color for the surface
                         </div>
                         <input
                             type="color"
@@ -279,8 +426,9 @@ const tabRowStyle: React.CSSProperties = {
 
 const scrollAreaStyle: React.CSSProperties = {
     flex: 1,
-    overflowY: 'auto',
-    overflowX: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    overflow: 'hidden',
 };
 
 const colorInputStyle: React.CSSProperties = {
