@@ -97,7 +97,6 @@ let placementMgr: PlacementManager | null = null;
 // ── Gizmo drag state (item transform) ────────────────────────────────────────
 
 const WALL_SNAP_RADIUS = 2.5;
-const WALL_SNAP_DIST = 0.4;
 
 const gizmoDrag = {
     active: false,
@@ -931,15 +930,15 @@ function handleInput(payload: InputEventPayload): void {
                                 nz = gizmoDrag.startPosZ + dzW;
                                 const nearby = sceneManager!.getNearbyWalls(nx, nz, WALL_SNAP_RADIUS);
                                 wallsPayload = nearby.map(w => ({ wallId: w.wallId, dist: w.dist }));
-                                if (nearby.length > 0 && nearby[0].dist < WALL_SNAP_DIST) {
+                                if (nearby.length > 0) {
                                     const lod = sceneManager!.getItems().get(itemId);
                                     const itemW = lod?.userData.itemWidth ?? 1000;
                                     const itemD = lod?.userData.itemDepth ?? 1000;
 
-                                    const snapResult = computeWallSnap(nx, nz, nearby, 2.0, {
+                                    const snapResult = computeWallSnap(nx, nz, nearby, 0.5, {
                                         width: itemW,
                                         depth: itemD,
-                                    });
+                                    }, (px, pz) => isPointInRoom(px, pz, sceneManager!.getAreas()));
 
                                     if (snapResult) {
                                         nx = snapResult.x;
@@ -1058,7 +1057,7 @@ function handleInput(payload: InputEventPayload): void {
                                 const structuresToSnap = ['sunshade', 'staircase', 'step', 'beam', 'squarecolumn', 'circlecolumn', 'ramp', 'column', 'niche', 'partitionwall', 'flue', 'falseceiling', 'flooropening'];
                                 if (sType && structuresToSnap.includes(sType)) {
                                     const nearby = sceneManager!.getNearbyWalls(nx, nz, WALL_SNAP_RADIUS);
-                                    const snapResult = computeWallSnap(nx, nz, nearby, 2.0, {
+                                    const snapResult = computeWallSnap(nx, nz, nearby, 0.5, {
                                         width: group?.userData?.width ?? 1000,
                                         depth: group?.userData?.depth ?? 1000,
                                         structureType: sType,
@@ -1481,6 +1480,95 @@ function handleInput(payload: InputEventPayload): void {
             // Rotate placement ghost with R key (15° CW per press)
             if ((key === 'r' || key === 'R') && placementMgr?.isActive()) {
                 placementMgr.rotate(Math.PI / 12);
+            }
+
+            // Rotate selected item/structure with R key (10° CW per press)
+            if ((key === 'r' || key === 'R') && !placementMgr?.isActive() && mode === 'EDIT') {
+                if (selectItemId) {
+                    const lod = sceneManager!.getItems().get(selectItemId);
+                    if (lod) {
+                        lod.rotation.y += Math.PI / 18; // 10 degrees
+                        send({
+                            type: 'ITEM_TRANSFORM',
+                            payload: {
+                                itemId: selectItemId,
+                                position: [lod.position.x, lod.position.y, lod.position.z],
+                                rotationY: lod.rotation.y,
+                                rotation: [lod.rotation.x, lod.rotation.y, lod.rotation.z],
+                                delta: [0, 0, 0],
+                                isDragging: false,
+                                wallSnapped: false,
+                                walls: [],
+                            }
+                        });
+                    }
+                } else if (selectStructureId) {
+                    const group = sceneManager!.getStructures().get(selectStructureId);
+                    if (group) {
+                        group.rotation.y += Math.PI / 18;
+                        send({
+                            type: 'STRUCTURE_TRANSFORM',
+                            payload: {
+                                structureId: selectStructureId,
+                                x: group.position.x * 1000,
+                                y: group.position.z * 1000,
+                                altitude: group.position.y * 1000,
+                                rotation: group.rotation.y,
+                                rotation_full: [group.rotation.x, group.rotation.y, group.rotation.z],
+                                isDragging: false,
+                            }
+                        });
+                    }
+                }
+            }
+
+            // Nudge selected item/structure with Arrow Keys (1 inch / 25.4mm)
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key) && mode === 'EDIT' && !placementMgr?.isActive()) {
+                const nudgeDist = 0.0254; // 1 inch in meters
+                let dx = 0, dz = 0;
+                if (key === 'ArrowUp') dz = -nudgeDist;
+                if (key === 'ArrowDown') dz = nudgeDist;
+                if (key === 'ArrowLeft') dx = -nudgeDist;
+                if (key === 'ArrowRight') dx = nudgeDist;
+
+                if (selectItemId) {
+                    const lod = sceneManager!.getItems().get(selectItemId);
+                    if (lod) {
+                        lod.position.x += dx;
+                        lod.position.z += dz;
+                        send({
+                            type: 'ITEM_TRANSFORM',
+                            payload: {
+                                itemId: selectItemId,
+                                position: [lod.position.x, lod.position.y, lod.position.z],
+                                rotationY: lod.rotation.y,
+                                rotation: [lod.rotation.x, lod.rotation.y, lod.rotation.z],
+                                delta: [0, 0, 0],
+                                isDragging: false,
+                                wallSnapped: false,
+                                walls: [],
+                            }
+                        });
+                    }
+                } else if (selectStructureId) {
+                    const group = sceneManager!.getStructures().get(selectStructureId);
+                    if (group) {
+                        group.position.x += dx;
+                        group.position.z += dz;
+                        send({
+                            type: 'STRUCTURE_TRANSFORM',
+                            payload: {
+                                structureId: selectStructureId,
+                                x: group.position.x * 1000,
+                                y: group.position.z * 1000,
+                                altitude: group.position.y * 1000,
+                                rotation: group.rotation.y,
+                                rotation_full: [group.rotation.x, group.rotation.y, group.rotation.z],
+                                isDragging: false,
+                            }
+                        });
+                    }
+                }
             }
 
             if (key === 'Escape') {

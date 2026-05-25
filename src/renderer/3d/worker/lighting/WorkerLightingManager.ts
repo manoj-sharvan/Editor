@@ -14,8 +14,8 @@ import { applySoftShadows } from './SoftShadows';
 import { HDRLighting } from './HDRLighting';
 import { workerAssetCache } from '../managers/common/WorkerAssetCache';
 
-const MAX_ACTIVE_LIGHTS_WALK = 5;
-const MAX_ACTIVE_LIGHTS_RENDER = 8;
+// const MAX_ACTIVE_LIGHTS_WALK = 5;
+// const MAX_ACTIVE_LIGHTS_RENDER = 8;
 const MAX_DIST_IN_VIEW = 80;
 const BASE_INTENSITY = 8;
 
@@ -147,7 +147,7 @@ export class WorkerLightingManager {
         this._lightScores = this.assetLights.map((_, i) => ({ idx: i, scoredDistSq: Infinity, realDistSq: Infinity }));
     }
 
-    tick(delta: number, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer): void {
+    tick(_delta: number, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer): void {
 
         const isEdit = this.mode === 'EDIT';
 
@@ -200,8 +200,8 @@ export class WorkerLightingManager {
             // Edit mode: hide all asset lights — they must not bleed into the edit view
             this._hideAllAssetLights();
             // Skip soft shadows / perf monitor in edit mode
-            this.frameCount = 0;
-            this.fpsStats = [];
+            // this.frameCount = 0;
+            // this.fpsStats = [];
 
             // Move sun + fill to follow the camera's look-at point on the ground plane.
             // Cost: ~6 float ops + 1 matrix update, gated by a threshold in editLights.tick().

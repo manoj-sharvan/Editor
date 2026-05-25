@@ -84,8 +84,10 @@ export interface WallSnapConfig {
     structureType?: string;
     isStructure?: boolean;
     stairType?: string;
-    stairFlights?: Array<{ step_count: number; riser_height: number; tread_depth: number; landing_length?: number }>;
+    stairFlights?: any;
     stairTurnDir?: string;
+    currentRotation?: number;
+    manualRotOffset?: number;
 }
 
 /**
@@ -131,6 +133,7 @@ export function computeWallSnap(
         rotOffset: number;
         edgeDist: number;
         totalOffset: number;
+        finalRotY?: number;
     }
 
     const candidates: SnapCandidate[] = [];
@@ -149,7 +152,7 @@ export function computeWallSnap(
         const dot = (x - snap.snapX) * snap.normalX + (z - snap.snapZ) * snap.normalZ;
 
         const isColOrBeam = ['column', 'squarecolumn', 'circlecolumn', 'beam'].includes(config.structureType ?? '');
-        const options: { extent: number, rotOffset: number }[] = [];
+        const options: { extent: number, rotOffset: number, dynamicExtent?: boolean }[] = [];
         if (isStaircase) {
             const corners = getStaircaseLocalCorners(config);
             const orientations = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
@@ -163,11 +166,14 @@ export function computeWallSnap(
                 }
                 options.push({ extent: -minProj, rotOffset });
             }
-        } else {
+        } else if (config.isStructure) {
             options.push(
                 { extent: isBackPivot ? 0 : dM / 2, rotOffset: 0 },
                 { extent: wM / 2, rotOffset: Math.PI / 2 }
             );
+        } else {
+            // ITEMS: Continuous bounding box projection
+            options.push({ extent: 0, rotOffset: 0, dynamicExtent: true });
         }
 
         for (const opt of options) {
@@ -188,19 +194,43 @@ export function computeWallSnap(
                 // Distance of cursor to the wall face (to allow robust snap activation for large items)
                 const cursorDistToWallFace = Math.abs(dot) - snap.thickness / 2;
 
+                let currentExtent = opt.extent;
+                let finalRotY: number | undefined = undefined;
+
+                if (opt.dynamicExtent) {
+                    const pushX = snap.normalX * s;
+                    const pushZ = snap.normalZ * s;
+                    
+                    if (config.currentRotation !== undefined) {
+                        finalRotY = config.currentRotation;
+                    } else {
+                        finalRotY = Math.atan2(pushX, pushZ);
+                        if (config.manualRotOffset !== undefined) {
+                            finalRotY += config.manualRotOffset;
+                        }
+                    }
+
+                    const nv = new THREE.Vector3(pushX, 0, pushZ);
+                    const qInv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -finalRotY);
+                    nv.applyQuaternion(qInv);
+                    
+                    currentExtent = 0.5 * (wM * Math.abs(nv.x) + dM * Math.abs(nv.z));
+                }
+
                 // 1. Flush with Face
                 if (isColOrBeam) {
                     const targets = [
-                        snap.thickness / 2 - opt.extent, // Flush inner (embedded)
-                        snap.thickness / 2,              // Center on wall face line
-                        snap.thickness / 2 + opt.extent  // Flush outer (in-room/out-of-room)
+                        snap.thickness / 2 - currentExtent, // Flush inner (embedded)
+                        snap.thickness / 2,                 // Center on wall face line
+                        snap.thickness / 2 + currentExtent  // Flush outer (in-room/out-of-room)
                     ];
                     for (const target of targets) {
                         const distIn = Math.abs(dot - (s * target));
-                        if (cursorDistToWallFace < snapThreshold || distIn < snapThreshold) {
+                        // Require cursor to NOT be too deep inside the wall if it's an outside snap
+                        if (distIn < snapThreshold && cursorDistToWallFace > -0.1) {
                             candidates.push({
-                                snap, side: s, extent: opt.extent, rotOffset: opt.rotOffset, edgeDist: distIn,
-                                totalOffset: target
+                                snap, side: s, extent: currentExtent, rotOffset: opt.rotOffset, edgeDist: distIn,
+                                totalOffset: target, finalRotY
                             });
                         }
                     }
@@ -209,19 +239,20 @@ export function computeWallSnap(
                     let totalOffset;
                     if (config.structureType === 'niche') {
                         // Niches are recesses embedded inside the wall
-                        target = (snap.thickness / 2) - opt.extent;
+                        target = (snap.thickness / 2) - currentExtent;
                         totalOffset = target + overlap;
                     } else {
                         // For structures (staircases, steps, sunshades, ramps, partition walls) and items,
-                        target = (snap.thickness / 2) + opt.extent;
+                        target = (snap.thickness / 2) + currentExtent;
                         totalOffset = target - overlap;
                     }
 
                     const distIn = Math.abs(dot - (s * target));
-                    if (cursorDistToWallFace < snapThreshold || distIn < snapThreshold) {
+                    // Prevent items from snapping if the cursor is deeply embedded inside the wall thickness.
+                    if (distIn < snapThreshold && cursorDistToWallFace > -0.1) {
                         candidates.push({
-                            snap, side: s, extent: opt.extent, rotOffset: opt.rotOffset, edgeDist: distIn,
-                            totalOffset: totalOffset
+                            snap, side: s, extent: currentExtent, rotOffset: opt.rotOffset, edgeDist: distIn,
+                            totalOffset: totalOffset, finalRotY
                         });
                     }
                 }
@@ -274,8 +305,10 @@ export function computeWallSnap(
                         const distToCorner = Math.sqrt((cornerX - x) ** 2 + (cornerZ - z) ** 2);
 
                         const cornerScore = distToCorner * 0.5 + (c1.edgeDist + c2.edgeDist);
+                        
+                        const cornerSnapThreshold = Math.min(snapThreshold, 0.8); // 80cm max radius for corners
 
-                        if (distToCorner < snapThreshold) {
+                        if (distToCorner < cornerSnapThreshold) {
                             if (isLateralLateral && !foundLateralLateral) {
                                 // Discard any cap corners we found previously
                                 foundLateralLateral = true;
@@ -316,8 +349,13 @@ export function computeWallSnap(
     const best = candidates[0];
     const pushX = best.snap.normalX * best.side;
     const pushZ = best.snap.normalZ * best.side;
-    const baseRotation = Math.atan2(pushX, pushZ) + best.rotOffset;
-    const rotation = config.isStructure ? -baseRotation : baseRotation;
+    let rotation: number;
+    if (best.finalRotY !== undefined) {
+        rotation = best.finalRotY;
+    } else {
+        const baseRotation = Math.atan2(pushX, pushZ) + best.rotOffset;
+        rotation = config.isStructure ? -baseRotation : baseRotation;
+    }
 
     return {
         x: best.snap.snapX + pushX * best.totalOffset,
@@ -415,6 +453,8 @@ function _processEdgeQueue() {
             edges.matrixAutoUpdate = false;
             edges.castShadow = false;
             edges.receiveShadow = false;
+            // Prevent edge lines from intercepting raycasts (which have a huge 1-metre threshold by default)
+            edges.raycast = () => {};
 
             mesh.add(edges);
             mesh.userData.edges = edges;
