@@ -1,6 +1,6 @@
 import React, { useCallback } from 'react';
 import { Close } from '@mui/icons-material';
-import type { PavingConfig, PavingPattern, PavingGapMode, PavingGapColorMode } from '../../../core/models/Area';
+import type { PavingConfig, PavingPattern, PavingGapColorMode } from '../../../core/models/Area';
 
 interface PavingPanelProps {
     config: PavingConfig;
@@ -19,13 +19,11 @@ const PAVING_OPTIONS: { value: PavingPattern; label: string }[] = [
 
 export const PavingPanel: React.FC<PavingPanelProps> = React.memo(({ config, onChange, onClose }) => {
     const pattern = config.pattern ?? 'none';
-    const gapMode: PavingGapMode = config.gapMode ?? 'false';
     const gapMm = config.gapMm ?? 0;
     const gapColorMode: PavingGapColorMode = config.gapColorMode ?? 'custom';
     const gapColor = config.gapColor ?? '#C71616';
 
     const setPattern = useCallback((p: PavingPattern) => onChange({ ...config, pattern: p }), [config, onChange]);
-    const setGapMode = useCallback((m: PavingGapMode) => onChange({ ...config, gapMode: m }), [config, onChange]);
     const setGapMm = useCallback((v: number) => onChange({ ...config, gapMm: Math.max(0, v) }), [config, onChange]);
     const setGapColorMode = useCallback((m: PavingGapColorMode) => onChange({ ...config, gapColorMode: m }), [config, onChange]);
     const setGapColor = useCallback((c: string) => onChange({ ...config, gapColor: c }), [config, onChange]);
@@ -66,16 +64,7 @@ export const PavingPanel: React.FC<PavingPanelProps> = React.memo(({ config, onC
                 <div style={sectionStyle}>
                     <div style={sectionTitleStyle}><span style={sectionBarStyle} />Gap</div>
 
-                    <select
-                        value={gapMode}
-                        onChange={e => setGapMode(e.target.value as PavingGapMode)}
-                        style={selectStyle}
-                    >
-                        <option value="real">True gap</option>
-                        <option value="false">False gap</option>
-                    </select>
-
-                    <div style={{ ...rowStyle, marginTop: 12 }}>
+                    <div style={{ ...rowStyle, marginTop: 4 }}>
                         <div style={fieldLabelStyle}>Gap</div>
                     </div>
                     <div style={sliderRowStyle}>
@@ -319,17 +308,6 @@ const sectionBarStyle: React.CSSProperties = {
     height: 14,
     background: '#29B0A1',
     borderRadius: 2,
-};
-
-const selectStyle: React.CSSProperties = {
-    width: '100%',
-    padding: '7px 10px',
-    fontSize: 12,
-    border: '1px solid #E5E7EB',
-    borderRadius: 6,
-    background: '#fff',
-    color: '#1E293B',
-    fontFamily: "'Nunito', sans-serif",
 };
 
 const rowStyle: React.CSSProperties = {
