@@ -7,7 +7,7 @@ import { useMaterialEditorHistory, type MaterialEditorSnapshot } from './useMate
 import type { LineMaterial } from '../../../core/models/Line';
 import type { Line } from '../../../core/models/Line';
 import type { AreaMaterialConfig } from '../../../core/models/Area';
-import type { Area } from '../../../core/models/Area';
+import type { Area, PavingConfig } from '../../../core/models/Area';
 import type { ExternalAreaMaterialConfig } from '../../../core/models/ExternalArea';
 import type { TextureLibraryItem, WallSide, EditorMode, TextureTab } from '../shared/editorTypes';
 import { calculateInnerPolygon } from '../../../core/geometry/polygonUtils';
@@ -33,6 +33,7 @@ import {
 import { MaterialEditorLeftPanel } from './MaterialEditorLeftPanel';
 import { MaterialEditorCanvas } from './MaterialEditorCanvas';
 import { MaterialEditorRightPanel } from './MaterialEditorRightPanel';
+import { PavingPanel } from './PavingPanel';
 import { CurrentTextureIndicator } from './CurrentTextureIndicator';
 import { useFloorDrawingMode } from './useFloorDrawingMode';
 import { Delete as DeleteIcon, ContentCopy as CopyIcon, DragIndicator as DragIndicatorIcon } from '@mui/icons-material';
@@ -223,6 +224,15 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         }));
     }, [isSurface, isExternalArea, areaElement, surfaceKey]);
 
+    /** Paving config stored on the surface. Only floor + external_area support paving. */
+    const storeSurfacePaving = useMemo<PavingConfig>(() => {
+        const empty: PavingConfig = { pattern: 'none' };
+        if (!isSurface) return empty;
+        if (isExternalArea) return externalAreaElement?.paving ? { ...externalAreaElement.paving } : empty;
+        if (!areaElement || isCeiling) return empty;
+        return areaElement.floor_properties?.paving ? { ...areaElement.floor_properties.paving } : empty;
+    }, [isSurface, isExternalArea, isCeiling, areaElement, externalAreaElement]);
+
     // ── Per-side wall shape state ──
     const storeWallShapes = useMemo<{ inner: CustomShape[]; outer: CustomShape[] } | null>(() => {
         if (isSurface || !wallElement) return null;
@@ -257,6 +267,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     const [draftWallTopOffsets, setDraftWallTopOffsets] = useState<{ left: number; center: number; right: number; centerX?: number }>({ left: 0, center: 0, right: 0, centerX: undefined });
     const [draftSurfaceMaterial, setDraftSurfaceMaterial] = useState<AreaMaterialConfig | null>(null);
     const [draftSurfaceShapes, setDraftSurfaceShapes] = useState<import('../../../core/models/Area').CustomShape[]>([]);
+    const [draftSurfacePaving, setDraftSurfacePaving] = useState<PavingConfig>({ pattern: 'none' });
+    const [isPavingPanelOpen, setIsPavingPanelOpen] = useState(false);
 
     // ── Local undo/redo history ──
     const history = useMaterialEditorHistory();
@@ -270,7 +282,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         wallTopOffsets: draftWallTopOffsets,
         surfaceMaterial: draftSurfaceMaterial,
         surfaceShapes: draftSurfaceShapes,
-    }), [draftWallMaterials, draftWallShapes, draftWallTopOffsets, draftSurfaceMaterial, draftSurfaceShapes]);
+        surfacePaving: draftSurfacePaving,
+    }), [draftWallMaterials, draftWallShapes, draftWallTopOffsets, draftSurfaceMaterial, draftSurfaceShapes, draftSurfacePaving]);
 
     /** Snapshot the latest draft state via a ref so callbacks don't need
      *  to depend on every draft field (which would break their memoization). */
@@ -290,6 +303,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             setDraftWallTopOffsets(snap.wallTopOffsets);
             setDraftSurfaceMaterial(snap.surfaceMaterial);
             setDraftSurfaceShapes(snap.surfaceShapes);
+            setDraftSurfacePaving(snap.surfacePaving);
         } finally {
             // Release on next tick so React-batched state updates settle first.
             queueMicrotask(() => { applyingRef.current = false; });
@@ -321,6 +335,10 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     useEffect(() => {
         setDraftSurfaceShapes(storeSurfaceShapes);
     }, [storeSurfaceShapes]);
+
+    useEffect(() => {
+        setDraftSurfacePaving(storeSurfacePaving);
+    }, [storeSurfacePaving]);
 
     useEffect(() => {
         if (storeWallShapes) setDraftWallShapes(storeWallShapes);
@@ -664,6 +682,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             if (storeSurfaceMaterial) {
                 setDraftSurfaceMaterial({ ...storeSurfaceMaterial });
             }
+            setDraftSurfacePaving(storeSurfacePaving);
             floorDrawing.replaceShapes(storeSurfaceShapes);
         } else if (storeWallMaterials) {
             setDraftWallMaterials({
@@ -678,7 +697,12 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 floorDrawing.replaceShapes(storeWallShapes[activeSide] ?? []);
             }
         }
-    }, [isSurface, storeSurfaceMaterial, storeSurfaceShapes, storeWallMaterials, storeWallTopOffsets, storeWallShapes, activeSide, floorDrawing, recordHistory]);
+    }, [isSurface, storeSurfaceMaterial, storeSurfacePaving, storeSurfaceShapes, storeWallMaterials, storeWallTopOffsets, storeWallShapes, activeSide, floorDrawing, recordHistory]);
+
+    const handlePavingChange = useCallback((config: PavingConfig) => {
+        recordHistory('paving');
+        setDraftSurfacePaving(config);
+    }, [recordHistory]);
 
     const handleFinish = useCallback(() => {
         if (isSurface) {
@@ -687,12 +711,14 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     // Save directly — ExternalAreaMaterialConfig now has all fields
                     updateExternalArea(elementId, {
                         material: draftSurfaceMaterial as unknown as ExternalAreaMaterialConfig,
+                        paving: { ...draftSurfacePaving },
                     } as any);
                 } else {
                     updateArea(elementId, {
                         [surfaceKey]: {
                             material: draftSurfaceMaterial,
                             customShapes: draftSurfaceShapes,
+                            ...(isFloor ? { paving: { ...draftSurfacePaving } } : {}),
                         },
                     } as Partial<Area>);
                 }
@@ -705,7 +731,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             } as Partial<Line>);
         }
         onClose();
-    }, [isSurface, isExternalArea, draftSurfaceMaterial, draftSurfaceShapes, draftWallMaterials, draftWallShapes, draftWallTopOffsets, updateArea, updateExternalArea, updateWall, elementId, surfaceKey, onClose]);
+    }, [isSurface, isExternalArea, isFloor, draftSurfaceMaterial, draftSurfaceShapes, draftSurfacePaving, draftWallMaterials, draftWallShapes, draftWallTopOffsets, updateArea, updateExternalArea, updateWall, elementId, surfaceKey, onClose]);
 
     const handleCancel = useCallback(() => {
         onClose();
@@ -794,11 +820,42 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 <div
                     style={{ flex: 1, position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
                 >
+                    {/* Floating Paving panel (Floor / Site Area only) */}
+                    {(isFloor || isExternalArea) && isPavingPanelOpen && (
+                        <PavingPanel
+                            config={draftSurfacePaving}
+                            onChange={handlePavingChange}
+                            onClose={() => setIsPavingPanelOpen(false)}
+                        />
+                    )}
                     <CurrentTextureIndicator
                         material={currentMaterial}
                         sideLabel={isSurface ? (isExternalArea ? "Site Area" : editorMode) : activeSide}
 
                     />
+                    {(isFloor || isExternalArea) && (
+                        <button
+                            onClick={() => setIsPavingPanelOpen(o => !o)}
+                            style={{
+                                position: 'absolute',
+                                top: 16,
+                                left: 'calc(50% + 130px)',
+                                zIndex: 11,
+                                background: isPavingPanelOpen ? '#29B0A1' : '#fff',
+                                color: isPavingPanelOpen ? '#fff' : '#1E293B',
+                                border: '1px solid #E5E7EB',
+                                borderRadius: 12,
+                                padding: '8px 14px',
+                                fontSize: 13,
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                boxShadow: '0 2px 12px rgba(0,0,0,0.1)',
+                                fontFamily: "'Nunito', sans-serif",
+                            }}
+                        >
+                            Paving Editor
+                        </button>
+                    )}
 
                     {/* Floating Draw toolbar */}
                     {supportsShapes && (
@@ -858,6 +915,9 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                                 setDraftWallTopOffsets(updater);
                             }) as typeof setDraftWallTopOffsets
                             : undefined}
+                        paving={(isFloor || isExternalArea) ? draftSurfacePaving.pattern : undefined}
+                        pavingGapMm={(isFloor || isExternalArea) ? (draftSurfacePaving.gapMm ?? 0) : undefined}
+                        pavingGapColor={(isFloor || isExternalArea) ? (draftSurfacePaving.gapColorMode === 'material' ? (draftSurfaceMaterial?.color ?? '#000000') : (draftSurfacePaving.gapColor ?? '#000000')) : undefined}
                     />
 
                     {/* Paving context menu — appears when a shape is selected */}

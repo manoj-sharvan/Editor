@@ -1,4 +1,5 @@
 import type { BaseElement } from "./BaseElement";
+import type { PavingConfig } from "./Area";
 
 
 
@@ -39,4 +40,5 @@ export interface ExternalArea extends BaseElement {
     isLock?: boolean;
     properties: ExternalAreaProperties;
     material: ExternalAreaMaterialConfig; // Single material for the external area surface
+    paving?: PavingConfig;
 }

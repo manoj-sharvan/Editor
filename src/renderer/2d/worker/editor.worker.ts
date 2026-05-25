@@ -7,6 +7,7 @@ import RBush from 'rbush';
 import type { InitPayload, PatchFloorPayload, PatchUIPayload, DomEventPayload, WorkerMessage, CameraPathUpdatePayload } from './types.ts';
 import type { Line } from '../../../core/models/Scene';
 import type { CustomShape } from '../../../core/models/Area';
+import { getPavingLines, getPavingTiles } from '../../../core/paving/pavingPatterns';
 import { drawGrid } from '../layers/GridLayer';
 import { drawWall2D, makeDimensionLabel, updateDimensionLabel } from '../components/Wall2D';
 import { drawArea2D, makeAreaLabel, updateAreaLabel } from '../components/Area2D';
@@ -37,7 +38,7 @@ import {
 // Graphics pool entry types
 // ─────────────────────────────────────────────────────────────────────────────
 interface WallPoolEntry { gfx: Graphics; label: Container | null }
-interface AreaPoolEntry { gfx: Graphics; label: Container | null; texContainer?: Container | null; __texUrl?: string | null; customShapesContainer?: Container | null; __customShapesHash?: string | null }
+interface AreaPoolEntry { gfx: Graphics; label: Container | null; texContainer?: Container | null; __texUrl?: string | null; customShapesContainer?: Container | null; __customShapesHash?: string | null; pavingContainer?: Container | null; __pavingKey?: string | null }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WorkerSpatialIndex
@@ -6316,6 +6317,14 @@ class EditorWorker {
                     currentEntry.gfx.fill({ color: 0xffffff, alpha: 0.0 });
                     currentEntry.gfx.stroke({ color: isSelected ? 0x4CAF50 : 0x5F8A8B, width: (isSelected ? 3 : 1.5) / this.ui.zoom });
 
+                    // Refresh paving once the texture is cached
+                    {
+                        const mat: any = currentEA.material;
+                        const tileW = mat?.repeatX ?? mat?.repeat?.[0] ?? 1000;
+                        const tileH = mat?.repeatY ?? mat?.repeat?.[1] ?? 1000;
+                        this._updateAreaPaving(this.externalAreasC, currentEntry, pts, currentEA.paving, tileW, tileH, url, (currentEA.material as any)?.color);
+                    }
+
                     this.scheduleRender(true);
                 }).catch(() => { /* keep flat color fallback */ });
             } else if (entry.texContainer) {
@@ -6527,6 +6536,18 @@ class EditorWorker {
                 entry.label.addChild(edgeTxt);
             }
         }
+
+        // ── Paving overlay (white grout lines over texture) ──────────────
+        {
+            const polyPts = ea.vertices
+                .map((vid: string) => this.activeLayer.vertices[vid])
+                .filter(Boolean) as Array<{ x: number; y: number }>;
+            const mat: any = ea.material;
+            const tileW = mat?.repeatX ?? mat?.repeat?.[0] ?? 1000;
+            const tileH = mat?.repeatY ?? mat?.repeat?.[1] ?? 1000;
+            const mapUrl: string | undefined = mat?.map?.url ?? mat?.mapUrl;
+            this._updateAreaPaving(this.externalAreasC, entry, polyPts, ea.paving, tileW, tileH, mapUrl, mat?.color);
+        }
     }
 
     private destroyExternalArea(id: string) {
@@ -6535,7 +6556,148 @@ class EditorWorker {
         entry.gfx.destroy();
         entry.label?.destroy();
         if (entry.texContainer) entry.texContainer.destroy({ children: true });
+        if (entry.pavingContainer) entry.pavingContainer.destroy({ children: true });
         this.externalAreaPool.delete(id);
+    }
+
+    /**
+     * Build (or refresh) the paving overlay for an area/external-area entry.
+     * When a texture is loaded, renders each plank/tile as its own rotated
+     * Sprite of the area's texture (matching the competitor's chevron/herringbone
+     * look). Without a texture, falls back to thin dark grout strokes.
+     */
+    private _updateAreaPaving(
+        parentContainer: Container,
+        entry: AreaPoolEntry,
+        polygonPts: Array<{ x: number; y: number }>,
+        config: import('../../../core/models/Area').PavingConfig | undefined,
+        tileW: number,
+        tileH: number,
+        textureUrl?: string | null,
+        materialColor?: string,
+    ): void {
+        const effectivePattern = config?.pattern ?? 'none';
+        const isPresentationMode = this.ui.editor2DMode === 'presentation';
+        const pavingActive = isPresentationMode && effectivePattern !== 'none' && polygonPts.length >= 3;
+
+        // Resolve gap settings (off by default for blended look)
+        const gapMm = config?.gapMm ?? 0;
+        const gapColorHex = config?.gapColorMode === 'material'
+            ? (materialColor ?? '#000000')
+            : (config?.gapColor ?? '#000000');
+        const gapColor = parseInt(gapColorHex.replace('#', '').slice(0, 6), 16) || 0;
+
+        // Restore the whole-area texture container if paving is off
+        if (entry.texContainer) entry.texContainer.visible = !pavingActive;
+
+        if (!pavingActive) {
+            if (entry.pavingContainer) {
+                entry.pavingContainer.destroy({ children: true });
+                entry.pavingContainer = null;
+                entry.__pavingKey = null;
+            }
+            return;
+        }
+
+        // Resolve a cached Texture synchronously (if available) — only then can we
+        // do per-tile texture fills. Falls back to thin grout lines otherwise.
+        let pavingTexture: Texture | null = null;
+        if (textureUrl) {
+            const cached = this.textureCache.get(textureUrl);
+            if (cached instanceof Texture) pavingTexture = cached;
+        }
+
+        const vertSig = polygonPts.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join('|');
+        const key = `${effectivePattern}|${tileW}|${tileH}|${textureUrl ?? ''}|${pavingTexture ? 'T' : 'L'}|${gapMm}|${gapColorHex}|${vertSig}`;
+        if (entry.__pavingKey === key && entry.pavingContainer) return;
+
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const p of polygonPts) {
+            if (p.x < minX) minX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y > maxY) maxY = p.y;
+        }
+        if (maxX - minX <= 0 || maxY - minY <= 0) return;
+
+        if (entry.pavingContainer) {
+            entry.pavingContainer.destroy({ children: true });
+            entry.pavingContainer = null;
+        }
+
+        const container = new Container();
+
+        // Polygon mask shared by paving content
+        const maskGfx = new Graphics();
+        maskGfx.moveTo(polygonPts[0].x, polygonPts[0].y);
+        for (let i = 1; i < polygonPts.length; i++) maskGfx.lineTo(polygonPts[i].x, polygonPts[i].y);
+        maskGfx.closePath();
+        maskGfx.fill({ color: 0xffffff });
+
+        if (pavingTexture) {
+            const tiles = getPavingTiles(effectivePattern, { minX, minY, maxX, maxY }, tileW, tileH);
+            const extent = (tileW + tileH) * 2;
+            for (const t of tiles) {
+                const tileC = new Container();
+
+                const ts = new TilingSprite({
+                    texture: pavingTexture,
+                    width: extent,
+                    height: extent,
+                    tileScale: { x: tileW / pavingTexture.width, y: tileH / pavingTexture.height },
+                });
+                ts.anchor.set(0.5);
+                ts.position.set(t.cx, t.cy);
+                ts.rotation = t.angle;
+                tileC.addChild(ts);
+
+                const tileMask = new Graphics();
+                tileMask.moveTo(t.polygon[0].x, t.polygon[0].y);
+                for (let i = 1; i < t.polygon.length; i++) {
+                    tileMask.lineTo(t.polygon[i].x, t.polygon[i].y);
+                }
+                tileMask.closePath();
+                tileMask.fill({ color: 0xffffff });
+
+                tileC.mask = tileMask;
+                tileC.addChild(tileMask);
+
+                container.addChild(tileC);
+            }
+            // Grout strokes between tiles — width/color from PavingConfig. When gapMm is 0
+            // we skip the stroke entirely so paving blends seamlessly with the texture.
+            if (gapMm > 0) {
+                const grout = new Graphics();
+                for (const t of tiles) {
+                    grout.moveTo(t.polygon[0].x, t.polygon[0].y);
+                    for (let i = 1; i < t.polygon.length; i++) grout.lineTo(t.polygon[i].x, t.polygon[i].y);
+                    grout.closePath();
+                }
+                grout.stroke({ color: gapColor, width: gapMm, alpha: 1 });
+                container.addChild(grout);
+            }
+        } else {
+            // Fallback: subtle grout lines until the texture loads
+            const lines = getPavingLines(effectivePattern, { minX, minY, maxX, maxY }, tileW, tileH);
+            if (lines.length > 0) {
+                const lineGfx = new Graphics();
+                for (const ln of lines) {
+                    lineGfx.moveTo(ln.x1, ln.y1);
+                    lineGfx.lineTo(ln.x2, ln.y2);
+                }
+                lineGfx.stroke({ color: 0xffffff, width: 6, alpha: 0.85 });
+                container.addChild(lineGfx);
+            }
+        }
+
+        container.mask = maskGfx;
+        container.addChild(maskGfx);
+
+        const gfxIndex = parentContainer.getChildIndex(entry.gfx);
+        parentContainer.addChildAt(container, gfxIndex);
+
+        entry.pavingContainer = container;
+        entry.__pavingKey = key;
     }
 
     private redrawArea(id: string) {
@@ -6655,6 +6817,14 @@ class EditorWorker {
                         textureApplied: true,
                     });
 
+                    // Refresh paving now that the texture is cached as a Texture
+                    {
+                        const pavingCfg = currentArea.floor_properties?.paving;
+                        const tileW = currentArea.floor_properties?.material?.repeatX ?? 1000;
+                        const tileH = currentArea.floor_properties?.material?.repeatY ?? 1000;
+                        this._updateAreaPaving(this.areasC, currentEntry, pts, pavingCfg, tileW, tileH, url, (currentArea.floor_properties?.material as any)?.color);
+                    }
+
                     this.scheduleRender(true);
                 }).catch(() => {
                     // Failed to load — keep the flat color fallback
@@ -6707,7 +6877,8 @@ class EditorWorker {
         }
 
         // ── Presentation mode: render custom shapes on floor ──────────────
-        if (isPresentationMode && isFloorVisible && area.floor_properties?.customShapes && area.floor_properties.customShapes.length > 0) {
+        const hasFloorPaving = !!area.floor_properties?.paving?.pattern && area.floor_properties.paving.pattern !== 'none';
+        if (isPresentationMode && isFloorVisible && !hasFloorPaving && area.floor_properties?.customShapes && area.floor_properties.customShapes.length > 0) {
             // Generate a hash of custom shapes to detect changes (include mapUrl so texture changes trigger re-render)
             const shapesHash = area.floor_properties.customShapes.map((s: CustomShape) => `${s.id}:${s.points.length}:${s.material?.color}:${s.material?.mapUrl}`).join('|');
 
@@ -6851,6 +7022,18 @@ class EditorWorker {
         }
         updateAreaLabel(entry.label as any, area, this.activeLayer.vertices, this.activeLayer.lines, this.ui.areaVisibility, this.ui.unit as any, this.ui.zoom);
 
+        // ── Paving overlay (white grout lines over texture) ──────────────
+        {
+            const polyPts = area.vertices
+                .map((vid: string) => this.activeLayer.vertices[vid])
+                .filter(Boolean) as Array<{ x: number; y: number }>;
+            const tileW = area.floor_properties?.material?.repeatX ?? 1000;
+            const tileH = area.floor_properties?.material?.repeatY ?? 1000;
+            const pavingCfg = isFloorVisible ? area.floor_properties?.paving : undefined;
+            const mapUrl = area.floor_properties?.material?.map?.url ?? (area.floor_properties?.material as any)?.mapUrl;
+            this._updateAreaPaving(this.areasC, entry, polyPts, pavingCfg, tileW, tileH, mapUrl, (area.floor_properties?.material as any)?.color);
+        }
+
         // Keep ceiling overlay in sync if active
         if (this.ui.placementMode === 'CEILING') {
             this.redrawCeilingOverlayArea(id);
@@ -6864,6 +7047,7 @@ class EditorWorker {
         entry.label?.destroy();
         if (entry.texContainer) entry.texContainer.destroy({ children: true });
         if (entry.customShapesContainer) entry.customShapesContainer.destroy({ children: true });
+        if (entry.pavingContainer) entry.pavingContainer.destroy({ children: true });
         this.areaPool.delete(id);
         // Also clean up ceiling overlay for this area
         this.destroyCeilingOverlayArea(id);
