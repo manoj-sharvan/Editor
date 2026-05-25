@@ -46,7 +46,7 @@ export const UpgradeButton: React.FC<UpgradeButtonProps> = ({ onUpgradeClick, sx
       }}
       {...props}
     >
-      {props.children || 'Upgrade Plan'}
+      {props.children || 'Purchase Credit'}
     </Button>
   );
 };
