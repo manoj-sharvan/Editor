@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import type { CustomShape, AreaMaterialConfig } from '../../../core/models/Area';
+import type { CustomShape, AreaMaterialConfig, PavingConfig } from '../../../core/models/Area';
 import type { LineMaterial } from '../../../core/models/Line';
 
 export interface MaterialEditorSnapshot {
@@ -8,6 +8,7 @@ export interface MaterialEditorSnapshot {
     wallTopOffsets: { left: number; center: number; right: number; centerX?: number };
     surfaceMaterial: AreaMaterialConfig | null;
     surfaceShapes: CustomShape[];
+    surfacePaving: PavingConfig;
 }
 
 const MAX_HISTORY = 100;
@@ -33,6 +34,7 @@ function cloneSnapshot(s: MaterialEditorSnapshot): MaterialEditorSnapshot {
         wallTopOffsets: { ...s.wallTopOffsets },
         surfaceMaterial: s.surfaceMaterial ? { ...s.surfaceMaterial } : null,
         surfaceShapes: s.surfaceShapes.map(cloneShape),
+        surfacePaving: { ...s.surfacePaving },
     };
 }
 

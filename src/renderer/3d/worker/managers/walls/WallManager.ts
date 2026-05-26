@@ -383,7 +383,7 @@ export class WallManager {
         // for visibility; we use it only for the physical OVERLAY_OFFSET push.
         const normalX = -uz;
         const normalZ = ux;
-        const OVERLAY_OFFSET = 0.002;
+        const OVERLAY_OFFSET = 0.005;
 
         // Wall dimensions in mm
         const wallLenMm = wallLen * 1000;
@@ -450,7 +450,13 @@ export class WallManager {
 
             const verts: number[] = [];
             for (const pt of allPoints) {
-                const u = pt.x / 1000;
+                let u = pt.x / 1000;
+                if (side === 'inner') {
+                    // For the inner face, ax is on the viewer's right and bx is on the left.
+                    // The 2D material editor canvas has x=0 on the left.
+                    // So x=0 should map to bx (the left side of the face).
+                    u = wallLen - u;
+                }
                 // Flip Y: canvas y=0 is wall TOP; 3D y=0 is floor.
                 const v = wallHeightM - (pt.y / 1000);
                 verts.push(ax + ux * u + normalX * OVERLAY_OFFSET, v, az + uz * u + normalZ * OVERLAY_OFFSET);
@@ -470,13 +476,15 @@ export class WallManager {
             const uvsFinal: number[] = [];
             const indices: number[] = [];
 
-
             for (let i = 0; i < verts.length / 3; i++) {
                 positions.push(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]);
                 normals.push(normalX, 0, normalZ);
                 // UV in world-space metres — same convention as wall/floor geometry.
                 // applyTexture scales via texture.repeat = 1000/repeatX, so a 1000mm
                 // tile covers exactly 1m, matching the wall base-material appearance.
+                // We keep uCoord = pt.x / 1000 even for inner faces, because vertex positions
+                // are already flipped. This assigns U=0 to the left side of the face in 3D,
+                // ensuring the texture is not mirrored.
                 uvsFinal.push(allPoints[i].x / 1000, allPoints[i].y / 1000);
             }
 
@@ -517,12 +525,11 @@ export class WallManager {
                 opacity: shape.material?.opacity ?? 1,
                 transparent: (shape.material?.opacity ?? 1) < 1,
                 side: THREE.DoubleSide,
+                // Use a stronger polygonOffset to prevent Z-fighting at grazing angles
                 polygonOffset: true,
-                polygonOffsetFactor: -(1 + idx),
-                polygonOffsetUnits: -(1 + idx),
+                polygonOffsetFactor: -4 - idx,
+                polygonOffsetUnits: -4 - idx,
             });
-
-
 
             const overlayMesh = new THREE.Mesh(geo, mat);
             overlayMesh.name = `wall-${data.id}-${side}-shape-${shape.id}`;
