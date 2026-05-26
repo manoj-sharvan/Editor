@@ -99,7 +99,11 @@ export function buildWallGeometry(points: number[], height: number, holes: WireH
     ) => {
         const uv1 = yMin, uv2_1 = yMax1, uv2_2 = yMax2;
         if (faces.outer) addQuad(c.o0x, yMin, c.o0z, c.o1x, yMin, c.o1z, c.o1x, yMax2, c.o1z, c.o0x, yMax1, c.o0z, 0, r1, uv2_1, r2, uv2_2, r2, uv1, r1, uv1);
-        if (faces.inner) addQuad(c.i1x, yMin, c.i1z, c.i0x, yMin, c.i0z, c.i0x, yMax1, c.i0z, c.i1x, yMax2, c.i1z, 1, r2, uv2_2, r1, uv2_1, r1, uv1, r2, uv1);
+        if (faces.inner) {
+            const iu1 = cLen - r1;
+            const iu2 = cLen - r2;
+            addQuad(c.i1x, yMin, c.i1z, c.i0x, yMin, c.i0z, c.i0x, yMax1, c.i0z, c.i1x, yMax2, c.i1z, 1, iu2, uv2_2, iu1, uv2_1, iu1, uv1, iu2, uv1);
+        }
         if (faces.top) addQuad(c.o0x, yMax1, c.o0z, c.o1x, yMax2, c.o1z, c.i1x, yMax2, c.i1z, c.i0x, yMax1, c.i0z, 2, r1, 0, r2, 0, r2, 1, r1, 1);
     };
 

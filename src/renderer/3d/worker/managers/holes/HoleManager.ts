@@ -191,19 +191,20 @@ export class HoleManager {
         _tempScale.set(sx * fx, sy, sz * fz);
         _tempScaleMat.makeScale(_tempScale.x, _tempScale.y, _tempScale.z);
 
-        // Pre-apply centering relative to the bounding box center
+        // We already scaled the translation vector by sx, sy, sz.
+        // So we want the matrix to be T * S. (Translate AFTER scaling).
         _tempTransMat.makeTranslation(
             -bbox.center.x * sx * fx,
             -bbox.center.y * sy,
             -bbox.center.z * sz * fz
         );
-        _tempScaleMat.multiply(_tempTransMat);
+        _tempTransMat.multiply(_tempScaleMat);
 
         _tempPos.set(rec.pose.x, alt + h / 2 + sc(rec.layerAltitude), rec.pose.z);
         _tempQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rec.pose.rotationY);
 
         _tempPosMat.compose(_tempPos, _tempQuat, new THREE.Vector3(1, 1, 1));
-        _tempPosMat.multiply(_tempScaleMat);
+        _tempPosMat.multiply(_tempTransMat);
 
         return _tempPosMat.clone();
     }
