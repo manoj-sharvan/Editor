@@ -84,10 +84,9 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                 <label style={labelStyle}>Material</label>
                 <select
                     className="zlendo-select"
-                    value={selection.floor_properties?.materialType || 'none'}
+                    value={selection.floor_properties?.materialType || 'stone'}
                     onChange={(e) => updateArea(selectedId, { floor_properties: { materialType: e.target.value as any } } as any)}
                 >
-                    <option value="none">Solid/None</option>
                     <option value="concrete">Concrete</option>
                     <option value="wood">Wood</option>
                     <option value="brick">Brick</option>
@@ -150,10 +149,9 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                 <label style={labelStyle}>Material</label>
                 <select
                     className="zlendo-select"
-                    value={selection.ceiling_properties?.materialType || 'none'}
+                    value={selection.ceiling_properties?.materialType || 'concrete'}
                     onChange={(e) => updateArea(selectedId, { ceiling_properties: { materialType: e.target.value as any } } as any)}
                 >
-                    <option value="none">Solid/None</option>
                     <option value="concrete">Concrete</option>
                     <option value="wood">Wood</option>
                     <option value="brick">Brick</option>

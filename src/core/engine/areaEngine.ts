@@ -57,7 +57,7 @@ export const areaEngine = {
                     repeatX: 304.8,
                     repeatY: 304.8,
                 },
-                materialType: 'none'
+                materialType: 'concrete'
             },
             floor_properties: {
                 isvisible: true,
@@ -71,7 +71,7 @@ export const areaEngine = {
                     repeatY: 304.8,
                     mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg",
                 },
-                materialType: 'none'
+                materialType: 'stone'
             }
         };
         return id;

@@ -97,10 +97,9 @@ export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
                 <label style={labelStyle}>Material</label>
                 <select
                     className="zlendo-select"
-                    value={selection.properties.materialType || 'other'}
+                    value={selection.properties.materialType || 'brick'}
                     onChange={(e) => updateWall(selectedId, { properties: { materialType: e.target.value as any } } as any)}
                 >
-                    <option value="other">Solid/None</option>
                     <option value="concrete">Concrete</option>
                     <option value="wood">Wood</option>
                     <option value="brick">Brick</option>
