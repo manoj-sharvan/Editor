@@ -1,6 +1,7 @@
 import React, { useRef, useCallback, useEffect, useLayoutEffect, useState, useMemo } from 'react';
 import type { Line, LineMaterial } from '../../../core/models/Line';
-import type { Area, CustomShape } from '../../../core/models/Area';
+import type { Area, CustomShape, PavingPattern } from '../../../core/models/Area';
+import { getPavingTiles } from '../../../core/paving/pavingPatterns';
 import type { Vertex } from '../../../core/models/Vertex';
 import type { EditorMode } from '../shared/editorTypes';
 import type { DrawPoint, SplitLine, DrawMode } from './useFloorDrawingMode';
@@ -71,6 +72,14 @@ interface MaterialEditorCanvasProps {
     onEdgeDragEnd?: () => void;
     wallTopOffsets?: { left: number; center: number; right: number; centerX?: number };
     onWallTopOffsetsChange?: (next: { left: number; center: number; right: number; centerX?: number }) => void;
+    /** Paving pattern overlay for floor / external area surfaces. */
+    paving?: PavingPattern;
+    /** Grout/gap width between paving tiles in scene units (mm). 0 = no visible grout. */
+    pavingGapMm?: number;
+    /** Grout/gap stroke color (hex). */
+    pavingGapColor?: string;
+    /** Fires when the user clicks inside the floor polygon (but not on a shape) — used to open the paving panel. */
+    onAreaClick?: () => void;
 }
 
 /**
@@ -119,6 +128,10 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     onEdgeDragEnd,
     wallTopOffsets,
     onWallTopOffsetsChange,
+    paving = 'none',
+    pavingGapMm = 0,
+    pavingGapColor = '#000000',
+    onAreaClick,
 }) => {
     const isFloor = editorMode === 'floor' || editorMode === 'ceiling' || editorMode === 'external_area';
     const hasShapeSupport = isFloor || editorMode === 'wall';
@@ -265,7 +278,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         drawGrid(ctx, w, h);
 
         if (isFloor && floorPolygon) {
-            drawFloorPolygon(ctx, w, h, zoom, panX, panY, floorPolygon, fillColor, resolvedTextureUrl, hiddenImgRef.current, currentMaterial, unit, innerFloorPolygon || floorPolygon);
+            drawFloorPolygon(ctx, w, h, zoom, panX, panY, floorPolygon, fillColor, resolvedTextureUrl, hiddenImgRef.current, currentMaterial, unit, innerFloorPolygon || floorPolygon, paving, pavingGapMm, pavingGapColor);
 
             // Cache transform for coord conversions
             let minX = floorPolygon[0].x, maxX = floorPolygon[0].x;
@@ -295,8 +308,10 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 y: (pt.y - polyCY) * floorScale + floorCy,
             });
 
-            // Draw custom shapes
+            // Draw custom shapes — hidden when a paving pattern is active on the floor
+            const hideShapesForPaving = isFloor && !!paving && paving !== 'none';
             for (const shape of customShapes) {
+                if (hideShapesForPaving) break;
                 if (shape.points.length < 3) continue;
                 const cPts = shape.points.map(toCanvas);
                 ctx.save();
@@ -713,7 +728,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 ctx.restore();
             }
         }
-    }, [isFloor, floorPolygon, element, faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, unit, currentMaterial, side, resolvedTextureUrl, textureLoaded, isDrawingMode, drawMode, drawPoints, currentMousePos, dragStart, dragCurrent, customShapes, selectedShapeId, innerFloorPolygon, splitLines, selectedSplitLineId, hoveredEdge, wallTopOffsets]);
+    }, [isFloor, floorPolygon, element, faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, unit, currentMaterial, side, resolvedTextureUrl, textureLoaded, isDrawingMode, drawMode, drawPoints, currentMousePos, dragStart, dragCurrent, customShapes, selectedShapeId, innerFloorPolygon, splitLines, selectedSplitLineId, hoveredEdge, wallTopOffsets, paving, pavingGapMm, pavingGapColor]);
 
     useLayoutEffect(() => {
         drawRef.current = draw;
@@ -1079,7 +1094,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     }, []);
 
     const handleCanvasClick = useCallback((e: React.MouseEvent) => {
-        if (!hasShapeSupport || !onCanvasClick || !canvasRef.current) return;
+        if (!hasShapeSupport || !canvasRef.current) return;
         const rect = canvasRef.current.getBoundingClientRect();
         const canvasX = e.clientX - rect.left;
         const canvasY = e.clientY - rect.top;
@@ -1087,9 +1102,23 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         if (scale > 0) {
             const worldX = (canvasX - cx) / scale + polyCX;
             const worldY = (canvasY - cy) / scale + polyCY;
-            onCanvasClick({ x: worldX, y: worldY }, scale);
+            if (onCanvasClick) onCanvasClick({ x: worldX, y: worldY }, scale);
+
+            // Floor/Site area click → open paving panel.
+            // Only fires when not drawing and click landed outside every custom shape but
+            // inside the floor polygon.
+            if (onAreaClick && !isDrawingMode && floorPolygon && floorPolygon.length >= 3) {
+                const pt = { x: worldX, y: worldY };
+                let hitShape = false;
+                for (const sh of customShapes) {
+                    if (isPointInPolygon(pt, sh.points)) { hitShape = true; break; }
+                }
+                if (!hitShape && isPointInPolygon(pt, floorPolygon)) {
+                    onAreaClick();
+                }
+            }
         }
-    }, [hasShapeSupport, onCanvasClick]);
+    }, [hasShapeSupport, onCanvasClick, onAreaClick, isDrawingMode, floorPolygon, customShapes]);
 
     const handleZoomIn = useCallback(() => {
         stateRef.current.zoom = Math.min(ZOOM_MAX, stateRef.current.zoom * ZOOM_BUTTON_FACTOR);
@@ -1364,6 +1393,9 @@ function drawFloorPolygon(
     material: LineMaterial,
     unit: Unit,
     innerPolygon: { x: number; y: number }[],
+    paving: PavingPattern = 'none',
+    pavingGapMm: number = 0,
+    pavingGapColor: string = '#000000',
 ) {
     // Use outer polygon for bounding box (it's the largest extent)
     let minX = outerPolygon[0].x, maxX = outerPolygon[0].x;
@@ -1407,8 +1439,66 @@ function drawFloorPolygon(
     ctx.closePath();
     ctx.clip();
 
-    // Fill with texture or color
-    if (texImg && texImg.complete && texImg.naturalWidth > 0 && resolvedTextureUrl) {
+    const hasTexture = !!(texImg && texImg.complete && texImg.naturalWidth > 0 && resolvedTextureUrl);
+    const tileWmm = Number.isFinite(material.repeatX) && material.repeatX! > 0 ? material.repeatX! : 1000;
+    const tileHmm = Number.isFinite(material.repeatY) && material.repeatY! > 0 ? material.repeatY! : 1000;
+    const pavingActive = paving && paving !== 'none';
+
+    if (pavingActive && hasTexture) {
+        // Per-tile rotated texture: each plank/tile draws one copy of the texture
+        // rotated to follow the pattern's orientation, then grout lines drawn between.
+        const innerMinX = Math.min(...innerPolygon.map(p => p.x));
+        const innerMinY = Math.min(...innerPolygon.map(p => p.y));
+        const innerMaxX = Math.max(...innerPolygon.map(p => p.x));
+        const innerMaxY = Math.max(...innerPolygon.map(p => p.y));
+        const tiles = getPavingTiles(paving, { minX: innerMinX, minY: innerMinY, maxX: innerMaxX, maxY: innerMaxY }, tileWmm, tileHmm);
+
+        // Color fallback under tile gaps so the polygon edge still reads
+        ctx.fillStyle = fillColor;
+        ctx.fill();
+
+        const tileWpx = tileWmm * scale;
+        const tileHpx = tileHmm * scale;
+        // Local-frame extent: large enough to cover any rotated parallelogram
+        const extentMm = (tileWmm + tileHmm) * 2;
+        const extentPx = extentMm * scale;
+        for (const tile of tiles) {
+            ctx.save();
+            const cpts = tile.polygon.map(toCanvas);
+            ctx.beginPath();
+            ctx.moveTo(cpts[0].x, cpts[0].y);
+            for (let i = 1; i < cpts.length; i++) ctx.lineTo(cpts[i].x, cpts[i].y);
+            ctx.closePath();
+            ctx.clip();
+
+            const cc = toCanvas({ x: tile.cx, y: tile.cy });
+            ctx.translate(cc.x, cc.y);
+            ctx.rotate(tile.angle);
+            // Tile texture in local frame so the grain follows the rotation
+            for (let dx = -extentPx; dx < extentPx; dx += tileWpx) {
+                for (let dy = -extentPx; dy < extentPx; dy += tileHpx) {
+                    ctx.drawImage(texImg!, dx, dy, tileWpx, tileHpx);
+                }
+            }
+            ctx.restore();
+        }
+
+        // Grout lines = tile edges. Width and color come from PavingConfig (gapMm/gapColor).
+        // When gapMm is 0, skip the stroke entirely so paving blends seamlessly with the texture.
+        if (pavingGapMm > 0) {
+            ctx.strokeStyle = pavingGapColor;
+            ctx.lineWidth = Math.max(0.5, pavingGapMm * scale);
+            ctx.lineJoin = 'miter';
+            ctx.beginPath();
+            for (const tile of tiles) {
+                const cpts = tile.polygon.map(toCanvas);
+                ctx.moveTo(cpts[0].x, cpts[0].y);
+                for (let i = 1; i < cpts.length; i++) ctx.lineTo(cpts[i].x, cpts[i].y);
+                ctx.closePath();
+            }
+            ctx.stroke();
+        }
+    } else if (hasTexture) {
         const bboxLeft = Math.min(...innerCanvasPts.map(p => p.x));
         const bboxTop = Math.min(...innerCanvasPts.map(p => p.y));
         const bboxRight = Math.max(...innerCanvasPts.map(p => p.x));
@@ -1426,15 +1516,16 @@ function drawFloorPolygon(
             for (let ty = bboxTop; ty < bboxBottom; ty += tileH) {
                 const dw = Math.min(tileW, bboxRight - tx);
                 const dh = Math.min(tileH, bboxBottom - ty);
-                const sw = (dw / tileW) * texImg.naturalWidth;
-                const sh = (dh / tileH) * texImg.naturalHeight;
-                ctx.drawImage(texImg, 0, 0, sw, sh, tx, ty, dw, dh);
+                const sw = (dw / tileW) * texImg!.naturalWidth;
+                const sh = (dh / tileH) * texImg!.naturalHeight;
+                ctx.drawImage(texImg!, 0, 0, sw, sh, tx, ty, dw, dh);
             }
         }
     } else {
         ctx.fillStyle = fillColor;
         ctx.fill();
     }
+
     ctx.restore();
 
     // Inner polygon border (dark charcoal, matching existing project)

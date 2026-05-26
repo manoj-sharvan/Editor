@@ -21,6 +21,23 @@ export interface AreaMaterialConfig {
 
 export type CustomShapeKind = 'rectangle' | 'circle' | 'hexagon';
 
+export type PavingPattern = 'none' | 'grid' | 'brickwork' | 'stagger' | 'herringbone' | 'chevron';
+
+export type PavingGapMode = 'false' | 'real';
+export type PavingGapColorMode = 'custom' | 'material';
+
+export interface PavingConfig {
+    pattern: PavingPattern;
+    /** 'false' = visual seam only (gap rendered at 0); 'real' = mortar gap of width gapMm */
+    gapMode?: PavingGapMode;
+    /** Gap width in scene units (mm). 0 = no visible gap. */
+    gapMm?: number;
+    /** Whether the gap color comes from a user-picked custom color or from the floor material */
+    gapColorMode?: PavingGapColorMode;
+    /** Hex color used when gapColorMode === 'custom' */
+    gapColor?: string;
+}
+
 /** A custom shape drawn on a floor or ceiling surface */
 export interface CustomShape {
     id: string;
@@ -57,5 +74,6 @@ export interface Area extends BaseElement {
         height?: number;
         material: AreaMaterialConfig;
         customShapes?: CustomShape[];
+        paving?: PavingConfig;
     };
 }
