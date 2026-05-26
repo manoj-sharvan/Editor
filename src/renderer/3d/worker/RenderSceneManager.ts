@@ -108,27 +108,27 @@ export class RenderSceneManager {
 
         // Frustum cull items
         this.itemManager.getItems().forEach((lod) => {
-            const baseVisible = lod.userData.baseVisible !== false;
+            const baseVisible = lod.userData.visible !== false;
             lod.visible = baseVisible && this._intersectsGroup(lod);
         });
 
         // Frustum cull structures
         this.structureManager.getStructures().forEach((group) => {
-            const baseVisible = group.userData.baseVisible !== false;
+            const baseVisible = group.userData.visible !== false;
             group.visible = baseVisible && this._intersectsGroup(group);
         });
 
         // Frustum cull holes
         this.holeManager.getHoleModels().forEach((lists) => {
             lists.forEach(group => {
-                const baseVisible = group.userData.baseVisible !== false;
+                const baseVisible = group.userData.visible !== false;
                 group.visible = baseVisible && this._intersectsGroup(group);
             });
         });
 
         // Frustum cull walls (using bounding spheres via intersectObject, assuming walls have them)
         this.wallManager.getWallMeshes().forEach((mesh) => {
-            const baseVisible = mesh.userData.baseVisible !== false;
+            const baseVisible = mesh.userData.visible !== false;
             mesh.visible = baseVisible && this._frustum.intersectsObject(mesh);
         });
     }
@@ -298,15 +298,20 @@ export class RenderSceneManager {
                         const instanceId = this.itemManager.getInstanceGroupManager()
                             .getInstanceIdBySlot(groupKey, hit.instanceId);
                         if (instanceId && (!activeFilter || activeFilter.has(instanceId))) {
-                            const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
-                            return { wallId: null, itemId: instanceId, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: null, areaId: null, isFloor: null };
+                            // Tag the object so the sorting loop can identify it
+                            const dummyObj = new THREE.Object3D();
+                            dummyObj.name = `item-${instanceId}`;
+                            dummyObj.matrixWorld.copy(instancedMesh.matrixWorld);
+                            allHits.push({ ...hit, object: dummyObj });
                         }
                     } else if (holeInstances.includes(instancedMesh)) {
                         const instanceId = this.holeManager.getInstanceGroupManager()
                             .getInstanceIdBySlot(groupKey, hit.instanceId);
                         if (instanceId && (!activeFilter || activeFilter.has(instanceId))) {
-                            const faceNormal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : null;
-                            return { wallId: null, itemId: null, structureId: null, point: hit.point, faceNormal, faceGroup: null, holeId: instanceId, areaId: null, isFloor: null };
+                            const dummyObj = new THREE.Object3D();
+                            dummyObj.name = `hole-${instanceId}`;
+                            dummyObj.matrixWorld.copy(instancedMesh.matrixWorld);
+                            allHits.push({ ...hit, object: dummyObj });
                         }
                     }
                 }
