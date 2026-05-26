@@ -56,7 +56,8 @@ export const areaEngine = {
                     metalness: 0,
                     repeatX: 304.8,
                     repeatY: 304.8,
-                }
+                },
+                materialType: 'none'
             },
             floor_properties: {
                 isvisible: true,
@@ -69,7 +70,8 @@ export const areaEngine = {
                     repeatX: 304.8,
                     repeatY: 304.8,
                     mapUrl: "textures/LowResolution/Wood/Wood%20floor%20/Wood091A_4K-PNG_LR_Color.jpg",
-                }
+                },
+                materialType: 'none'
             }
         };
         return id;

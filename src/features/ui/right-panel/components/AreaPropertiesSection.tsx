@@ -80,6 +80,21 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                     unitLabelStyle={unitLabelStyle}
                 />
             </div>
+            <div style={rowStyle}>
+                <label style={labelStyle}>Material</label>
+                <select
+                    className="zlendo-select"
+                    value={selection.floor_properties?.materialType || 'none'}
+                    onChange={(e) => updateArea(selectedId, { floor_properties: { materialType: e.target.value as any } } as any)}
+                >
+                    <option value="none">Solid/None</option>
+                    <option value="concrete">Concrete</option>
+                    <option value="wood">Wood</option>
+                    <option value="brick">Brick</option>
+                    <option value="stone">Stone</option>
+                    <option value="tile">Tile</option>
+                </select>
+            </div>
 
             <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />
 
@@ -130,6 +145,21 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                     style={valInputStyle}
                     unitLabelStyle={unitLabelStyle}
                 />
+            </div>
+            <div style={rowStyle}>
+                <label style={labelStyle}>Material</label>
+                <select
+                    className="zlendo-select"
+                    value={selection.ceiling_properties?.materialType || 'none'}
+                    onChange={(e) => updateArea(selectedId, { ceiling_properties: { materialType: e.target.value as any } } as any)}
+                >
+                    <option value="none">Solid/None</option>
+                    <option value="concrete">Concrete</option>
+                    <option value="wood">Wood</option>
+                    <option value="brick">Brick</option>
+                    <option value="stone">Stone</option>
+                    <option value="tile">Tile</option>
+                </select>
             </div>
         </>
     );

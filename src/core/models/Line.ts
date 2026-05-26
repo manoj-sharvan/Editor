@@ -20,10 +20,13 @@ export interface LineMaterial {
     flipY?: boolean;
 }
 
+export type MaterialType = 'concrete' | 'brick' | 'stone' | 'wood' | 'glass' | 'metal' | 'tile' | 'other' | 'none';
+
 export interface LineProperties extends Record<string, any> {
     height: { length: number };
     thickness: { length: number };
     bearingType: boolean;
+    materialType?: MaterialType;
     alignment: 'center' | 'left' | 'right';
     /** Material-editor wall-top control values in mm. */
     customHeight?: {

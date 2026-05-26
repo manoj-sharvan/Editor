@@ -1,4 +1,5 @@
 import type { BaseElement } from './BaseElement';
+import type { MaterialType } from './Line';
 
 export interface AreaMaterialConfig {
     code: string;
@@ -50,6 +51,7 @@ export interface Area extends BaseElement {
         height?: number;
         material: AreaMaterialConfig;
         customShapes?: CustomShape[];
+        materialType?: MaterialType;
     };
     floor_properties: {
         isvisible: boolean;
@@ -57,5 +59,6 @@ export interface Area extends BaseElement {
         height?: number;
         material: AreaMaterialConfig;
         customShapes?: CustomShape[];
+        materialType?: MaterialType;
     };
 }
