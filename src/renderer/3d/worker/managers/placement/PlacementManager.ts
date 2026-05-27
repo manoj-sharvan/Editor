@@ -102,7 +102,7 @@ export class PlacementManager {
     // Wall raycast (for hole snapping)
     private _wallMeshes: THREE.Object3D[] = [];
 
-    private readonly WALL_SNAP_RADIUS = 2.5; // metres
+    private readonly WALL_SNAP_RADIUS = 0.3; //30 centi  metres
 
     private _manualRotOffset: number = 0;
 

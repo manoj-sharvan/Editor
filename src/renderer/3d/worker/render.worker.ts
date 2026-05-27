@@ -96,7 +96,7 @@ let placementMgr: PlacementManager | null = null;
 
 // ── Gizmo drag state (item transform) ────────────────────────────────────────
 
-const WALL_SNAP_RADIUS = 2.5;
+const WALL_SNAP_RADIUS  = 0.3; //30 centi  metres
 
 const gizmoDrag = {
     active: false,

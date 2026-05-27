@@ -767,10 +767,17 @@ export class ItemManager {
                 const sx = size.x > 0.0001 ? tW / size.x : 1;
                 const sy = size.y > 0.0001 ? tH / size.y : 1;
                 const sz = size.z > 0.0001 ? tD / size.z : 1;
-                model.scale.set(sx, sy, sz);
-                model.position.set(-center.x * sx, -minY * sy, -center.z * sz);
-
+                
                 const proxyIdx = lod.userData._proxyLevelIndex as number | undefined;
+                const endIdx = proxyIdx !== undefined ? proxyIdx : lod.levels.length - 2;
+
+                // Apply to LOD0, LOD1, etc.
+                for (let i = 0; i < endIdx; i++) {
+                    const lvlModel = lod.levels[i].object;
+                    lvlModel.scale.set(sx, sy, sz);
+                    lvlModel.position.set(-center.x * sx, -minY * sy, -center.z * sz);
+                }
+
                 if (proxyIdx !== undefined && lod.levels[proxyIdx]) {
                     const proxy = lod.levels[proxyIdx].object as THREE.Mesh;
                     if (proxy.geometry) proxy.geometry.dispose();

@@ -456,7 +456,10 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     splitWall: (id) => get().mutate((f) => wallEngine.splitWall(f, id)),
     toggleWallVisibility: (id) => get().mutate((f) => {
         const wall = f.lines[id];
-        if (wall) wallEngine.updateWall(f, id, { visible: !wall.visible });
+        if (wall) {
+            const isVisible = wall.visible !== false;
+            wallEngine.updateWall(f, id, { visible: !isVisible });
+        }
     }),
 
     addArea: (vids, type, label) => get().mutate((f) => areaEngine.addArea(f, vids, type, label)),

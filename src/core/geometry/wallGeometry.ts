@@ -975,6 +975,9 @@ export function computeJoins(
     // ── Build vertex → wall list ─────────────────────────────────────────────
     const vMap = new Map<string, string[]>();
     for (const w of Object.values(lines)) {
+        // Invisible walls should not participate in joint cuts or miter with visible walls
+        if (w.visible === false) continue;
+        
         for (const vid of w.vertices) {
             if (!vMap.has(vid)) vMap.set(vid, []);
             vMap.get(vid)!.push(w.id);

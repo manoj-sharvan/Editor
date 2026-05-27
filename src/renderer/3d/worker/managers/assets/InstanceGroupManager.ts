@@ -249,6 +249,9 @@ export class InstanceGroup {
         for (const layer of this.layers) {
             if (layer.dirty) {
                 layer.instancedMesh.instanceMatrix.needsUpdate = true;
+                // MUST invalidate boundingSphere so Raycaster recomputes it
+                // otherwise newly added instances outside the old bounds will fail raycast.
+                layer.instancedMesh.boundingSphere = null;
                 layer.dirty = false;
             }
         }
