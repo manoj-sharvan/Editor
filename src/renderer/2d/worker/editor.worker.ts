@@ -6876,10 +6876,9 @@ class EditorWorker {
         }
 
         // ── Presentation mode: render custom shapes on floor ──────────────
-        const hasFloorPaving = !!area.floor_properties?.paving?.pattern && area.floor_properties.paving.pattern !== 'none';
-        if (isPresentationMode && isFloorVisible && !hasFloorPaving && area.floor_properties?.customShapes && area.floor_properties.customShapes.length > 0) {
-            // Generate a hash of custom shapes to detect changes (include mapUrl so texture changes trigger re-render)
-            const shapesHash = area.floor_properties.customShapes.map((s: CustomShape) => `${s.id}:${s.points.length}:${s.material?.color}:${s.material?.mapUrl}`).join('|');
+        if (isPresentationMode && isFloorVisible && area.floor_properties?.customShapes && area.floor_properties.customShapes.length > 0) {
+            // Generate a hash of custom shapes to detect changes (include mapUrl + paving so texture/paving changes trigger re-render)
+            const shapesHash = area.floor_properties.customShapes.map((s: CustomShape) => `${s.id}:${s.points.length}:${s.material?.color}:${s.material?.mapUrl}:${s.paving?.pattern ?? 'none'}:${s.paving?.gapMm ?? 0}:${s.paving?.gapColor ?? ''}:${s.paving?.gapColorMode ?? ''}:${s.material?.repeatX ?? ''}:${s.material?.repeatY ?? ''}`).join('|');
 
             if (entry.__customShapesHash !== shapesHash) {
                 // Clean up previous custom shapes container
@@ -6915,6 +6914,10 @@ class EditorWorker {
                         // Capture shape data for async callback
                         const shapePoints = shape.points.slice();
                         const shapeColor = shape.material?.color ? parseInt(shape.material.color.replace('#', ''), 16) : 0x1a2a4a;
+                        const shapePaving = shape.paving;
+                        const shapeRepeatX = shape.material?.repeatX ?? 1000;
+                        const shapeRepeatY = shape.material?.repeatY ?? 1000;
+                        const shapeMatColor = shape.material?.color;
                         const areaId = id;
                         const parentContainer = customShapesC;
 
@@ -6950,20 +6953,64 @@ class EditorWorker {
                             maskGfx.closePath();
                             maskGfx.fill({ color: 0xffffff });
 
-                            // Create tiling sprite
-                            const csRepeatX = shape.material?.repeatX ?? 1000;
-                            const csRepeatY = shape.material?.repeatY ?? 1000;
-                            const ts = new TilingSprite({
-                                texture,
-                                width: bw,
-                                height: bh,
-                                tileScale: { x: csRepeatX / texture.width, y: csRepeatY / texture.height },
-                            });
-                            ts.position.set(minX, minY);
-                            ts.alpha = 0.85;
-
+                            const pavingActive = !!shapePaving && shapePaving.pattern !== 'none';
                             const texC = new Container();
-                            texC.addChild(ts);
+
+                            if (pavingActive) {
+                                // Per-tile rotated texture inside the shape polygon
+                                const tiles = getPavingTiles(shapePaving!.pattern, { minX, minY, maxX, maxY }, shapeRepeatX, shapeRepeatY);
+                                const extent = (shapeRepeatX + shapeRepeatY) * 2;
+                                for (const t of tiles) {
+                                    const tileC = new Container();
+                                    const ts = new TilingSprite({
+                                        texture,
+                                        width: extent,
+                                        height: extent,
+                                        tileScale: { x: shapeRepeatX / texture.width, y: shapeRepeatY / texture.height },
+                                    });
+                                    ts.anchor.set(0.5);
+                                    ts.position.set(t.cx, t.cy);
+                                    ts.rotation = t.angle;
+                                    tileC.addChild(ts);
+
+                                    const tileMask = new Graphics();
+                                    tileMask.moveTo(t.polygon[0].x, t.polygon[0].y);
+                                    for (let i = 1; i < t.polygon.length; i++) tileMask.lineTo(t.polygon[i].x, t.polygon[i].y);
+                                    tileMask.closePath();
+                                    tileMask.fill({ color: 0xffffff });
+
+                                    tileC.mask = tileMask;
+                                    tileC.addChild(tileMask);
+                                    texC.addChild(tileC);
+                                }
+                                const gapMm = shapePaving!.gapMm ?? 0;
+                                if (gapMm > 0) {
+                                    const gapColorHex = shapePaving!.gapColorMode === 'material'
+                                        ? (shapeMatColor ?? '#000000')
+                                        : (shapePaving!.gapColor ?? '#000000');
+                                    const gapColor = parseInt(gapColorHex.replace('#', '').slice(0, 6), 16) || 0;
+                                    const grout = new Graphics();
+                                    for (const t of tiles) {
+                                        grout.moveTo(t.polygon[0].x, t.polygon[0].y);
+                                        for (let i = 1; i < t.polygon.length; i++) grout.lineTo(t.polygon[i].x, t.polygon[i].y);
+                                        grout.closePath();
+                                    }
+                                    grout.stroke({ color: gapColor, width: gapMm, alpha: 1 });
+                                    texC.addChild(grout);
+                                }
+                            } else {
+                                // Plain tiling sprite covering the shape bbox
+                                const ts = new TilingSprite({
+                                    texture,
+                                    width: bw,
+                                    height: bh,
+                                    tileScale: { x: shapeRepeatX / texture.width, y: shapeRepeatY / texture.height },
+                                });
+                                ts.position.set(minX, minY);
+                                ts.alpha = 0.85;
+                                texC.addChild(ts);
+                            }
+
                             texC.mask = maskGfx;
                             texC.addChild(maskGfx);
 

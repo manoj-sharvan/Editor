@@ -701,8 +701,23 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
     const handlePavingChange = useCallback((config: PavingConfig) => {
         recordHistory('paving');
-        setDraftSurfacePaving(config);
-    }, [recordHistory]);
+        const selId = floorDrawing.selectedShapeId;
+        if (selId && floorDrawing.shapes.some(s => s.id === selId)) {
+            floorDrawing.updateShapePaving(selId, config);
+        } else {
+            setDraftSurfacePaving(config);
+        }
+    }, [recordHistory, floorDrawing]);
+
+    /** Paving currently being edited — selected shape's paving, or the surface paving. */
+    const activePaving = useMemo<PavingConfig>(() => {
+        const selId = floorDrawing.selectedShapeId;
+        if (selId) {
+            const shape = floorDrawing.shapes.find(s => s.id === selId);
+            if (shape) return shape.paving ?? { pattern: 'none' };
+        }
+        return draftSurfacePaving;
+    }, [floorDrawing.selectedShapeId, floorDrawing.shapes, draftSurfacePaving]);
 
     const handleFinish = useCallback(() => {
         if (isSurface) {
@@ -823,7 +838,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     {/* Floating Paving panel (Floor / Site Area only) */}
                     {(isFloor || isExternalArea) && isPavingPanelOpen && (
                         <PavingPanel
-                            config={draftSurfacePaving}
+                            config={activePaving}
                             onChange={handlePavingChange}
                             onClose={() => setIsPavingPanelOpen(false)}
                         />
