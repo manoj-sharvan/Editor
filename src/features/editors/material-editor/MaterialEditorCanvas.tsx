@@ -308,12 +308,12 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 y: (pt.y - polyCY) * floorScale + floorCy,
             });
 
-            // Draw custom shapes — hidden when a paving pattern is active on the floor
-            const hideShapesForPaving = isFloor && !!paving && paving !== 'none';
+            // Draw custom shapes
             for (const shape of customShapes) {
-                if (hideShapesForPaving) break;
                 if (shape.points.length < 3) continue;
                 const cPts = shape.points.map(toCanvas);
+                const shapePaving = shape.paving;
+                const shapePavingActive = !!shapePaving && shapePaving.pattern !== 'none';
                 ctx.save();
                 ctx.beginPath();
                 ctx.moveTo(cPts[0].x, cPts[0].y);
@@ -327,10 +327,6 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
 
                 if (shapeTexImg && shapeTexImg.complete && shapeTexImg.naturalWidth > 0) {
                     ctx.clip();
-                    const sBbox = cPts.reduce((acc, p) => ({
-                        l: Math.min(acc.l, p.x), t: Math.min(acc.t, p.y),
-                        r: Math.max(acc.r, p.x), b: Math.max(acc.b, p.y),
-                    }), { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity });
                     // Use per-shape repeatX/Y if set, otherwise fall back to SHAPE_TILE_SIZE_MM
                     const shapeTileMmX = (Number.isFinite(shape.material?.repeatX) && shape.material!.repeatX! > 0)
                         ? shape.material!.repeatX!
@@ -338,15 +334,67 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                     const shapeTileMmY = (Number.isFinite(shape.material?.repeatY) && shape.material!.repeatY! > 0)
                         ? shape.material!.repeatY!
                         : SHAPE_TILE_SIZE_MM;
-                    const sTileW = Math.max(floorScale * shapeTileMmX, 4);
-                    const sTileH = Math.max(floorScale * shapeTileMmY, 4);
-                    for (let tx = sBbox.l; tx < sBbox.r; tx += sTileW) {
-                        for (let ty = sBbox.t; ty < sBbox.b; ty += sTileH) {
-                            const dw = Math.min(sTileW, sBbox.r - tx);
-                            const dh = Math.min(sTileH, sBbox.b - ty);
-                            const sw = (dw / sTileW) * shapeTexImg.naturalWidth;
-                            const sh = (dh / sTileH) * shapeTexImg.naturalHeight;
-                            ctx.drawImage(shapeTexImg, 0, 0, sw, sh, tx, ty, dw, dh);
+
+                    if (shapePavingActive) {
+                        // Per-tile rotated paving inside the shape polygon
+                        const sMinX = Math.min(...shape.points.map(p => p.x));
+                        const sMinY = Math.min(...shape.points.map(p => p.y));
+                        const sMaxX = Math.max(...shape.points.map(p => p.x));
+                        const sMaxY = Math.max(...shape.points.map(p => p.y));
+                        const tiles = getPavingTiles(shapePaving!.pattern, { minX: sMinX, minY: sMinY, maxX: sMaxX, maxY: sMaxY }, shapeTileMmX, shapeTileMmY);
+                        const tileWpx = shapeTileMmX * floorScale;
+                        const tileHpx = shapeTileMmY * floorScale;
+                        const extentPx = (shapeTileMmX + shapeTileMmY) * 2 * floorScale;
+                        for (const tile of tiles) {
+                            ctx.save();
+                            const tpts = tile.polygon.map(toCanvas);
+                            ctx.beginPath();
+                            ctx.moveTo(tpts[0].x, tpts[0].y);
+                            for (let i = 1; i < tpts.length; i++) ctx.lineTo(tpts[i].x, tpts[i].y);
+                            ctx.closePath();
+                            ctx.clip();
+                            const cc = toCanvas({ x: tile.cx, y: tile.cy });
+                            ctx.translate(cc.x, cc.y);
+                            ctx.rotate(tile.angle);
+                            for (let dx = -extentPx; dx < extentPx; dx += tileWpx) {
+                                for (let dy = -extentPx; dy < extentPx; dy += tileHpx) {
+                                    ctx.drawImage(shapeTexImg, dx, dy, tileWpx, tileHpx);
+                                }
+                            }
+                            ctx.restore();
+                        }
+                        const gapMm = shapePaving!.gapMm ?? 0;
+                        if (gapMm > 0) {
+                            const gapColor = shapePaving!.gapColorMode === 'material'
+                                ? (shape.material?.color ? `#${shape.material.color.replace('#', '')}` : '#000000')
+                                : (shapePaving!.gapColor ?? '#000000');
+                            ctx.strokeStyle = gapColor;
+                            ctx.lineWidth = Math.max(0.5, gapMm * floorScale);
+                            ctx.lineJoin = 'miter';
+                            ctx.beginPath();
+                            for (const tile of tiles) {
+                                const tpts = tile.polygon.map(toCanvas);
+                                ctx.moveTo(tpts[0].x, tpts[0].y);
+                                for (let i = 1; i < tpts.length; i++) ctx.lineTo(tpts[i].x, tpts[i].y);
+                                ctx.closePath();
+                            }
+                            ctx.stroke();
+                        }
+                    } else {
+                        const sBbox = cPts.reduce((acc, p) => ({
+                            l: Math.min(acc.l, p.x), t: Math.min(acc.t, p.y),
+                            r: Math.max(acc.r, p.x), b: Math.max(acc.b, p.y),
+                        }), { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity });
+                        const sTileW = Math.max(floorScale * shapeTileMmX, 4);
+                        const sTileH = Math.max(floorScale * shapeTileMmY, 4);
+                        for (let tx = sBbox.l; tx < sBbox.r; tx += sTileW) {
+                            for (let ty = sBbox.t; ty < sBbox.b; ty += sTileH) {
+                                const dw = Math.min(sTileW, sBbox.r - tx);
+                                const dh = Math.min(sTileH, sBbox.b - ty);
+                                const sw = (dw / sTileW) * shapeTexImg.naturalWidth;
+                                const sh = (dh / sTileH) * shapeTexImg.naturalHeight;
+                                ctx.drawImage(shapeTexImg, 0, 0, sw, sh, tx, ty, dw, dh);
+                            }
                         }
                     }
                 } else {

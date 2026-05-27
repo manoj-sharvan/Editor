@@ -48,6 +48,8 @@ export interface CustomShape {
     isBaseFloorSplit?: boolean;
     /** Geometric primitive this shape was drawn as. Absent for free polygons / base splits. */
     shapeKind?: CustomShapeKind;
+    /** Per-shape paving configuration. Independent of the parent area's paving. */
+    paving?: PavingConfig;
 }
 
 export interface AreaProperties extends Record<string, any> {

@@ -466,10 +466,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     splitWall: (id) => get().mutate((f) => wallEngine.splitWall(f, id)),
     toggleWallVisibility: (id) => get().mutate((f) => {
         const wall = f.lines[id];
-        if (wall) {
-            const isVisible = wall.visible !== false;
-            wallEngine.updateWall(f, id, { visible: !isVisible });
-        }
+        if (wall) wallEngine.updateWall(f, id, { visible: !wall.visible });
     }),
 
     addArea: (vids, type, label) => get().mutate((f) => areaEngine.addArea(f, vids, type, label)),
@@ -500,7 +497,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             // Deferred so the toast fires after mutate() completes its synchronous set()
             setTimeout(() => {
                 useNotificationStore.getState().showNotification(
-                    MSG_NOT_ENOUGH_SPACE, 'warning', 4000
+                    MSG_NOT_ENOUGH_SPACE('wall'), 'warning', 4000
                 );
             }, 0);
         }
