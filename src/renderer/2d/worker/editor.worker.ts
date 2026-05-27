@@ -257,17 +257,15 @@ class EditorWorker {
     // ── Precomputed component centers for O(1) dimension label updates ────
     private componentCenters: Map<string, { cx: number, cy: number }> = new Map();
 
-    private pendingImages = new Map<string, { resolve: (t: Texture) => void; reject: (e?: any) => void }>();
+    private pendingImages = new Map<string, { url: string; resolve: (t: Texture) => void; reject: (e?: any) => void }>();
     private textureCache = new Map<string, Texture | Promise<Texture>>();
 
     public handleImageLoaded(id: string, bitmap: ImageBitmap) {
-        // Find the original URL from the txId (format: id_url)
-        const url = id.substring(id.indexOf('_') + 1);
         const p = this.pendingImages.get(id);
         if (p) {
             try {
                 const tex = Texture.from(bitmap);
-                this.textureCache.set(url, tex);
+                this.textureCache.set(p.url, tex);
                 p.resolve(tex);
             } catch (e) {
                 p.reject(e);
@@ -6252,7 +6250,7 @@ class EditorWorker {
                 } else {
                     const txId = 'ea_' + id + '_' + url;
                     texturePromise = new Promise<Texture>((resolve, reject) => {
-                        this.pendingImages.set(txId, { resolve, reject });
+                        this.pendingImages.set(txId, { url, resolve, reject });
                         self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
                     });
                     this.textureCache.set(url, texturePromise);
@@ -6545,7 +6543,8 @@ class EditorWorker {
             const mat: any = ea.material;
             const tileW = mat?.repeatX ?? mat?.repeat?.[0] ?? 1000;
             const tileH = mat?.repeatY ?? mat?.repeat?.[1] ?? 1000;
-            const mapUrl: string | undefined = mat?.map?.url ?? mat?.mapUrl;
+            const rawPaveUrl: string | undefined = mat?.map?.url ?? mat?.mapUrl;
+            const mapUrl = rawPaveUrl ? getFullImageUrl(rawPaveUrl) : undefined;
             this._updateAreaPaving(this.externalAreasC, entry, polyPts, ea.paving, tileW, tileH, mapUrl, mat?.color);
         }
     }
@@ -6745,7 +6744,7 @@ class EditorWorker {
                 } else {
                     const txId = 'area_' + id + '_' + url;
                     texturePromise = new Promise<Texture>((resolve, reject) => {
-                        this.pendingImages.set(txId, { resolve, reject });
+                        this.pendingImages.set(txId, { url, resolve, reject });
                         self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
                     });
                     this.textureCache.set(url, texturePromise);
@@ -6907,7 +6906,7 @@ class EditorWorker {
                         } else {
                             const txId = 'cshape_' + id + '_' + shape.id + '_' + url;
                             texturePromise = new Promise<Texture>((resolve, reject) => {
-                                this.pendingImages.set(txId, { resolve, reject });
+                                this.pendingImages.set(txId, { url, resolve, reject });
                                 self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
                             });
                             this.textureCache.set(url, texturePromise);
@@ -7030,7 +7029,8 @@ class EditorWorker {
             const tileW = area.floor_properties?.material?.repeatX ?? 1000;
             const tileH = area.floor_properties?.material?.repeatY ?? 1000;
             const pavingCfg = isFloorVisible ? area.floor_properties?.paving : undefined;
-            const mapUrl = area.floor_properties?.material?.map?.url ?? (area.floor_properties?.material as any)?.mapUrl;
+            const rawPaveUrl = area.floor_properties?.material?.map?.url ?? (area.floor_properties?.material as any)?.mapUrl;
+            const mapUrl = rawPaveUrl ? getFullImageUrl(rawPaveUrl) : undefined;
             this._updateAreaPaving(this.areasC, entry, polyPts, pavingCfg, tileW, tileH, mapUrl, (area.floor_properties?.material as any)?.color);
         }
 
@@ -7240,7 +7240,7 @@ class EditorWorker {
                 } else {
                     const txId = id + '_' + url;
                     texturePromise = new Promise<Texture>((resolve, reject) => {
-                        this.pendingImages.set(txId, { resolve, reject });
+                        this.pendingImages.set(txId, { url, resolve, reject });
                         self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
                     });
                     this.textureCache.set(url, texturePromise);
