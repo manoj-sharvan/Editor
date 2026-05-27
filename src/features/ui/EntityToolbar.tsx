@@ -9,7 +9,7 @@ import {
     ContentCopy as DuplicateIcon,
     DragIndicator as DragIcon,
     CallSplitRounded as SplitIcon,
-    SwapHoriz as MirrorIcon,
+    AutoAwesomeMotionOutlined as MirrorIcon,
     Flip as FlipHIcon,
     FlipCameraAndroid as FlipVIcon,
     CenterFocusStrong as CenterIcon,

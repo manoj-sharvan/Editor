@@ -212,5 +212,54 @@ export const structureEngine = {
         return newId;
     },
 
+    advancedMirrorStructure: (layer: Layer, structureId: string, direction: 'Right' | 'Left' | 'Top' | 'Bottom', distance: number, count: number): string[] => {
+        const structure = layer.structures[structureId];
+        if (!structure) return [];
+
+        const newIds: string[] = [];
+        let currentX = structure.x ?? 0;
+        let currentY = structure.y ?? 0;
+
+        const bounds = getStructureLocalBounds(structure);
+        const width = bounds.maxX - bounds.minX;
+        const depth = bounds.maxY - bounds.minY;
+        const rot = structure.rotation || 0;
+
+        let stepXLocal = 0;
+        let stepYLocal = 0;
+
+        if (direction === 'Right') {
+            stepXLocal = width + distance;
+        } else if (direction === 'Left') {
+            stepXLocal = -(width + distance);
+        } else if (direction === 'Bottom') {
+            stepYLocal = depth + distance;
+        } else if (direction === 'Top') {
+            stepYLocal = -(depth + distance);
+        }
+
+        const cos = Math.cos(rot);
+        const sin = Math.sin(rot);
+        const dx = stepXLocal * cos - stepYLocal * sin;
+        const dy = stepXLocal * sin + stepYLocal * cos;
+
+        for (let i = 0; i < count; i++) {
+            currentX += dx;
+            currentY += dy;
+
+            const newId = uuid();
+
+            layer.structures[newId] = {
+                ...structure,
+                id: newId,
+                x: currentX,
+                y: currentY,
+                isLock: false,
+            };
+            newIds.push(newId);
+        }
+        return newIds;
+    },
+
     defaultStructureMaterialProperty,
 };
