@@ -28,7 +28,6 @@ import {
     EMPTY_MATERIAL_URLS,
     DEFAULT_EDGE_HALF_THICKNESS_MM,
     INNER_POLYGON_SAFETY_MARGIN_MM,
-    SHAPE_COPY_OFFSET_MM,
 } from '../../../core/constants/materialConstants';
 import { MaterialEditorLeftPanel } from './MaterialEditorLeftPanel';
 import { MaterialEditorCanvas } from './MaterialEditorCanvas';
@@ -38,6 +37,7 @@ import { CurrentTextureIndicator } from './CurrentTextureIndicator';
 import { useFloorDrawingMode } from './useFloorDrawingMode';
 import { Delete as DeleteIcon, ContentCopy as CopyIcon, DragIndicator as DragIndicatorIcon } from '@mui/icons-material';
 import { DrawToolbar } from './DrawToolbar';
+import { MSG_NOT_ENOUGH_SPACE } from '../../../core/constants/uiConstants';
 
 /** Normalize ExternalAreaMaterialConfig to AreaMaterialConfig for editing.
  *  Handles legacy `repeat: [x,y]` → `repeatX/repeatY` migration and ensures `code` exists. */
@@ -270,6 +270,31 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     const [draftSurfacePaving, setDraftSurfacePaving] = useState<PavingConfig>({ pattern: 'none' });
     const [isPavingPanelOpen, setIsPavingPanelOpen] = useState(false);
 
+    // Drag offset (px) applied on top of the centred paving/shape action menu so the
+    // user can move it out of the way of the shape being edited.
+    const [pavingMenuOffset, setPavingMenuOffset] = useState({ x: 0, y: 0 });
+    const pavingMenuDragRef = useRef<{ startX: number; startY: number; baseX: number; baseY: number } | null>(null);
+
+    const handlePavingMenuDragDown = useCallback((e: React.PointerEvent) => {
+        pavingMenuDragRef.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            baseX: pavingMenuOffset.x,
+            baseY: pavingMenuOffset.y,
+        };
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    }, [pavingMenuOffset]);
+
+    const handlePavingMenuDragMove = useCallback((e: React.PointerEvent) => {
+        const d = pavingMenuDragRef.current;
+        if (!d) return;
+        setPavingMenuOffset({ x: d.baseX + (e.clientX - d.startX), y: d.baseY + (e.clientY - d.startY) });
+    }, []);
+
+    const handlePavingMenuDragUp = useCallback(() => {
+        pavingMenuDragRef.current = null;
+    }, []);
+
     // ── Local undo/redo history ──
     const history = useMaterialEditorHistory();
     const showNotification = useNotificationStore(s => s.showNotification);
@@ -397,33 +422,64 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         }
     }, [floorDrawing]);
 
-    /** Copy a custom shape with a fixed offset. If the offset copy would extend outside
-     *  the target surface polygon, show an error notification ("Shape is too big to copy")
-     *  and abort. Mirrors the 2D editor's behaviour. */
+    /** Copy a custom shape. Places the copy adjacent to the original (right → left → up → down),
+     *  with a 10mm gap. If none of the four directions fit inside the surface polygon,
+     *  shows the standard "not enough space" notification (parameterised by surface kind). */
     const handleCopyShape = useCallback((shapeId: string) => {
         const shape = floorDrawing.shapes.find(s => s.id === shapeId);
         if (!shape) return;
-        const offset = SHAPE_COPY_OFFSET_MM;
-        const candidatePoints = shape.points.map(p => ({ x: p.x + offset, y: p.y + offset }));
-
-        // Bounds check: every vertex of the candidate must lie inside (or on) the surface polygon.
         const polygon = drawingPolygon;
-        const fits = polygon.length >= 3 && candidatePoints.every(p => isPointInOrOnPolygon(p, polygon));
-        if (!fits) {
-            showNotification('Shape is too big to copy', 'error');
+        if (polygon.length < 3) return;
+
+        // Bounding box of the source shape
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const p of shape.points) {
+            if (p.x < minX) minX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y > maxY) maxY = p.y;
+        }
+        const bw = maxX - minX;
+        const bh = maxY - minY;
+        const GAP_MM = 10;
+
+        // Try right, left, up, down — first direction whose shifted polygon stays inside wins.
+        const shifts: Array<{ dx: number; dy: number }> = [
+            { dx: bw + GAP_MM, dy: 0 },   // right
+            { dx: -(bw + GAP_MM), dy: 0 }, // left
+            { dx: 0, dy: -(bh + GAP_MM) }, // up
+            { dx: 0, dy: bh + GAP_MM },    // down
+        ];
+
+        let placedPoints: { x: number; y: number }[] | null = null;
+        for (const s of shifts) {
+            const candidate = shape.points.map(p => ({ x: p.x + s.dx, y: p.y + s.dy }));
+            if (candidate.every(p => isPointInOrOnPolygon(p, polygon))) {
+                placedPoints = candidate;
+                break;
+            }
+        }
+
+        if (!placedPoints) {
+            const surface: 'floor' | 'ceiling' | 'wall' = isCeiling ? 'ceiling' : 'floor';
+            showNotification(MSG_NOT_ENOUGH_SPACE(surface), 'warning', 4000);
             return;
         }
 
         const copy: CustomShape = {
             id: uuid(),
-            points: candidatePoints,
+            points: placedPoints,
             material: shape.material ? { ...shape.material } : undefined,
+            paving: shape.paving ? { ...shape.paving } : undefined,
         };
         const newShapes = [...floorDrawing.shapes, copy];
         // handleShapesChange records history + propagates to draft state; the hook
         // then resyncs internal shapes via its initialShapes effect.
         handleShapesChange(newShapes);
-    }, [floorDrawing.shapes, drawingPolygon, handleShapesChange, showNotification]);
+        // Select the new copy so subsequent menu actions (copy/delete) act on it,
+        // not on the original.
+        floorDrawing.setSelectedShapeId(copy.id);
+    }, [floorDrawing, drawingPolygon, isCeiling, handleShapesChange, showNotification]);
 
     // Paving context menu handler
     const handlePavingMenuSelect = useCallback((action: string) => {
@@ -937,8 +993,14 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
                     {/* Paving context menu — appears when a shape is selected */}
                     {supportsShapes && floorDrawing.selectedShapeId && !floorDrawing.isDrawing && (
-                        <div style={pavingMenuStyle}>
-                            <div style={pavingMenuDragHandle}>
+                        <div style={{ ...pavingMenuStyle, transform: `translate(calc(-50% + ${pavingMenuOffset.x}px), calc(-50% + ${pavingMenuOffset.y}px))` }}>
+                            <div
+                                style={pavingMenuDragHandle}
+                                onPointerDown={handlePavingMenuDragDown}
+                                onPointerMove={handlePavingMenuDragMove}
+                                onPointerUp={handlePavingMenuDragUp}
+                                onPointerCancel={handlePavingMenuDragUp}
+                            >
                                 <DragIndicatorIcon style={{ fontSize: 16, color: '#fff', transform: 'rotate(90deg)' }} />
                             </div>
                             <div style={pavingMenuRow}>
@@ -962,8 +1024,14 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
                     {/* Split-line context menu — appears when a split line is selected */}
                     {supportsShapes && floorDrawing.selectedSplitLineId && !floorDrawing.isDrawing && (
-                        <div style={pavingMenuStyle}>
-                            <div style={pavingMenuDragHandle}>
+                        <div style={{ ...pavingMenuStyle, transform: `translate(calc(-50% + ${pavingMenuOffset.x}px), calc(-50% + ${pavingMenuOffset.y}px))` }}>
+                            <div
+                                style={pavingMenuDragHandle}
+                                onPointerDown={handlePavingMenuDragDown}
+                                onPointerMove={handlePavingMenuDragMove}
+                                onPointerUp={handlePavingMenuDragUp}
+                                onPointerCancel={handlePavingMenuDragUp}
+                            >
                                 <DragIndicatorIcon style={{ fontSize: 16, color: '#fff', transform: 'rotate(90deg)' }} />
                             </div>
                             <div style={pavingMenuRow}>
