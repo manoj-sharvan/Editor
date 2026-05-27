@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure, ProjectTool, Vertex, CustomLight } from '../core/models/Scene';
+import type { Project, Layer, Line, Area, Item, Hole, ExternalArea, Structure, ProjectTool, Vertex, CustomLight, Group } from '../core/models/Scene';
+import type { GroupChild } from '../core/models/Group';
 import type { MaterialConfig } from '../core/models/Item';
 import type { HoleMaterialConfig } from '../core/models/Hole';
 import { wallEngine } from '../core/engine/wallEngine';
@@ -92,6 +93,15 @@ interface SceneStore {
     flipStructureVertical: (id: string) => void;
     lockStructure: (id: string) => void;
 
+    createGroup: (children: Array<{ id: string; type: 'item' | 'structure' }>) => string | undefined;
+    ungroupGroup: (groupId: string) => void;
+    moveGroup: (groupId: string, x: number, y: number) => void;
+    rotateGroup: (groupId: string, rotation: number) => void;
+    deleteGroup: (groupId: string) => void;
+    lockGroup: (groupId: string) => void;
+    copyGroup: (groupId: string) => void;
+    updateGroup: (groupId: string, updates: Partial<Group>) => void;
+
     addCustomLight: (light: Omit<CustomLight, 'id'>) => void;
     updateCustomLight: (id: string, updates: Partial<CustomLight>) => void;
     deleteCustomLight: (id: string) => void;
@@ -164,6 +174,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 holes: { ...prevFloor.holes },
                 structures: { ...(prevFloor.structures || {}) },
                 customLights: { ...(prevFloor.customLights || {}) },
+                groups: { ...(prevFloor.groups || {}) },
             };
 
             fn(layer);
@@ -564,6 +575,186 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     lockStructure: (id) => get().mutate((f) => {
         const s = f.structures[id];
         if (s) structureEngine.updateStructure(f, id, { isLock: !s.isLock });
+    }),
+
+    // ── Group operations ─────────────────────────────────────────────────
+    createGroup: (children) => {
+        let newGroupId: string | undefined = undefined;
+        get().mutate((f) => {
+            if (!f.groups) f.groups = {};
+            const groupId = uuid();
+            let sumX = 0, sumY = 0, count = 0;
+            const childEntries: GroupChild[] = [];
+            for (const c of children) {
+                let ex: number | undefined, ey: number | undefined, erot = 0;
+                if (c.type === 'item') {
+                    const item = f.items[c.id];
+                    if (!item) continue;
+                    ex = item.x; ey = item.y; erot = item.rotation || 0;
+                } else if (c.type === 'structure') {
+                    const s = f.structures[c.id];
+                    if (!s) continue;
+                    ex = s.x; ey = s.y; erot = s.rotation || 0;
+                }
+                if (ex === undefined || ey === undefined) continue;
+                sumX += ex; sumY += ey; count++;
+                childEntries.push({ id: c.id, type: c.type, offsetX: 0, offsetY: 0, originalRotation: erot });
+            }
+            if (count < 2) return;
+            newGroupId = groupId;
+            const cx = sumX / count;
+            const cy = sumY / count;
+            // Compute offsets and bounding box
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const child of childEntries) {
+                let ex = 0, ey = 0, hw = 500, hd = 300;
+                if (child.type === 'item') {
+                    const item = f.items[child.id];
+                    if (!item) continue;
+                    ex = item.x; ey = item.y;
+                    hw = (item.properties?.width?.length ?? 1000) / 2;
+                    hd = (item.properties?.depth?.length ?? 600) / 2;
+                    f.items[child.id] = { ...item, groupId };
+                } else if (child.type === 'structure') {
+                    const s = f.structures[child.id];
+                    if (!s) continue;
+                    ex = s.x; ey = s.y;
+                    hw = (s.properties?.width?.length ?? 500) / 2;
+                    hd = (s.properties?.depth?.length ?? 500) / 2;
+                    f.structures[child.id] = { ...s, groupId };
+                }
+                child.offsetX = ex - cx;
+                child.offsetY = ey - cy;
+                minX = Math.min(minX, child.offsetX - hw);
+                minY = Math.min(minY, child.offsetY - hd);
+                maxX = Math.max(maxX, child.offsetX + hw);
+                maxY = Math.max(maxY, child.offsetY + hd);
+            }
+            f.groups[groupId] = {
+                id: groupId, name: 'Group', type: 'group', visible: true, selected: false,
+                prototype: 'groups', x: cx, y: cy, rotation: 0, scaleX: 1, scaleY: 1,
+                children: childEntries,
+                boundingBox: { minX, minY, maxX, maxY },
+            };
+        });
+        return newGroupId;
+    },
+
+    ungroupGroup: (groupId) => get().mutate((f) => {
+        if (!f.groups) return;
+        const group = f.groups[groupId];
+        if (!group || group.isLock || group.isPredefined) return;
+        for (const child of group.children) {
+            if (child.type === 'item' && f.items[child.id]) {
+                f.items[child.id] = { ...f.items[child.id], groupId: undefined };
+            } else if (child.type === 'structure' && f.structures[child.id]) {
+                f.structures[child.id] = { ...f.structures[child.id], groupId: undefined };
+            }
+        }
+        delete f.groups[groupId];
+    }),
+
+    moveGroup: (groupId, x, y) => get().mutate((f) => {
+        if (!f.groups) return;
+        const group = f.groups[groupId];
+        if (!group) return;
+        const dx = x - group.x;
+        const dy = y - group.y;
+        for (const child of group.children) {
+            if (child.type === 'item' && f.items[child.id]) {
+                const item = f.items[child.id];
+                f.items[child.id] = { ...item, x: item.x + dx, y: item.y + dy };
+            } else if (child.type === 'structure' && f.structures[child.id]) {
+                const s = f.structures[child.id];
+                f.structures[child.id] = { ...s, x: s.x + dx, y: s.y + dy };
+            }
+        }
+        f.groups[groupId] = { ...group, x, y };
+    }, true),
+
+    rotateGroup: (groupId, rotation) => get().mutate((f) => {
+        if (!f.groups) return;
+        const group = f.groups[groupId];
+        if (!group) return;
+        const deltaRot = rotation - group.rotation;
+        const cos = Math.cos(deltaRot);
+        const sin = Math.sin(deltaRot);
+        for (const child of group.children) {
+            const newOx = child.offsetX * cos - child.offsetY * sin;
+            const newOy = child.offsetX * sin + child.offsetY * cos;
+            child.offsetX = newOx;
+            child.offsetY = newOy;
+            const newX = group.x + newOx;
+            const newY = group.y + newOy;
+            const newRot = child.originalRotation + rotation;
+            if (child.type === 'item' && f.items[child.id]) {
+                f.items[child.id] = { ...f.items[child.id], x: newX, y: newY, rotation: newRot };
+            } else if (child.type === 'structure' && f.structures[child.id]) {
+                f.structures[child.id] = { ...f.structures[child.id], x: newX, y: newY, rotation: newRot };
+            }
+        }
+        // Recompute bounding box
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const child of group.children) {
+            let hw = 500, hd = 300;
+            if (child.type === 'item') {
+                const item = f.items[child.id];
+                if (item) { hw = (item.properties?.width?.length ?? 1000) / 2; hd = (item.properties?.depth?.length ?? 600) / 2; }
+            } else if (child.type === 'structure') {
+                const s = f.structures[child.id];
+                if (s) { hw = (s.properties?.width?.length ?? 500) / 2; hd = (s.properties?.depth?.length ?? 500) / 2; }
+            }
+            minX = Math.min(minX, child.offsetX - hw); minY = Math.min(minY, child.offsetY - hd);
+            maxX = Math.max(maxX, child.offsetX + hw); maxY = Math.max(maxY, child.offsetY + hd);
+        }
+        f.groups[groupId] = { ...group, rotation, boundingBox: { minX, minY, maxX, maxY } };
+    }, true),
+
+    deleteGroup: (groupId) => get().mutate((f) => {
+        if (!f.groups) return;
+        const group = f.groups[groupId];
+        if (!group) return;
+        for (const child of group.children) {
+            if (child.type === 'item') delete f.items[child.id];
+            else if (child.type === 'structure') delete f.structures[child.id];
+        }
+        delete f.groups[groupId];
+    }),
+
+    lockGroup: (groupId) => get().mutate((f) => {
+        if (!f.groups) return;
+        const group = f.groups[groupId];
+        if (group) f.groups[groupId] = { ...group, isLock: !group.isLock };
+    }),
+
+    copyGroup: (groupId) => get().mutate((f) => {
+        if (!f.groups) return;
+        const group = f.groups[groupId];
+        if (!group) return;
+        const newGroupId = uuid();
+        const COPY_OFFSET = 200;
+        const newChildren: GroupChild[] = [];
+        for (const child of group.children) {
+            const newChildId = uuid();
+            if (child.type === 'item' && f.items[child.id]) {
+                const item = f.items[child.id];
+                f.items[newChildId] = { ...item, id: newChildId, x: item.x + COPY_OFFSET, y: item.y + COPY_OFFSET, groupId: newGroupId };
+            } else if (child.type === 'structure' && f.structures[child.id]) {
+                const s = f.structures[child.id];
+                f.structures[newChildId] = { ...s, id: newChildId, x: s.x + COPY_OFFSET, y: s.y + COPY_OFFSET, groupId: newGroupId };
+            }
+            newChildren.push({ ...child, id: newChildId });
+        }
+        f.groups[newGroupId] = {
+            ...group, id: newGroupId, x: group.x + COPY_OFFSET, y: group.y + COPY_OFFSET,
+            children: newChildren, isLock: false,
+        };
+    }),
+
+    updateGroup: (groupId, updates) => get().mutate((f) => {
+        if (!f.groups) return;
+        const group = f.groups[groupId];
+        if (group) f.groups[groupId] = { ...group, ...updates };
     }),
 
     addCustomLight: (light) => get().mutate((f) => {

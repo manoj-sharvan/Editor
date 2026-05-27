@@ -126,4 +126,5 @@ export interface Structure extends BaseElement {
     };
 
     materials?: StructureMaterials;
+    groupId?: string;
 }

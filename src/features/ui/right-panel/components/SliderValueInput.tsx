@@ -22,6 +22,7 @@ interface SliderValueInputProps {
     isRotation?: boolean;
     /** When true, treats value as a 0-100 percentage and ignores spatial unit conversion */
     isPercentage?: boolean;
+    disabled?: boolean;
 }
 
 function toDisplayValue(value: number, unit: Unit, isRotation: boolean, isPercentage: boolean): string {
@@ -40,7 +41,7 @@ function toDisplayValue(value: number, unit: Unit, isRotation: boolean, isPercen
 }
 
 export const SliderValueInput: React.FC<SliderValueInputProps> = memo(({
-    value, unit, onChange, style, unitLabelStyle, isRotation = false, isPercentage = false,
+    value, unit, onChange, style, unitLabelStyle, isRotation = false, isPercentage = false, disabled = false,
 }) => {
     const [localValue, setLocalValue] = useState(() => toDisplayValue(value, unit, isRotation, isPercentage));
     const isFocusedRef = useRef(false);
@@ -102,6 +103,7 @@ export const SliderValueInput: React.FC<SliderValueInputProps> = memo(({
             <input
                 type="text"
                 value={localValue}
+                disabled={disabled}
                 onChange={(e) => setLocalValue(e.target.value)}
                 onFocus={() => { isFocusedRef.current = true; }}
                 onBlur={() => {

@@ -10,7 +10,7 @@ import {
 } from '../store/wallMaterialClipboard';
 import { useNotificationStore } from '../store/notificationStore';
 
-export type EntityType = 'wall' | 'floor' | 'area' | 'item' | 'hole' | 'external_area' | 'structure';
+export type EntityType = 'wall' | 'floor' | 'area' | 'item' | 'hole' | 'external_area' | 'structure' | 'group' | 'multi_selection';
 
 export interface EntityAction {
     handler: () => void;
@@ -51,15 +51,23 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
     const flipStructureVertical = useSceneStore(s => s.flipStructureVertical);
     const lockStructure = useSceneStore(s => s.lockStructure);
     const deleteStructure = useSceneStore(s => s.deleteStructure);
+    const createGroup = useSceneStore(s => s.createGroup);
+    const ungroupGroup = useSceneStore(s => s.ungroupGroup);
+    const deleteGroup = useSceneStore(s => s.deleteGroup);
+    const lockGroup = useSceneStore(s => s.lockGroup);
+    const copyGroup = useSceneStore(s => s.copyGroup);
 
     const clearSelection = useUIStore(s => s.clearSelection);
     const hideFloatingToolbar = useUIStore(s => s.hideFloatingToolbar);
     const openEditorDialog = useUIStore(s => s.openEditorDialog);
     const openReplaceModelPanel = useUIStore(s => s.openReplaceModelPanel);
     const selectedFace = useUIStore(s => s.selectedFace);
+    const selectEntity = useUIStore(s => s.select);
     const clipboard = useMaterialClipboard();
     const showNotification = useNotificationStore(s => s.showNotification);
     const placementMode = useUIStore(s => s.placementMode);
+    const multiSelection = useUIStore(s => s.multiSelection);
+    const enterGroupEditMode = useUIStore(s => s.enterGroupEditMode);
 
     // Reactive entity data for conditional logic (lock/visibility state)
     const layer = useSceneStore(s => s.activeLayer);
@@ -72,6 +80,7 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
         if (entityType === 'hole') return layer.holes[entityId] ?? null;
         if (entityType === 'external_area') return layer.externalAreas?.[entityId] ?? null;
         if (entityType === 'structure') return layer.structures?.[entityId] ?? null;
+        if (entityType === 'group') return layer.groups?.[entityId] ?? null;
         return null;
     }, [entityId, entityType, layer]);
 
@@ -81,6 +90,24 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
     }, [clearSelection, hideFloatingToolbar]);
 
     return useMemo(() => {
+        if (entityType === 'multi_selection') {
+            const actions: EntityActionMap = {};
+            actions.group = {
+                handler: () => {
+                    const filtered = multiSelection
+                        .filter(e => e.type === 'item' || e.type === 'structure') as Array<{ id: string; type: 'item' | 'structure' }>;
+                    const newId = createGroup(filtered);
+                    dismiss();
+                    if (newId) {
+                        selectEntity('group', newId);
+                    }
+                },
+                label: 'Group',
+                disabled: multiSelection.length < 2,
+            };
+            return actions;
+        }
+
         if (!entityId || !entityType) return {};
 
         const actions: EntityActionMap = {};
@@ -262,6 +289,36 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
             };
         }
 
+        // ── Group actions ─────────────────────────────────────────────────
+        if (entityType === 'group') {
+            const group = entityData as any;
+            const locked = group?.isLock ?? false;
+            const predefined = group?.isPredefined ?? false;
+            actions.ungroup = {
+                handler: () => { ungroupGroup(entityId); dismiss(); },
+                label: 'Ungroup',
+                disabled: locked || predefined,
+            };
+            actions.copy = {
+                handler: () => { copyGroup(entityId); dismiss(); },
+                label: 'Copy',
+            };
+            actions.lock = {
+                handler: () => { lockGroup(entityId); },
+                label: locked ? 'Unlock' : 'Lock',
+            };
+            actions.delete = {
+                handler: () => { deleteGroup(entityId); dismiss(); },
+                label: 'Delete',
+                disabled: locked,
+            };
+            actions.editGroup = {
+                handler: () => { enterGroupEditMode(entityId); dismiss(); },
+                label: 'Edit Group',
+                disabled: locked,
+            };
+        }
+
         return actions;
     }, [entityId, entityType, entityData, dismiss,
         splitWall, toggleWallVisibility, deleteWall,
@@ -270,6 +327,8 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
         deleteHole, copyHole, lockHole, flipHoleHorizontal, flipHoleVertical, centerHole,
         copyExternalArea, lockExternalArea, deleteExternalArea,
         copyStructure, flipStructureHorizontal, flipStructureVertical, lockStructure, deleteStructure,
+        createGroup, ungroupGroup, deleteGroup, lockGroup, copyGroup,
+        multiSelection, enterGroupEditMode, selectEntity,
         openEditorDialog, openReplaceModelPanel, selectedFace,
         clipboard, showNotification, placementMode]);
 }

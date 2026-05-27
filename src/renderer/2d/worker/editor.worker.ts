@@ -5,7 +5,7 @@ import { computeStructureSnapHelper } from '../components/structureSnapHelper.ts
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import RBush from 'rbush';
 import type { InitPayload, PatchFloorPayload, PatchUIPayload, DomEventPayload, WorkerMessage, CameraPathUpdatePayload } from './types.ts';
-import type { Line } from '../../../core/models/Scene';
+import type { Line, Group } from '../../../core/models/Scene';
 import type { CustomShape } from '../../../core/models/Area';
 import { getPavingLines, getPavingTiles } from '../../../core/paving/pavingPatterns';
 import { drawGrid } from '../layers/GridLayer';
@@ -603,7 +603,9 @@ class EditorWorker {
             furniture: true,
             dimensions: true,
             externalArea: true,
-        }
+        },
+        multiSelection: [],
+        groupEditMode: { active: false, groupId: null }
     };
 
     private pixiReady = false;
@@ -1205,6 +1207,10 @@ class EditorWorker {
         if (patch.holes) Object.assign(this.activeLayer.holes, patch.holes);
         if (patch.items) Object.assign(this.activeLayer.items, patch.items);
         if (patch.structures) Object.assign(this.activeLayer.structures, patch.structures);
+        if (patch.groups) {
+            if (!this.activeLayer.groups) this.activeLayer.groups = {};
+            Object.assign(this.activeLayer.groups, patch.groups);
+        }
 
         // Track removed IDs for pool cleanup
         // ── Before removing areas, capture walls that belonged to them so we can
@@ -1232,6 +1238,9 @@ class EditorWorker {
             patch.removed.holes?.forEach((id: string) => delete this.activeLayer.holes[id]);
             patch.removed.items?.forEach((id: string) => delete this.activeLayer.items[id]);
             patch.removed.structures?.forEach((id: string) => delete this.activeLayer.structures[id]);
+            patch.removed.groups?.forEach((id: string) => {
+                if (this.activeLayer.groups) delete this.activeLayer.groups[id];
+            });
         }
 
         // Store for use in renderChangedEntities
@@ -1368,10 +1377,27 @@ class EditorWorker {
         const prevMode = this.ui.editor2DMode;
         const prevPlacementMode = this.ui.placementMode;
         const prevVisibility = this.ui.visibilitySettings ? { ...this.ui.visibilitySettings } : null;
+        const prevMultiSelection = this.ui.multiSelection || [];
 
         Object.assign(this.ui, patch);
 
         if (!this.pixiReady) return;
+
+        if ('multiSelection' in patch) {
+            const nextMultiSelection = patch.multiSelection || [];
+            const allIds = new Set<string>();
+            prevMultiSelection.forEach(e => allIds.add(e.id));
+            nextMultiSelection.forEach(e => allIds.add(e.id));
+            for (const id of allIds) {
+                if (this.activeLayer.items[id]) this.redrawItem(id);
+                else if (this.activeLayer.structures?.[id]) this.redrawStructure(id);
+            }
+            this.renderOverlay();
+        }
+
+        if ('groupEditMode' in patch) {
+            this.renderOverlay();
+        }
 
         // ── Show/Hide visibility settings changed — toggle container visibility ──
         if (patch.visibilitySettings && this.ui.visibilitySettings) {
@@ -1846,6 +1872,20 @@ class EditorWorker {
     public handleEvent(e: DomEventPayload) {
         if (!this.pixiReady) return;
 
+        if (e.type === 'dblclick') {
+            const sceneX = (e.clientX - this.ui.panX) / this.ui.zoom;
+            const sceneY = (e.clientY - this.ui.panY) / this.ui.zoom;
+            if (this.activeLayer.groups) {
+                for (const [groupId, group] of Object.entries(this.activeLayer.groups)) {
+                    if (this.hitTestGroup(group as Group, sceneX, sceneY)) {
+                        self.postMessage({ type: 'ENTER_GROUP_EDIT', payload: { groupId } });
+                        return;
+                    }
+                }
+            }
+            return;
+        }
+
         if (e.type === 'keydown' || e.type === 'keyup') {
             const shiftNow = !!e.shiftKey;
             const shiftRisingEdge = e.type === 'keydown' && shiftNow && !this._shiftDownPrev;
@@ -2281,6 +2321,188 @@ class EditorWorker {
             return;
         }
 
+        // ── Group rotation handle drag ────────────────────────────────────
+        if (this.dragState?.type === 'group_rotate') {
+            const group = this.activeLayer.groups?.[this.dragState.id];
+            if (group) {
+                const currentAngle = Math.atan2(raw.y - this.dragState.cy, raw.x - this.dragState.cx);
+                let deltaAngle = currentAngle - this.dragState.startAngle;
+                
+                if (e.shiftKey) {
+                    const step = 15 * (Math.PI / 180);
+                    deltaAngle = Math.round(deltaAngle / step) * step;
+                }
+                
+                const newRotation = this.dragState.origRotation + deltaAngle;
+                const cos = Math.cos(deltaAngle);
+                const sin = Math.sin(deltaAngle);
+                
+                for (const child of group.children) {
+                    const origPos = this.dragState.origChildrenPos.get(child.id);
+                    const origRot = this.dragState.origChildrenRot.get(child.id);
+                    if (origPos && origRot !== undefined) {
+                        const dx = origPos.x - group.x;
+                        const dy = origPos.y - group.y;
+                        const rx = dx * cos - dy * sin;
+                        const ry = dx * sin + dy * cos;
+                        const newX = group.x + rx;
+                        const newY = group.y + ry;
+                        const newRot = origRot + deltaAngle;
+                        
+                        if (child.type === 'item') {
+                            const item = this.activeLayer.items[child.id];
+                            if (item) {
+                                this.activeLayer.items[child.id] = { ...item, x: newX, y: newY, rotation: newRot };
+                                this.redrawItem(child.id);
+                            }
+                        } else if (child.type === 'structure') {
+                            const s = this.activeLayer.structures?.[child.id];
+                            if (s) {
+                                this.activeLayer.structures[child.id] = { ...s, x: newX, y: newY, rotation: newRot };
+                                this.redrawStructure(child.id);
+                            }
+                        }
+                        child.offsetX = rx;
+                        child.offsetY = ry;
+                    }
+                }
+                
+                this.activeLayer.groups[this.dragState.id] = {
+                    ...group, rotation: newRotation
+                };
+                
+                self.postMessage({
+                    type: 'COMMIT_GROUP_ROTATE',
+                    payload: { id: this.dragState.id, rotation: newRotation, done: false }
+                });
+                
+                this.renderOverlay();
+                this.app.render();
+            }
+            return;
+        }
+
+        // ── Group scale handle drag ───────────────────────────────────────
+        if (this.dragState?.type === 'group_scale') {
+            const group = this.activeLayer.groups?.[this.dragState.id];
+            if (group) {
+                const rot = this.dragState.origRotation;
+                const cos = Math.cos(-rot);
+                const sin = Math.sin(-rot);
+
+                const curVecWorldX = raw.x - this.dragState.fixedWorldX;
+                const curVecWorldY = raw.y - this.dragState.fixedWorldY;
+
+                const curVecLocalX = curVecWorldX * cos - curVecWorldY * sin;
+                const curVecLocalY = curVecWorldX * sin + curVecWorldY * cos;
+
+                const origLX = this.dragState.origVecLocalX;
+                const origLY = this.dragState.origVecLocalY;
+                const origLenSq = origLX * origLX + origLY * origLY;
+                
+                let scale = 1.0;
+                if (origLenSq > 1) {
+                    const dot = curVecLocalX * origLX + curVecLocalY * origLY;
+                    scale = dot / origLenSq;
+                }
+
+                scale = Math.max(0.1, scale);
+
+                const cosR = Math.cos(rot);
+                const sinR = Math.sin(rot);
+                const b = this.dragState.origBoundingBox;
+
+                for (const child of group.children) {
+                    const origPos = this.dragState.origChildrenPos.get(child.id);
+                    const origSize = this.dragState.origChildrenSizes.get(child.id);
+                    if (origPos && origSize) {
+                        const relWorldX = origPos.x - this.dragState.fixedWorldX;
+                        const relWorldY = origPos.y - this.dragState.fixedWorldY;
+                        
+                        const relLocalX = relWorldX * cos - relWorldY * sin;
+                        const relLocalY = relWorldX * sin + relWorldY * cos;
+
+                        const scaledLocalX = relLocalX * scale;
+                        const scaledLocalY = relLocalY * scale;
+
+                        const newX = this.dragState.fixedWorldX + scaledLocalX * cosR - scaledLocalY * sinR;
+                        const newY = this.dragState.fixedWorldY + scaledLocalX * sinR + scaledLocalY * cosR;
+
+                        const newWidth = origSize.width * scale;
+                        const newDepth = origSize.depth * scale;
+
+                        if (child.type === 'item') {
+                            const item = this.activeLayer.items[child.id];
+                            if (item) {
+                                this.activeLayer.items[child.id] = {
+                                    ...item,
+                                    x: newX,
+                                    y: newY,
+                                    properties: {
+                                        ...item.properties,
+                                        width: { ...item.properties.width, length: newWidth },
+                                        depth: { ...item.properties.depth, length: newDepth },
+                                    }
+                                };
+                                this.redrawItem(child.id);
+                            }
+                        } else if (child.type === 'structure') {
+                            const s = this.activeLayer.structures?.[child.id];
+                            if (s) {
+                                this.activeLayer.structures[child.id] = {
+                                    ...s,
+                                    x: newX,
+                                    y: newY,
+                                    properties: {
+                                        ...s.properties,
+                                        width: { ...s.properties.width, length: newWidth },
+                                        depth: { ...s.properties.depth, length: newDepth },
+                                    }
+                                };
+                                this.redrawStructure(child.id);
+                            }
+                        }
+                    }
+                }
+
+                const relOriginWorldX = this.dragState.origPos.x - this.dragState.fixedWorldX;
+                const relOriginWorldY = this.dragState.origPos.y - this.dragState.fixedWorldY;
+                const relOriginLocalX = relOriginWorldX * cos - relOriginWorldY * sin;
+                const relOriginLocalY = relOriginWorldX * sin + relOriginWorldY * cos;
+                const scaledOriginLocalX = relOriginLocalX * scale;
+                const scaledOriginLocalY = relOriginLocalY * scale;
+                const newGx = this.dragState.fixedWorldX + scaledOriginLocalX * cosR - scaledOriginLocalY * sinR;
+                const newGy = this.dragState.fixedWorldY + scaledOriginLocalX * sinR + scaledOriginLocalY * cosR;
+
+                const newMinX = b.minX * scale;
+                const newMinY = b.minY * scale;
+                const newMaxX = b.maxX * scale;
+                const newMaxY = b.maxY * scale;
+
+                this.activeLayer.groups[this.dragState.id] = {
+                    ...group,
+                    x: newGx,
+                    y: newGy,
+                    boundingBox: { minX: newMinX, minY: newMinY, maxX: newMaxX, maxY: newMaxY }
+                };
+
+                self.postMessage({
+                    type: 'COMMIT_GROUP_MOVE',
+                    payload: {
+                        id: this.dragState.id,
+                        x: newGx,
+                        y: newGy,
+                        boundingBox: { minX: newMinX, minY: newMinY, maxX: newMaxX, maxY: newMaxY },
+                        done: false
+                    }
+                });
+
+                this.renderOverlay();
+                this.app.render();
+            }
+            return;
+        }
+
         // ── Item rotation handle drag ────────────────────────────────────
         if (this.dragState?.type === 'item_rotate') {
             const currentAngle = Math.atan2(raw.y - this.dragState.cy, raw.x - this.dragState.cx);
@@ -2444,6 +2666,51 @@ class EditorWorker {
             return;
         }
 
+        // Group drag
+        if (this.dragState?.type === 'group') {
+            const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+            const group = this.activeLayer.groups?.[this.dragState.id];
+            if (group) {
+                const newGx = this.dragState.origPos.x + dx;
+                const newGy = this.dragState.origPos.y + dy;
+                
+                for (const child of group.children) {
+                    const origPos = this.dragState.origChildrenPos.get(child.id);
+                    if (origPos) {
+                        const newX = origPos.x + dx;
+                        const newY = origPos.y + dy;
+                        if (child.type === 'item') {
+                            const item = this.activeLayer.items[child.id];
+                            if (item) {
+                                this.activeLayer.items[child.id] = { ...item, x: newX, y: newY };
+                                this.redrawItem(child.id);
+                            }
+                        } else if (child.type === 'structure') {
+                            const s = this.activeLayer.structures?.[child.id];
+                            if (s) {
+                                this.activeLayer.structures[child.id] = { ...s, x: newX, y: newY };
+                                this.redrawStructure(child.id);
+                            }
+                        }
+                    }
+                }
+                
+                this.activeLayer.groups[this.dragState.id] = {
+                    ...group, x: newGx, y: newGy
+                };
+                
+                self.postMessage({
+                    type: 'COMMIT_GROUP_MOVE',
+                    payload: { id: this.dragState.id, x: newGx, y: newGy, done: false }
+                });
+                
+                this.renderOverlay();
+                this.app.render();
+            }
+            return;
+        }
+
         // Item drag
         if (this.dragState?.type === 'item') {
             const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
@@ -2478,6 +2745,45 @@ class EditorWorker {
                 payload: { id: this.dragState.id, x: snap.x, y: snap.y, rotation: preservedRotation, done: false }
             });
             this.redrawItem(this.dragState.id);
+            this.renderOverlay();
+            this.app.render();
+            return;
+        }
+
+        // Multi-selection drag
+        if (this.dragState?.type === 'multi_selection') {
+            const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+
+            if (this.ui.multiSelection) {
+                for (const ent of this.ui.multiSelection) {
+                    const orig = this.dragState.origPositions?.get(ent.id);
+                    if (!orig) continue;
+
+                    const newX = orig.x + dx;
+                    const newY = orig.y + dy;
+
+                    if (ent.type === 'item') {
+                        const item = this.activeLayer.items[ent.id];
+                        if (item) {
+                            this.activeLayer.items[ent.id] = { ...item, x: newX, y: newY };
+                            this.redrawItem(ent.id);
+                        }
+                    } else if (ent.type === 'structure') {
+                        const struct = this.activeLayer.structures?.[ent.id];
+                        if (struct) {
+                            this.activeLayer.structures[ent.id] = { ...struct, x: newX, y: newY };
+                            this.redrawStructure(ent.id);
+                        }
+                    }
+                }
+            }
+
+            self.postMessage({
+                type: 'COMMIT_MULTI_MOVE',
+                payload: { dx, dy, done: false }
+            });
+
             this.renderOverlay();
             this.app.render();
             return;
@@ -3643,6 +3949,11 @@ class EditorWorker {
     }
 
     public handleEscape() {
+        if (this.ui.groupEditMode?.active) {
+            self.postMessage({ type: 'EXIT_GROUP_EDIT' });
+            return;
+        }
+
         // Always clear the sticky ortho lock on Escape — regardless of which
         // tool/branch handles the rest of the cancel logic below.
         this._orthoLocked = false;
@@ -4189,7 +4500,7 @@ class EditorWorker {
             // ── Dimension label click detection ──────────────────────────────
             // Pre-compute hit test once: if the click is on a hole body,
             // skip all dimension label checks so the hole drag takes priority.
-            const earlyHit = (e.button === 0) ? this.hitTest(raw.x, raw.y) : null;
+            const earlyHit = (e.button === 0) ? this.hitTest(raw.x, raw.y, e.shiftKey) : null;
             const clickIsOnHoleBody = earlyHit?.type === 'hole';
 
             // Check hole dimension labels (if a hole is selected)
@@ -4306,10 +4617,61 @@ class EditorWorker {
                 }
             }
 
-            const hit = earlyHit || this.hitTest(raw.x, raw.y);
+            const hit = earlyHit || this.hitTest(raw.x, raw.y, e.shiftKey);
             if (hit) {
                 // Ignore right click for selection
                 if (e.button === 2) return;
+
+                if (e.shiftKey) {
+                    if (hit.type === 'item' || hit.type === 'structure') {
+                        self.postMessage({
+                            type: 'MULTI_SELECT_ENTITY',
+                            payload: {
+                                type: hit.type,
+                                id: hit.id,
+                                screenX: e.clientX,
+                                screenY: e.clientY,
+                            }
+                        });
+                    }
+                    return;
+                }
+
+                if (hit.type === 'multi_selection') {
+                    const origPositions = new Map<string, { x: number; y: number }>();
+                    if (this.ui.multiSelection) {
+                        for (const ent of this.ui.multiSelection) {
+                            if (ent.type === 'item') {
+                                const item = this.activeLayer.items[ent.id];
+                                if (item && !item.isLock) {
+                                    origPositions.set(ent.id, { x: item.x, y: item.y });
+                                }
+                            } else if (ent.type === 'structure') {
+                                const struct = this.activeLayer.structures?.[ent.id];
+                                if (struct && !struct.isLock) {
+                                    origPositions.set(ent.id, { x: struct.x, y: struct.y });
+                                }
+                            }
+                        }
+                    }
+                    this.dragState = {
+                        type: 'multi_selection',
+                        id: 'multi',
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        origPositions
+                    };
+                    self.postMessage({
+                        type: 'SHOW_FLOATING_TOOLBAR',
+                        payload: {
+                            entityType: 'multi_selection',
+                            entityId: null,
+                            screenX: e.clientX,
+                            screenY: e.clientY,
+                        }
+                    });
+                    return;
+                }
 
                 self.postMessage({ type: 'SELECT_ENTITY', payload: { type: hit.type, id: hit.id } });
 
@@ -4349,6 +4711,11 @@ class EditorWorker {
                         this.ui.selectedId = null;
                         this.redrawStructure(prevStruct);
                         this.ui.selectedId = hit.id; // restore
+                    } else if (this.ui.selectedType === 'group') {
+                        this.ui.selectedId = null;
+                        this.ui.selectedType = null;
+                        this.renderOverlay();
+                        this.ui.selectedId = hit.id; // restore
                     } else if (this.ui.selectedType === 'area') {
                         const prevArea = this.activeLayer.areas[this.ui.selectedId];
                         if (prevArea) {
@@ -4387,6 +4754,8 @@ class EditorWorker {
                     this.redrawItem(hit.id);
                 } else if (hit.type === 'structure') {
                     this.redrawStructure(hit.id);
+                } else if (hit.type === 'group') {
+                    this.renderOverlay();
                 } else if (hit.type === 'external_area') {
                     this.redrawExternalArea(hit.id);
                 }
@@ -4421,6 +4790,26 @@ class EditorWorker {
                             type: 'structure', id: hit.id,
                             startX: e.clientX, startY: e.clientY,
                             origPos: { x: struct.x, y: struct.y }
+                        };
+                    }
+                } else if (hit.type === 'group') {
+                    const group = this.activeLayer.groups?.[hit.id];
+                    if (group && !group.isLock) {
+                        const origChildrenPos = new Map<string, { x: number; y: number }>();
+                        for (const child of group.children) {
+                            if (child.type === 'item') {
+                                const item = this.activeLayer.items[child.id];
+                                if (item) origChildrenPos.set(child.id, { x: item.x, y: item.y });
+                            } else if (child.type === 'structure') {
+                                const s = this.activeLayer.structures?.[child.id];
+                                if (s) origChildrenPos.set(child.id, { x: s.x, y: s.y });
+                            }
+                        }
+                        this.dragState = {
+                            type: 'group', id: hit.id,
+                            startX: e.clientX, startY: e.clientY,
+                            origPos: { x: group.x, y: group.y },
+                            origChildrenPos,
                         };
                     }
                 } else if (hit.type === 'wall') {
@@ -4467,6 +4856,11 @@ class EditorWorker {
                     }
                 }
             } else {
+                if (this.ui.groupEditMode?.active) {
+                    self.postMessage({ type: 'EXIT_GROUP_EDIT' });
+                    return;
+                }
+
                 self.postMessage({ type: 'CLEAR_SELECTION' });
 
                 // Optimistically clear local selection highlight
@@ -4498,6 +4892,10 @@ class EditorWorker {
                         this.ui.selectedId = null;
                         this.ui.selectedType = null;
                         this.redrawStructure(prevStructId);
+                    } else if (this.ui.selectedType === 'group') {
+                        this.ui.selectedId = null;
+                        this.ui.selectedType = null;
+                        this.renderOverlay();
                     } else if (this.ui.selectedType === 'external_area') {
                         const prevExtId = this.ui.selectedId;
                         this.ui.selectedId = null;
@@ -4607,6 +5005,52 @@ class EditorWorker {
                 self.postMessage({
                     type: 'COMMIT_VERTEX_MOVE',
                     payload: { id: this.dragState.id, x: pos.x, y: pos.y, done: true, snappedVertexId: mergeVertId }
+                });
+            }
+        } else if (this.dragState?.type === 'multi_selection') {
+            const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+            const noChange = Math.hypot(dx, dy) < 1;
+            if (!noChange) {
+                self.postMessage({
+                    type: 'COMMIT_MULTI_MOVE',
+                    payload: { dx, dy, done: true }
+                });
+            }
+        } else if (this.dragState?.type === 'group') {
+            const group = this.activeLayer.groups?.[this.dragState.id];
+            if (group) {
+                const noChange = group.x === this.dragState.origPos.x && group.y === this.dragState.origPos.y;
+                if (!noChange) {
+                    self.postMessage({
+                        type: 'COMMIT_GROUP_MOVE',
+                        payload: { id: this.dragState.id, x: group.x, y: group.y, done: true }
+                    });
+                }
+            }
+        } else if (this.dragState?.type === 'group_rotate') {
+            const group = this.activeLayer.groups?.[this.dragState.id];
+            if (group) {
+                const noChange = group.rotation === this.dragState.origRotation;
+                if (!noChange) {
+                    self.postMessage({
+                        type: 'COMMIT_GROUP_ROTATE',
+                        payload: { id: this.dragState.id, rotation: group.rotation, done: true }
+                    });
+                }
+            }
+        } else if (this.dragState?.type === 'group_scale') {
+            const group = this.activeLayer.groups?.[this.dragState.id];
+            if (group) {
+                self.postMessage({
+                    type: 'COMMIT_GROUP_MOVE',
+                    payload: {
+                        id: this.dragState.id,
+                        x: group.x,
+                        y: group.y,
+                        boundingBox: group.boundingBox,
+                        done: true
+                    }
                 });
             }
         } else if (this.dragState?.type === 'item') {
@@ -4865,6 +5309,45 @@ class EditorWorker {
         const z = this.ui.zoom;
         const handleRadius = 8 / z; // generous hit area for handles
 
+        // ── Group rotation + scale handles ──
+        if (this.ui.selectedType === 'group' && this.ui.selectedId) {
+            const group = this.activeLayer.groups?.[this.ui.selectedId];
+            if (group && !group.isLock) {
+                const b = group.boundingBox;
+                const gx = group.x;
+                const gy = group.y;
+                const rot = group.rotation || 0;
+                const cosR = Math.cos(rot);
+                const sinR = Math.sin(rot);
+                const handleOffset = 30 / z;
+
+                // Rotation handle
+                const bcx = (b.minX + b.maxX) / 2;
+                const topY = b.minY;
+                const rotLocalY = topY - handleOffset;
+                const rhx = gx + bcx * cosR - rotLocalY * sinR;
+                const rhy = gy + bcx * sinR + rotLocalY * cosR;
+                if (Math.hypot(x - rhx, y - rhy) <= handleRadius) {
+                    return { type: 'group_rotate', id: this.ui.selectedId };
+                }
+
+                // Corner resize/scale handles
+                const corners = [
+                    { lx: b.minX, ly: b.minY, side: 'top-left' },
+                    { lx: b.maxX, ly: b.minY, side: 'top-right' },
+                    { lx: b.maxX, ly: b.maxY, side: 'bottom-right' },
+                    { lx: b.minX, ly: b.maxY, side: 'bottom-left' },
+                ];
+                for (const c of corners) {
+                    const cx = gx + c.lx * cosR - c.ly * sinR;
+                    const cy = gy + c.lx * sinR + c.ly * cosR;
+                    if (Math.hypot(x - cx, y - cy) <= handleRadius) {
+                        return { type: 'group_scale', id: this.ui.selectedId, handleSide: c.side };
+                    }
+                }
+            }
+        }
+
         // ── Item rotation handle ──
         if (this.ui.selectedType === 'item' && this.ui.selectedId) {
             const item = this.activeLayer.items[this.ui.selectedId];
@@ -4964,15 +5447,41 @@ class EditorWorker {
     }
 
     // ─────────────────────────────────────────────────────────────────────
+    private hitTestGroup(group: Group, x: number, y: number): boolean {
+        const dx = x - group.x;
+        const dy = y - group.y;
+        const cos = Math.cos(-group.rotation);
+        const sin = Math.sin(-group.rotation);
+        const lx = dx * cos - dy * sin;
+        const ly = dx * sin + dy * cos;
+        const b = group.boundingBox;
+        if (!b) return false;
+        return lx >= b.minX && lx <= b.maxX && ly >= b.minY && ly <= b.maxY;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
     // Hit testing — O(log n) via spatial index
     // ─────────────────────────────────────────────────────────────────────
-    private hitTest(x: number, y: number): { type: string; id: string } | null {
+    private hitTest(x: number, y: number, isShift?: boolean): { type: string; id: string } | null {
         const vRadius = 15 / this.ui.zoom;
         // Vertex check: query a small box, then exact distance
         for (const vid of this.spatialIdx.vertsNear(x, y, vRadius)) {
             const v = this.activeLayer.vertices[vid];
             if (v && Math.hypot(v.x - x, v.y - y) < vRadius)
                 return { type: 'vertex', id: vid };
+        }
+
+        // Group check
+        if (this.activeLayer.groups) {
+            const groupEntries = Object.entries<Group>(this.activeLayer.groups).reverse();
+            for (const [groupId, group] of groupEntries) {
+                if (this.ui.groupEditMode?.active && this.ui.groupEditMode?.groupId === groupId) {
+                    continue;
+                }
+                if (this.hitTestGroup(group, x, y)) {
+                    return { type: 'group', id: groupId };
+                }
+            }
         }
 
         // Item check: Items have bounding boxes based on width/depth and rotation
@@ -4984,6 +5493,10 @@ class EditorWorker {
             // In CEILING mode, only ceiling_mount items are selectable.
             // In FLOOR mode, ALL items are selectable regardless of mounting_type.
             if (isCeilingMode && item.mounting_type !== 'ceiling_mount') continue;
+
+            if (this.ui.groupEditMode?.active) {
+                if (item.groupId !== this.ui.groupEditMode.groupId) continue;
+            }
 
             const ix = item.x || 0;
             const iy = item.y || 0;
@@ -5009,6 +5522,10 @@ class EditorWorker {
         // Structure check: bounding box hit-test with rotation (uses actual bounds for multi-flight)
         const structureEntries = Object.entries<any>(this.activeLayer.structures || {}).reverse();
         for (const [structId, struct] of structureEntries) {
+            if (this.ui.groupEditMode?.active) {
+                if (struct.groupId !== this.ui.groupEditMode.groupId) continue;
+            }
+
             const sx = struct.x || 0;
             const sy = struct.y || 0;
             const rot = struct.rotation || 0;
@@ -5098,6 +5615,59 @@ class EditorWorker {
             }
         }
         if (bestWallId) return { type: 'wall', id: bestWallId };
+
+        // Multi-selection check
+        if (!isShift && this.ui.multiSelection && this.ui.multiSelection.length > 1) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const ent of this.ui.multiSelection) {
+                if (ent.type === 'item') {
+                    const item = this.activeLayer.items[ent.id];
+                    if (item) {
+                        const w = Math.abs(item.properties?.width?.length ?? 1000);
+                        const d = Math.abs(item.properties?.depth?.length ?? 600);
+                        const cosR = Math.cos(item.rotation || 0);
+                        const sinR = Math.sin(item.rotation || 0);
+                        const corners = [
+                            { lx: -w / 2, ly: -d / 2 }, { lx: w / 2, ly: -d / 2 },
+                            { lx: w / 2, ly: d / 2 }, { lx: -w / 2, ly: d / 2 }
+                        ];
+                        for (const c of corners) {
+                            const wx = item.x + c.lx * cosR - c.ly * sinR;
+                            const wy = item.y + c.lx * sinR + c.ly * cosR;
+                            minX = Math.min(minX, wx); minY = Math.min(minY, wy);
+                            maxX = Math.max(maxX, wx); maxY = Math.max(maxY, wy);
+                        }
+                    }
+                } else if (ent.type === 'structure') {
+                    const struct = this.activeLayer.structures?.[ent.id];
+                    if (struct) {
+                        const bounds = this.getStructureLocalBounds(struct);
+                        const fx = struct.flipX ? -1 : 1;
+                        const fz = struct.flipZ ? -1 : 1;
+                        const cosR = Math.cos(struct.rotation || 0);
+                        const sinR = Math.sin(struct.rotation || 0);
+                        const corners = [
+                            { lx: bounds.minX, ly: bounds.minY }, { lx: bounds.maxX, ly: bounds.minY },
+                            { lx: bounds.maxX, ly: bounds.maxY }, { lx: bounds.minX, ly: bounds.maxY }
+                        ];
+                        for (const c of corners) {
+                            const lx = c.lx * fx;
+                            const ly = c.ly * fz;
+                            const wx = struct.x + lx * cosR - ly * sinR;
+                            const wy = struct.y + lx * sinR + ly * cosR;
+                            minX = Math.min(minX, wx); minY = Math.min(minY, wy);
+                            maxX = Math.max(maxX, wx); maxY = Math.max(maxY, wy);
+                        }
+                    }
+                }
+            }
+            if (minX !== Infinity) {
+                const padding = 10 / this.ui.zoom;
+                if (x >= minX - padding && x <= maxX + padding && y >= minY - padding && y <= maxY + padding) {
+                    return { type: 'multi_selection', id: 'multi' };
+                }
+            }
+        }
 
         // ── Area check: point-in-polygon via ray casting ──────────────────
         // Only run if click missed all walls/vertices (interior of a room)
@@ -8750,6 +9320,124 @@ class EditorWorker {
                             .stroke({ color: STRUCT_COLOR, width: 2 / z });
                     }
                 }
+            }
+        }
+
+        // ── Group overlay when selected ──────────────────────────────────────
+        if (this.ui.selectedType === 'group' && this.ui.selectedId) {
+            const group = this.activeLayer.groups?.[this.ui.selectedId];
+            if (group) {
+                const z = this.ui.zoom;
+                const b = group.boundingBox;
+                const gx = group.x;
+                const gy = group.y;
+                const rot = group.rotation || 0;
+                const cosR = Math.cos(rot);
+                const sinR = Math.sin(rot);
+                
+                const GROUP_COLOR = 0x3b82f6; // Blue color for groups
+
+                // Bounding box corners
+                const corners = [
+                    { lx: b.minX, ly: b.minY }, { lx: b.maxX, ly: b.minY },
+                    { lx: b.maxX, ly: b.maxY }, { lx: b.minX, ly: b.maxY },
+                ];
+                const worldCorners = corners.map(c => ({
+                    x: gx + c.lx * cosR - c.ly * sinR,
+                    y: gy + c.lx * sinR + c.ly * cosR,
+                }));
+                
+                this.overlayGfx.moveTo(worldCorners[0].x, worldCorners[0].y);
+                for (let ci = 1; ci <= worldCorners.length; ci++) {
+                    const c = worldCorners[ci % worldCorners.length];
+                    this.overlayGfx.lineTo(c.x, c.y);
+                }
+                this.overlayGfx.stroke({ color: GROUP_COLOR, width: 2 / z });
+
+                if (!group.isLock) {
+                    const handleRadius = 6 / z;
+                    const handleOffset = 30 / z;
+
+                    // Rotation handle: above the top-center of the bounding box
+                    const bcx = (b.minX + b.maxX) / 2;
+                    const topY = b.minY;
+                    const topCenterX = gx + bcx * cosR - topY * sinR;
+                    const topCenterY = gy + bcx * sinR + topY * cosR;
+                    
+                    const rotLocalY = topY - handleOffset;
+                    const rotHandleX = gx + bcx * cosR - rotLocalY * sinR;
+                    const rotHandleY = gy + bcx * sinR + rotLocalY * cosR;
+                    
+                    this.overlayGfx.moveTo(topCenterX, topCenterY).lineTo(rotHandleX, rotHandleY)
+                        .stroke({ color: GROUP_COLOR, width: 1 / z });
+                    this.overlayGfx.circle(rotHandleX, rotHandleY, handleRadius)
+                        .fill({ color: 0xFFFFFF })
+                        .stroke({ color: GROUP_COLOR, width: 2 / z });
+
+                    // Corner scale handles
+                    for (const wc of worldCorners) {
+                        this.overlayGfx.circle(wc.x, wc.y, handleRadius)
+                            .fill({ color: 0xFFFFFF })
+                            .stroke({ color: GROUP_COLOR, width: 2 / z });
+                    }
+                }
+            }
+        }
+
+        // ── Multi-selection bounding box ─────────────────────────────────────
+        if (this.ui.multiSelection && this.ui.multiSelection.length > 1) {
+            const z = this.ui.zoom;
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const ent of this.ui.multiSelection) {
+                if (ent.type === 'item') {
+                    const item = this.activeLayer.items[ent.id];
+                    if (item) {
+                        const w = Math.abs(item.properties?.width?.length ?? 1000);
+                        const d = Math.abs(item.properties?.depth?.length ?? 600);
+                        const cosR = Math.cos(item.rotation || 0);
+                        const sinR = Math.sin(item.rotation || 0);
+                        const corners = [
+                            { lx: -w / 2, ly: -d / 2 }, { lx: w / 2, ly: -d / 2 },
+                            { lx: w / 2, ly: d / 2 }, { lx: -w / 2, ly: d / 2 }
+                        ];
+                        for (const c of corners) {
+                            const wx = item.x + c.lx * cosR - c.ly * sinR;
+                            const wy = item.y + c.lx * sinR + c.ly * cosR;
+                            minX = Math.min(minX, wx); minY = Math.min(minY, wy);
+                            maxX = Math.max(maxX, wx); maxY = Math.max(maxY, wy);
+                        }
+                    }
+                } else if (ent.type === 'structure') {
+                    const struct = this.activeLayer.structures?.[ent.id];
+                    if (struct) {
+                        const bounds = this.getStructureLocalBounds(struct);
+                        const fx = struct.flipX ? -1 : 1;
+                        const fz = struct.flipZ ? -1 : 1;
+                        const cosR = Math.cos(struct.rotation || 0);
+                        const sinR = Math.sin(struct.rotation || 0);
+                        const corners = [
+                            { lx: bounds.minX, ly: bounds.minY }, { lx: bounds.maxX, ly: bounds.minY },
+                            { lx: bounds.maxX, ly: bounds.maxY }, { lx: bounds.minX, ly: bounds.maxY }
+                        ];
+                        for (const c of corners) {
+                            const lx = c.lx * fx;
+                            const ly = c.ly * fz;
+                            const wx = struct.x + lx * cosR - ly * sinR;
+                            const wy = struct.y + lx * sinR + ly * cosR;
+                            minX = Math.min(minX, wx); minY = Math.min(minY, wy);
+                            maxX = Math.max(maxX, wx); maxY = Math.max(maxY, wy);
+                        }
+                    }
+                }
+            }
+            if (minX !== Infinity) {
+                const padding = 10 / z;
+                this.overlayGfx.moveTo(minX - padding, minY - padding)
+                    .lineTo(maxX + padding, minY - padding)
+                    .lineTo(maxX + padding, maxY + padding)
+                    .lineTo(minX - padding, maxY + padding)
+                    .lineTo(minX - padding, minY - padding)
+                    .stroke({ color: 0x3b82f6, width: 2 / z });
             }
         }
 

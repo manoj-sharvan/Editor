@@ -7,13 +7,13 @@ import type { CameraStudioState, AuthoringMode, CameraState, Lens, Point2D } fro
 import { INITIAL_CAMERA_STUDIO_STATE } from '../features/video-render/types/cameraTypes';
 
 export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'customLight' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
-export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'structure' | 'customLight' | 'face' | 'hole' | null;
+export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'structure' | 'customLight' | 'face' | 'hole' | 'group' | null;
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
 export type PlacementMode = 'FLOOR' | 'CEILING';
 export type Editor2DMode = 'draw' | 'presentation';
-export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'structure' | 'hole' | 'external_area' | null;
+export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'structure' | 'hole' | 'external_area' | 'group' | 'multi_selection' | null;
 export type EditorDialogType = 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'structure_editor' | 'replace_model' | 'external_area_editor' | null;
 export type SaveStatus = 'SAVED' | 'DIRTY' | 'SAVING' | 'ERROR';
 
@@ -159,6 +159,10 @@ interface UIStore {
         entityId: string | null;
     };
 
+    // Multi-selection state (for grouping)
+    multiSelection: Array<{ id: string; type: SelectionType }>;
+    groupEditMode: { active: boolean; groupId: string | null };
+
     // Camera properties (UI panel controls)
     cameraFOV: number;
     cameraClipping: number;
@@ -274,6 +278,13 @@ interface UIStore {
     setEditor2DMode: (m: Editor2DMode) => void;
     showFloatingToolbar: (type: FloatingToolbarType, entityId: string | null, position: { x: number; y: number } | null) => void;
     hideFloatingToolbar: () => void;
+
+    // Multi-selection / Group edit mode actions
+    addToSelection: (type: SelectionType, id: string) => void;
+    removeFromSelection: (id: string) => void;
+    clearMultiSelection: () => void;
+    enterGroupEditMode: (groupId: string) => void;
+    exitGroupEditMode: () => void;
     openEditorDialog: (type: UIStore['editorDialog']['type'], entityId: string, side?: 'inner' | 'outer') => void;
     closeEditorDialog: () => void;
 
@@ -381,6 +392,8 @@ export const useUIStore = create<UIStore>((set) => ({
         position: null,
         entityId: null,
     },
+    multiSelection: [],
+    groupEditMode: { active: false, groupId: null },
     editorDialog: {
         type: null,
         entityId: null,
@@ -472,9 +485,9 @@ export const useUIStore = create<UIStore>((set) => ({
         previewStructure: t === 'structure' ? s.previewStructure : null,
         previewCustomLight: t === 'customLight' ? s.previewCustomLight : null,
     })),
-    select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null, ...(id ? { rightPanelOpen: true } : {}) }),
-    selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face, ...(id ? { rightPanelOpen: true } : {}) }),
-    clearSelection: () => set({ selectedId: null, selectedType: null, selectedFace: null }),
+    select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null, multiSelection: [], ...(id ? { rightPanelOpen: true } : {}) }),
+    selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face, multiSelection: [], ...(id ? { rightPanelOpen: true } : {}) }),
+    clearSelection: () => set({ selectedId: null, selectedType: null, selectedFace: null, multiSelection: [] }),
     toggleGrid: () => set((s) => ({ gridVisible: !s.gridVisible })),
     toggleSnapGrid: () => set((s) => ({ snapToGrid: !s.snapToGrid })),
     toggleSnapVertex: () => set((s) => ({ snapToVertex: !s.snapToVertex })),
@@ -653,6 +666,34 @@ export const useUIStore = create<UIStore>((set) => ({
     }),
     hideFloatingToolbar: () => set({
         floatingToolbar: { type: null, position: null, entityId: null }
+    }),
+
+    // Multi-selection / Group edit mode
+    addToSelection: (type, id) => set((s) => {
+        const exists = s.multiSelection.some(e => e.id === id);
+        if (exists) {
+            const next = s.multiSelection.filter(e => e.id !== id);
+            return { multiSelection: next };
+        }
+        // If first multi-select and there's already a single selection, include it only if it is groupable
+        const next = [...s.multiSelection];
+        if (next.length === 0 && s.selectedId && s.selectedType && (s.selectedType === 'item' || s.selectedType === 'structure')) {
+            next.push({ id: s.selectedId, type: s.selectedType });
+        }
+        next.push({ id, type });
+        return { multiSelection: next, selectedId: null, selectedType: null };
+    }),
+    removeFromSelection: (id) => set((s) => ({
+        multiSelection: s.multiSelection.filter(e => e.id !== id)
+    })),
+    clearMultiSelection: () => set({ multiSelection: [] }),
+    enterGroupEditMode: (groupId) => set({
+        groupEditMode: { active: true, groupId },
+        selectedId: null, selectedType: null, multiSelection: [],
+    }),
+    exitGroupEditMode: () => set({
+        groupEditMode: { active: false, groupId: null },
+        selectedId: null, selectedType: null, multiSelection: [],
     }),
     openEditorDialog: (type, entityId, side) => set({
         editorDialog: { type, entityId, side: side ?? null },

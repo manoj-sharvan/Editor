@@ -17,7 +17,9 @@ import {
     ChevronRight as ChevronIcon,
     AutoAwesome as SparkleIcon,
     CollectionsOutlined as CollectionsIcon,
-     FormatColorFill as PastMaterial
+     FormatColorFill as PastMaterial,
+    Layers as GroupIcon,
+    LayersClear as UngroupIcon
 } from '@mui/icons-material';
 
 import { useUIStore } from '../../store/uiStore';
@@ -229,6 +231,36 @@ function buildStructureMenu(actions: ReturnType<typeof useEntityActions>): MenuC
     };
 }
 
+function buildGroupMenu(actions: ReturnType<typeof useEntityActions>): MenuConfig {
+    const locked = actions.lock?.label === 'Unlock';
+    return {
+        title: 'Group',
+        editorLabel: 'Edit Group',
+        editorAction: actions.editGroup,
+        buttons: [
+            <MenuButton key="ungroup" icon={<UngroupIcon />} label="Ungroup" onClick={actions.ungroup?.handler ?? (() => { })} disabled={actions.ungroup?.disabled} />,
+            <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => { })} disabled={actions.copy?.disabled} />,
+            <MenuButton
+                key="lock"
+                icon={locked ? <LockLockedIcon /> : <LockOpenIcon />}
+                label={actions.lock?.label ?? 'Lock'}
+                onClick={actions.lock?.handler ?? (() => { })}
+            />,
+            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => { })} disabled={actions.delete?.disabled} />,
+        ],
+    };
+}
+
+function buildMultiSelectionMenu(actions: ReturnType<typeof useEntityActions>): MenuConfig {
+    return {
+        title: 'Multi-Selection',
+        editorLabel: '',
+        buttons: [
+            <MenuButton key="group" icon={<GroupIcon />} label="Group" onClick={actions.group?.handler ?? (() => { })} disabled={actions.group?.disabled} />,
+        ],
+    };
+}
+
 // ── Positioning modes ────────────────────────────────────────────────────────
 
 interface PositionConfig {
@@ -260,7 +292,7 @@ function centeredPosition(): PositionConfig {
 
 interface EntityToolbarCoreProps {
     type: EntityType;
-    entityId: string;
+    entityId: string | null;
     positionConfig: PositionConfig;
     wallSelectMode?: string;
 }
@@ -311,11 +343,13 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
     switch (type) {
         case 'wall': config = buildWallMenu(actions, wallSelectMode); break;
         case 'floor':
-        case 'area': config = buildFloorMenu(actions, placementMode, entityId); break;
+        case 'area': config = buildFloorMenu(actions, placementMode, entityId!); break;
         case 'item': config = buildItemMenu(actions); break;
         case 'hole': config = buildHoleMenu(actions); break;
         case 'external_area': config = buildExternalAreaMenu(actions); break;
         case 'structure': config = buildStructureMenu(actions); break;
+        case 'group': config = buildGroupMenu(actions); break;
+        case 'multi_selection': config = buildMultiSelectionMenu(actions); break;
         default: return null;
     }
 
@@ -425,7 +459,7 @@ export const FloatingToolbar: React.FC = React.memo(() => {
     const position = useUIStore(s => s.floatingToolbar.position);
     const viewMode = useUIStore(s => s.viewMode);
 
-    if (viewMode !== '2d' || !type || !entityId || !position) return null;
+    if (viewMode !== '2d' || !type || (!entityId && type !== 'multi_selection') || !position) return null;
 
     return (
         <EntityToolbarCore

@@ -75,8 +75,17 @@ function computeFloorDelta(prev: Layer, next: Layer): PatchFloorPayload | null {
         if (removedStructures.length) patch.removed = { ...patch.removed, structures: removedStructures };
     }
 
+    if ((prev.groups || {}) !== (next.groups || {})) {
+        const prevGroups = prev.groups || {};
+        const nextGroups = next.groups || {};
+        const changedGroups = Object.entries(nextGroups).filter(([id, g]) => prevGroups[id] !== g);
+        if (changedGroups.length) patch.groups = Object.fromEntries(changedGroups);
+        const removedGroups = Object.keys(prevGroups).filter(id => !nextGroups[id]);
+        if (removedGroups.length) patch.removed = { ...patch.removed, groups: removedGroups };
+    }
+
     const hasChanges = patch.lines || patch.vertices || patch.areas || patch.externalAreas
-        || patch.holes || patch.items || patch.structures || patch.removed;
+        || patch.holes || patch.items || patch.structures || patch.groups || patch.removed;
     return hasChanges ? patch : null;
 }
 
@@ -573,6 +582,68 @@ export const Editor2D: React.FC = () => {
                     useUIStore.getState().select(data.payload.type, data.payload.id);
                     break;
 
+                case 'MULTI_SELECT_ENTITY': {
+                    const { type, id, screenX, screenY } = data.payload;
+                    const ui = useUIStore.getState();
+                    ui.addToSelection(type, id);
+                    const nextSel = useUIStore.getState().multiSelection;
+                    if (nextSel.length > 1) {
+                        ui.showFloatingToolbar('multi_selection', null, { x: screenX, y: screenY });
+                    } else if (nextSel.length === 1) {
+                        ui.showFloatingToolbar(nextSel[0].type as any, nextSel[0].id, { x: screenX, y: screenY });
+                    } else {
+                        ui.hideFloatingToolbar();
+                    }
+                    break;
+                }
+
+                case 'COMMIT_GROUP_MOVE': {
+                    const { id, x, y, done } = data.payload;
+                    if (!done) break;
+                    useSceneStore.getState().moveGroup(id, x, y);
+                    break;
+                }
+
+                case 'COMMIT_MULTI_MOVE': {
+                    const { dx, dy, done } = data.payload;
+                    if (!done) break;
+                    const multiSelection = useUIStore.getState().multiSelection;
+                    useSceneStore.getState().mutate(state => {
+                        for (const ent of multiSelection) {
+                            if (ent.type === 'item') {
+                                const item = state.items[ent.id];
+                                if (item && !item.isLock) {
+                                    state.items[ent.id] = { ...item, x: item.x + dx, y: item.y + dy };
+                                }
+                            } else if (ent.type === 'structure') {
+                                const struct = state.structures[ent.id];
+                                if (struct && !struct.isLock) {
+                                    state.structures[ent.id] = { ...struct, x: struct.x + dx, y: struct.y + dy };
+                                }
+                            }
+                        }
+                    }, true);
+                    break;
+                }
+
+                case 'COMMIT_GROUP_ROTATE': {
+                    const { id, rotation, done } = data.payload;
+                    if (!done) break;
+                    useSceneStore.getState().rotateGroup(id, rotation);
+                    break;
+                }
+
+                case 'ENTER_GROUP_EDIT': {
+                    const { groupId } = data.payload;
+                    useUIStore.getState().enterGroupEditMode(groupId);
+                    break;
+                }
+
+                case 'EXIT_GROUP_EDIT': {
+                    useUIStore.getState().exitGroupEditMode();
+                    break;
+                }
+
                 case 'SHOW_FLOATING_TOOLBAR':
                     useUIStore.getState().showFloatingToolbar(
                         data.payload.entityType,
@@ -939,6 +1010,8 @@ export const Editor2D: React.FC = () => {
                 previewHole: state.previewHole ? { ...state.previewHole } : null,
                 previewStructure: state.previewStructure ? { ...state.previewStructure } : null,
                 visibilitySettings: state.visibilitySettings,
+                multiSelection: state.multiSelection,
+                groupEditMode: state.groupEditMode,
             };
             worker.postMessage({ type: 'PATCH_UI', payload: patch });
         });
@@ -1233,7 +1306,7 @@ export const Editor2D: React.FC = () => {
             }
         };
 
-        const events = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'mouseleave', 'contextmenu'];
+        const events = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'mouseleave', 'contextmenu', 'dblclick'];
         events.forEach(ev => canvas.addEventListener(ev, proxy as EventListener, { passive: false }));
         canvas.addEventListener('dragover', handleDragOver);
         canvas.addEventListener('drop', handleDrop);
