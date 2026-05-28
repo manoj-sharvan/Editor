@@ -1735,7 +1735,12 @@ class EditorWorker {
         this.structRefreshTimer = setTimeout(() => {
             this.structRefreshTimer = null;
             this.syncStructurePool();
-            this.syncItemPool();
+            // In presentation mode, items are rendered as sprites (no stroke-width
+            // adjustments needed). Skip full item pool rebuild to prevent texture
+            // flicker caused by async re-loads during rapid zoom.
+            if (this.ui.editor2DMode !== 'presentation') {
+                this.syncItemPool();
+            }
             if (this.pixiReady) this.app.render();
         }, 150);
     }
@@ -7263,7 +7268,29 @@ class EditorWorker {
                 // Keep track of what we are loading so we don't reload endlessly or overwrite
                 (container as any).__loadingUrl = url;
 
-                // Immediately show fallback geometry while loading
+                // ── Fast path: texture already resolved in cache → render sprite synchronously ──
+                const cached = this.textureCache.get(url);
+                if (cached instanceof Texture) {
+                    // Texture is already loaded — skip fallback entirely to avoid flicker on zoom
+                    if (selected) {
+                        const selOutline = new Graphics();
+                        selOutline.roundRect(-w / 2, -d / 2, w, d, 8)
+                            .stroke({ color: 0x24866b, width: 4, alignment: 0 });
+                        container.addChild(selOutline);
+                    }
+                    const spr = new Sprite(cached);
+                    spr.anchor.set(0.5);
+                    spr.width = w;
+                    spr.height = d;
+                    container.addChild(spr);
+
+                    container.position.set(item.x ?? 0, item.y ?? 0);
+                    container.rotation = item.rotation ?? 0;
+                    container.scale.set(item.flipX ? -1 : 1, item.flipZ ? -1 : 1);
+                    return;
+                }
+
+                // ── Slow path: texture not yet loaded — show fallback while loading ──
                 const fallbackGfx = new Graphics();
                 fallbackGfx.roundRect(-w / 2, -d / 2, w, d, 8)
                     .fill({ color: selected ? 0xffffff : 0xe8f4f1, alpha: selected ? 0.9 : 0.8 })
@@ -7280,10 +7307,9 @@ class EditorWorker {
                 // Async load via main thread proxy (supports SVGs + caches)
                 let texturePromise: Promise<Texture>;
 
-                const cached = this.textureCache.get(url);
                 if (cached) {
-                    // It's either a resolved Texture or an inflight Promise
-                    texturePromise = cached instanceof Texture ? Promise.resolve(cached) : cached;
+                    // It's an inflight Promise (not yet resolved)
+                    texturePromise = cached;
                 } else {
                     const txId = id + '_' + url;
                     texturePromise = new Promise<Texture>((resolve, reject) => {
