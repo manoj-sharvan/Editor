@@ -21,8 +21,8 @@ export const GroupPropertiesSection: React.FC<GroupPropertiesSectionProps> = ({
     // Only subscribe to the specific group
     const selection = useSceneStore(s => s.activeLayer.groups?.[selectedId]);
     const moveGroup = useSceneStore(s => s.moveGroup);
+    const moveGroupAlt = useSceneStore(s => s.moveGroupAlt);
     const rotateGroup = useSceneStore(s => s.rotateGroup);
-    const updateGroup = useSceneStore(s => s.updateGroup);
 
     if (!selection) return null;
 
@@ -31,16 +31,7 @@ export const GroupPropertiesSection: React.FC<GroupPropertiesSectionProps> = ({
 
     return (
         <>
-            <div style={rowStyle}>
-                <label style={labelStyle}>Name</label>
-                <input
-                    type="text"
-                    value={selection.name || ''}
-                    disabled={locked}
-                    onChange={(e) => updateGroup(selectedId, { name: e.target.value })}
-                    style={{ width: '100%', fontSize: '11px', padding: '4px 6px', border: `1px solid ${t.inputBorder}`, borderRadius: '4px', boxSizing: 'border-box', background: t.inputBg, color: t.floorItemText }}
-                />
-            </div>
+
             <div style={rowStyle}>
                 <label style={labelStyle}>Children</label>
                 <span style={{ fontSize: '10px', background: t.inputBg, padding: '2px 6px', borderRadius: '4px', flex: 1, color: t.floorItemText }}>
@@ -85,6 +76,26 @@ export const GroupPropertiesSection: React.FC<GroupPropertiesSectionProps> = ({
                     value={selection.y}
                     unit={unit}
                     onChange={(v) => moveGroup(selectedId, selection.x, v)}
+                    style={valInputStyle}
+                    unitLabelStyle={unitLabelStyle}
+                    disabled={locked}
+                />
+            </div>
+            <div style={rowStyle}>
+                <label style={labelStyle}>Alt</label>
+                <div style={inputWrapperStyle}>
+                    <input
+                        type="range" min="0" max="4000" step="10"
+                        value={selection.altitude ?? 0}
+                        disabled={locked}
+                        onChange={(e) => moveGroupAlt(selectedId, Number(e.target.value))}
+                        style={rangeInputStyle}
+                    />
+                </div>
+                <SliderValueInput
+                    value={selection.altitude ?? 0}
+                    unit={unit}
+                    onChange={(v) => moveGroupAlt(selectedId, v)}
                     style={valInputStyle}
                     unitLabelStyle={unitLabelStyle}
                     disabled={locked}

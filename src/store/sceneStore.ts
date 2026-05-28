@@ -93,9 +93,10 @@ interface SceneStore {
     flipStructureVertical: (id: string) => void;
     lockStructure: (id: string) => void;
 
-    createGroup: (children: Array<{ id: string; type: 'item' | 'structure' }>) => string | undefined;
+    createGroup: (children: Array<{ id: string; type: 'item' | 'structure' | 'group' }>) => string | undefined;
     ungroupGroup: (groupId: string) => void;
     moveGroup: (groupId: string, x: number, y: number) => void;
+    moveGroupAlt: (groupId: string, altitude: number) => void;
     rotateGroup: (groupId: string, rotation: number) => void;
     deleteGroup: (groupId: string) => void;
     lockGroup: (groupId: string) => void;
@@ -580,37 +581,59 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         get().mutate((f) => {
             if (!f.groups) f.groups = {};
             const groupId = uuid();
-            let sumX = 0, sumY = 0, count = 0;
+            let sumX = 0, sumY = 0, sumAlt = 0, count = 0;
             const childEntries: GroupChild[] = [];
-            for (const c of children) {
-                let ex: number | undefined, ey: number | undefined, erot = 0;
-                if (c.type === 'item') {
-                    const item = f.items[c.id];
-                    if (!item) continue;
-                    ex = item.x; ey = item.y; erot = item.rotation || 0;
-                } else if (c.type === 'structure') {
-                    const s = f.structures[c.id];
-                    if (!s) continue;
-                    ex = s.x; ey = s.y; erot = s.rotation || 0;
+
+            const processChild = (cId: string, cType: string) => {
+                if (cType === 'group') {
+                    const subGroup = f.groups?.[cId];
+                    if (subGroup) {
+                        for (const subChild of subGroup.children) {
+                            processChild(subChild.id, subChild.type);
+                        }
+                        if (f.groups) delete f.groups[cId];
+                    }
+                } else if (cType === 'item') {
+                    const item = f.items[cId];
+                    if (item) {
+                        sumX += item.x;
+                        sumY += item.y;
+                        sumAlt += item.properties?.altitude?.length ?? 0;
+                        count++;
+                        childEntries.push({ id: cId, type: 'item', offsetX: 0, offsetY: 0, originalRotation: item.rotation || 0 });
+                    }
+                } else if (cType === 'structure') {
+                    const s = f.structures[cId];
+                    if (s) {
+                        sumX += s.x;
+                        sumY += s.y;
+                        sumAlt += s.properties?.altitude?.length ?? 0;
+                        count++;
+                        childEntries.push({ id: cId, type: 'structure', offsetX: 0, offsetY: 0, originalRotation: s.rotation || 0 });
+                    }
                 }
-                if (ex === undefined || ey === undefined) continue;
-                sumX += ex; sumY += ey; count++;
-                childEntries.push({ id: c.id, type: c.type, offsetX: 0, offsetY: 0, originalRotation: erot });
+            };
+
+            for (const c of children) {
+                processChild(c.id, c.type);
             }
+
             if (count < 2) return;
             newGroupId = groupId;
             const cx = sumX / count;
             const cy = sumY / count;
-            // Compute offsets and bounding box
+            const averageAlt = sumAlt / count;
+            // Compute offsets and bounding box (accounting for rotated child corners)
             let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
             for (const child of childEntries) {
-                let ex = 0, ey = 0, hw = 500, hd = 300;
+                let ex = 0, ey = 0, hw = 500, hd = 300, rot = 0;
                 if (child.type === 'item') {
                     const item = f.items[child.id];
                     if (!item) continue;
                     ex = item.x; ey = item.y;
                     hw = (item.properties?.width?.length ?? 1000) / 2;
                     hd = (item.properties?.depth?.length ?? 600) / 2;
+                    rot = item.rotation || 0;
                     f.items[child.id] = { ...item, groupId };
                 } else if (child.type === 'structure') {
                     const s = f.structures[child.id];
@@ -618,18 +641,33 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                     ex = s.x; ey = s.y;
                     hw = (s.properties?.width?.length ?? 500) / 2;
                     hd = (s.properties?.depth?.length ?? 500) / 2;
+                    rot = s.rotation || 0;
                     f.structures[child.id] = { ...s, groupId };
                 }
                 child.offsetX = ex - cx;
                 child.offsetY = ey - cy;
-                minX = Math.min(minX, child.offsetX - hw);
-                minY = Math.min(minY, child.offsetY - hd);
-                maxX = Math.max(maxX, child.offsetX + hw);
-                maxY = Math.max(maxY, child.offsetY + hd);
+
+                const cosC = Math.cos(rot);
+                const sinC = Math.sin(rot);
+                const localCorners = [
+                    { lx: hw, ly: hd },
+                    { lx: -hw, ly: hd },
+                    { lx: -hw, ly: -hd },
+                    { lx: hw, ly: -hd },
+                ];
+                for (const lc of localCorners) {
+                    const rx = lc.lx * cosC - lc.ly * sinC;
+                    const ry = lc.lx * sinC + lc.ly * cosC;
+                    minX = Math.min(minX, child.offsetX + rx);
+                    minY = Math.min(minY, child.offsetY + ry);
+                    maxX = Math.max(maxX, child.offsetX + rx);
+                    maxY = Math.max(maxY, child.offsetY + ry);
+                }
             }
             f.groups[groupId] = {
                 id: groupId, name: 'Group', type: 'group', visible: true, selected: false,
                 prototype: 'groups', x: cx, y: cy, rotation: 0, scaleX: 1, scaleY: 1,
+                altitude: averageAlt,
                 children: childEntries,
                 boundingBox: { minX, minY, maxX, maxY },
             };
@@ -669,6 +707,38 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         f.groups[groupId] = { ...group, x, y };
     }, true),
 
+    moveGroupAlt: (groupId, altitude) => get().mutate((f) => {
+        if (!f.groups) return;
+        const group = f.groups[groupId];
+        if (!group) return;
+        const currentAlt = group.altitude ?? 0;
+        const dAlt = altitude - currentAlt;
+        for (const child of group.children) {
+            if (child.type === 'item' && f.items[child.id]) {
+                const item = f.items[child.id];
+                const newAlt = (item.properties?.altitude?.length ?? 0) + dAlt;
+                f.items[child.id] = {
+                    ...item,
+                    properties: {
+                        ...item.properties,
+                        altitude: { ...item.properties?.altitude, length: newAlt }
+                    }
+                };
+            } else if (child.type === 'structure' && f.structures[child.id]) {
+                const s = f.structures[child.id];
+                const newAlt = (s.properties?.altitude?.length ?? 0) + dAlt;
+                f.structures[child.id] = {
+                    ...s,
+                    properties: {
+                        ...s.properties,
+                        altitude: { ...s.properties?.altitude, length: newAlt }
+                    }
+                };
+            }
+        }
+        f.groups[groupId] = { ...group, altitude };
+    }, true),
+
     rotateGroup: (groupId, rotation) => get().mutate((f) => {
         if (!f.groups) return;
         const group = f.groups[groupId];
@@ -676,11 +746,9 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         const deltaRot = rotation - group.rotation;
         const cos = Math.cos(deltaRot);
         const sin = Math.sin(deltaRot);
-        for (const child of group.children) {
+        const newChildren = group.children.map(child => {
             const newOx = child.offsetX * cos - child.offsetY * sin;
             const newOy = child.offsetX * sin + child.offsetY * cos;
-            child.offsetX = newOx;
-            child.offsetY = newOy;
             const newX = group.x + newOx;
             const newY = group.y + newOy;
             const newRot = child.originalRotation + rotation;
@@ -689,22 +757,9 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             } else if (child.type === 'structure' && f.structures[child.id]) {
                 f.structures[child.id] = { ...f.structures[child.id], x: newX, y: newY, rotation: newRot };
             }
-        }
-        // Recompute bounding box
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        for (const child of group.children) {
-            let hw = 500, hd = 300;
-            if (child.type === 'item') {
-                const item = f.items[child.id];
-                if (item) { hw = (item.properties?.width?.length ?? 1000) / 2; hd = (item.properties?.depth?.length ?? 600) / 2; }
-            } else if (child.type === 'structure') {
-                const s = f.structures[child.id];
-                if (s) { hw = (s.properties?.width?.length ?? 500) / 2; hd = (s.properties?.depth?.length ?? 500) / 2; }
-            }
-            minX = Math.min(minX, child.offsetX - hw); minY = Math.min(minY, child.offsetY - hd);
-            maxX = Math.max(maxX, child.offsetX + hw); maxY = Math.max(maxY, child.offsetY + hd);
-        }
-        f.groups[groupId] = { ...group, rotation, boundingBox: { minX, minY, maxX, maxY } };
+            return { ...child, offsetX: newOx, offsetY: newOy };
+        });
+        f.groups[groupId] = { ...group, rotation, children: newChildren };
     }, true),
 
     deleteGroup: (groupId) => get().mutate((f) => {
@@ -815,6 +870,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
 
         // Normalize materialType properties for legacy plans
         for (const layer of Object.values(p.layers)) {
+            if (!layer.groups) layer.groups = {};
             // Repair any corrupted hole↔wall references
             sanitizeHoles(layer as Layer);
 

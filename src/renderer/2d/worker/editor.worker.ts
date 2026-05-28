@@ -4549,6 +4549,35 @@ class EditorWorker {
                                 origRotation: item.rotation ?? 0,
                             };
                         }
+                    } else if (handleHit.type === 'group_rotate') {
+                        const group = this.activeLayer.groups?.[handleHit.id];
+                        if (group && !group.isLock) {
+                            const origChildrenPos = new Map<string, { x: number; y: number }>();
+                            const origChildrenRot = new Map<string, number>();
+                            for (const child of group.children) {
+                                if (child.type === 'item') {
+                                    const item = this.activeLayer.items[child.id];
+                                    if (item) {
+                                        origChildrenPos.set(child.id, { x: item.x, y: item.y });
+                                        origChildrenRot.set(child.id, item.rotation || 0);
+                                    }
+                                } else if (child.type === 'structure') {
+                                    const s = this.activeLayer.structures?.[child.id];
+                                    if (s) {
+                                        origChildrenPos.set(child.id, { x: s.x, y: s.y });
+                                        origChildrenRot.set(child.id, s.rotation || 0);
+                                    }
+                                }
+                            }
+                            this.dragState = {
+                                type: 'group_rotate', id: handleHit.id,
+                                cx: group.x, cy: group.y,
+                                startAngle: Math.atan2(raw.y - group.y, raw.x - group.x),
+                                origRotation: group.rotation || 0,
+                                origChildrenPos,
+                                origChildrenRot,
+                            };
+                        }
                     } else if (handleHit.type === 'structure_rotate') {
                         const struct = this.activeLayer.structures?.[handleHit.id];
                         if (struct) {
@@ -4621,7 +4650,7 @@ class EditorWorker {
                 if (e.button === 2) return;
 
                 if (e.shiftKey) {
-                    if (hit.type === 'item' || hit.type === 'structure') {
+                    if (hit.type === 'item' || hit.type === 'structure' || hit.type === 'group') {
                         self.postMessage({
                             type: 'MULTI_SELECT_ENTITY',
                             payload: {
@@ -5314,34 +5343,19 @@ class EditorWorker {
                 const b = group.boundingBox;
                 const gx = group.x;
                 const gy = group.y;
-                const rot = group.rotation || 0;
-                const cosR = Math.cos(rot);
-                const sinR = Math.sin(rot);
                 const handleOffset = 30 / z;
+                const rot = group.rotation || 0;
+                const cos = Math.cos(rot);
+                const sin = Math.sin(rot);
 
-                // Rotation handle
+                // Rotation handle (rotated by group.rotation around group center)
                 const bcx = (b.minX + b.maxX) / 2;
                 const topY = b.minY;
                 const rotLocalY = topY - handleOffset;
-                const rhx = gx + bcx * cosR - rotLocalY * sinR;
-                const rhy = gy + bcx * sinR + rotLocalY * cosR;
+                const rhx = gx + (bcx * cos - rotLocalY * sin);
+                const rhy = gy + (bcx * sin + rotLocalY * cos);
                 if (Math.hypot(x - rhx, y - rhy) <= handleRadius) {
                     return { type: 'group_rotate', id: this.ui.selectedId };
-                }
-
-                // Corner resize/scale handles
-                const corners = [
-                    { lx: b.minX, ly: b.minY, side: 'top-left' },
-                    { lx: b.maxX, ly: b.minY, side: 'top-right' },
-                    { lx: b.maxX, ly: b.maxY, side: 'bottom-right' },
-                    { lx: b.minX, ly: b.maxY, side: 'bottom-left' },
-                ];
-                for (const c of corners) {
-                    const cx = gx + c.lx * cosR - c.ly * sinR;
-                    const cy = gy + c.lx * sinR + c.ly * cosR;
-                    if (Math.hypot(x - cx, y - cy) <= handleRadius) {
-                        return { type: 'group_scale', id: this.ui.selectedId, handleSide: c.side };
-                    }
                 }
             }
         }
@@ -9378,20 +9392,20 @@ class EditorWorker {
                 const b = group.boundingBox;
                 const gx = group.x;
                 const gy = group.y;
-                const rot = group.rotation || 0;
-                const cosR = Math.cos(rot);
-                const sinR = Math.sin(rot);
                 
                 const GROUP_COLOR = 0x3b82f6; // Blue color for groups
+                const rot = group.rotation || 0;
+                const cos = Math.cos(rot);
+                const sin = Math.sin(rot);
 
-                // Bounding box corners
+                // Bounding box corners (rotated by group.rotation around group center)
                 const corners = [
                     { lx: b.minX, ly: b.minY }, { lx: b.maxX, ly: b.minY },
                     { lx: b.maxX, ly: b.maxY }, { lx: b.minX, ly: b.maxY },
                 ];
                 const worldCorners = corners.map(c => ({
-                    x: gx + c.lx * cosR - c.ly * sinR,
-                    y: gy + c.lx * sinR + c.ly * cosR,
+                    x: gx + (c.lx * cos - c.ly * sin),
+                    y: gy + (c.lx * sin + c.ly * cos),
                 }));
                 
                 this.overlayGfx.moveTo(worldCorners[0].x, worldCorners[0].y);
@@ -9408,25 +9422,18 @@ class EditorWorker {
                     // Rotation handle: above the top-center of the bounding box
                     const bcx = (b.minX + b.maxX) / 2;
                     const topY = b.minY;
-                    const topCenterX = gx + bcx * cosR - topY * sinR;
-                    const topCenterY = gy + bcx * sinR + topY * cosR;
+                    const topCenterX = gx + (bcx * cos - topY * sin);
+                    const topCenterY = gy + (bcx * sin + topY * cos);
                     
                     const rotLocalY = topY - handleOffset;
-                    const rotHandleX = gx + bcx * cosR - rotLocalY * sinR;
-                    const rotHandleY = gy + bcx * sinR + rotLocalY * cosR;
+                    const rotHandleX = gx + (bcx * cos - rotLocalY * sin);
+                    const rotHandleY = gy + (bcx * sin + rotLocalY * cos);
                     
                     this.overlayGfx.moveTo(topCenterX, topCenterY).lineTo(rotHandleX, rotHandleY)
                         .stroke({ color: GROUP_COLOR, width: 1 / z });
                     this.overlayGfx.circle(rotHandleX, rotHandleY, handleRadius)
                         .fill({ color: 0xFFFFFF })
                         .stroke({ color: GROUP_COLOR, width: 2 / z });
-
-                    // Corner scale handles
-                    for (const wc of worldCorners) {
-                        this.overlayGfx.circle(wc.x, wc.y, handleRadius)
-                            .fill({ color: 0xFFFFFF })
-                            .stroke({ color: GROUP_COLOR, width: 2 / z });
-                    }
                 }
             }
         }

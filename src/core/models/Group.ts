@@ -14,6 +14,7 @@ export interface Group extends BaseElement {
     /** Group center (average of children positions) */
     x: number;
     y: number;
+    altitude?: number;
     /** Group rotation in radians */
     rotation: number;
     scaleX: number;

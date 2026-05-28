@@ -95,11 +95,13 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
             actions.group = {
                 handler: () => {
                     const filtered = multiSelection
-                        .filter(e => e.type === 'item' || e.type === 'structure') as Array<{ id: string; type: 'item' | 'structure' }>;
+                        .filter(e => e.type === 'item' || e.type === 'structure' || e.type === 'group') as Array<{ id: string; type: 'item' | 'structure' | 'group' }>;
                     const newId = createGroup(filtered);
                     dismiss();
                     if (newId) {
-                        selectEntity('group', newId);
+                        setTimeout(() => {
+                            selectEntity('group', newId);
+                        }, 0);
                     }
                 },
                 label: 'Group',

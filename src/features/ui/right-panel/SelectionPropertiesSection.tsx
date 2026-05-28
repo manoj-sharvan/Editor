@@ -13,7 +13,6 @@ import { ExternalAreaPropertiesSection } from './components/ExternalAreaProperti
 import { StructurePropertiesSection } from './components/StructurePropertiesSection';
 import { CustomLightPropertiesSection } from './components/CustomLightPropertiesSection';
 import { GroupPropertiesSection } from './components/GroupPropertiesSection';
-import { SliderValueInput } from './components/SliderValueInput';
 
 interface SelectionPropertiesSectionProps {
     t: ThemeTokens;
@@ -37,10 +36,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
     const unit = useUIStore(s => s.unit);
     const multiSelection = useUIStore(s => s.multiSelection);
 
-    const activeLayer = useSceneStore(s => s.activeLayer);
-    const updateLayer = useSceneStore(s => s.updateLayer);
     const createGroup = useSceneStore(s => s.createGroup);
-    const openEditorDialog = useUIStore(s => s.openEditorDialog);
 
     const deleteWall = useSceneStore(s => s.deleteWall);
     const deleteArea = useSceneStore(s => s.deleteArea);
@@ -72,7 +68,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
 
     const getTitle = () => {
         if (isMultiSelect) return 'MULTI-SELECTION PROPERTIES';
-        if (!hasSelection) return 'FLOOR PROPERTIES';
+        if (!hasSelection) return 'SELECT PROPERTIES';
         if (selectedType === 'face') return `FACE: ${selectedFace?.toUpperCase()}`;
         if (selectedType === 'external_area') return 'SITE AREA PROPERTIES';
         if (selectedType === 'customLight') return 'LIGHT PROPERTIES';
@@ -92,7 +88,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                         Selected: <strong>{multiSelection.length}</strong> items
                     </div>
                     {(() => {
-                        const filtered = multiSelection.filter(e => e.type === 'item' || e.type === 'structure') as Array<{ id: string; type: 'item' | 'structure' }>;
+                        const filtered = multiSelection.filter(e => e.type === 'item' || e.type === 'structure' || e.type === 'group') as Array<{ id: string; type: 'item' | 'structure' | 'group' }>;
                         const canGroup = filtered.length >= 2;
                         return (
                             <button
@@ -101,7 +97,9 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                                     const newId = createGroup(filtered);
                                     useUIStore.getState().clearSelection();
                                     if (newId) {
-                                        useUIStore.getState().select('group', newId);
+                                        setTimeout(() => {
+                                            useUIStore.getState().select('group', newId);
+                                        }, 0);
                                     }
                                 }}
                                 style={{
@@ -290,54 +288,24 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                     )}
                 </div>
             ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={rowStyle}>
-                        <span style={labelStyle}>Floor Name</span>
-                        <div style={inputWrapperStyle}>
-                            <input
-                                type="text"
-                                value={activeLayer.name}
-                                onChange={(e) => updateLayer(activeLayer.id, { name: e.target.value })}
-                                style={valInputStyle}
-                            />
-                        </div>
+                /* ── Default: no selection ── */
+                <div style={{
+                    display: 'flex', flexDirection: 'column', alignItems: 'center',
+                    padding: '20px 12px', color: t.textMuted, textAlign: 'center', gap: '10px'
+                }}>
+                    <div style={{
+                        width: 40, height: 40, borderRadius: '50%',
+                        border: `2px solid rgba(${t.accentRgb}, 0.2)`,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    }}>
+                        <Info size={20} strokeWidth={1.5} color={t.textMuted} />
                     </div>
-                    <div style={rowStyle}>
-                        <span style={labelStyle}>Altitude</span>
-                        <div style={inputWrapperStyle}>
-                            <SliderValueInput
-                                value={activeLayer.altitude}
-                                unit={unit}
-                                onChange={(val) => updateLayer(activeLayer.id, { altitude: val })}
-                                style={valInputStyle}
-                                unitLabelStyle={unitLabelStyle}
-                            />
-                        </div>
-                    </div>
-                    <button
-                        onClick={() => openEditorDialog('floor_editor', activeLayer.id)}
-                        style={{
-                            width: '100%',
-                            marginTop: '12px',
-                            background: '#3B82F6',
-                            color: '#FFFFFF',
-                            border: 'none',
-                            padding: '8px 12px',
-                            borderRadius: '6px',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '6px',
-                            boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)'
-                        }}
-                    >
-                        Open Floor Editor
-                    </button>
+                    <p style={{ fontSize: '12px', margin: 0, lineHeight: 1.5 }}>
+                        Select a wall, area or furniture to edit properties
+                    </p>
                 </div>
             )}
         </CollapsibleSection>
     );
 });
+

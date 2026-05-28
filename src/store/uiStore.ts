@@ -485,9 +485,9 @@ export const useUIStore = create<UIStore>((set) => ({
         previewStructure: t === 'structure' ? s.previewStructure : null,
         previewCustomLight: t === 'customLight' ? s.previewCustomLight : null,
     })),
-    select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null, multiSelection: [], ...(id ? { rightPanelOpen: true } : {}) }),
-    selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face, multiSelection: [], ...(id ? { rightPanelOpen: true } : {}) }),
-    clearSelection: () => set({ selectedId: null, selectedType: null, selectedFace: null, multiSelection: [] }),
+    select: (type, id) => set({ selectedType: type, selectedId: id, selectedFace: null, multiSelection: [], floatingToolbar: { type: null, position: null, entityId: null }, ...(id ? { rightPanelOpen: true } : {}) }),
+    selectFace: (id, face) => set({ selectedId: id, selectedType: face ? 'face' : null, selectedFace: face, multiSelection: [], floatingToolbar: { type: null, position: null, entityId: null }, ...(id ? { rightPanelOpen: true } : {}) }),
+    clearSelection: () => set({ selectedId: null, selectedType: null, selectedFace: null, multiSelection: [], floatingToolbar: { type: null, position: null, entityId: null } }),
     toggleGrid: () => set((s) => ({ gridVisible: !s.gridVisible })),
     toggleSnapGrid: () => set((s) => ({ snapToGrid: !s.snapToGrid })),
     toggleSnapVertex: () => set((s) => ({ snapToVertex: !s.snapToVertex })),
@@ -677,7 +677,7 @@ export const useUIStore = create<UIStore>((set) => ({
         }
         // If first multi-select and there's already a single selection, include it only if it is groupable
         const next = [...s.multiSelection];
-        if (next.length === 0 && s.selectedId && s.selectedType && (s.selectedType === 'item' || s.selectedType === 'structure')) {
+        if (next.length === 0 && s.selectedId && s.selectedType && (s.selectedType === 'item' || s.selectedType === 'structure' || s.selectedType === 'group')) {
             next.push({ id: s.selectedId, type: s.selectedType });
         }
         next.push({ id, type });
@@ -690,10 +690,12 @@ export const useUIStore = create<UIStore>((set) => ({
     enterGroupEditMode: (groupId) => set({
         groupEditMode: { active: true, groupId },
         selectedId: null, selectedType: null, multiSelection: [],
+        floatingToolbar: { type: null, position: null, entityId: null },
     }),
     exitGroupEditMode: () => set({
         groupEditMode: { active: false, groupId: null },
         selectedId: null, selectedType: null, multiSelection: [],
+        floatingToolbar: { type: null, position: null, entityId: null },
     }),
     openEditorDialog: (type, entityId, side) => set({
         editorDialog: { type, entityId, side: side ?? null },

@@ -70,7 +70,8 @@ const EditorPillButton: React.FC<{
     label: string;
     onClick: () => void;
     disabled?: boolean;
-}> = ({ label, onClick, disabled }) => (
+    hideArrow?: boolean;
+}> = ({ label, onClick, disabled, hideArrow }) => (
     <Box
         onClick={disabled ? undefined : onClick}
         sx={{
@@ -85,7 +86,7 @@ const EditorPillButton: React.FC<{
         <Typography sx={{ color: 'white', fontSize: '0.85rem', fontWeight: 500, letterSpacing: '0.3px', minWidth: 90, textAlign: 'center' }}>
             {label}
         </Typography>
-        <ChevronIcon sx={{ color: 'rgba(255,255,255,0.4)', fontSize: '1rem' }} />
+        {!hideArrow && <ChevronIcon sx={{ color: 'rgba(255,255,255,0.4)', fontSize: '1rem' }} />}
     </Box>
 );
 
@@ -403,6 +404,7 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
                         label={editorLabel || `${title} Editor`}
                         onClick={editorAction.handler}
                         disabled={editorAction.disabled}
+                        hideArrow={type === 'group'}
                     />
                 ) : (
                     <Typography sx={{ color: 'white', fontSize: '0.85rem', fontWeight: 500, letterSpacing: '0.3px', minWidth: 90, textAlign: 'center' }}>
