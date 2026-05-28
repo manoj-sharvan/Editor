@@ -13,7 +13,7 @@ export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
 export type PerformanceMode = 'LOW' | 'BALANCED' | 'HIGH';
 export type PlacementMode = 'FLOOR' | 'CEILING';
 export type Editor2DMode = 'draw' | 'presentation';
-export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'structure' | 'hole' | 'group' | 'external_area' | null;
+export type FloatingToolbarType = 'wall' | 'floor' | 'area' | 'item' | 'structure' | 'hole' | 'group' | 'external_area' | 'multi_selection' | null;
 export type EditorDialogType = 'wall_editor' | 'floor_editor' | 'ceiling_editor' | 'material_editor' | 'structure_editor' | 'replace_model' | 'external_area_editor' | 'mirror_popup' | null;
 export type SaveStatus = 'SAVED' | 'DIRTY' | 'SAVING' | 'ERROR';
 

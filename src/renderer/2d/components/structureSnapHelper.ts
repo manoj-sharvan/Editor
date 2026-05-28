@@ -584,7 +584,7 @@ export function computeStructureSnapHelper(
             return { lo: baseLo + lineOffset, ro: baseRo - lineOffset };
         };
 
-        const getWallFaceEndpoints = (wall: any, side: number, join: any, v0: any, v1: any) => {
+        const getWallFaceEndpoints = (_wall: any, side: number, join: any, v0: any, v1: any) => {
             let faceStart = v0;
             let faceEnd = v1;
             if (join && join.start && join.end) {
@@ -674,8 +674,6 @@ export function computeStructureSnapHelper(
         } else if (stairType === 'u_shaped') {
             const customLanding = flight1?.landing_length || 0;
             const landingGap = customLanding;
-            const landingWidth = w * 2 + landingGap;
-            const landingX = turnSign === 1 ? -w / 2 : -w / 2 - w - landingGap;
 
             if (turnSign === 1) {
                 const v_f1_entry_left = { x: -w / 2, y: -effectiveD / 2 };
@@ -908,11 +906,6 @@ export function computeStructureSnapHelper(
             const ux = dx / wallLen;
             const uy = dy / wallLen;
 
-            const snapCenterline = projectToFaceLocal(finalX, finalY, v0, v1);
-            const dot = (finalX - snapCenterline.x) * (-uy) + (finalY - snapCenterline.y) * ux;
-            const side = dot >= 0 ? 1 : -1;
-            const nxSide = -uy * side;
-            const nySide = ux * side;
 
             const cosR = Math.cos(finalRotation);
             const sinR = Math.sin(finalRotation);

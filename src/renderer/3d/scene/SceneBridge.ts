@@ -417,11 +417,6 @@ export class SceneBridge {
     private prevLayerId: string | null = null;
     private prevTheme = 'light';
 
-    private prevProject: Project | null = null;
-    private prevUIState: any = null;
-    private prevCameraState: any = null;
-    private prevPlacementUIState: any = null;
-
     // Camera sync back-pressure — don't echo if worker is the source
     private receivingCameraSync = false;
 
@@ -433,10 +428,6 @@ export class SceneBridge {
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     start(): void {
-        this.prevProject = useSceneStore.getState().project;
-        this.prevUIState = useUIStore.getState();
-        this.prevCameraState = useCameraStore.getState();
-        this.prevPlacementUIState = useUIStore.getState();
         this._subscribeToStores();
         // Input events are now handled exclusively in OffscreenScene3D.tsx
         // to support multi-touch gestures and avoid double-processing.
