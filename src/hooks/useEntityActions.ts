@@ -205,7 +205,7 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
             const item = entityData as any;
             const locked = item?.isLock ?? false;
             actions.copy = { handler: () => copyItem(entityId), label: 'Copy' };
-            actions.mirror = { handler: () => mirrorItem(entityId), label: 'Mirror', disabled: locked };
+            actions.mirror = { handler: () => openEditorDialog('mirror_popup', entityId), label: 'Mirror', disabled: locked };
             actions.flipH = { handler: () => flipItemHorizontal(entityId), label: 'Flip Horizontal', disabled: locked };
             actions.flipV = { handler: () => flipItemVertical(entityId), label: 'Flip Vertical', disabled: locked };
             actions.lock = { handler: () => lockItem(entityId), label: locked ? 'Unlock' : 'Lock' };
@@ -280,6 +280,7 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
             const structure = entityData as any;
             const locked = structure?.isLock ?? false;
             actions.copy = { handler: () => copyStructure(entityId), label: 'Copy' };
+            actions.mirror = { handler: () => openEditorDialog('mirror_popup', entityId), label: 'Mirror', disabled: locked };
             actions.flipH = { handler: () => flipStructureHorizontal(entityId), label: 'Flip Horizontal', disabled: locked };
             actions.flipV = { handler: () => flipStructureVertical(entityId), label: 'Flip Vertical', disabled: locked };
             actions.lock = { handler: () => lockStructure(entityId), label: locked ? 'Unlock' : 'Lock' };

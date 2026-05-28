@@ -78,6 +78,56 @@ export const itemEngine = {
         return newId;
     },
 
+    /** Advanced Mirror with direction, distance, and count */
+    advancedMirrorItem: (layer: Layer, itemId: string, direction: 'Right' | 'Left' | 'Top' | 'Bottom', distance: number, count: number): string[] => {
+        const item = layer.items[itemId];
+        if (!item) return [];
+
+        const newIds: string[] = [];
+        let currentX = item.x;
+        let currentY = item.y;
+
+        const rot = item.rotation || 0;
+        const width = item.properties?.width?.length ?? 500;
+        const depth = item.properties?.depth?.length ?? 500;
+
+        let stepXLocal = 0;
+        let stepYLocal = 0;
+
+        if (direction === 'Right') {
+            stepXLocal = width + distance;
+        } else if (direction === 'Left') {
+            stepXLocal = -(width + distance);
+        } else if (direction === 'Bottom') {
+            stepYLocal = depth + distance;
+        } else if (direction === 'Top') {
+            stepYLocal = -(depth + distance);
+        }
+
+        const cos = Math.cos(rot);
+        const sin = Math.sin(rot);
+        const dx = stepXLocal * cos - stepYLocal * sin;
+        const dy = stepXLocal * sin + stepYLocal * cos;
+
+        for (let i = 0; i < count; i++) {
+            currentX += dx;
+            currentY += dy;
+
+            const newId = uuid();
+
+            layer.items[newId] = {
+                ...item,
+                id: newId,
+                x: currentX,
+                y: currentY,
+                isLock: false,
+                selected: false,
+            };
+            newIds.push(newId);
+        }
+        return newIds;
+    },
+
     /** Update a specific material override on an item (replaces editorStore.updateMaterialOverride) */
     updateMaterialOverride: (layer: Layer, itemId: string, meshName: string, config: Partial<MaterialConfig>) => {
         const item = layer.items[itemId];
