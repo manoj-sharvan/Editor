@@ -80,6 +80,7 @@ interface SceneStore {
     updateMaterialOverride: (itemId: string, meshName: string, config: Partial<MaterialConfig>) => void;
     copyItem: (id: string) => void;
     mirrorItem: (id: string) => void;
+    advancedMirrorEntity: (id: string, entityType: 'item' | 'structure', direction: 'Right' | 'Left' | 'Top' | 'Bottom', distance: number, count: number) => void;
     flipItemHorizontal: (id: string) => void;
     flipItemVertical: (id: string) => void;
     lockItem: (id: string) => void;
@@ -533,6 +534,13 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         get().mutate((f) => itemEngine.updateMaterialOverride(f, itemId, meshName, config)),
     copyItem: (id) => get().mutate((f) => itemEngine.copyItem(f, id)),
     mirrorItem: (id) => get().mutate((f) => itemEngine.mirrorItem(f, id)),
+    advancedMirrorEntity: (id, entityType, direction, distance, count) => get().mutate((f) => {
+        if (entityType === 'item') {
+            itemEngine.advancedMirrorItem(f, id, direction, distance, count);
+        } else if (entityType === 'structure') {
+            structureEngine.advancedMirrorStructure(f, id, direction, distance, count);
+        }
+    }),
     flipItemHorizontal: (id) => get().mutate((f) => {
         const item = f.items[id];
         if (item) itemEngine.updateItem(f, id, { flipX: !item.flipX });

@@ -9,6 +9,10 @@ const ItemMaterialEditor = lazy(() =>
     import('../editors/material-editor-3d/ItemMaterialEditorOverlay').then(m => ({ default: m.ItemMaterialEditorOverlay }))
 );
 
+const MirrorPopup = lazy(() =>
+    import('./MirrorPopup').then(m => ({ default: m.MirrorPopup }))
+);
+
 const dialogTitles: Record<string, string> = {
     wall_editor: 'Wall Editor',
     floor_editor: 'Floor Editor',
@@ -40,6 +44,8 @@ export const EditorDialogPlaceholder: React.FC = React.memo(() => {
         content = <ItemMaterialEditor entityId={entityId} onClose={close} />;
     } else if (dialogType === 'structure_editor' && entityId) {
         content = <ItemMaterialEditor entityId={entityId} onClose={close} entityType="structure" />;
+    } else if (dialogType === 'mirror_popup' && entityId) {
+        content = <MirrorPopup entityId={entityId} onClose={close} />;
     }
 
     if (content) {
@@ -119,6 +125,19 @@ EditorDialogPlaceholder.displayName = 'EditorDialogPlaceholder';
 
 export const EditorLoadingFallback: React.FC = () => {
     const isDark = useUIStore(s => s.theme) === 'dark';
+    const dialogType = useUIStore(s => s.editorDialog.type);
+
+    if (dialogType === 'mirror_popup') {
+        return (
+            <div style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 20000,
+                backgroundColor: 'transparent',
+            }} />
+        );
+    }
+
     return (
         <div style={{
             position: 'fixed',
