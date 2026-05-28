@@ -244,6 +244,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             opacity: 1,
             externalAreas: {},
             structures: {},
+            customLights: {},
         };
 
         set((s) => {
@@ -305,6 +306,11 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             cloned.order = maxOrder + 1;
             cloned.altitude = cloned.order * defaultWallHeight;
 
+            // Regenerate ids on per-surface customShapes so the clone never
+            // shares shape ids with the source floor.
+            const remapShapes = <T extends { id: string } | undefined>(arr?: T[]): T[] | undefined =>
+                arr ? arr.map(s => (s ? { ...(s as object), id: uuid() } as T : s)) : arr;
+
             // Build maps for all entities
             const vertexIdMap: Record<string, string> = {};
             const newVertices: Record<string, Vertex> = {};
@@ -330,6 +336,14 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                     id: nid,
                     vertices: line.vertices.map((v: string) => vertexIdMap[v] || v),
                     holes: (line.holes as string[] || []).map((h: string) => holeIdMap[h] || h),
+                    inner_properties: line.inner_properties ? {
+                        ...line.inner_properties,
+                        customShapes: remapShapes(line.inner_properties.customShapes),
+                    } : line.inner_properties,
+                    outer_properties: line.outer_properties ? {
+                        ...line.outer_properties,
+                        customShapes: remapShapes(line.outer_properties.customShapes),
+                    } : line.outer_properties,
                 };
             }
             cloned.lines = newLines;
@@ -353,6 +367,14 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                     ...area,
                     id: nid,
                     vertices: mappedVertices,
+                    floor_properties: area.floor_properties ? {
+                        ...area.floor_properties,
+                        customShapes: remapShapes(area.floor_properties.customShapes),
+                    } : area.floor_properties,
+                    ceiling_properties: area.ceiling_properties ? {
+                        ...area.ceiling_properties,
+                        customShapes: remapShapes(area.ceiling_properties.customShapes),
+                    } : area.ceiling_properties,
                 };
             }
             cloned.areas = newAreas;
@@ -367,9 +389,23 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             const newStructures: Record<string, Structure> = {};
             for (const [, structure] of Object.entries(cloned.structures || {})) {
                 const nid = uuid();
-                const newStruct = { ...structure, id: nid };
+                // `structure` is already a deep clone (JSON.parse(JSON.stringify(source)) at top),
+                // so `properties` (incl. stair flights, slope, drop_height, pattern_type) and
+                // `materials` are independent copies. We still rebuild the outer object and
+                // regenerate nested ids (parentId, stair flight ids) so the clone shares no
+                // identifiers with the source structure.
+                const newStruct: Structure = { ...structure, id: nid };
                 if (newStruct.parentId && lineIdMap[newStruct.parentId]) {
                     newStruct.parentId = lineIdMap[newStruct.parentId];
+                }
+                if (newStruct.properties?.stair?.flights?.length) {
+                    newStruct.properties = {
+                        ...newStruct.properties,
+                        stair: {
+                            ...newStruct.properties.stair,
+                            flights: newStruct.properties.stair.flights.map(f => ({ ...f, id: uuid() })),
+                        },
+                    };
                 }
                 newStructures[nid] = newStruct;
             }
@@ -377,6 +413,9 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
 
             const newExternalAreas: Record<string, ExternalArea> = {};
             for (const [, extArea] of Object.entries(cloned.externalAreas || {})) {
+                // Locked externalAreas (e.g. the Site Area boundary) belong to the
+                // building and must not be duplicated onto every floor.
+                if ((extArea as ExternalArea).isLock) continue;
                 const nid = uuid();
                 newExternalAreas[nid] = {
                     ...extArea,
@@ -385,6 +424,14 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 };
             }
             cloned.externalAreas = newExternalAreas;
+
+            // Remap customLights so the clone has its own unique IDs.
+            const newCustomLights: Record<string, CustomLight> = {};
+            for (const [, light] of Object.entries(cloned.customLights || {})) {
+                const nid = uuid();
+                newCustomLights[nid] = { ...light, id: nid };
+            }
+            cloned.customLights = newCustomLights;
 
             const nextProject = {
                 ...state.project,
