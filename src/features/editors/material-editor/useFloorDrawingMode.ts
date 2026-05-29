@@ -473,6 +473,15 @@ export function useFloorDrawingMode({
         onShapesChange(newShapes);
     }, [onShapesChange]);
 
+    const updateShapePaving = useCallback((shapeId: string, paving: CustomShape['paving']) => {
+        const idx = shapesRef.current.findIndex(s => s.id === shapeId);
+        if (idx === -1) return;
+        const newShapes = [...shapesRef.current];
+        newShapes[idx] = { ...newShapes[idx], paving };
+        setShapes(newShapes);
+        onShapesChange(newShapes);
+    }, [onShapesChange]);
+
     const replaceShapes = useCallback((nextShapes: CustomShape[]) => {
         setShapes(nextShapes);
         setSelectedShapeId(null);
@@ -815,6 +824,7 @@ export function useFloorDrawingMode({
         copyShape,
         rotateShape,
         updateShapeMaterial,
+        updateShapePaving,
         replaceShapes,
         setSelectedShapeId,
         setSelectedSplitLineId,

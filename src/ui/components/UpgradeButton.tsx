@@ -15,7 +15,7 @@ interface UpgradeButtonProps extends ButtonProps {
 export const UpgradeButton: React.FC<UpgradeButtonProps> = ({ onUpgradeClick, sx, ...props }) => {
   const handleUpgrade = (e: React.MouseEvent<HTMLButtonElement>) => {
     const baseUrl = import.meta.env.VITE_APPLICATION_URL || 'https://app.zlendorealty.com';
-    window.open(`${baseUrl}/pricing`, '_blank');
+    window.open(`${baseUrl}/addcredits`, '_blank');
     if (onUpgradeClick) onUpgradeClick();
     if (props.onClick) props.onClick(e);
   };

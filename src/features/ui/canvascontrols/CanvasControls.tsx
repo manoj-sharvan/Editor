@@ -486,7 +486,7 @@ export const CanvasControls: React.FC = () => {
                 </div>
 
                 {/* Placement Mode */}
-                <PlacementModeSelector />
+                {viewMode === '2d' && <PlacementModeSelector />}
             </div>
 
 

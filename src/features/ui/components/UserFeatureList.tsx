@@ -184,21 +184,7 @@ export const UserFeatureList: React.FC = () => {
           })}
         </List>
 
-        <Divider />
-
-        <Box sx={{ p: 1.5, textAlign: 'center' }}>
-          <Typography
-            variant="caption"
-            sx={{
-              fontWeight: 700,
-              color: theme.palette.primary.main,
-              cursor: 'pointer',
-              '&:hover': { textDecoration: 'underline' }
-            }}
-          >
-            Learn more about plans
-          </Typography>
-        </Box>
+        
       </Popover>
     </>
   );

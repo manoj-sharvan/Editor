@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useSceneStore } from '../../../store/sceneStore';
 import { useUIStore } from '../../../store/uiStore';
+import { useNotificationStore } from '../../../store/notificationStore';
 import { FloorPlanPreview } from './FloorPlanPreview';
 import type { Layer } from '../../../core/models/Scene';
 import { toDisplay, toInternal } from '../../../core/utils/units';
@@ -115,7 +116,7 @@ const BottomVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
 
     const handleAdd = useCallback(() => {
         if (Object.keys(layers).length >= maxFloors) {
-            alert(`Maximum of ${maxFloors} floors allowed.`);
+            useNotificationStore.getState().showNotification(`Maximum of ${maxFloors} floors allowed.`, 'error');
             return;
         }
         addLayer(getNextFloorName(layers));
@@ -553,7 +554,7 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
     const handleAdd = useCallback(() => {
         const count = Object.keys(layers).length;
         if (count >= maxFloors) {
-            alert(`Maximum of ${maxFloors} floors allowed.`);
+            useNotificationStore.getState().showNotification(`Maximum of ${maxFloors} floors allowed.`, 'error');
             return;
         }
         addLayer(getNextFloorName(layers));
@@ -632,7 +633,7 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
                         onRename={(name) => updateLayer(floor.id, { name })}
                         onDuplicate={() => {
                             if (Object.keys(layers).length >= maxFloors) {
-                                alert(`Maximum of ${maxFloors} floors allowed.`);
+                                useNotificationStore.getState().showNotification(`Maximum of ${maxFloors} floors allowed.`, 'error');
                                 return;
                             }
                             duplicateLayer(floor.id);
