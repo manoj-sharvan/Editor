@@ -1,1 +1,3 @@
-export const MSG_NOT_ENOUGH_SPACE = 'Not enough space on the wall to copy this element';
+export type NotEnoughSpaceSurface = 'wall' | 'floor' | 'ceiling';
+export const MSG_NOT_ENOUGH_SPACE = (surface: NotEnoughSpaceSurface = 'wall') =>
+    `Not enough space on the ${surface} to copy this element`;

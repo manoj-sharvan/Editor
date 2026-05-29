@@ -257,17 +257,15 @@ class EditorWorker {
     // ── Precomputed component centers for O(1) dimension label updates ────
     private componentCenters: Map<string, { cx: number, cy: number }> = new Map();
 
-    private pendingImages = new Map<string, { resolve: (t: Texture) => void; reject: (e?: any) => void }>();
+    private pendingImages = new Map<string, { url: string; resolve: (t: Texture) => void; reject: (e?: any) => void }>();
     private textureCache = new Map<string, Texture | Promise<Texture>>();
 
     public handleImageLoaded(id: string, bitmap: ImageBitmap) {
-        // Find the original URL from the txId (format: id_url)
-        const url = id.substring(id.indexOf('_') + 1);
         const p = this.pendingImages.get(id);
         if (p) {
             try {
                 const tex = Texture.from(bitmap);
-                this.textureCache.set(url, tex);
+                this.textureCache.set(p.url, tex);
                 p.resolve(tex);
             } catch (e) {
                 p.reject(e);
@@ -1737,7 +1735,12 @@ class EditorWorker {
         this.structRefreshTimer = setTimeout(() => {
             this.structRefreshTimer = null;
             this.syncStructurePool();
-            this.syncItemPool();
+            // In presentation mode, items are rendered as sprites (no stroke-width
+            // adjustments needed). Skip full item pool rebuild to prevent texture
+            // flicker caused by async re-loads during rapid zoom.
+            if (this.ui.editor2DMode !== 'presentation') {
+                this.syncItemPool();
+            }
             if (this.pixiReady) this.app.render();
         }, 150);
     }
@@ -6252,7 +6255,7 @@ class EditorWorker {
                 } else {
                     const txId = 'ea_' + id + '_' + url;
                     texturePromise = new Promise<Texture>((resolve, reject) => {
-                        this.pendingImages.set(txId, { resolve, reject });
+                        this.pendingImages.set(txId, { url, resolve, reject });
                         self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
                     });
                     this.textureCache.set(url, texturePromise);
@@ -6545,7 +6548,8 @@ class EditorWorker {
             const mat: any = ea.material;
             const tileW = mat?.repeatX ?? mat?.repeat?.[0] ?? 1000;
             const tileH = mat?.repeatY ?? mat?.repeat?.[1] ?? 1000;
-            const mapUrl: string | undefined = mat?.map?.url ?? mat?.mapUrl;
+            const rawPaveUrl: string | undefined = mat?.map?.url ?? mat?.mapUrl;
+            const mapUrl = rawPaveUrl ? getFullImageUrl(rawPaveUrl) : undefined;
             this._updateAreaPaving(this.externalAreasC, entry, polyPts, ea.paving, tileW, tileH, mapUrl, mat?.color);
         }
     }
@@ -6745,7 +6749,7 @@ class EditorWorker {
                 } else {
                     const txId = 'area_' + id + '_' + url;
                     texturePromise = new Promise<Texture>((resolve, reject) => {
-                        this.pendingImages.set(txId, { resolve, reject });
+                        this.pendingImages.set(txId, { url, resolve, reject });
                         self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
                     });
                     this.textureCache.set(url, texturePromise);
@@ -6877,10 +6881,9 @@ class EditorWorker {
         }
 
         // ── Presentation mode: render custom shapes on floor ──────────────
-        const hasFloorPaving = !!area.floor_properties?.paving?.pattern && area.floor_properties.paving.pattern !== 'none';
-        if (isPresentationMode && isFloorVisible && !hasFloorPaving && area.floor_properties?.customShapes && area.floor_properties.customShapes.length > 0) {
-            // Generate a hash of custom shapes to detect changes (include mapUrl so texture changes trigger re-render)
-            const shapesHash = area.floor_properties.customShapes.map((s: CustomShape) => `${s.id}:${s.points.length}:${s.material?.color}:${s.material?.mapUrl}`).join('|');
+        if (isPresentationMode && isFloorVisible && area.floor_properties?.customShapes && area.floor_properties.customShapes.length > 0) {
+            // Generate a hash of custom shapes to detect changes (include mapUrl + paving so texture/paving changes trigger re-render)
+            const shapesHash = area.floor_properties.customShapes.map((s: CustomShape) => `${s.id}:${s.points.length}:${s.material?.color}:${s.material?.mapUrl}:${s.paving?.pattern ?? 'none'}:${s.paving?.gapMm ?? 0}:${s.paving?.gapColor ?? ''}:${s.paving?.gapColorMode ?? ''}:${s.material?.repeatX ?? ''}:${s.material?.repeatY ?? ''}`).join('|');
 
             if (entry.__customShapesHash !== shapesHash) {
                 // Clean up previous custom shapes container
@@ -6907,7 +6910,7 @@ class EditorWorker {
                         } else {
                             const txId = 'cshape_' + id + '_' + shape.id + '_' + url;
                             texturePromise = new Promise<Texture>((resolve, reject) => {
-                                this.pendingImages.set(txId, { resolve, reject });
+                                this.pendingImages.set(txId, { url, resolve, reject });
                                 self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
                             });
                             this.textureCache.set(url, texturePromise);
@@ -6916,6 +6919,10 @@ class EditorWorker {
                         // Capture shape data for async callback
                         const shapePoints = shape.points.slice();
                         const shapeColor = shape.material?.color ? parseInt(shape.material.color.replace('#', ''), 16) : 0x1a2a4a;
+                        const shapePaving = shape.paving;
+                        const shapeRepeatX = shape.material?.repeatX ?? 1000;
+                        const shapeRepeatY = shape.material?.repeatY ?? 1000;
+                        const shapeMatColor = shape.material?.color;
                         const areaId = id;
                         const parentContainer = customShapesC;
 
@@ -6951,20 +6958,64 @@ class EditorWorker {
                             maskGfx.closePath();
                             maskGfx.fill({ color: 0xffffff });
 
-                            // Create tiling sprite
-                            const csRepeatX = shape.material?.repeatX ?? 1000;
-                            const csRepeatY = shape.material?.repeatY ?? 1000;
-                            const ts = new TilingSprite({
-                                texture,
-                                width: bw,
-                                height: bh,
-                                tileScale: { x: csRepeatX / texture.width, y: csRepeatY / texture.height },
-                            });
-                            ts.position.set(minX, minY);
-                            ts.alpha = 0.85;
-
+                            const pavingActive = !!shapePaving && shapePaving.pattern !== 'none';
                             const texC = new Container();
-                            texC.addChild(ts);
+
+                            if (pavingActive) {
+                                // Per-tile rotated texture inside the shape polygon
+                                const tiles = getPavingTiles(shapePaving!.pattern, { minX, minY, maxX, maxY }, shapeRepeatX, shapeRepeatY);
+                                const extent = (shapeRepeatX + shapeRepeatY) * 2;
+                                for (const t of tiles) {
+                                    const tileC = new Container();
+                                    const ts = new TilingSprite({
+                                        texture,
+                                        width: extent,
+                                        height: extent,
+                                        tileScale: { x: shapeRepeatX / texture.width, y: shapeRepeatY / texture.height },
+                                    });
+                                    ts.anchor.set(0.5);
+                                    ts.position.set(t.cx, t.cy);
+                                    ts.rotation = t.angle;
+                                    tileC.addChild(ts);
+
+                                    const tileMask = new Graphics();
+                                    tileMask.moveTo(t.polygon[0].x, t.polygon[0].y);
+                                    for (let i = 1; i < t.polygon.length; i++) tileMask.lineTo(t.polygon[i].x, t.polygon[i].y);
+                                    tileMask.closePath();
+                                    tileMask.fill({ color: 0xffffff });
+
+                                    tileC.mask = tileMask;
+                                    tileC.addChild(tileMask);
+                                    texC.addChild(tileC);
+                                }
+                                const gapMm = shapePaving!.gapMm ?? 0;
+                                if (gapMm > 0) {
+                                    const gapColorHex = shapePaving!.gapColorMode === 'material'
+                                        ? (shapeMatColor ?? '#000000')
+                                        : (shapePaving!.gapColor ?? '#000000');
+                                    const gapColor = parseInt(gapColorHex.replace('#', '').slice(0, 6), 16) || 0;
+                                    const grout = new Graphics();
+                                    for (const t of tiles) {
+                                        grout.moveTo(t.polygon[0].x, t.polygon[0].y);
+                                        for (let i = 1; i < t.polygon.length; i++) grout.lineTo(t.polygon[i].x, t.polygon[i].y);
+                                        grout.closePath();
+                                    }
+                                    grout.stroke({ color: gapColor, width: gapMm, alpha: 1 });
+                                    texC.addChild(grout);
+                                }
+                            } else {
+                                // Plain tiling sprite covering the shape bbox
+                                const ts = new TilingSprite({
+                                    texture,
+                                    width: bw,
+                                    height: bh,
+                                    tileScale: { x: shapeRepeatX / texture.width, y: shapeRepeatY / texture.height },
+                                });
+                                ts.position.set(minX, minY);
+                                ts.alpha = 0.85;
+                                texC.addChild(ts);
+                            }
+
                             texC.mask = maskGfx;
                             texC.addChild(maskGfx);
 
@@ -7030,7 +7081,8 @@ class EditorWorker {
             const tileW = area.floor_properties?.material?.repeatX ?? 1000;
             const tileH = area.floor_properties?.material?.repeatY ?? 1000;
             const pavingCfg = isFloorVisible ? area.floor_properties?.paving : undefined;
-            const mapUrl = area.floor_properties?.material?.map?.url ?? (area.floor_properties?.material as any)?.mapUrl;
+            const rawPaveUrl = area.floor_properties?.material?.map?.url ?? (area.floor_properties?.material as any)?.mapUrl;
+            const mapUrl = rawPaveUrl ? getFullImageUrl(rawPaveUrl) : undefined;
             this._updateAreaPaving(this.areasC, entry, polyPts, pavingCfg, tileW, tileH, mapUrl, (area.floor_properties?.material as any)?.color);
         }
 
@@ -7216,7 +7268,29 @@ class EditorWorker {
                 // Keep track of what we are loading so we don't reload endlessly or overwrite
                 (container as any).__loadingUrl = url;
 
-                // Immediately show fallback geometry while loading
+                // ── Fast path: texture already resolved in cache → render sprite synchronously ──
+                const cached = this.textureCache.get(url);
+                if (cached instanceof Texture) {
+                    // Texture is already loaded — skip fallback entirely to avoid flicker on zoom
+                    if (selected) {
+                        const selOutline = new Graphics();
+                        selOutline.roundRect(-w / 2, -d / 2, w, d, 8)
+                            .stroke({ color: 0x24866b, width: 4, alignment: 0 });
+                        container.addChild(selOutline);
+                    }
+                    const spr = new Sprite(cached);
+                    spr.anchor.set(0.5);
+                    spr.width = w;
+                    spr.height = d;
+                    container.addChild(spr);
+
+                    container.position.set(item.x ?? 0, item.y ?? 0);
+                    container.rotation = item.rotation ?? 0;
+                    container.scale.set(item.flipX ? -1 : 1, item.flipZ ? -1 : 1);
+                    return;
+                }
+
+                // ── Slow path: texture not yet loaded — show fallback while loading ──
                 const fallbackGfx = new Graphics();
                 fallbackGfx.roundRect(-w / 2, -d / 2, w, d, 8)
                     .fill({ color: selected ? 0xffffff : 0xe8f4f1, alpha: selected ? 0.9 : 0.8 })
@@ -7233,14 +7307,13 @@ class EditorWorker {
                 // Async load via main thread proxy (supports SVGs + caches)
                 let texturePromise: Promise<Texture>;
 
-                const cached = this.textureCache.get(url);
                 if (cached) {
-                    // It's either a resolved Texture or an inflight Promise
-                    texturePromise = cached instanceof Texture ? Promise.resolve(cached) : cached;
+                    // It's an inflight Promise (not yet resolved)
+                    texturePromise = cached;
                 } else {
                     const txId = id + '_' + url;
                     texturePromise = new Promise<Texture>((resolve, reject) => {
-                        this.pendingImages.set(txId, { resolve, reject });
+                        this.pendingImages.set(txId, { url, resolve, reject });
                         self.postMessage({ type: 'LOAD_IMAGE_URL', payload: { id: txId, url } });
                     });
                     this.textureCache.set(url, texturePromise);

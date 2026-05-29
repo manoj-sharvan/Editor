@@ -64,8 +64,13 @@ export function formatDimension(mm: number, unit: Unit): string {
     switch (unit) {
         case 'ft':
             const totalInches = mm / 25.4;
-            const feet = Math.floor(totalInches / 12);
-            const inches = totalInches % 12;
+            let feet = Math.floor(totalInches / 12);
+            let inches = totalInches % 12;
+            // Roll 12" up to next foot to avoid display like `9' 12"` instead of `10' 0"`.
+            if (Math.round(inches) >= 12) {
+                feet += 1;
+                inches = 0;
+            }
             if (feet === 0) return `${inches.toFixed(1)}"`;
             return `${feet}' ${inches.toFixed(0)}"`;
         case 'inch':
