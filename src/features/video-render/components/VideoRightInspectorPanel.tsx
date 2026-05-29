@@ -531,13 +531,13 @@ export const VideoRightInspectorPanel: React.FC = () => {
         borderLeft: `1px solid ${theme.palette.divider}`,
         boxShadow: '-2px 0 8px rgba(0,0,0,0.06)',
         flexShrink: 0,
-        overflowY: 'auto',
+        overflowY: previewOpen ? 'hidden' : 'auto',
         height: '100%',
         pointerEvents: 'auto',
       }}
     >
       {/* ── Live Preview (collapsible) ── */}
-      <Box sx={{ borderBottom: `1px solid ${theme.palette.divider}` }}>
+      <Box sx={{ borderBottom: `1px solid ${theme.palette.divider}`, flexShrink: 0 }}>
         <Box
           onClick={() => setPreviewOpen(!previewOpen)}
           sx={{
@@ -585,13 +585,15 @@ export const VideoRightInspectorPanel: React.FC = () => {
       </Box>
 
       {/* ── Section 2: Selected Lens Settings ── */}
-      {selectedLens && (
-        <LensSettings
-          lens={selectedLens}
-          lenses={lenses}
-          updateSelectedLens={updateSelectedLens}
-        />
-      )}
+      <Box sx={{ flex: previewOpen ? 1 : 'none', overflowY: previewOpen ? 'auto' : 'visible', pb: 2 }}>
+        {selectedLens && (
+          <LensSettings
+            lens={selectedLens}
+            lenses={lenses}
+            updateSelectedLens={updateSelectedLens}
+          />
+        )}
+      </Box>
     </Box>
   );
 };

@@ -1503,12 +1503,29 @@ function drawFloorPolygon(
         const innerMaxY = Math.max(...innerPolygon.map(p => p.y));
         const tiles = getPavingTiles(paving, { minX: innerMinX, minY: innerMinY, maxX: innerMaxX, maxY: innerMaxY }, tileWmm, tileHmm);
 
-        // Color fallback under tile gaps so the polygon edge still reads
-        ctx.fillStyle = fillColor;
-        ctx.fill();
-
         const tileWpx = tileWmm * scale;
         const tileHpx = tileHmm * scale;
+
+        // Texture-fill the floor under tile gaps so herringbone/chevron with
+        // custom W/D values never expose white where the tile geometry doesn't
+        // perfectly tessellate. Per-tile rotated draws come on top.
+        {
+            const bgBboxLeft = Math.min(...innerCanvasPts.map(p => p.x));
+            const bgBboxTop = Math.min(...innerCanvasPts.map(p => p.y));
+            const bgBboxRight = Math.max(...innerCanvasPts.map(p => p.x));
+            const bgBboxBottom = Math.max(...innerCanvasPts.map(p => p.y));
+            const bgTileW = Math.max(tileWpx, 4);
+            const bgTileH = Math.max(tileHpx, 4);
+            for (let tx = bgBboxLeft; tx < bgBboxRight; tx += bgTileW) {
+                for (let ty = bgBboxTop; ty < bgBboxBottom; ty += bgTileH) {
+                    const dw = Math.min(bgTileW, bgBboxRight - tx);
+                    const dh = Math.min(bgTileH, bgBboxBottom - ty);
+                    const sw = (dw / bgTileW) * texImg!.naturalWidth;
+                    const sh = (dh / bgTileH) * texImg!.naturalHeight;
+                    ctx.drawImage(texImg!, 0, 0, sw, sh, tx, ty, dw, dh);
+                }
+            }
+        }
         // Local-frame extent: large enough to cover any rotated parallelogram
         const extentMm = (tileWmm + tileHmm) * 2;
         const extentPx = extentMm * scale;
