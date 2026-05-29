@@ -197,12 +197,21 @@ export class ItemManager {
     }
 
     setItemsSelected(itemIds: string[]): void {
+        const prevSelectedIds = Array.from(this._selectBoxHelpers.keys());
+
         // Clear old selection helpers
         this._selectBoxHelpers.forEach(bh => {
             this.scene.remove(bh);
             bh.dispose();
         });
         this._selectBoxHelpers.clear();
+
+        // Demote previous selected items if not in new list
+        prevSelectedIds.forEach(id => {
+            if (!itemIds.includes(id)) {
+                this._tryDemoteToInstanced(id);
+            }
+        });
 
         // Demote previous selected item if not in new list
         if (this._selectItemId && !itemIds.includes(this._selectItemId)) {
@@ -214,7 +223,10 @@ export class ItemManager {
         this._selectBoxHelper.visible = false;
 
         // If list is empty, we are done
-        if (itemIds.length === 0) return;
+        if (itemIds.length === 0) {
+            this._selectItemId = null;
+            return;
+        }
 
         // Promote all itemIds and create box helpers
         itemIds.forEach(id => {
@@ -417,6 +429,8 @@ export class ItemManager {
 
             if (this._selectItemId === update.id) this._selectBoxHelper.update();
             if (this._hoverItemId === update.id) this._hoverBoxHelper.update();
+            const bh = this._selectBoxHelpers.get(update.id);
+            if (bh) bh.update();
             return;
         }
 
@@ -642,6 +656,12 @@ export class ItemManager {
             if (!lod0) return;
             this._attachLODLevels(lod, lod0, lod1, data);
             lod.userData._loaded = true;
+
+            const bh = this._selectBoxHelpers.get(data.id);
+            if (bh) {
+                lod.updateMatrixWorld(true);
+                bh.update();
+            }
 
             if (lod.levels.length > 0) addGlobalEdges(lod.levels[0].object, false);
 
