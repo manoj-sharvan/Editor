@@ -98,7 +98,7 @@ export const useGalleryStore = create<GalleryStore>((set) => ({
                 return {
                     id: `render-${img.id}`,
                     url: img.imageUrl,
-                    thumbnailUrl: img.imageUrl,
+                    thumbnailUrl: img.thumbnailUrl || img.imageUrl,
                     category: category,
                     name: img.renderType || 'Render',
                     timestamp: img.createdOn,
@@ -115,7 +115,7 @@ export const useGalleryStore = create<GalleryStore>((set) => ({
                 .map((vid: any) => ({
                     id: `video-${vid.id}`,
                     url: vid.videoUrl || '',
-                    thumbnailUrl: '',
+                    thumbnailUrl: vid.thumbnailUrl || vid.videoUrl || '',
                     category: 'video_render' as GalleryCategory,
                     name: vid.projectName || 'Video Render',
                     timestamp: vid.createdOn || vid.updatedOn || '',

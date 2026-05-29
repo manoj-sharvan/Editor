@@ -165,18 +165,31 @@ export const GalleryGrid: React.FC<{
                                         width: '100%',
                                         height: '100%',
                                     }}>
-                                        <Box
-                                            component="video"
-                                            src={getFullImageUrl(item.url)}
-                                            preload="metadata"
-                                            muted
-                                            playsInline
-                                            sx={{
-                                                width: '100%',
-                                                height: '100%',
-                                                objectFit: 'cover',
-                                            }}
-                                        />
+                                        {item.thumbnailUrl && item.thumbnailUrl !== item.url ? (
+                                            <Box
+                                                component="img"
+                                                src={getFullImageUrl(item.thumbnailUrl)}
+                                                alt={item.name}
+                                                sx={{
+                                                    width: '100%',
+                                                    height: '100%',
+                                                    objectFit: 'cover',
+                                                }}
+                                            />
+                                        ) : (
+                                            <Box
+                                                component="video"
+                                                src={getFullImageUrl(item.url)}
+                                                preload="metadata"
+                                                muted
+                                                playsInline
+                                                sx={{
+                                                    width: '100%',
+                                                    height: '100%',
+                                                    objectFit: 'cover',
+                                                }}
+                                            />
+                                        )}
                                         <Box sx={{
                                             position: 'absolute',
                                             top: 0,
