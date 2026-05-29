@@ -119,13 +119,37 @@ export function buildWallGeometry(points: number[], height: number, holes: WireH
         const H1 = getH(u1);
         const H2 = getH(u2);
 
-        const hole = holes.find(h => { const center = sc(h.offset); const hw = sc(h.width) / 2; return uMid >= center - hw && uMid <= center + hw; });
+        const getHole = (u: number) => {
+            if (u < 0) return undefined;
+            return holes.find(h => { 
+                const center = sc(h.offset); 
+                const hw = sc(h.width) / 2; 
+                return u >= center - hw - EPS && u <= center + hw + EPS; 
+            });
+        };
+
+        const prevMid = i > 0 ? (splits[i - 1] + splits[i]) / 2 : -1;
+        const nextMid = i < segCount - 1 ? (splits[i + 1] + splits[i + 2]) / 2 : -1;
+
+        const hole = getHole(uMid);
+        const prevHole = getHole(prevMid);
+        const nextHole = getHole(nextMid);
+
         if (hole) {
             const sill = sc(hole.altitude), hTop = sill + sc(hole.height);
             if (sill > EPS) buildBlock(r1, r2, 0, sill, sill, { outer: true, inner: true, top: true }, c);
             if (hTop < H1 - EPS || hTop < H2 - EPS) buildBlock(r1, r2, hTop, Math.max(hTop, H1), Math.max(hTop, H2), { outer: true, inner: true, top: true }, c);
-            addQuad(c.o0x, sill, c.o0z, c.i0x, sill, c.i0z, c.i0x, hTop, c.i0z, c.o0x, hTop, c.o0z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
-            addQuad(c.i1x, sill, c.i1z, c.o1x, sill, c.o1z, c.o1x, hTop, c.o1z, c.i1x, hTop, c.i1z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
+            
+            const drawLeftFace = !prevHole || prevHole.id !== hole.id;
+            const drawRightFace = !nextHole || nextHole.id !== hole.id;
+
+            if (drawLeftFace) {
+                addQuad(c.o0x, sill, c.o0z, c.i0x, sill, c.i0z, c.i0x, hTop, c.i0z, c.o0x, hTop, c.o0z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
+            }
+            if (drawRightFace) {
+                addQuad(c.i1x, sill, c.i1z, c.o1x, sill, c.o1z, c.o1x, hTop, c.o1z, c.i1x, hTop, c.i1z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
+            }
+
             addQuad(c.o0x, hTop, c.o0z, c.o1x, hTop, c.o1z, c.i1x, hTop, c.i1z, c.i0x, hTop, c.i0z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
             if (sill > EPS) addQuad(c.i0x, sill, c.i0z, c.i1x, sill, c.i1z, c.o1x, sill, c.o1z, c.o0x, sill, c.o0z, 2, 0, 0, 1, 0, 1, 1, 0, 1);
         } else {

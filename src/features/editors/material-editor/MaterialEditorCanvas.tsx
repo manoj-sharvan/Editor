@@ -202,13 +202,15 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             return { innerWidthMm: centerWidth, outerWidthMm: centerWidth, heightMm };
         }
 
+        // In 2D geometry, .left is the outer face and .right is the inner face
+        // (matches WallManager.ts: fp[0]/fp[2] = left = outer, fp[6]/fp[4] = right = inner)
         const ldx = elementJoin.end.left.x - elementJoin.start.left.x;
         const ldy = elementJoin.end.left.y - elementJoin.start.left.y;
-        const innerWidthMm = Math.sqrt(ldx * ldx + ldy * ldy);
+        const outerWidthMm = Math.sqrt(ldx * ldx + ldy * ldy);
 
         const rdx = elementJoin.end.right.x - elementJoin.start.right.x;
         const rdy = elementJoin.end.right.y - elementJoin.start.right.y;
-        const outerWidthMm = Math.sqrt(rdx * rdx + rdy * rdy);
+        const innerWidthMm = Math.sqrt(rdx * rdx + rdy * rdy);
 
         return { innerWidthMm, outerWidthMm, heightMm };
     }, [isFloor, element, vertices, allLines]);
