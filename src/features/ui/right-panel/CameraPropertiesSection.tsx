@@ -79,7 +79,7 @@ const ClippingSlider: React.FC<{
     <div style={{ marginBottom: '8px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '7px' }}>
             <span style={{ ...labelStyle, textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em', color: t.headerColor }}>Clipping</span>
-            <MiniInput value={value} onChange={onChange} unit="mm" t={t} width={42} min={10} max={2000} />
+            <MiniInput value={value} onChange={onChange} unit="mm" t={t} width={43} min={10} max={2000} />
         </div>
         <input type="range" min={10} max={2000} value={value} onChange={e => onChange(Number(e.target.value))}
             style={{ ...rangeInputStyle, width: '100%' }} />
@@ -197,7 +197,7 @@ const PerspectiveDiagram: React.FC<{
                 {!isWalk && (
                     <MiniInput value={tilt} onChange={onTiltChange} unit="°" t={t} width={28} min={-90} max={90} />
                 )}
-                <MiniInput value={height} onChange={onHeightChange} unit="mm" t={t} width={40} min={0} max={MAX_H} />
+                <MiniInput value={height} onChange={onHeightChange} unit="mm" t={t} width={43} min={0} max={MAX_H} />
                 {showCorrection && !isWalk && onCorrectionChange && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
                         <input
