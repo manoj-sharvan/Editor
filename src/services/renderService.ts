@@ -169,6 +169,19 @@ export const RenderService = {
             console.error('[RenderService] Failed to fetch project gallery:', error);
             throw error;
         }
+    },
+
+    /**
+     * Fetch all video render URLs for a given user.
+     */
+    getProjectVideoUrlsByUser: async (userId: number, pageNumber = 1, pageSize = 100) => {
+        try {
+            const response: any = await api.get(`${API_ENDPOINTS.PROJECT.GET_VIDEO_URLS_BY_USER}?userId=${userId}&PageNumber=${pageNumber}&PageSize=${pageSize}`);
+            return response?.data || response;
+        } catch (error) {
+            console.error('[RenderService] Get video URLs by user failed:', error);
+            throw error;
+        }
     }
 };
 
