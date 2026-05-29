@@ -804,6 +804,10 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 const itemY = worldY + perpDy * offsetMag * sideSign;
 
                 const newItem: Omit<Item, 'id'> = {
+                    type: 'item',
+                    visible: true,
+                    selected: false,
+                    prototype: 'item',
                     name: asset.label || asset.asset3D_Name || 'Wall Decor',
                     x: itemX,
                     y: itemY,
@@ -1393,7 +1397,9 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                         }
                         : undefined}
                     selectedItemId={selectedWallObject?.kind === 'item' ? selectedWallObject.id : undefined}
+                    selectedHoleId={selectedWallObject?.kind === 'hole' ? selectedWallObject.id : undefined}
                     onItemDeleted={() => setSelectedWallObject(null)}
+                    onHoleDeleted={() => setSelectedWallObject(null)}
                 />
             </div>
         </div>

@@ -7,6 +7,7 @@ import type { Unit } from '../../../core/utils/units';
 import type { Vertex } from '../../../core/models/Vertex';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
 import { ItemPropertiesSection } from '../../ui/right-panel/components/ItemPropertiesSection';
+import { HolePropertiesSection } from '../../ui/right-panel/components/HolePropertiesSection';
 import { lt as ltTheme } from '../../ui/right-panel/theme';
 import { getSharedStyles } from '../../ui/right-panel/SharedStyles';
 import { useSceneStore } from '../../../store/sceneStore';
@@ -35,8 +36,12 @@ interface MaterialEditorRightPanelProps {
     onWallTopOffsetChange?: (key: 'left' | 'center' | 'right', value: number) => void;
     /** When set, render the item properties section for this item (wall-decor item selected on canvas). */
     selectedItemId?: string;
+    /** When set, render the hole properties section for this hole (door/window/opening selected on canvas). */
+    selectedHoleId?: string;
     /** Called after the user deletes the selected wall-decor item. */
     onItemDeleted?: () => void;
+    /** Called after the user deletes the selected hole. */
+    onHoleDeleted?: () => void;
 }
 
 export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> = React.memo(({
@@ -59,7 +64,9 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     wallHeight,
     onWallTopOffsetChange,
     selectedItemId,
+    selectedHoleId,
     onItemDeleted,
+    onHoleDeleted,
 }) => {
     const isFloor = editorMode === 'floor' || editorMode === 'ceiling' || editorMode === 'external_area';
     // When a custom shape is selected (any kind), show its per-shape texture repeat.
@@ -259,15 +266,23 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
         <div style={panelStyle}>
             {/* Header */}
             <div style={headerStyle}>
-                <div style={{ fontSize: 16, fontWeight: 700, color: '#1f2937' }}>Properties</div>
+                <div style={{ fontSize: 16, fontWeight: 700, color: '#1f2937' }}>
+                    {selectedHoleId ? 'Hole Properties' : selectedItemId ? 'Item Properties' : 'Properties'}
+                </div>
                 <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>
-                    {isFloor ? 'Adjust floor properties' : 'Adjust surface properties'}
+                    {selectedHoleId
+                        ? 'Adjust door / window properties'
+                        : selectedItemId
+                            ? 'Adjust wall-decor properties'
+                            : isFloor ? 'Adjust floor properties' : 'Adjust surface properties'}
                 </div>
             </div>
 
             {/* Scrollable content */}
             <div style={scrollAreaStyle}>
-            {selectedItemId ? (
+            {selectedHoleId ? (
+                <HolePropsBlock selectedId={selectedHoleId} unit={unit} onHoleDeleted={onHoleDeleted} />
+            ) : selectedItemId ? (
                 <ItemPropsBlock selectedId={selectedItemId} unit={unit} onItemDeleted={onItemDeleted} />
             ) : (
                 <>
@@ -413,6 +428,53 @@ const ItemPropsBlock: React.FC<{ selectedId: string; unit: Unit; onItemDeleted?:
     );
 });
 ItemPropsBlock.displayName = 'ItemPropsBlock';
+
+const HolePropsBlock: React.FC<{ selectedId: string; unit: Unit; onHoleDeleted?: () => void }> = React.memo(({ selectedId, unit, onHoleDeleted }) => {
+    const styles = useMemo(() => getSharedStyles(ltTheme), []);
+    const hole = useSceneStore(s => s.activeLayer.holes[selectedId]);
+    const deleteHole = useSceneStore(s => s.deleteHole);
+    const handleDelete = useCallback(() => {
+        if (!hole) return;
+        deleteHole(hole.line, selectedId);
+        onHoleDeleted?.();
+    }, [deleteHole, selectedId, hole, onHoleDeleted]);
+    if (!hole) return null;
+    return (
+        <div style={sectionStyle}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <span style={{
+                    fontSize: 10, color: '#6b7280', fontFamily: 'monospace',
+                    background: '#f3f4f6', padding: '2px 6px', borderRadius: 4,
+                    border: '1px solid #e5e7eb',
+                }}>
+                    ID: {selectedId.slice(0, 8)}
+                </span>
+                <button
+                    onClick={handleDelete}
+                    style={{
+                        background: '#FEF2F2', color: '#EF4444', border: '1px solid #FECACA',
+                        padding: '4px 8px', borderRadius: 6, fontSize: 10, cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600,
+                    }}
+                >
+                    <Trash2 size={10} /> Delete
+                </button>
+            </div>
+            <HolePropertiesSection
+                selectedId={selectedId}
+                t={ltTheme}
+                rowStyle={styles.rowStyle}
+                labelStyle={styles.labelStyle}
+                inputWrapperStyle={styles.inputWrapperStyle}
+                rangeInputStyle={styles.rangeInputStyle}
+                valInputStyle={styles.valInputStyle}
+                unitLabelStyle={styles.unitLabelStyle}
+                unit={unit}
+            />
+        </div>
+    );
+});
+HolePropsBlock.displayName = 'HolePropsBlock';
 
 const InfoRow: React.FC<{ label: string; value: string }> = React.memo(({ label, value }) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>

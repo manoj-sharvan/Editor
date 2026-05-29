@@ -41,14 +41,14 @@ const RailButton: React.FC<{ active: boolean; label: string; icon: React.ReactNo
             gap: 4,
             padding: '12px 4px',
             width: '100%',
-            background: active ? '#1f2937' : 'transparent',
+            background: active ? '#E6F7F4' : 'transparent',
             border: 'none',
             borderLeft: active ? '3px solid #29B0A1' : '3px solid transparent',
-            color: active ? '#29B0A1' : '#cbd5e1',
+            color: active ? '#29B0A1' : '#64748B',
             cursor: 'pointer',
             fontFamily: "'Nunito', sans-serif",
             fontSize: 10,
-            fontWeight: 600,
+            fontWeight: 700,
             transition: 'all 0.15s',
         }}
     >
@@ -60,10 +60,11 @@ const RailButton: React.FC<{ active: boolean; label: string; icon: React.ReactNo
 const railStyle: React.CSSProperties = {
     width: 64,
     height: '100%',
-    background: '#111827',
+    background: '#FFFFFF',
     display: 'flex',
     flexDirection: 'column',
     flexShrink: 0,
     paddingTop: 8,
-    boxShadow: '4px 0 16px -8px rgba(0,0,0,0.25)',
+    borderRight: '1px solid #E5E7EB',
+    boxShadow: '4px 0 16px -12px rgba(0,0,0,0.08)',
 };
