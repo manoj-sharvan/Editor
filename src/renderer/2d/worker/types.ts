@@ -1,4 +1,5 @@
-import type { Line, Vertex, Area, Hole, Item, ExternalArea, Structure } from '../../../core/models/Scene';
+import type { Line, Vertex, Area, Hole, Item, ExternalArea, Structure, Group } from '../../../core/models/Scene';
+import type { SelectionType } from '../../../store/uiStore';
 
 // ─── Inbound (Main → Worker) ──────────────────────────────────────────────────
 export type WorkerMessageType =
@@ -70,7 +71,14 @@ export type WorkerOutboundType =
     | 'SYNC_OVERLAY_DATA'  // worker → main: sync grid lines + dimensions data for project save
     // Camera Studio (Video Render)
     | 'CAMERA_STUDIO_CLICK'     // worker → main: user clicked on canvas in camera studio mode
-    | 'CAMERA_STUDIO_HOVER';    // worker → main: user moved cursor in camera studio mode
+    | 'CAMERA_STUDIO_HOVER'    // worker → main: user moved cursor in camera studio mode
+    // Grouping system
+    | 'MULTI_SELECT_ENTITY'    // worker → main: Shift+click adds/removes entity from selection
+    | 'COMMIT_GROUP_MOVE'      // worker → main: group drag completed
+    | 'COMMIT_GROUP_ROTATE'    // worker → main: group rotation completed
+    | 'COMMIT_MULTI_MOVE'      // worker → main: multi-selection drag completed
+    | 'ENTER_GROUP_EDIT'       // worker → main: double-click on group
+    | 'EXIT_GROUP_EDIT';       // worker → main: ESC/click-outside in group edit mode
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 export interface WorkerMessage {
@@ -155,6 +163,7 @@ export interface PatchFloorPayload {
     holes?: Record<string, Hole>;
     items?: Record<string, Item>;
     structures?: Record<string, Structure>;
+    groups?: Record<string, Group>;
     /** IDs of entities that were deleted in this mutation */
     removed?: {
         lines?: string[];
@@ -164,6 +173,7 @@ export interface PatchFloorPayload {
         holes?: string[];
         items?: string[];
         structures?: string[];
+        groups?: string[];
     };
     /** Previous floor's walls for grey reference outline rendering */
     referenceFloor?: {
@@ -222,6 +232,8 @@ export interface PatchUIPayload {
         dimensions: boolean;
         externalArea: boolean;
     };
+    multiSelection?: Array<{ id: string; type: SelectionType }>;
+    groupEditMode?: { active: boolean; groupId: string | null };
 }
 
 // ─── Legacy (kept for type compat — remove after full migration) ──────────────

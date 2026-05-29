@@ -699,6 +699,7 @@ export class StructureManager {
 
     private _hoverBoxHelper = new THREE.BoxHelper(new THREE.Object3D(), 0x6dff6d);
     private _selectBoxHelper = new THREE.BoxHelper(new THREE.Object3D(), 0x00cc44);
+    private _selectBoxHelpers = new Map<string, THREE.BoxHelper>();
     private _hoverStructureId: string | null = null;
     private _selectStructureId: string | null = null;
 
@@ -732,21 +733,35 @@ export class StructureManager {
     }
 
     setSelected(structureId: string | null): void {
-        this._selectStructureId = structureId;
-        if (this._hoverStructureId === structureId) {
-            this._hoverBoxHelper.visible = false;
-        }
+        this.setStructuresSelected(structureId ? [structureId] : []);
+    }
 
-        if (structureId) {
-            const group = this.groups.get(structureId);
+    setStructuresSelected(structureIds: string[]): void {
+        // Clear old selection helpers
+        this._selectBoxHelpers.forEach(bh => {
+            this.scene.remove(bh);
+            bh.dispose();
+        });
+        this._selectBoxHelpers.clear();
+
+        this._selectStructureId = structureIds[0] ?? null;
+        this._selectBoxHelper.visible = false;
+
+        structureIds.forEach(id => {
+            const group = this.groups.get(id);
             if (group) {
                 group.updateMatrixWorld(true);
-                this._selectBoxHelper.setFromObject(group);
-                this._selectBoxHelper.visible = true;
-                return;
+                const bh = new THREE.BoxHelper(group, 0x00cc44);
+                const mat = bh.material as THREE.LineBasicMaterial;
+                mat.depthTest = false;
+                mat.transparent = true;
+                mat.opacity = 0.8;
+                bh.frustumCulled = false;
+                bh.renderOrder = 999;
+                this.scene.add(bh);
+                this._selectBoxHelpers.set(id, bh);
             }
-        }
-        this._selectBoxHelper.visible = false;
+        });
     }
 
     getStructures() { return this.groups; }
@@ -763,6 +778,8 @@ export class StructureManager {
         group.position.set(x, y, z);
         if (this._selectStructureId === structureId) this._selectBoxHelper.update();
         if (this._hoverStructureId === structureId) this._hoverBoxHelper.update();
+        const bh = this._selectBoxHelpers.get(structureId);
+        if (bh) bh.update();
     }
 
     setStructureRotationY(structureId: string, radY: number): void {
@@ -772,6 +789,8 @@ export class StructureManager {
         group.rotation.set(group.rotation.x, radY, group.rotation.z);
         if (this._selectStructureId === structureId) this._selectBoxHelper.update();
         if (this._hoverStructureId === structureId) this._hoverBoxHelper.update();
+        const bh = this._selectBoxHelpers.get(structureId);
+        if (bh) bh.update();
     }
 
     /** Set full 3-axis rotation (rx=pitch, ry=yaw, rz=roll) in radians.
@@ -782,6 +801,8 @@ export class StructureManager {
         group.rotation.set(rx, ry, rz);
         if (this._selectStructureId === structureId) this._selectBoxHelper.update();
         if (this._hoverStructureId === structureId) this._hoverBoxHelper.update();
+        const bh = this._selectBoxHelpers.get(structureId);
+        if (bh) bh.update();
     }
 
     addStructure(data: WireStructure): void {
@@ -833,9 +854,55 @@ export class StructureManager {
         const prev = existing.userData as WireStructure;
         const merged: WireStructure = { ...prev, ...ch } as WireStructure;
 
-        // Rebuild geometry for any property change
-        this._removeExisting(update.id);
-        this.addStructure(merged);
+        // Check if any geometry-defining property actually changed
+        const geometryChanged =
+            (ch.structure_type !== undefined && ch.structure_type !== prev.structure_type) ||
+            (ch.width !== undefined && ch.width !== prev.width) ||
+            (ch.height !== undefined && ch.height !== prev.height) ||
+            (ch.depth !== undefined && ch.depth !== prev.depth) ||
+            (ch.slope !== undefined && ch.slope !== prev.slope) ||
+            (ch.stairType !== undefined && ch.stairType !== prev.stairType) ||
+            (ch.stairFlights !== undefined && JSON.stringify(ch.stairFlights) !== JSON.stringify(prev.stairFlights)) ||
+            (ch.stairBottomType !== undefined && ch.stairBottomType !== prev.stairBottomType) ||
+            (ch.stairTurnDir !== undefined && ch.stairTurnDir !== prev.stairTurnDir) ||
+            (ch.dropHeight !== undefined && ch.dropHeight !== prev.dropHeight) ||
+            (ch.patternType !== undefined && ch.patternType !== prev.patternType) ||
+            (ch.runLength !== undefined && ch.runLength !== prev.runLength) ||
+            (ch.materials !== undefined && JSON.stringify(ch.materials) !== JSON.stringify(prev.materials)) ||
+            (ch.visible !== undefined && ch.visible !== prev.visible);
+
+        if (geometryChanged) {
+            const wasSelected = this._selectBoxHelpers.has(update.id);
+            this._removeExisting(update.id);
+            this.addStructure(merged);
+
+            if (wasSelected) {
+                const group = this.groups.get(update.id);
+                if (group) {
+                    group.updateMatrixWorld(true);
+                    const bh = new THREE.BoxHelper(group, 0x00cc44);
+                    const mat = bh.material as THREE.LineBasicMaterial;
+                    mat.depthTest = false;
+                    mat.transparent = true;
+                    mat.opacity = 0.8;
+                    bh.frustumCulled = false;
+                    bh.renderOrder = 999;
+                    this.scene.add(bh);
+                    this._selectBoxHelpers.set(update.id, bh);
+                }
+            }
+        } else {
+            // No geometry change! Just update position, rotation, altitude and metadata
+            existing.userData = merged;
+            this._placeGroup(existing, merged);
+            existing.updateMatrixWorld(true);
+
+            // Update box helpers if selected/hovered
+            const bh = this._selectBoxHelpers.get(update.id);
+            if (bh) bh.update();
+            if (this._selectStructureId === update.id) this._selectBoxHelper.update();
+            if (this._hoverStructureId === update.id) this._hoverBoxHelper.update();
+        }
     }
 
     removeStructure(id: string): void {
@@ -858,6 +925,12 @@ export class StructureManager {
 
             if (this._selectStructureId === id) this._selectBoxHelper.visible = false;
             if (this._hoverStructureId === id) this._hoverBoxHelper.visible = false;
+            const bh = this._selectBoxHelpers.get(id);
+            if (bh) {
+                this.scene.remove(bh);
+                bh.dispose();
+                this._selectBoxHelpers.delete(id);
+            }
         }
     }
 
@@ -879,6 +952,11 @@ export class StructureManager {
         this._selectStructureId = null;
         this._hoverBoxHelper.visible = false;
         this._selectBoxHelper.visible = false;
+        this._selectBoxHelpers.forEach(bh => {
+            this.scene.remove(bh);
+            bh.dispose();
+        });
+        this._selectBoxHelpers.clear();
         // Note: We do NOT remove _hoverBoxHelper or _selectBoxHelper from the scene
         // because the manager instance is reused after a clearAllEntities() call.
     }

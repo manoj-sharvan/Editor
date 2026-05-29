@@ -75,8 +75,17 @@ function computeFloorDelta(prev: Layer, next: Layer): PatchFloorPayload | null {
         if (removedStructures.length) patch.removed = { ...patch.removed, structures: removedStructures };
     }
 
+    if ((prev.groups || {}) !== (next.groups || {})) {
+        const prevGroups = prev.groups || {};
+        const nextGroups = next.groups || {};
+        const changedGroups = Object.entries(nextGroups).filter(([id, g]) => prevGroups[id] !== g);
+        if (changedGroups.length) patch.groups = Object.fromEntries(changedGroups);
+        const removedGroups = Object.keys(prevGroups).filter(id => !nextGroups[id]);
+        if (removedGroups.length) patch.removed = { ...patch.removed, groups: removedGroups };
+    }
+
     const hasChanges = patch.lines || patch.vertices || patch.areas || patch.externalAreas
-        || patch.holes || patch.items || patch.structures || patch.removed;
+        || patch.holes || patch.items || patch.structures || patch.groups || patch.removed;
     return hasChanges ? patch : null;
 }
 
@@ -114,6 +123,7 @@ export const Editor2D: React.FC = () => {
 
     // ── Dimension annotation editable label state ────────────────────────────
     const [dimAnnotEdit, setDimAnnotEdit] = useState<{ dimId: string; lengthMm: number; screenMidX: number; screenMidY: number; wallAngle: number } | null>(null);
+    const [isShiftPressed, setIsShiftPressed] = useState(false);
 
     // ── Dimension tool live input state ───────────────────────────────────────
     const [dimToolInput, setDimToolInput] = useState<{ lengthMm: number; screenMidX: number; screenMidY: number; wallAngle: number; initialDigit?: string } | null>(null);
@@ -195,6 +205,7 @@ export const Editor2D: React.FC = () => {
             holes: { ...initialFloor.holes },
             items: { ...initialFloor.items },
             structures: { ...(initialFloor.structures || {}) },
+            groups: { ...(initialFloor.groups || {}) },
             referenceFloor: initPrevFloor ? { lines: initPrevFloor.lines, vertices: initPrevFloor.vertices, externalAreas: initPrevFloor.externalAreas } : null,
             crossFloorVertices: collectCrossFloorVertices(initState.project),
         };
@@ -573,6 +584,68 @@ export const Editor2D: React.FC = () => {
                     useUIStore.getState().select(data.payload.type, data.payload.id);
                     break;
 
+                case 'MULTI_SELECT_ENTITY': {
+                    const { type, id, screenX, screenY } = data.payload;
+                    const ui = useUIStore.getState();
+                    ui.addToSelection(type, id);
+                    const nextSel = useUIStore.getState().multiSelection;
+                    if (nextSel.length > 1) {
+                        ui.showFloatingToolbar('multi_selection', null, { x: screenX, y: screenY });
+                    } else if (nextSel.length === 1) {
+                        ui.showFloatingToolbar(nextSel[0].type as any, nextSel[0].id, { x: screenX, y: screenY });
+                    } else {
+                        ui.hideFloatingToolbar();
+                    }
+                    break;
+                }
+
+                case 'COMMIT_GROUP_MOVE': {
+                    const { id, x, y, done } = data.payload;
+                    if (!done) break;
+                    useSceneStore.getState().moveGroup(id, x, y);
+                    break;
+                }
+
+                case 'COMMIT_MULTI_MOVE': {
+                    const { dx, dy, done } = data.payload;
+                    if (!done) break;
+                    const multiSelection = useUIStore.getState().multiSelection;
+                    useSceneStore.getState().mutate(state => {
+                        for (const ent of multiSelection) {
+                            if (ent.type === 'item') {
+                                const item = state.items[ent.id];
+                                if (item && !item.isLock) {
+                                    state.items[ent.id] = { ...item, x: item.x + dx, y: item.y + dy };
+                                }
+                            } else if (ent.type === 'structure') {
+                                const struct = state.structures[ent.id];
+                                if (struct && !struct.isLock) {
+                                    state.structures[ent.id] = { ...struct, x: struct.x + dx, y: struct.y + dy };
+                                }
+                            }
+                        }
+                    }, true);
+                    break;
+                }
+
+                case 'COMMIT_GROUP_ROTATE': {
+                    const { id, rotation, done } = data.payload;
+                    if (!done) break;
+                    useSceneStore.getState().rotateGroup(id, rotation);
+                    break;
+                }
+
+                case 'ENTER_GROUP_EDIT': {
+                    const { groupId } = data.payload;
+                    useUIStore.getState().enterGroupEditMode(groupId);
+                    break;
+                }
+
+                case 'EXIT_GROUP_EDIT': {
+                    useUIStore.getState().exitGroupEditMode();
+                    break;
+                }
+
                 case 'SHOW_FLOATING_TOOLBAR':
                     useUIStore.getState().showFloatingToolbar(
                         data.payload.entityType,
@@ -939,6 +1012,8 @@ export const Editor2D: React.FC = () => {
                 previewHole: state.previewHole ? { ...state.previewHole } : null,
                 previewStructure: state.previewStructure ? { ...state.previewStructure } : null,
                 visibilitySettings: state.visibilitySettings,
+                multiSelection: state.multiSelection,
+                groupEditMode: state.groupEditMode,
             };
             worker.postMessage({ type: 'PATCH_UI', payload: patch });
         });
@@ -1182,13 +1257,18 @@ export const Editor2D: React.FC = () => {
 
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Shift' && !e.repeat) {
+                setIsShiftPressed(true);
                 worker.postMessage({ type: 'DOM_EVENT', payload: { type: 'keydown', shiftKey: true, clientX: 0, clientY: 0 } });
             }
         };
         const handleKeyUp = (e: KeyboardEvent) => {
             if (e.key === 'Shift') {
+                setIsShiftPressed(false);
                 worker.postMessage({ type: 'DOM_EVENT', payload: { type: 'keyup', shiftKey: false, clientX: 0, clientY: 0 } });
             }
+        };
+        const handleBlur = () => {
+            setIsShiftPressed(false);
         };
 
         const handleDragOver = (e: DragEvent) => {
@@ -1233,12 +1313,13 @@ export const Editor2D: React.FC = () => {
             }
         };
 
-        const events = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'mouseleave', 'contextmenu'];
+        const events = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'mouseleave', 'contextmenu', 'dblclick'];
         events.forEach(ev => canvas.addEventListener(ev, proxy as EventListener, { passive: false }));
         canvas.addEventListener('dragover', handleDragOver);
         canvas.addEventListener('drop', handleDrop);
         window.addEventListener('keydown', handleKeyDown, true);
         window.addEventListener('keyup', handleKeyUp, true);
+        window.addEventListener('blur', handleBlur);
 
         return () => {
             events.forEach(ev => canvas.removeEventListener(ev, proxy as EventListener));
@@ -1246,6 +1327,7 @@ export const Editor2D: React.FC = () => {
             canvas.removeEventListener('drop', handleDrop);
             window.removeEventListener('keydown', handleKeyDown, true);
             window.removeEventListener('keyup', handleKeyUp, true);
+            window.removeEventListener('blur', handleBlur);
         };
     }, []);
 
@@ -1427,7 +1509,9 @@ export const Editor2D: React.FC = () => {
 
     // ── Cursor styling ──────────────────────────────────────────────────────
     let cursorStyle = 'default';
-    if (tool === 'pan') {
+    if (tool === 'select' && isShiftPressed) {
+        cursorStyle = `url("data:image/svg+xml,%3Csvg width='32' height='32' viewBox='0 0 32 32' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M5 2v17.5l4-4 3.5 7 2-1-3.5-7 5.5.01L5 2z' fill='black' stroke='white' stroke-width='1.5' stroke-linejoin='round'/%3E%3Crect x='17' y='9' width='8' height='2' fill='black'/%3E%3Crect x='20' y='6' width='2' height='8' fill='black'/%3E%3Crect x='18' y='9.6' width='6' height='0.8' fill='white'/%3E%3Crect x='20.6' y='7' width='0.8' height='6' fill='white'/%3E%3Crect x='17' y='16' width='8' height='2' fill='black'/%3E%3Crect x='18' y='16.6' width='6' height='0.8' fill='white'/%3E%3C/svg%3E") 5 2, default`;
+    } else if (tool === 'pan') {
         cursorStyle = 'grab';
     } else if (['wall', 'area', 'door', 'window', 'item', 'measure', 'external_area', 'gridLine', 'dimension'].includes(tool)) {
         cursorStyle = `url("data:image/svg+xml,%3Csvg width='64' height='64' viewBox='0 0 64 64' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cline x1='32' y1='0' x2='32' y2='64' stroke='%2329b0a1' stroke-width='1'/%3E%3Cline x1='0' y1='32' x2='64' y2='32' stroke='%2329b0a1' stroke-width='1'/%3E%3C/svg%3E") 32 32, crosshair`;

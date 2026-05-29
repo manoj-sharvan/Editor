@@ -31,6 +31,7 @@ import type {
     MaterialOverridePayload,
     CommitMaterialEditPayload,
     CameraStudioUpdatePayload,
+    SelectionUpdatePayload,
 } from './protocol';
 
 import { RenderSceneManager } from './RenderSceneManager';
@@ -87,6 +88,30 @@ let selectItemId: string | null = null;
 let hoverStructureId: string | null = null;
 let selectStructureId: string | null = null;
 let selectCustomLightId: string | null = null;
+let selectGroupId: string | null = null;
+let selectGroupX = 0; // mm
+let selectGroupY = 0; // mm
+let selectGroupAltitude = 0; // mm
+let selectGroupRotation = 0; // rad
+let selectGroupChildren: Array<{
+    id: string;
+    type: 'item' | 'structure';
+    offsetX: number;
+    offsetY: number;
+    originalRotation: number;
+}> = [];
+const selectGroupChildItems = new Set<string>();
+const selectGroupChildStructures = new Set<string>();
+const groupChildDragStarts = new Map<string, {
+    startPosX: number;
+    startPosY: number;
+    startPosZ: number;
+    startRotY: number;
+}>();
+let currentGroupPosX = 0;
+let currentGroupPosY = 0;
+let currentGroupPosZ = 0;
+let currentGroupRotY = 0;
 let lastHoverMs = 0;
 let activeEntityIds: Set<string> | null = null;
 
@@ -103,6 +128,7 @@ const gizmoDrag = {
     itemId: null as string | null,
     structureId: null as string | null,
     customLightId: null as string | null,
+    groupId: null as string | null,
     mode: 'translate' as 'translate' | 'rotate',
     /** Axis constraint: translate = 'X'|'Z'|'XZ'|'Y'|'FREE', rotate = 'ROT_X'|'ROT_Y'|'ROT_Z'|'ROT_FREE' */
     axisMode: 'XZ' as 'X' | 'Z' | 'XZ' | 'Y' | 'FREE' | 'ROT_X' | 'ROT_Y' | 'ROT_Z' | 'ROT_FREE',
@@ -697,8 +723,70 @@ function handleInput(payload: InputEventPayload): void {
 
             if (camMgr.orbitEnabled) {
                 // Gizmo drag — EDIT mode only. If an item or structure is selected... (Note: currently gizmo only applies to items, but we keep the logic)
+                // ── Group gizmo drag start ────────────────────────────────────────
+                if (mode === 'EDIT' && btn === 0 && selectGroupId && !payload.shiftKey) {
+                    const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
+                    const isHitChild = (hit.itemId && selectGroupChildItems.has(hit.itemId)) ||
+                                       (hit.structureId && selectGroupChildStructures.has(hit.structureId));
+                    if (isHitChild) {
+                        gizmoDrag.active = true;
+                        gizmoDrag.groupId = selectGroupId;
+                        gizmoDrag.itemId = null;
+                        gizmoDrag.structureId = null;
+                        gizmoDrag.mode = payload.gizmoMode || 'translate';
+                        gizmoDrag.axisMode = (payload.gizmoAxis as typeof gizmoDrag.axisMode) ||
+                            (gizmoDrag.mode === 'rotate' ? 'ROT_Y' : 'XZ');
+                        
+                        const groupPos3 = new THREE.Vector3(
+                            selectGroupX / 1000,
+                            selectGroupAltitude / 1000,
+                            selectGroupY / 1000
+                        );
+                        
+                        const wp = _worldFromScreen(x, y, groupPos3.y, cam, canvasRect);
+                        gizmoDrag.startWorldX = wp?.x ?? groupPos3.x;
+                        gizmoDrag.startWorldZ = wp?.z ?? groupPos3.z;
+                        gizmoDrag.startPosX = groupPos3.x;
+                        gizmoDrag.startPosY = groupPos3.y;
+                        gizmoDrag.startPosZ = groupPos3.z;
+                        gizmoDrag.startRotY = -selectGroupRotation; // Convert store negated radians to THREE.js rotationY
+                        gizmoDrag.startRotX = 0;
+                        gizmoDrag.startRotZ = 0;
+                        gizmoDrag.startScreenX = x;
+                        gizmoDrag.startScreenY = y;
+
+                        // Cache starting position and rotation of all children in the group
+                        groupChildDragStarts.clear();
+                        for (const child of selectGroupChildren) {
+                            if (child.type === 'item') {
+                                const pos3 = sceneManager!.getItemWorldPos(child.id);
+                                const lod = sceneManager!.getItems().get(child.id);
+                                if (pos3 && lod) {
+                                    groupChildDragStarts.set(child.id, {
+                                        startPosX: pos3.x,
+                                        startPosY: pos3.y,
+                                        startPosZ: pos3.z,
+                                        startRotY: lod.rotation.y
+                                    });
+                                }
+                            } else if (child.type === 'structure') {
+                                const pos3 = sceneManager!.getStructureWorldPos(child.id);
+                                const sObj = sceneManager!.getStructures().get(child.id);
+                                if (pos3 && sObj) {
+                                    groupChildDragStarts.set(child.id, {
+                                        startPosX: pos3.x,
+                                        startPosY: pos3.y,
+                                        startPosZ: pos3.z,
+                                        startRotY: sObj.rotation.y
+                                    });
+                                }
+                            }
+                        }
+                        return;
+                    }
+                }
                 // ── Item gizmo drag start ─────────────────────────────────────────
-                if (mode === 'EDIT' && btn === 0 && selectItemId) {
+                if (mode === 'EDIT' && btn === 0 && selectItemId && !payload.shiftKey) {
                     const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, mode === 'EDIT' ? activeEntityIds : null);
                     if (hit.itemId === selectItemId) {
                         const itemLOD = sceneManager!.getItems().get(selectItemId);
@@ -728,7 +816,7 @@ function handleInput(payload: InputEventPayload): void {
                     }
                 }
                 // ── Structure gizmo drag start ────────────────────────────────────
-                if (mode === 'EDIT' && btn === 0 && selectStructureId) {
+                if (mode === 'EDIT' && btn === 0 && selectStructureId && !payload.shiftKey) {
                     const hit = sceneManager!.raycast(x, y, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height, cam!, activeEntityIds);
                     if (hit.structureId === selectStructureId) {
                         gizmoDrag.active = true;
@@ -857,11 +945,24 @@ function handleInput(payload: InputEventPayload): void {
                             isDragging: false,
                         },
                     });
+                } else if (gizmoDrag.groupId) {
+                    send({
+                        type: 'GROUP_TRANSFORM',
+                        payload: {
+                            groupId: gizmoDrag.groupId,
+                            x: currentGroupPosX * 1000,
+                            y: currentGroupPosZ * 1000,
+                            altitude: currentGroupPosY * 1000,
+                            rotation: -currentGroupRotY, // Convert THREE.js rotationY back to store negated radians
+                            isDragging: false,
+                        },
+                    });
                 }
                 gizmoDrag.active = false;
                 gizmoDrag.itemId = null;
                 gizmoDrag.structureId = null;
                 gizmoDrag.customLightId = null;
+                gizmoDrag.groupId = null;
             }
             camMgr.orbit.isDragging = false;
             camMgr.orbit.dragButton = -1;
@@ -892,8 +993,101 @@ function handleInput(payload: InputEventPayload): void {
                 const ROT_SENS = 0.01;  // radians per pixel
                 const ALT_SENS = 0.005; // metres per pixel for Y-altitude drag
 
+                // ── GROUP drag ────────────────────────────────────────────────
+                if (gizmoDrag.groupId) {
+                    const groupId = gizmoDrag.groupId;
+                    const axisM = gizmoDrag.axisMode;
+
+                    let nx = gizmoDrag.startPosX;
+                    let ny = gizmoDrag.startPosY;
+                    let nz = gizmoDrag.startPosZ;
+                    let newRotY = gizmoDrag.startRotY;
+
+                    if (gizmoDrag.mode === 'translate') {
+                        if (axisM === 'Y') {
+                            const pixelDelta = gizmoDrag.startScreenY - y;
+                            ny = Math.max(0, gizmoDrag.startPosY + pixelDelta * ALT_SENS);
+                        } else {
+                            const wp = _worldFromScreen(x, y, gizmoDrag.startPosY, cam, canvasRect);
+                            if (!wp) return;
+                            const dxW = wp.x - gizmoDrag.startWorldX;
+                            const dzW = wp.z - gizmoDrag.startWorldZ;
+
+                            if (axisM === 'X') {
+                                nx = gizmoDrag.startPosX + dxW;
+                            } else if (axisM === 'Z') {
+                                nz = gizmoDrag.startPosZ + dzW;
+                            } else {
+                                nx = gizmoDrag.startPosX + dxW;
+                                nz = gizmoDrag.startPosZ + dzW;
+                            }
+                        }
+
+                        // Apply standard delta translation to all children
+                        const dxM = nx - gizmoDrag.startPosX;
+                        const dyM = ny - gizmoDrag.startPosY;
+                        const dzM = nz - gizmoDrag.startPosZ;
+
+                        for (const child of selectGroupChildren) {
+                            const startState = groupChildDragStarts.get(child.id);
+                            if (startState) {
+                                const nxChild = startState.startPosX + dxM;
+                                const nyChild = startState.startPosY + dyM;
+                                const nzChild = startState.startPosZ + dzM;
+                                if (child.type === 'item') {
+                                    sceneManager!.setItemPosition(child.id, nxChild, nyChild, nzChild);
+                                } else if (child.type === 'structure') {
+                                    sceneManager!.setStructurePosition(child.id, nxChild, nyChild, nzChild);
+                                }
+                            }
+                        }
+                    } else if (gizmoDrag.mode === 'rotate') {
+                        // RotationY: drag screen X
+                        newRotY = snapRot(gizmoDrag.startRotY + (x - gizmoDrag.startScreenX) * ROT_SENS);
+                        const deltaRotY = newRotY - gizmoDrag.startRotY;
+
+                        for (const child of selectGroupChildren) {
+                            const startState = groupChildDragStarts.get(child.id);
+                            if (startState) {
+                                // Rotate around group starting center (startPosX, startPosZ)
+                                const pos = new THREE.Vector3(startState.startPosX, startState.startPosY, startState.startPosZ);
+                                pos.sub(new THREE.Vector3(gizmoDrag.startPosX, startState.startPosY, gizmoDrag.startPosZ));
+                                pos.applyAxisAngle(new THREE.Vector3(0, 1, 0), deltaRotY);
+                                pos.add(new THREE.Vector3(gizmoDrag.startPosX, startState.startPosY, gizmoDrag.startPosZ));
+
+                                const newChildRotY = startState.startRotY + deltaRotY;
+
+                                if (child.type === 'item') {
+                                    sceneManager!.setItemPosition(child.id, pos.x, pos.y, pos.z);
+                                    sceneManager!.setItemRotationY(child.id, newChildRotY);
+                                } else if (child.type === 'structure') {
+                                    sceneManager!.setStructurePosition(child.id, pos.x, pos.y, pos.z);
+                                    sceneManager!.setStructureRotationY(child.id, newChildRotY);
+                                }
+                            }
+                        }
+                    }
+
+                    // Save to active worker group drag state
+                    currentGroupPosX = nx;
+                    currentGroupPosY = ny;
+                    currentGroupPosZ = nz;
+                    currentGroupRotY = newRotY;
+
+                    send({
+                        type: 'GROUP_TRANSFORM',
+                        payload: {
+                            groupId,
+                            x: nx * 1000,
+                            y: nz * 1000,
+                            altitude: ny * 1000,
+                            rotation: -newRotY, // Convert THREE.js rotationY back to store negated radians
+                            isDragging: true
+                        }
+                    });
+                }
                 // ── ITEM drag ─────────────────────────────────────────────────
-                if (gizmoDrag.itemId) {
+                else if (gizmoDrag.itemId) {
                     const itemId = gizmoDrag.itemId;
                     const axisM = gizmoDrag.axisMode;
 
@@ -1452,7 +1646,7 @@ function handleInput(payload: InputEventPayload): void {
                             point: [hit.point.x, hit.point.y, hit.point.z],
                             faceNormal: hit.faceNormal ? [hit.faceNormal.x, hit.faceNormal.y, hit.faceNormal.z] : null,
                             faceGroup: hit.faceGroup ?? undefined,
-                            screenX, screenY, ctrlKey, isClick: true,
+                            screenX, screenY, ctrlKey, shiftKey: payload.shiftKey ?? false, isClick: true,
                         },
                     });
                 }
@@ -1519,6 +1713,48 @@ function handleInput(payload: InputEventPayload): void {
                             }
                         });
                     }
+                } else if (selectGroupId) {
+                    const deltaRot = Math.PI / 18; // 10 degrees CW
+                    const cx = selectGroupX / 1000;
+                    const cy = selectGroupAltitude / 1000;
+                    const cz = selectGroupY / 1000;
+                    for (const child of selectGroupChildren) {
+                        if (child.type === 'item') {
+                            const lod = sceneManager!.getItems().get(child.id);
+                            const pos3 = sceneManager!.getItemWorldPos(child.id);
+                            if (lod && pos3) {
+                                const pos = new THREE.Vector3(pos3.x, pos3.y, pos3.z);
+                                pos.sub(new THREE.Vector3(cx, cy, cz));
+                                pos.applyAxisAngle(new THREE.Vector3(0, 1, 0), deltaRot);
+                                pos.add(new THREE.Vector3(cx, cy, cz));
+                                sceneManager!.setItemPosition(child.id, pos.x, pos.y, pos.z);
+                                sceneManager!.setItemRotationY(child.id, lod.rotation.y + deltaRot);
+                            }
+                        } else if (child.type === 'structure') {
+                            const sObj = sceneManager!.getStructures().get(child.id);
+                            const pos3 = sceneManager!.getStructureWorldPos(child.id);
+                            if (sObj && pos3) {
+                                const pos = new THREE.Vector3(pos3.x, pos3.y, pos3.z);
+                                pos.sub(new THREE.Vector3(cx, cy, cz));
+                                pos.applyAxisAngle(new THREE.Vector3(0, 1, 0), deltaRot);
+                                pos.add(new THREE.Vector3(cx, cy, cz));
+                                sceneManager!.setStructurePosition(child.id, pos.x, pos.y, pos.z);
+                                sceneManager!.setStructureRotationY(child.id, sObj.rotation.y + deltaRot);
+                            }
+                        }
+                    }
+                    selectGroupRotation += deltaRot;
+                    send({
+                        type: 'GROUP_TRANSFORM',
+                        payload: {
+                            groupId: selectGroupId,
+                            x: selectGroupX,
+                            y: selectGroupY,
+                            altitude: selectGroupAltitude,
+                            rotation: selectGroupRotation, // already negated
+                            isDragging: false,
+                        }
+                    });
                 }
             }
 
@@ -1568,6 +1804,35 @@ function handleInput(payload: InputEventPayload): void {
                             }
                         });
                     }
+                } else if (selectGroupId) {
+                    for (const child of selectGroupChildren) {
+                        if (child.type === 'item') {
+                            const lod = sceneManager!.getItems().get(child.id);
+                            if (lod) {
+                                lod.position.x += dx;
+                                lod.position.z += dz;
+                            }
+                        } else if (child.type === 'structure') {
+                            const sObj = sceneManager!.getStructures().get(child.id);
+                            if (sObj) {
+                                sObj.position.x += dx;
+                                sObj.position.z += dz;
+                            }
+                        }
+                    }
+                    selectGroupX += dx * 1000;
+                    selectGroupY += dz * 1000;
+                    send({
+                        type: 'GROUP_TRANSFORM',
+                        payload: {
+                            groupId: selectGroupId,
+                            x: selectGroupX,
+                            y: selectGroupY,
+                            altitude: selectGroupAltitude,
+                            rotation: selectGroupRotation, // already negated
+                            isDragging: false,
+                        }
+                    });
                 }
             }
 
@@ -1584,6 +1849,7 @@ function handleInput(payload: InputEventPayload): void {
                         break;
                     }
                     selectItemId = null;
+                    selectGroupId = null;
                     sceneManager!.setItemSelected(null);
                     sceneManager!.setSelected(null, null, null, false);
                     selectHL.wallId = null; selectHL.face = null; selectHL.full = false;
@@ -1806,6 +2072,137 @@ function handleCameraStudioUpdate(payload: CameraStudioUpdatePayload): void {
     cam.updateProjectionMatrix();
 }
 
+function handleSelectionUpdate(payload: SelectionUpdatePayload): void {
+    if (!sceneManager) return;
+
+    // Clear legacy single select items/structures/etc
+    selectItemId = null;
+    selectStructureId = null;
+    if (selectCustomLightId) {
+        sceneManager.setCustomLightSelected(null);
+        selectCustomLightId = null;
+    }
+
+    // Clear group selection variables
+    selectGroupId = null;
+    selectGroupX = 0;
+    selectGroupY = 0;
+    selectGroupAltitude = 0;
+    selectGroupRotation = 0;
+    selectGroupChildren = [];
+    selectGroupChildItems.clear();
+    selectGroupChildStructures.clear();
+
+    // Reset HL outlines
+    selectHL.wallId = null;
+    selectHL.face = null;
+    selectHL.full = false;
+    selectHL.holeId = null;
+    selectHL.areaId = null;
+    selectHL.isFloor = null;
+
+    // Reset managers selected states
+    sceneManager.setItemSelected(null);
+    sceneManager.setStructureSelected(null);
+    sceneManager.setSelected(null, null, null, false);
+
+    const itemIds: string[] = [];
+    const structureIds: string[] = [];
+
+    payload.highlightEntities.forEach(ent => {
+        if (ent.type === 'item') {
+            itemIds.push(ent.id);
+        } else if (ent.type === 'structure') {
+            structureIds.push(ent.id);
+        } else if (ent.type === 'customLight') {
+            selectCustomLightId = ent.id;
+            sceneManager!.setCustomLightSelected(ent.id);
+        } else if (ent.type === 'wall' || ent.type === 'line' || ent.type === 'face') {
+            selectHL.wallId = ent.id;
+            sceneManager!.setSelected(ent.id, null, null, true);
+        } else if (ent.type === 'hole') {
+            selectHL.holeId = ent.id;
+            sceneManager!.setSelected(null, null, ent.id, false);
+        } else if (ent.type === 'area' || ent.type === 'floor' || ent.type === 'ceiling') {
+            const isFloor = ent.type !== 'ceiling';
+            selectHL.areaId = ent.id;
+            selectHL.isFloor = isFloor;
+            sceneManager!.setSelected(null, null, null, false, ent.id, isFloor);
+        }
+    });
+
+    sceneManager.setItemsSelected(itemIds);
+    sceneManager.setStructuresSelected(structureIds);
+
+    if (itemIds.length === 1) {
+        selectItemId = itemIds[0];
+        const lod = sceneManager.getItems().get(selectItemId);
+        if (lod) {
+            send({
+                type: 'ITEM_TRANSFORM',
+                payload: {
+                    itemId: selectItemId,
+                    position: [lod.position.x, lod.position.y, lod.position.z],
+                    rotationY: lod.rotation.y,
+                    rotation: [lod.rotation.x, lod.rotation.y, lod.rotation.z],
+                    isDragging: true,
+                    wallSnapped: false,
+                    walls: []
+                }
+            });
+        }
+    }
+    if (structureIds.length === 1) {
+        selectStructureId = structureIds[0];
+        const group = sceneManager.getStructures().get(selectStructureId);
+        if (group) {
+            send({
+                type: 'STRUCTURE_TRANSFORM',
+                payload: {
+                    structureId: selectStructureId,
+                    x: group.position.x * 1000,
+                    y: group.position.z * 1000,
+                    altitude: group.position.y * 1000,
+                    rotation: group.rotation.y,
+                    rotation_full: [group.rotation.x, group.rotation.y, group.rotation.z],
+                    isDragging: true
+                }
+            });
+        }
+    }
+
+    if (payload.selectedType === 'group' && payload.selectedId) {
+        selectGroupId = payload.selectedId;
+        selectGroupX = payload.groupX ?? 0;
+        selectGroupY = payload.groupY ?? 0;
+        selectGroupAltitude = payload.groupAltitude ?? 0;
+        selectGroupRotation = payload.groupRotation ?? 0;
+        selectGroupChildren = payload.groupChildren ?? [];
+        selectGroupChildren.forEach(child => {
+            if (child.type === 'item') {
+                selectGroupChildItems.add(child.id);
+            } else if (child.type === 'structure') {
+                selectGroupChildStructures.add(child.id);
+            }
+        });
+        currentGroupPosX = selectGroupX / 1000;
+        currentGroupPosY = selectGroupAltitude / 1000;
+        currentGroupPosZ = selectGroupY / 1000;
+        currentGroupRotY = -selectGroupRotation;
+        send({
+            type: 'GROUP_TRANSFORM',
+            payload: {
+                groupId: selectGroupId,
+                x: selectGroupX,
+                y: selectGroupY,
+                altitude: selectGroupAltitude,
+                rotation: selectGroupRotation,
+                isDragging: true
+            }
+        });
+    }
+}
+
 // ── Message router ─────────────────────────────────────────────────────────────
 
 self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
@@ -1850,6 +2247,7 @@ self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
         case 'ENTER_CAMERA_STUDIO': handleEnterCameraStudio(); break;
         case 'EXIT_CAMERA_STUDIO': handleExitCameraStudio2(); break;
         case 'CAMERA_STUDIO_UPDATE': handleCameraStudioUpdate(msg.payload as CameraStudioUpdatePayload); break;
+        case 'SELECTION_UPDATE': handleSelectionUpdate(msg.payload as SelectionUpdatePayload); break;
         default: break;
     }
 };

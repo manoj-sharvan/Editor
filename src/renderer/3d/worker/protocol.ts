@@ -471,6 +471,24 @@ export interface CameraStudioUpdatePayload {
     isPlayback?: boolean;
 }
 
+export interface SelectionUpdatePayload {
+    selectedId: string | null;
+    selectedType: string | null;
+    multiSelection: Array<{ id: string; type: string | null }>;
+    highlightEntities: Array<{ id: string; type: string }>;
+    groupX?: number;
+    groupY?: number;
+    groupAltitude?: number;
+    groupRotation?: number;
+    groupChildren?: Array<{
+        id: string;
+        type: 'item' | 'structure';
+        offsetX: number;
+        offsetY: number;
+        originalRotation: number;
+    }>;
+}
+
 // ── DISCRIMINATED UNION (Main → Worker) ──────────────────────────────────────
 
 export type WorkerInMessage =
@@ -494,6 +512,7 @@ export type WorkerInMessage =
     | { type: 'ENTER_CAMERA_STUDIO'; payload: Record<string, never> }
     | { type: 'EXIT_CAMERA_STUDIO'; payload: Record<string, never> }
     | { type: 'CAMERA_STUDIO_UPDATE'; payload: CameraStudioUpdatePayload }
+    | { type: 'SELECTION_UPDATE'; payload: SelectionUpdatePayload }
     ;
 
 // ── MATERIAL EDITOR INBOUND PAYLOADS ─────────────────────────────────────────
@@ -528,6 +547,7 @@ export interface RaycastHitPayload {
     screenX: number;
     screenY: number;
     ctrlKey: boolean;
+    shiftKey: boolean;
     isClick: boolean;
     /** Wall, hole, item, or area face center for property panel positioning */
     wallFaceCenter?: [number, number]; // screen coords
@@ -585,6 +605,15 @@ export interface CustomLightTransformPayload {
     isDragging: boolean;
 }
 
+export interface GroupTransformPayload {
+    groupId: string;
+    x: number;          // mm
+    y: number;          // mm
+    altitude: number;   // mm
+    rotation: number;   // radians (negated)
+    isDragging: boolean;
+}
+
 export interface ScreenshotPayload {
     imageData: Uint8ClampedArray;
     width: number;
@@ -632,5 +661,6 @@ export type WorkerOutMessage =
     | { type: 'MATERIAL_EDITOR_READY'; payload: MaterialEditorReadyPayload }
     | { type: 'MATERIAL_EDITOR_CLOSED'; payload: MaterialEditorClosedPayload }
     | { type: 'CAMERA_STUDIO_SCREENSHOT'; payload: ScreenshotPayload }
-    | { type: 'CUSTOM_LIGHT_TRANSFORM'; payload: CustomLightTransformPayload };
+    | { type: 'CUSTOM_LIGHT_TRANSFORM'; payload: CustomLightTransformPayload }
+    | { type: 'GROUP_TRANSFORM'; payload: GroupTransformPayload };
 

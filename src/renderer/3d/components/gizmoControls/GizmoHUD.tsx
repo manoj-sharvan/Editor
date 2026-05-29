@@ -49,7 +49,10 @@ export const GizmoHUD: React.FC = () => {
             // structure position is in mm — convert to metres for projection
             lastPosRef.current = [payload.x / 1000, payload.altitude / 1000, payload.y / 1000];
         });
-        return () => { unsubItem(); unsubStruct(); };
+        const unsubGroup = RenderWorkerManager.onMessage('GROUP_TRANSFORM', (payload) => {
+            lastPosRef.current = [payload.x / 1000, payload.altitude / 1000, payload.y / 1000];
+        });
+        return () => { unsubItem(); unsubStruct(); unsubGroup(); };
     }, []);
 
     // Subscribe to CAMERA_SYNC to rebuild projection matrix

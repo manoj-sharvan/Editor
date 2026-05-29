@@ -17,7 +17,9 @@ import {
     ChevronRight as ChevronIcon,
     AutoAwesome as SparkleIcon,
     CollectionsOutlined as CollectionsIcon,
-     FormatColorFill as PastMaterial
+     FormatColorFill as PastMaterial,
+    Layers as GroupIcon,
+    LayersClear as UngroupIcon
 } from '@mui/icons-material';
 
 import { useUIStore } from '../../store/uiStore';
@@ -68,7 +70,8 @@ const EditorPillButton: React.FC<{
     label: string;
     onClick: () => void;
     disabled?: boolean;
-}> = ({ label, onClick, disabled }) => (
+    hideArrow?: boolean;
+}> = ({ label, onClick, disabled, hideArrow }) => (
     <Box
         onClick={disabled ? undefined : onClick}
         sx={{
@@ -83,7 +86,7 @@ const EditorPillButton: React.FC<{
         <Typography sx={{ color: 'white', fontSize: '0.85rem', fontWeight: 500, letterSpacing: '0.3px', minWidth: 90, textAlign: 'center' }}>
             {label}
         </Typography>
-        <ChevronIcon sx={{ color: 'rgba(255,255,255,0.4)', fontSize: '1rem' }} />
+        {!hideArrow && <ChevronIcon sx={{ color: 'rgba(255,255,255,0.4)', fontSize: '1rem' }} />}
     </Box>
 );
 
@@ -229,6 +232,36 @@ function buildStructureMenu(actions: ReturnType<typeof useEntityActions>): MenuC
     };
 }
 
+function buildGroupMenu(actions: ReturnType<typeof useEntityActions>): MenuConfig {
+    const locked = actions.lock?.label === 'Unlock';
+    return {
+        title: 'Group',
+        editorLabel: 'Edit Group',
+        editorAction: actions.editGroup,
+        buttons: [
+            <MenuButton key="ungroup" icon={<UngroupIcon />} label="Ungroup" onClick={actions.ungroup?.handler ?? (() => { })} disabled={actions.ungroup?.disabled} />,
+            <MenuButton key="copy" icon={<DuplicateIcon />} label="Copy" onClick={actions.copy?.handler ?? (() => { })} disabled={actions.copy?.disabled} />,
+            <MenuButton
+                key="lock"
+                icon={locked ? <LockLockedIcon /> : <LockOpenIcon />}
+                label={actions.lock?.label ?? 'Lock'}
+                onClick={actions.lock?.handler ?? (() => { })}
+            />,
+            <MenuButton key="del" icon={<DeleteIcon />} label="Delete" danger onClick={actions.delete?.handler ?? (() => { })} disabled={actions.delete?.disabled} />,
+        ],
+    };
+}
+
+function buildMultiSelectionMenu(actions: ReturnType<typeof useEntityActions>): MenuConfig {
+    return {
+        title: 'Multi-Selection',
+        editorLabel: '',
+        buttons: [
+            <MenuButton key="group" icon={<GroupIcon />} label="Group" onClick={actions.group?.handler ?? (() => { })} disabled={actions.group?.disabled} />,
+        ],
+    };
+}
+
 // ── Positioning modes ────────────────────────────────────────────────────────
 
 interface PositionConfig {
@@ -260,7 +293,7 @@ function centeredPosition(): PositionConfig {
 
 interface EntityToolbarCoreProps {
     type: EntityType;
-    entityId: string;
+    entityId: string | null;
     positionConfig: PositionConfig;
     wallSelectMode?: string;
 }
@@ -311,11 +344,13 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
     switch (type) {
         case 'wall': config = buildWallMenu(actions, wallSelectMode); break;
         case 'floor':
-        case 'area': config = buildFloorMenu(actions, placementMode, entityId); break;
+        case 'area': config = buildFloorMenu(actions, placementMode, entityId!); break;
         case 'item': config = buildItemMenu(actions); break;
         case 'hole': config = buildHoleMenu(actions); break;
         case 'external_area': config = buildExternalAreaMenu(actions); break;
         case 'structure': config = buildStructureMenu(actions); break;
+        case 'group': config = buildGroupMenu(actions); break;
+        case 'multi_selection': config = buildMultiSelectionMenu(actions); break;
         default: return null;
     }
 
@@ -369,6 +404,7 @@ const EntityToolbarCore: React.FC<EntityToolbarCoreProps> = ({ type, entityId, p
                         label={editorLabel || `${title} Editor`}
                         onClick={editorAction.handler}
                         disabled={editorAction.disabled}
+                        hideArrow={type === 'group'}
                     />
                 ) : (
                     <Typography sx={{ color: 'white', fontSize: '0.85rem', fontWeight: 500, letterSpacing: '0.3px', minWidth: 90, textAlign: 'center' }}>
@@ -425,7 +461,7 @@ export const FloatingToolbar: React.FC = React.memo(() => {
     const position = useUIStore(s => s.floatingToolbar.position);
     const viewMode = useUIStore(s => s.viewMode);
 
-    if (viewMode !== '2d' || !type || !entityId || !position) return null;
+    if (viewMode !== '2d' || !type || (!entityId && type !== 'multi_selection') || !position) return null;
 
     return (
         <EntityToolbarCore
@@ -443,9 +479,22 @@ FloatingToolbar.displayName = 'FloatingToolbar';
 const SelectionContextMenuInner: React.FC = () => {
     const selectedId = useUIStore(s => s.selectedId);
     const selectedType = useUIStore(s => s.selectedType);
+    const multiSelection = useUIStore(s => s.multiSelection);
     const viewMode = useUIStore(s => s.viewMode);
 
-    if (viewMode !== '3d' || !selectedId || !selectedType) return null;
+    if (viewMode !== '3d') return null;
+
+    if (multiSelection.length > 1) {
+        return (
+            <EntityToolbarCore
+                type="multi_selection"
+                entityId={null}
+                positionConfig={centeredPosition()}
+            />
+        );
+    }
+
+    if (!selectedId || !selectedType) return null;
 
     // Derive wall select mode from uiStore.selectedType — 'face' when a single
     // wall face is clicked, 'full' when Ctrl+clicked (selectedType === 'wall').
@@ -462,7 +511,8 @@ const SelectionContextMenuInner: React.FC = () => {
                     selectedType === 'hole' ? 'hole' :
                         selectedType === 'external_area' ? 'external_area' :
                             selectedType === 'structure' ? 'structure' :
-                                null;
+                                selectedType === 'group' ? 'group' :
+                                    null;
 
     if (!entityType) return null;
 

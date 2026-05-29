@@ -53,4 +53,5 @@ export interface Item extends BaseElement {
         thumbnail_url?: string | null;
     };
     materials?: Materials;
+    groupId?: string;
 }
