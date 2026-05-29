@@ -143,6 +143,15 @@ export interface WireCustomShape {
     material?: WireMatConfig;
 }
 
+/** Paving pattern config for floor surfaces */
+export interface WirePavingConfig {
+    pattern: 'none' | 'grid' | 'brickwork' | 'stagger' | 'herringbone' | 'chevron';
+    /** Gap width in mm (0 = no visible gap) */
+    gapMm?: number;
+    /** Hex gap/grout color */
+    gapColor?: string;
+}
+
 /** Area (floor/ceiling slab) entity */
 export interface WireArea {
     id: string;
@@ -163,6 +172,8 @@ export interface WireArea {
     ceilHoles?: number[][];
     layerAltitude?: number;
     showAllFloors?: boolean;
+    /** Paving pattern config for the floor surface */
+    floorPaving?: WirePavingConfig;
 }
 
 /** Structure material config */

@@ -322,6 +322,7 @@ function areaToWire(id: string, area: Area, layer: Layer, layerAltitude: number,
         ceilHoles,
         layerAltitude,
         showAllFloors: project.showAllFloors,
+        floorPaving: area.floor_properties?.paving,
     };
 }
 
@@ -349,6 +350,7 @@ function externalAreaToWire(id: string, ea: any, layer: Layer, layerAltitude: nu
         floorMaterial: ea.material,
         ceilMaterial: null,
         layerAltitude,
+        floorPaving: ea.paving,
     };
 }
 

@@ -7,7 +7,7 @@
  */
 
 import * as THREE from 'three';
-import type { WireArea, WireEntityUpdate } from '../../protocol';
+import type { WireArea, WireEntityUpdate, WirePavingConfig } from '../../protocol';
 import { sc, addGlobalEdges } from '../common/Utils';
 import { workerTextureCache } from '../common/WorkerTextureCache';
 
@@ -141,8 +141,27 @@ function _buildExtSlabGeo(perimeter: number[], thickness: number, yOffset: numbe
     return geo;
 }
 
-async function _applyTexture(mesh: THREE.Mesh, cfg: MatCfg): Promise<void> {
+async function _applyTexture(mesh: THREE.Mesh, cfg: MatCfg, paving?: WirePavingConfig): Promise<void> {
     const url = cfg?.mapUrl ?? null;
+
+    // Paving pattern takes priority when configured
+    if (paving && paving.pattern && paving.pattern !== 'none') {
+        const mats = mesh.material as THREE.MeshStandardMaterial[];
+        if (!Array.isArray(mats)) return;
+        
+        const tileWmm = cfg?.repeat?.[0] || 1000;
+        const tileHmm = cfg?.repeat?.[1] || 1000;
+        
+        const gapMm = paving.gapMm ?? 5;
+        const gapColor = paving.gapColor ?? '#9b8f7e';
+        const pavingTex = await workerTextureCache.createPavingTexture(paving.pattern, gapMm, gapColor, tileWmm, tileHmm, url);
+        // repeat is set inside createPavingTexture based on tile size
+        mats[0].map = pavingTex;
+        mats[0].color.set(0xffffff);
+        mats[0].needsUpdate = true;
+        return;
+    }
+
     if (!url) {
         const mats = mesh.material as THREE.MeshStandardMaterial[];
         if (!Array.isArray(mats)) return;
@@ -150,10 +169,10 @@ async function _applyTexture(mesh: THREE.Mesh, cfg: MatCfg): Promise<void> {
         const ry = 1 / (cfg?.repeat?.[1] || 1);
         const rotDeg = cfg?.rotation ?? 0;
         const rotRad = (rotDeg * Math.PI) / 180;
-        const paving = workerTextureCache.createDefaultPaving();
-        paving.repeat.set(rx, ry);
-        paving.rotation = rotRad;
-        mats[0].map = paving;
+        const defaultPaving = workerTextureCache.createDefaultPaving();
+        defaultPaving.repeat.set(rx, ry);
+        defaultPaving.rotation = rotRad;
+        mats[0].map = defaultPaving;
         mats[0].color.set(0xffffff);
         mats[0].needsUpdate = true;
         return;
@@ -228,7 +247,7 @@ export class ExternalAreaManager {
         this.areas.set(data.id, { mesh, data, thickness: floorThk });
         addGlobalEdges(mesh , true);
         
-        _applyTexture(mesh, floorCfg).catch(() => {});
+        _applyTexture(mesh, floorCfg, data.floorPaving).catch(() => {});
     }
 
     updateArea(update: WireEntityUpdate): void {
@@ -257,7 +276,17 @@ export class ExternalAreaManager {
             const newMat = _colorMat(merged.floorMaterial ?? {});
             (mats as THREE.Material[])[0] = newMat;
             (mats as THREE.Material[])[1] = newMat;
-            _applyTexture(entry.mesh, merged.floorMaterial ?? {}).catch(() => {});
+            _applyTexture(entry.mesh, merged.floorMaterial ?? {}, merged.floorPaving).catch(() => {});
+        }
+
+        // Paving change requires material rebuild
+        if (ch.floorPaving !== undefined && entry.mesh) {
+            const mats = entry.mesh.material as THREE.MeshStandardMaterial[];
+            mats[0].dispose();
+            const newMat = _colorMat(merged.floorMaterial ?? {});
+            (mats as THREE.Material[])[0] = newMat;
+            (mats as THREE.Material[])[1] = newMat;
+            _applyTexture(entry.mesh, merged.floorMaterial ?? {}, merged.floorPaving).catch(() => {});
         }
     }
 
