@@ -1,6 +1,7 @@
 import React  from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import { SliderValueInput } from './SliderValueInput';
+import { MATERIAL_OPTIONS } from '../../../../core/constants/areaConstants';
 
 interface LinePropertiesSectionProps {
     selectedId: string;
@@ -91,6 +92,18 @@ export const LinePropertiesSection: React.FC<LinePropertiesSectionProps> = ({
                     <option value="left">Internal</option>
                     <option value="center">Center</option>
                     <option value="right">External</option>                    
+                </select>
+            </div>
+            <div style={rowStyle}>
+                <label style={labelStyle}>Material</label>
+                <select
+                    className="zlendo-select"
+                    value={selection.properties.materialType || 'brick'}
+                    onChange={(e) => updateWall(selectedId, { properties: { materialType: e.target.value as any } } as any)}
+                >
+                    {MATERIAL_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
                 </select>
             </div>
 

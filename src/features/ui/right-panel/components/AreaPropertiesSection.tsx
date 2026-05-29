@@ -2,6 +2,7 @@ import React from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
 import { SliderValueInput } from './SliderValueInput';
+import { MATERIAL_OPTIONS } from '../../../../core/constants/areaConstants';
 
 
 interface AreaPropertiesSectionProps {
@@ -80,6 +81,18 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                     unitLabelStyle={unitLabelStyle}
                 />
             </div>
+            <div style={rowStyle}>
+                <label style={labelStyle}>Material</label>
+                <select
+                    className="zlendo-select"
+                    value={selection.floor_properties?.materialType || 'stone'}
+                    onChange={(e) => updateArea(selectedId, { floor_properties: { materialType: e.target.value as any } } as any)}
+                >
+                    {MATERIAL_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                </select>
+            </div>
 
             <div style={{ height: '1px', background: `rgba(${t.accentRgb}, 0.1)`, margin: '14px 0' }} />
 
@@ -130,6 +143,18 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                     style={valInputStyle}
                     unitLabelStyle={unitLabelStyle}
                 />
+            </div>
+            <div style={rowStyle}>
+                <label style={labelStyle}>Material</label>
+                <select
+                    className="zlendo-select"
+                    value={selection.ceiling_properties?.materialType || 'concrete'}
+                    onChange={(e) => updateArea(selectedId, { ceiling_properties: { materialType: e.target.value as any } } as any)}
+                >
+                    {MATERIAL_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                </select>
             </div>
         </>
     );

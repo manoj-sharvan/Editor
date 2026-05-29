@@ -677,9 +677,30 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         // Convert CM → MM if needed
         UnitConverter.convertCmToMm(p);
 
-        // Repair any corrupted hole↔wall references in all layers
+        // Normalize materialType properties for legacy plans
         for (const layer of Object.values(p.layers)) {
+            // Repair any corrupted hole↔wall references
             sanitizeHoles(layer as Layer);
+
+            // Normalize walls
+            for (const wall of Object.values(layer.lines)) {
+                if (!wall.properties) wall.properties = {} as any;
+                if (!wall.properties.materialType) {
+                    wall.properties.materialType = 'brick';
+                }
+            }
+
+            // Normalize areas (rooms)
+            for (const area of Object.values(layer.areas)) {
+                if (!area.ceiling_properties) area.ceiling_properties = {} as any;
+                if (!area.ceiling_properties.materialType) {
+                    area.ceiling_properties.materialType = 'concrete';
+                }
+                if (!area.floor_properties) area.floor_properties = {} as any;
+                if (!area.floor_properties.materialType) {
+                    area.floor_properties.materialType = 'stone';
+                }
+            }
         }
 
         const floorId = p.selectedLayer || Object.keys(p.layers)[0];
