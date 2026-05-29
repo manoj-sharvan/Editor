@@ -40,6 +40,10 @@ export interface Item extends BaseElement {
     flipX: boolean;  // ✅ Horizontal flip
     flipZ: boolean;  // ✅ Vertical flip (mirror up/down)
     assetId: string; // ✅ Reference to AssetRegistry
+    /** When set, this item is mounted on the wall with this id (wall_mount asset). */
+    parent_wall_id?: string;
+    /** Which face of the parent wall the item is mounted on. Defaults to 'inner' when omitted. */
+    parent_wall_side?: 'inner' | 'outer';
     properties: {
         depth: { length: number };
         width: { length: number };

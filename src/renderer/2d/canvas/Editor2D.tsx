@@ -889,6 +889,13 @@ export const Editor2D: React.FC = () => {
                 }
             }
 
+            if (patch.items || (patch.removed && patch.removed.items)) {
+                console.log('[Editor2D] PATCH_FLOOR items', {
+                    added: patch.items ? Object.keys(patch.items) : [],
+                    removed: patch.removed?.items ?? [],
+                    sample: patch.items ? Object.values(patch.items)[0] : null,
+                });
+            }
             worker.postMessage({ type: 'PATCH_FLOOR', payload: patch });
         });
         // On initial mount, if the project was already loaded (e.g. from API)

@@ -33,6 +33,9 @@ import { MaterialEditorLeftPanel } from './MaterialEditorLeftPanel';
 import { MaterialEditorCanvas } from './MaterialEditorCanvas';
 import { MaterialEditorRightPanel } from './MaterialEditorRightPanel';
 import { PavingPanel } from './PavingPanel';
+import { WallEditorLeftRail, type WallLeftMenu } from './WallEditorLeftRail';
+import { WallDecorPanel, WALL_DECOR_DRAG_KIND, type WallDecorDragPayload } from './WallDecorPanel';
+import type { Item } from '../../../core/models/Item';
 import { CurrentTextureIndicator } from './CurrentTextureIndicator';
 import { useFloorDrawingMode } from './useFloorDrawingMode';
 import { Delete as DeleteIcon, ContentCopy as CopyIcon, DragIndicator as DragIndicatorIcon } from '@mui/icons-material';
@@ -99,9 +102,15 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
     const vertices = useSceneStore(s => s.activeLayer.vertices);
     const allLines = useSceneStore(s => s.activeLayer.lines);
+    const allHoles = useSceneStore(s => s.activeLayer.holes);
     const updateWall = useSceneStore(s => s.updateWall);
     const updateArea = useSceneStore(s => s.updateArea);
     const updateExternalArea = useSceneStore(s => s.updateExternalArea);
+    const addItem = useSceneStore(s => s.addItem);
+    const addHole = useSceneStore(s => s.addHole);
+    const updateItem = useSceneStore(s => s.updateItem);
+    const updateHole = useSceneStore(s => s.updateHole);
+    const allItems = useSceneStore(s => s.activeLayer.items);
     const unit = useUIStore(s => s.unit);
 
     // 2D mode: user picks side in left panel (internal state)
@@ -118,6 +127,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
 
     const [activeTab, setActiveTab] = useState<TextureTab>('textures');
+    // Wall-editor only: which left-side menu is visible (Textures default, or Wall Decor).
+    const [activeLeftMenu, setActiveLeftMenu] = useState<WallLeftMenu>('textures');
 
     // ── Floor/Ceiling drawing mode ──
     const floorPolygon = useMemo<Point2D[]>(() => {
@@ -375,6 +386,144 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
 
     const activeWallShapes = useMemo(() => draftWallShapes[activeSide] ?? [], [draftWallShapes, activeSide]);
 
+    // Holes on the current wall — rendered as cut-outs in the wall editor canvas.
+    // Defensive: try both wall.holes ids AND filtering activeLayer.holes by hole.line.
+    const wallHoles = useMemo(() => {
+        if (isSurface || !wallElement) return undefined;
+        const wallId = wallElement.id;
+        const idSet = new Set<string>(wallElement.holes ?? []);
+        const resolved: import('../../../core/models/Hole').Hole[] = [];
+        for (const h of Object.values(allHoles)) {
+            if (!h) continue;
+            if (idSet.has(h.id) || h.line === wallId) resolved.push(h);
+        }
+        return resolved;
+    }, [isSurface, wallElement, allHoles]);
+
+    // Items mounted on this wall (wall-decor) — rendered on the wall surface.
+    const wallItems = useMemo(() => {
+        if (isSurface || !wallElement) return undefined;
+        const wallId = wallElement.id;
+        return Object.values(allItems).filter(it => {
+            if (!it || it.parent_wall_id !== wallId) return false;
+            // Untagged items default to 'inner' so existing data keeps showing on the inner face.
+            const side = it.parent_wall_side ?? 'inner';
+            return side === activeSide;
+        }) as import('../../../core/models/Item').Item[];
+    }, [isSurface, wallElement, allItems, activeSide]);
+
+    // Selection state for wall objects (items or holes) clicked in the wall editor.
+    const [selectedWallObject, setSelectedWallObject] = useState<{ kind: 'item' | 'hole'; id: string } | null>(null);
+    // Keep refs to drag-start positions so cumulative deltas resolve against the original state.
+    const wallObjectDragStartRef = useRef<{
+        kind: 'item' | 'hole';
+        id: string;
+        // item snapshot
+        worldX?: number; worldY?: number; altitude?: number;
+        // hole snapshot
+        offset?: number;
+    } | null>(null);
+
+    const handleWallObjectSelect = useCallback((sel: { kind: 'item' | 'hole'; id: string } | null) => {
+        setSelectedWallObject(sel);
+        if (sel) {
+            // Capture starting position so the cumulative delta resolves against it.
+            if (sel.kind === 'item') {
+                const it = allItems[sel.id];
+                if (it) {
+                    wallObjectDragStartRef.current = {
+                        kind: 'item', id: sel.id,
+                        worldX: it.x, worldY: it.y,
+                        altitude: it.properties?.altitude?.length ?? 0,
+                    };
+                }
+            } else {
+                const h = allHoles[sel.id];
+                if (h) {
+                    wallObjectDragStartRef.current = {
+                        kind: 'hole', id: sel.id,
+                        offset: h.offset ?? 0,
+                        altitude: h.properties?.altitude?.length ?? 0,
+                    };
+                }
+            }
+        } else {
+            wallObjectDragStartRef.current = null;
+        }
+    }, [allItems, allHoles]);
+
+    const handleWallObjectDrag = useCallback((sel: { kind: 'item' | 'hole'; id: string }, deltaWallMm: { x: number; y: number }) => {
+        if (!wallElement) return;
+        const start = wallObjectDragStartRef.current;
+        if (!start || start.kind !== sel.kind || start.id !== sel.id) return;
+        const va = vertices[wallElement.vertices[0]];
+        const vb = vertices[wallElement.vertices[1]];
+        if (!va || !vb) return;
+        const wdx = vb.x - va.x, wdy = vb.y - va.y;
+        const wallLen = Math.sqrt(wdx * wdx + wdy * wdy);
+        if (wallLen <= 0) return;
+        const ux = wdx / wallLen, uy = wdy / wallLen;
+
+        if (sel.kind === 'item') {
+            const it = allItems[sel.id];
+            if (!it || start.worldX === undefined || start.worldY === undefined || start.altitude === undefined) return;
+            const hw = it.properties?.width?.length ?? 0;
+            // Clamp tAlong so the item stays on the wall.
+            const startT = (start.worldX - va.x) * ux + (start.worldY - va.y) * uy;
+            const nextT = Math.max(hw / 2, Math.min(wallLen - hw / 2, startT + deltaWallMm.x));
+            const dT = nextT - startT;
+            const nextX = start.worldX + ux * dT;
+            const nextY = start.worldY + uy * dT;
+            const nextAlt = Math.max(0, start.altitude - deltaWallMm.y);
+            updateItem(sel.id, {
+                x: nextX,
+                y: nextY,
+                properties: {
+                    ...it.properties,
+                    altitude: { length: nextAlt },
+                },
+            });
+        } else {
+            const h = allHoles[sel.id];
+            if (!h || start.offset === undefined || start.altitude === undefined) return;
+            const hw = h.properties?.width?.length ?? 0;
+            const nextOffset = Math.max(hw / 2, Math.min(wallLen - hw / 2, start.offset + deltaWallMm.x));
+            const nextAlt = Math.max(0, start.altitude - deltaWallMm.y);
+            updateHole(sel.id, {
+                offset: nextOffset,
+                properties: {
+                    ...h.properties,
+                    altitude: { length: nextAlt },
+                },
+            });
+        }
+    }, [wallElement, vertices, allItems, allHoles, updateItem, updateHole]);
+
+    const handleWallObjectDragEnd = useCallback(() => {
+        // Refresh snapshot so a subsequent drag (without re-click) starts from the new position.
+        const sel = selectedWallObject;
+        if (!sel) { wallObjectDragStartRef.current = null; return; }
+        if (sel.kind === 'item') {
+            const it = allItems[sel.id];
+            if (it) {
+                wallObjectDragStartRef.current = {
+                    kind: 'item', id: sel.id,
+                    worldX: it.x, worldY: it.y,
+                    altitude: it.properties?.altitude?.length ?? 0,
+                };
+            }
+        } else {
+            const h = allHoles[sel.id];
+            if (h) {
+                wallObjectDragStartRef.current = {
+                    kind: 'hole', id: sel.id,
+                    offset: h.offset ?? 0,
+                    altitude: h.properties?.altitude?.length ?? 0,
+                };
+            }
+        }
+    }, [selectedWallObject, allItems, allHoles]);
+
     const handleShapesChange = useCallback((shapes: import('../../../core/models/Area').CustomShape[]) => {
         recordHistory('shapes-change');
         if (isSurface) {
@@ -564,12 +713,152 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         }
     }, [activeSide, currentMaterial, isSurface, floorDrawing, recordHistory]);
 
-    // Texture drag-and-drop handler — works for both floor and wall modes
+    // Texture / wall-decor drag-and-drop handler — works for floor, wall, and wall-decor.
     const handleCanvasDrop = useCallback((worldPt: { x: number; y: number }, e: React.DragEvent) => {
         try {
             const data = e.dataTransfer.getData('application/json');
             if (!data) return;
-            const tex = JSON.parse(data) as TextureLibraryItem;
+            const parsed = JSON.parse(data);
+
+            // Wall-decor asset drop (wall mode only) — create an Item mounted on this wall.
+            if (parsed && parsed.kind === WALL_DECOR_DRAG_KIND && !isSurface && wallElement) {
+                const payload = parsed as WallDecorDragPayload;
+                const asset = payload.model.asset3D as any;
+                if (!asset) return;
+                // worldPt here is in wall-surface coords (x = mm along wall, y = mm height from floor).
+                const va = vertices[wallElement.vertices[0]];
+                const vb = vertices[wallElement.vertices[1]];
+                if (!va || !vb) return;
+                const wdx = vb.x - va.x;
+                const wdy = vb.y - va.y;
+                const wallLen = Math.sqrt(wdx * wdx + wdy * wdy);
+                if (wallLen <= 0) return;
+                // Map wall-surface x (0..wallLen) to world (x,y) along the wall centerline.
+                const tAlong = Math.max(0, Math.min(1, worldPt.x / wallLen));
+                const worldX = va.x + wdx * tAlong;
+                const worldY = va.y + wdy * tAlong;
+                const wallAngle = Math.atan2(wdy, wdx);
+
+                // Asset dimensions stored in cm → convert to mm.
+                const widthMm = (Number(asset.width) || 100) * 10;
+                const depthMm = (Number(asset.thickness) || 100) * 10;
+                const heightMm = (Number(asset.height) || 100) * 10;
+                // worldPt.y is wall-surface Y where 0 = wall top and faceHeightMm = floor.
+                // Altitude is measured from the FLOOR going up, so convert:
+                //   altitude = faceHeightMm - worldPt.y - heightMm/2  (centers item on drop point)
+                const faceH = wallSurfaceMetrics?.h ?? 0;
+                const altitudeMm = Math.max(0, faceH - worldPt.y - heightMm / 2);
+
+                // Classify by asset slug — slug === "hole" means it should pierce the wall
+                // (door / window / sliding / opening). Anything else stays as a wall-mounted item.
+                const isHole = asset.slug === 'hole';
+                console.log('[WallDecor] drop classify', {
+                    assetName: asset.label || asset.asset3D_Name,
+                    slug: asset.slug,
+                    isHole,
+                    asset3D_Id: asset.asset3D_Id,
+                });
+
+                if (isHole) {
+                    const nameLabel = `${asset.label || asset.asset3D_Name || ''}`.toLowerCase();
+                    const holeType: 'door' | 'window' | 'sliding' | 'opening' =
+                        nameLabel.includes('opening') ? 'opening'
+                            : nameLabel.includes('sliding') ? 'sliding'
+                                : nameLabel.includes('window') ? 'window'
+                                    : 'door';
+                    const offsetMm = Math.max(widthMm / 2, Math.min(wallLen - widthMm / 2, worldPt.x));
+                    const holeAltitudeMm = holeType === 'window' ? Math.max(0, altitudeMm) : 0;
+                    addHole(wallElement.id, {
+                        type: holeType,
+                        line: wallElement.id,
+                        offset: offsetMm,
+                        flipX: false,
+                        flipZ: false,
+                        properties: {
+                            width: { length: widthMm },
+                            height: { length: heightMm },
+                            altitude: { length: holeAltitudeMm },
+                            thickness: { length: depthMm || 228.6 },
+                        },
+                        assetId: asset.asset3D_Id ? String(asset.asset3D_Id) : undefined,
+                        name: asset.label || asset.asset3D_Name || holeType,
+                        asset_urls: {
+                            assetId_3D: asset.asset3D_Id,
+                            SVG_URL: asset.svg_Url ?? null,
+                            GLB_File_URL: asset.lowPoly_Glb ?? asset.glb_Url ?? null,
+                        },
+                    } as any);
+                    return;
+                }
+
+                // Offset the item perpendicular to the wall on the active side, so it sits just
+                // off the wall surface in the 2D plan instead of being hidden under the wall fill.
+                const wallThickness = (wallElement as any).properties?.thickness?.length ?? 100;
+                // CCW normal (perpDx, perpDy) points to the LEFT of va→vb, which is the OUTER side
+                // (outer_properties = left side per Line.ts). Inner side is the opposite.
+                const perpDx = -wdy / wallLen;
+                const perpDy = wdx / wallLen;
+                const sideSign = activeSide === 'outer' ? 1 : -1;
+                const offsetMag = wallThickness / 2 + depthMm / 2;
+                const itemX = worldX + perpDx * offsetMag * sideSign;
+                const itemY = worldY + perpDy * offsetMag * sideSign;
+
+                const newItem: Omit<Item, 'id'> = {
+                    name: asset.label || asset.asset3D_Name || 'Wall Decor',
+                    x: itemX,
+                    y: itemY,
+                    rotation: -wallAngle,
+                    mounting_type: asset.mounting_Type || 'wall_mount',
+                    parent_wall_id: wallElement.id,
+                    parent_wall_side: activeSide,
+                    flipX: false,
+                    flipZ: false,
+                    assetId: asset.asset3D_Id ? String(asset.asset3D_Id) : 'wall-decor',
+                    properties: {
+                        width: { length: widthMm },
+                        depth: { length: depthMm },
+                        height: { length: heightMm },
+                        altitude: { length: altitudeMm },
+                    },
+                    asset_urls: {
+                        assetId_3D: asset.asset3D_Id,
+                        SVG_URL: asset.svg_Url ?? null,
+                        GLB_File_URL: asset.lowPoly_Glb ?? asset.glb_Url ?? null,
+                        thumbnail_url: asset.thumbnail_Url ?? null,
+                    },
+                };
+                console.log('[WallDecor] addItem call', {
+                    wallId: wallElement.id,
+                    activeSide,
+                    worldPt,
+                    worldX, worldY, itemX, itemY,
+                    wallLen, wallThickness, depthMm, widthMm, heightMm, altitudeMm,
+                    sideSign, offsetMag,
+                    newItem,
+                });
+                addItem(newItem);
+                // Verify the item actually landed in the store
+                setTimeout(() => {
+                    try {
+                        const layer = (useSceneStore.getState() as any).activeLayer;
+                        const items = layer?.items ?? {};
+                        const ids = Object.keys(items);
+                        console.log('[WallDecor] post-addItem layer items', {
+                            count: ids.length,
+                            ids,
+                            wallDecorItems: ids.filter(id => items[id]?.parent_wall_id === wallElement.id).map(id => ({
+                                id,
+                                x: items[id].x, y: items[id].y,
+                                mounting: items[id].mounting_type,
+                                parent: items[id].parent_wall_id,
+                            })),
+                        });
+                    } catch (err) { console.warn('[WallDecor] store inspect failed', err); }
+                }, 0);
+                return;
+            }
+
+            const tex = parsed as TextureLibraryItem;
 
             const lowRes = tex.low_Resolution_Url || '';
             const baseUrl = getBaseTexture(lowRes) || tex.thumbnailIcon || '';
@@ -635,7 +924,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         } catch (err) {
             console.error('Error parsing dropped texture', err);
         }
-    }, [isSurface, activeSide, currentMaterial, floorDrawing, recordHistory]);
+    }, [isSurface, activeSide, currentMaterial, floorDrawing, recordHistory, wallElement, vertices, addItem, addHole]);
 
     const handleColorChange = useCallback((color: string) => {
         const hexColor = color.startsWith('#') ? color : `#${color}`;
@@ -870,22 +1159,31 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     return (
         <div style={overlayStyle}>
             <div style={editorShellStyle} onClick={e => e.stopPropagation()}>
-                {/* Left Panel */}
-                <MaterialEditorLeftPanel
-                    currentMaterial={currentMaterial}
-                    onTextureSelect={handleTextureSelect}
-                    onColorChange={handleColorChange}
-                    onColorClear={handleColorClear}
-                    onClose={handleCancel}
-                    side={!isSurface ? localSide : undefined}
-                    onSideChange={!isSurface ? setLocalSide : undefined}
-                    editorMode={editorMode}
-                    activeTab={activeTab}
-                    onTabChange={setActiveTab}
-                    selectedShapeMapUrl={supportsShapes && floorDrawing.selectedShapeId
-                        ? floorDrawing.shapes.find(s => s.id === floorDrawing.selectedShapeId)?.material?.mapUrl ?? null
-                        : null}
-                />
+                {/* Wall-editor rail (Textures / Wall Decor) — wall mode only */}
+                {!isSurface && (
+                    <WallEditorLeftRail active={activeLeftMenu} onChange={setActiveLeftMenu} />
+                )}
+
+                {/* Left Panel — Wall Decor when selected (wall mode), else Textures */}
+                {!isSurface && activeLeftMenu === 'wall_decor' ? (
+                    <WallDecorPanel onClose={handleCancel} />
+                ) : (
+                    <MaterialEditorLeftPanel
+                        currentMaterial={currentMaterial}
+                        onTextureSelect={handleTextureSelect}
+                        onColorChange={handleColorChange}
+                        onColorClear={handleColorClear}
+                        onClose={handleCancel}
+                        side={!isSurface ? localSide : undefined}
+                        onSideChange={!isSurface ? setLocalSide : undefined}
+                        editorMode={editorMode}
+                        activeTab={activeTab}
+                        onTabChange={setActiveTab}
+                        selectedShapeMapUrl={supportsShapes && floorDrawing.selectedShapeId
+                            ? floorDrawing.shapes.find(s => s.id === floorDrawing.selectedShapeId)?.material?.mapUrl ?? null
+                            : null}
+                    />
+                )}
 
                 {/* Center Canvas */}
                 <div
@@ -989,6 +1287,12 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                         paving={(isFloor || isExternalArea) ? draftSurfacePaving.pattern : undefined}
                         pavingGapMm={(isFloor || isExternalArea) ? (draftSurfacePaving.gapMm ?? 0) : undefined}
                         pavingGapColor={(isFloor || isExternalArea) ? (draftSurfacePaving.gapColorMode === 'material' ? (draftSurfaceMaterial?.color ?? '#000000') : (draftSurfacePaving.gapColor ?? '#000000')) : undefined}
+                        wallHoles={wallHoles}
+                        wallItems={wallItems}
+                        selectedWallObject={selectedWallObject}
+                        onWallObjectSelect={handleWallObjectSelect}
+                        onWallObjectDrag={handleWallObjectDrag}
+                        onWallObjectDragEnd={handleWallObjectDragEnd}
                     />
 
                     {/* Paving context menu — appears when a shape is selected */}
@@ -1088,6 +1392,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                             setDraftWallTopOffsets(prev => ({ ...prev, [key]: value }));
                         }
                         : undefined}
+                    selectedItemId={selectedWallObject?.kind === 'item' ? selectedWallObject.id : undefined}
+                    onItemDeleted={() => setSelectedWallObject(null)}
                 />
             </div>
         </div>
