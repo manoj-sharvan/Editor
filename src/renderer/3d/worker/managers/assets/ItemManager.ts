@@ -72,6 +72,7 @@ export class ItemManager {
     private _selectItemId: string | null = null;
     private _hoverBoxHelper = new THREE.BoxHelper(new THREE.Object3D(), 0x6dff6d);
     private _selectBoxHelper = new THREE.BoxHelper(new THREE.Object3D(), 0x00cc44);
+    private _selectBoxHelpers = new Map<string, THREE.BoxHelper>();
     private readonly scene: THREE.Scene;
 
     /**
@@ -192,27 +193,49 @@ export class ItemManager {
     }
 
     setItemSelected(itemId: string | null): void {
-        // Deselect previous — try to demote back to INSTANCED
-        if (this._selectItemId && this._selectItemId !== itemId) {
+        this.setItemsSelected(itemId ? [itemId] : []);
+    }
+
+    setItemsSelected(itemIds: string[]): void {
+        // Clear old selection helpers
+        this._selectBoxHelpers.forEach(bh => {
+            this.scene.remove(bh);
+            bh.dispose();
+        });
+        this._selectBoxHelpers.clear();
+
+        // Demote previous selected item if not in new list
+        if (this._selectItemId && !itemIds.includes(this._selectItemId)) {
             this._tryDemoteToInstanced(this._selectItemId);
+            this._selectItemId = null;
         }
 
-        this._selectItemId = itemId;
-        if (this._hoverItemId === itemId) this._hoverBoxHelper.visible = false;
+        // Hide legacy helper
+        this._selectBoxHelper.visible = false;
 
-        if (itemId) {
-            // Selected items MUST be UNIQUE so the gizmo has a real Object3D
-            this._promoteToUnique(itemId);
+        // If list is empty, we are done
+        if (itemIds.length === 0) return;
 
-            const lod = this._records.get(itemId)?.lodObject;
+        // Promote all itemIds and create box helpers
+        itemIds.forEach(id => {
+            this._promoteToUnique(id);
+            const lod = this._records.get(id)?.lodObject;
             if (lod) {
                 lod.updateMatrixWorld(true);
-                this._selectBoxHelper.setFromObject(lod);
-                this._selectBoxHelper.visible = true;
-                return;
+                const bh = new THREE.BoxHelper(lod, 0x00cc44);
+                const mat = bh.material as THREE.LineBasicMaterial;
+                mat.depthTest = false;
+                mat.transparent = true;
+                mat.opacity = 0.8;
+                bh.frustumCulled = false;
+                bh.renderOrder = 999;
+                this.scene.add(bh);
+                this._selectBoxHelpers.set(id, bh);
+                if (!this._selectItemId) {
+                    this._selectItemId = id;
+                }
             }
-        }
-        this._selectBoxHelper.visible = false;
+        });
     }
 
     // ── World-space queries ───────────────────────────────────────────────
@@ -240,6 +263,8 @@ export class ItemManager {
             rec.lodObject.position.set(x, y, z);
             if (this._selectItemId === itemId) this._selectBoxHelper.update();
             if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
+            const bh = this._selectBoxHelpers.get(itemId);
+            if (bh) bh.update();
         } else if (rec.groupKey && rec.slotIndex >= 0) {
             const mat = this._buildMatrix(rec.wireData);
             this._igm.getGroup(rec.groupKey)?.updateMatrix(rec.slotIndex, mat);
@@ -255,6 +280,8 @@ export class ItemManager {
             rec.lodObject.rotation.y = radY;
             if (this._selectItemId === itemId) this._selectBoxHelper.update();
             if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
+            const bh = this._selectBoxHelpers.get(itemId);
+            if (bh) bh.update();
         } else if (rec.groupKey && rec.slotIndex >= 0) {
             const mat = this._buildMatrix(rec.wireData);
             this._igm.getGroup(rec.groupKey)?.updateMatrix(rec.slotIndex, mat);
@@ -270,6 +297,8 @@ export class ItemManager {
             rec.lodObject.rotation.set(rx, ry, rz);
             if (this._selectItemId === itemId) this._selectBoxHelper.update();
             if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
+            const bh = this._selectBoxHelpers.get(itemId);
+            if (bh) bh.update();
         } else if (rec.groupKey && rec.slotIndex >= 0) {
             const mat = this._buildMatrix(rec.wireData);
             this._igm.getGroup(rec.groupKey)?.updateMatrix(rec.slotIndex, mat);
@@ -422,6 +451,12 @@ export class ItemManager {
 
         if (this._selectItemId === id) { this._selectItemId = null; this._selectBoxHelper.visible = false; }
         if (this._hoverItemId === id) { this._hoverItemId = null; this._hoverBoxHelper.visible = false; }
+        const bh = this._selectBoxHelpers.get(id);
+        if (bh) {
+            this.scene.remove(bh);
+            bh.dispose();
+            this._selectBoxHelpers.delete(id);
+        }
     }
 
     dispose(): void {
@@ -431,6 +466,11 @@ export class ItemManager {
         this._igm.dispose();
         this._hoverBoxHelper.visible = false;
         this._selectBoxHelper.visible = false;
+        this._selectBoxHelpers.forEach(bh => {
+            this.scene.remove(bh);
+            bh.dispose();
+        });
+        this._selectBoxHelpers.clear();
     }
 
     // ── Mode switching ────────────────────────────────────────────────────

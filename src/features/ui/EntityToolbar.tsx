@@ -479,9 +479,22 @@ FloatingToolbar.displayName = 'FloatingToolbar';
 const SelectionContextMenuInner: React.FC = () => {
     const selectedId = useUIStore(s => s.selectedId);
     const selectedType = useUIStore(s => s.selectedType);
+    const multiSelection = useUIStore(s => s.multiSelection);
     const viewMode = useUIStore(s => s.viewMode);
 
-    if (viewMode !== '3d' || !selectedId || !selectedType) return null;
+    if (viewMode !== '3d') return null;
+
+    if (multiSelection.length > 1) {
+        return (
+            <EntityToolbarCore
+                type="multi_selection"
+                entityId={null}
+                positionConfig={centeredPosition()}
+            />
+        );
+    }
+
+    if (!selectedId || !selectedType) return null;
 
     // Derive wall select mode from uiStore.selectedType — 'face' when a single
     // wall face is clicked, 'full' when Ctrl+clicked (selectedType === 'wall').
@@ -498,7 +511,8 @@ const SelectionContextMenuInner: React.FC = () => {
                     selectedType === 'hole' ? 'hole' :
                         selectedType === 'external_area' ? 'external_area' :
                             selectedType === 'structure' ? 'structure' :
-                                null;
+                                selectedType === 'group' ? 'group' :
+                                    null;
 
     if (!entityType) return null;
 

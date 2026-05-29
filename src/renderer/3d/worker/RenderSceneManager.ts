@@ -149,6 +149,7 @@ export class RenderSceneManager {
     removeItem(id: string): void { this.itemManager.removeItem(id); }
     setItemHover(itemId: string | null): void { this.itemManager.setItemHover(itemId); }
     setItemSelected(itemId: string | null): void { this.itemManager.setItemSelected(itemId); }
+    setItemsSelected(itemIds: string[]): void { this.itemManager.setItemsSelected(itemIds); }
     getItemWorldPos(itemId: string): THREE.Vector3 | null { return this.itemManager.getItemWorldPos(itemId); }
     setItemPosition(itemId: string, x: number, y: number, z: number): void { this.itemManager.setItemPosition(itemId, x, y, z); }
     setItemRotationY(itemId: string, radY: number): void { this.itemManager.setItemRotationY(itemId, radY); }
@@ -189,6 +190,7 @@ export class RenderSceneManager {
     removeStructure(id: string): void { this.structureManager.removeStructure(id); }
     setStructureHover(id: string | null): void { this.structureManager.setHover(id); }
     setStructureSelected(id: string | null): void { this.structureManager.setSelected(id); }
+    setStructuresSelected(ids: string[]): void { this.structureManager.setStructuresSelected(ids); }
     getStructureWorldPos(structureId: string): THREE.Vector3 | null { return this.structureManager.getStructureWorldPos(structureId); }
     setStructurePosition(structureId: string, x: number, y: number, z: number): void { this.structureManager.setStructurePosition(structureId, x, y, z); }
     setStructureRotationY(structureId: string, radY: number): void { this.structureManager.setStructureRotationY(structureId, radY); }
