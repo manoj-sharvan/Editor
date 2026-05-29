@@ -2,6 +2,7 @@ import React from 'react';
 import { useSceneStore } from '../../../../store/sceneStore';
 import type { ThemeTokens } from '../theme';
 import { SliderValueInput } from './SliderValueInput';
+import { MATERIAL_OPTIONS } from '../../../../core/constants/areaConstants';
 
 
 interface AreaPropertiesSectionProps {
@@ -87,11 +88,9 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                     value={selection.floor_properties?.materialType || 'stone'}
                     onChange={(e) => updateArea(selectedId, { floor_properties: { materialType: e.target.value as any } } as any)}
                 >
-                    <option value="concrete">Concrete</option>
-                    <option value="wood">Wood</option>
-                    <option value="brick">Brick</option>
-                    <option value="stone">Stone</option>
-                    <option value="tile">Tile</option>
+                    {MATERIAL_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
                 </select>
             </div>
 
@@ -152,11 +151,9 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                     value={selection.ceiling_properties?.materialType || 'concrete'}
                     onChange={(e) => updateArea(selectedId, { ceiling_properties: { materialType: e.target.value as any } } as any)}
                 >
-                    <option value="concrete">Concrete</option>
-                    <option value="wood">Wood</option>
-                    <option value="brick">Brick</option>
-                    <option value="stone">Stone</option>
-                    <option value="tile">Tile</option>
+                    {MATERIAL_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
                 </select>
             </div>
         </>
