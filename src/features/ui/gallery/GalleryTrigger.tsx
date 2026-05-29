@@ -21,13 +21,14 @@ interface GalleryTriggerProps {
 
 export const GalleryTrigger: React.FC<GalleryTriggerProps> = ({ defaultCategory = 'all' }) => {
     const theme = useTheme();
-    const { openGallery, items, fetchAndMapAllItems, isLoading } = useGalleryStore();
+    const { openGallery, items, fetchAndMapAllItems, isLoading, setSelectedItemId } = useGalleryStore();
     const projectId = useAuthStore(s => s.projectBasicDetails?.projectId);
     const isDark = useUIStore(s => s.theme) === 'dark';
     const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
 
     const handleClick = (event: React.MouseEvent<HTMLElement>) => {
         setAnchorEl(event.currentTarget);
+        setSelectedItemId(null);
         // Pre-fetch if empty to show something in the popover
         if (projectId && items.length === 0) {
             fetchAndMapAllItems(projectId);
@@ -36,11 +37,6 @@ export const GalleryTrigger: React.FC<GalleryTriggerProps> = ({ defaultCategory 
 
     const handleClose = () => {
         setAnchorEl(null);
-    };
-
-    const handleViewAll = () => {
-        openGallery(defaultCategory);
-        handleClose();
     };
 
     const isOpen = Boolean(anchorEl);
@@ -113,7 +109,16 @@ export const GalleryTrigger: React.FC<GalleryTriggerProps> = ({ defaultCategory 
                                 gridTemplateColumns: 'repeat(2, 2fr)',
                                 gap: 1
                             }}>
-                                <GalleryGrid items={previewItems} viewMode="grid" />
+                                <GalleryGrid 
+                                    items={previewItems} 
+                                    viewMode="grid" 
+                                    showSelection={false}
+                                    onItemClick={(item) => {
+                                        openGallery(item.category);
+                                        setSelectedItemId(item.id);
+                                        handleClose();
+                                    }}
+                                />
                             </Box>
                         </Box>
                     ) : (
@@ -137,7 +142,11 @@ export const GalleryTrigger: React.FC<GalleryTriggerProps> = ({ defaultCategory 
                         fullWidth
                         size="small"
                         endIcon={<ChevronRight size={14} />}
-                        onClick={handleViewAll}
+                        onClick={() => {
+                            const isExportPlan = defaultCategory === 'floor_plan';
+                            openGallery(defaultCategory, isExportPlan);
+                            handleClose();
+                        }}
                         sx={{
                             fontSize: '0.75rem',
                             fontWeight: 700,
@@ -146,7 +155,7 @@ export const GalleryTrigger: React.FC<GalleryTriggerProps> = ({ defaultCategory 
                             color: isDark ? '#00e5ff' : theme.palette.primary.main
                         }}
                     >
-                       View Render images
+                       View Renders
                     </Button>
                 </Box>
             </Popover>

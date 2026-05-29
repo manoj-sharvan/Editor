@@ -12,14 +12,19 @@ import { useGalleryStore } from '../../../store/galleryStore';
 import type { GalleryItem } from '../../../store/galleryStore';
 import { useUIStore } from '../../../store/uiStore';
 import { getFullImageUrl } from '../../../core/utils/imageUtils';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Play } from 'lucide-react';
 import { useUserFeatureStore } from '../../../store/userFeatureStore';
 import { useAuthStore } from '../../../store/authStore';
 import { ACCOUNT_TYPES, DISPLAY_ORDER } from '../../../core/constants/accountConstants';
 
 import { formatGalleryDate } from '../../../core/utils/dateUtils';
 
-export const GalleryGrid: React.FC<{ items: GalleryItem[], viewMode: 'grid' | 'list' }> = ({ items, viewMode }) => {
+export const GalleryGrid: React.FC<{ 
+    items: GalleryItem[]; 
+    viewMode: 'grid' | 'list';
+    onItemClick?: (item: GalleryItem) => void;
+    showSelection?: boolean;
+}> = ({ items, viewMode, onItemClick, showSelection = true }) => {
     const theme = useTheme();
     const { selectedItemId, setSelectedItemId } = useGalleryStore();
     const appTheme = useUIStore(s => s.theme);
@@ -38,6 +43,7 @@ export const GalleryGrid: React.FC<{ items: GalleryItem[], viewMode: 'grid' | 'l
     }
 
     const isListView = viewMode === 'list';
+    const activeItemId = selectedItemId;
 
     return (
         <Box 
@@ -53,7 +59,7 @@ export const GalleryGrid: React.FC<{ items: GalleryItem[], viewMode: 'grid' | 'l
             }}
         >
             {items.map((item) => {
-                const isSelected = selectedItemId === item.id;
+                const isSelected = showSelection && activeItemId === item.id;
                 const isInProgress = item.status?.toLowerCase() === 'inprogress';
                 const isFailed = item.status?.toLowerCase() === 'failed' || item.status?.toLowerCase() === 'error';
                 const hasNoUrl = !item.url || item.url === '';
@@ -79,7 +85,14 @@ export const GalleryGrid: React.FC<{ items: GalleryItem[], viewMode: 'grid' | 'l
                         }}
                     >
                         <CardActionArea
-                            onClick={() => isClickable && setSelectedItemId(item.id)}
+                            onClick={() => {
+                                if (isClickable) {
+                                    setSelectedItemId(item.id);
+                                    if (onItemClick) {
+                                        onItemClick(item);
+                                    }
+                                }
+                            }}
                             disabled={!isClickable}
                         >
                             <Box sx={{ position: 'relative', pt: '65%', backgroundColor: isDark ? '#1a1a1a' : '#f0f0f0' }}>
@@ -143,6 +156,64 @@ export const GalleryGrid: React.FC<{ items: GalleryItem[], viewMode: 'grid' | 'l
                                                 Pending...
                                             </Typography>
                                         )}
+                                    </Box>
+                                ) : item.type === 'video' ? (
+                                    <Box sx={{
+                                        position: 'absolute',
+                                        top: 0,
+                                        left: 0,
+                                        width: '100%',
+                                        height: '100%',
+                                    }}>
+                                        {item.thumbnailUrl && item.thumbnailUrl !== item.url ? (
+                                            <Box
+                                                component="img"
+                                                src={getFullImageUrl(item.thumbnailUrl)}
+                                                alt={item.name}
+                                                sx={{
+                                                    width: '100%',
+                                                    height: '100%',
+                                                    objectFit: 'cover',
+                                                }}
+                                            />
+                                        ) : (
+                                            <Box
+                                                component="video"
+                                                src={getFullImageUrl(item.url)}
+                                                preload="metadata"
+                                                muted
+                                                playsInline
+                                                sx={{
+                                                    width: '100%',
+                                                    height: '100%',
+                                                    objectFit: 'cover',
+                                                }}
+                                            />
+                                        )}
+                                        <Box sx={{
+                                            position: 'absolute',
+                                            top: 0,
+                                            left: 0,
+                                            width: '100%',
+                                            height: '100%',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            background: 'rgba(0,0,0,0.25)',
+                                        }}>
+                                            <Box sx={{
+                                                width: 36,
+                                                height: 36,
+                                                borderRadius: '50%',
+                                                backgroundColor: 'rgba(0,0,0,0.55)',
+                                                backdropFilter: 'blur(6px)',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                            }}>
+                                                <Play size={18} color="#fff" fill="#fff" />
+                                            </Box>
+                                        </Box>
                                     </Box>
                                 ) : (
                                     <CardMedia
