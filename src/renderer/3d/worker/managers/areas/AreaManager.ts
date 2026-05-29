@@ -34,7 +34,7 @@
  */
 
 import * as THREE from 'three';
-import type { WireArea, WireEntityUpdate, WireMatConfig as MatCfg } from '../../protocol';
+import type { WireArea, WireEntityUpdate, WireMatConfig as MatCfg, WirePavingConfig } from '../../protocol';
 import { sc } from '../common/Utils';
 import { applyTexture } from '../common/MaterialUtils';
 import { workerTextureCache } from '../common/WorkerTextureCache';
@@ -388,9 +388,37 @@ function _buildFlatGeo(
 
 // ── Async texture application ─────────────────────────────────────────────────
 
-async function _applyTexture(mesh: THREE.Mesh | null, cfg: MatCfg, isCeil: boolean, isCustomShape = false): Promise<void> {
+async function _applyTexture(
+    mesh: THREE.Mesh | null,
+    cfg: MatCfg,
+    isCeil: boolean,
+    isCustomShape = false,
+    paving?: WirePavingConfig,
+): Promise<void> {
     if (!mesh) return;
     const url = cfg?.mapUrl ?? null;
+
+    // ── Paving pattern on floors ──────────────────────────────────────────
+    // If a paving pattern is configured (not 'none'), use the pattern-aware
+    // procedural texture instead of the default or material texture.
+    // repeatX / repeatY define the physical tile size — the pattern is drawn
+    // at that size inside the 1 m canvas, so texture repeat stays 1,1.
+    if (!isCeil && !isCustomShape && paving && paving.pattern && paving.pattern !== 'none') {
+        const mats = mesh.material as THREE.MeshStandardMaterial[];
+        if (!Array.isArray(mats)) return;
+
+        const tileWmm = cfg?.repeatX || 1000;  // tile width in mm (default 1m, matching 2D)
+        const tileHmm = cfg?.repeatY || 1000;  // tile height in mm (default 1m, matching 2D)
+
+        const gapMm = paving.gapMm ?? 5;
+        const gapColor = paving.gapColor ?? '#9b8f7e';
+        const pavingTex = await workerTextureCache.createPavingTexture(paving.pattern, gapMm, gapColor, tileWmm, tileHmm, url);
+        // repeat is set inside createPavingTexture based on tile size
+        mats[0].map = pavingTex;
+        mats[0].color.set(0xffffff);
+        mats[0].needsUpdate = true;
+        return;
+    }
 
     // Floors with no mapUrl get the default stone-paving pattern (except custom shapes which can just be a color)
     if (!url && !isCeil && !isCustomShape) {
@@ -462,7 +490,7 @@ export class AreaManager {
             // Note: No addGlobalEdges on slab — EdgesGeometry on composite slab+hole geometry
             // generates unwanted outline boxes around each hole's vertical side walls.
             // Async — swap colour placeholder for actual texture
-            _applyTexture(floorMesh, floorCfg, false).catch(() => {/* logged inside */ });
+            _applyTexture(floorMesh, floorCfg, false, false, data.floorPaving).catch(() => {/* logged inside */ });
         }
 
         // ── Ceiling ───────────────────────────────────────────────────────
@@ -572,7 +600,8 @@ export class AreaManager {
             ch.customFloorShapes !== undefined ||
             ch.customCeilShapes !== undefined ||
             ch.floorHoles !== undefined ||
-            ch.ceilHoles !== undefined;
+            ch.ceilHoles !== undefined ||
+            ch.floorPaving !== undefined;
 
         if (needsRebuild) {
             this.removeArea(update.id);

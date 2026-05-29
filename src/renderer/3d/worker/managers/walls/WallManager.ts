@@ -363,7 +363,7 @@ export class WallManager {
 
         // Face axis: Material Editor UV x=0 is left side as the viewer faces the wall.
         //   Outer: p0 (start-left)  → p1 (end-left)
-        //   Inner: p3 (start-right) → p2 (end-right)  [matches WallBuilder UV r direction]
+        //   Inner: p3 (start-right) → p2 (end-right)
         let ax: number, az: number, bx: number, bz: number;
         if (side === 'outer') {
             ax = sc(fp[0]); az = sc(fp[1]); // p0
@@ -379,18 +379,37 @@ export class WallManager {
         const ux = (bx - ax) / wallLen;
         const uz = (bz - az) / wallLen;
 
-        // Normal via dir × up = (-uz, 0, ux). DoubleSide mat makes direction irrelevant
-        // for visibility; we use it only for the physical OVERLAY_OFFSET push.
-        const normalX = -uz;
-        const normalZ = ux;
-        const OVERLAY_OFFSET = 0.005;
+        // nx, nz point towards the OUTER face
+        const nx = -uz;
+        const nz = ux;
 
-        // Wall dimensions in mm
+        let normalX: number, normalZ: number;
+        if (side === 'outer') {
+            normalX = nx;
+            normalZ = nz;
+        } else {
+            // Inner face normal points inward (away from center)
+            normalX = -nx;
+            normalZ = -nz;
+        }
+
+        const OVERLAY_OFFSET = 0.002; // Front face pushed 2mm from wall
+        const THICKNESS = 0.015; // 15mm thick
+
+        // Wall dimensions in mm (face specific length)
         const wallLenMm = wallLen * 1000;
         const wallHeightMm = data.height; // mm
         const wallHeightM = sc(data.height); // metres
-        // The Material Editor canvas has y=0 at the TOP (standard HTML canvas).
-        // 3D world has y=0 at the floor. We must flip: 3D_y = wallHeight - canvas_y.
+
+        // Center line for hole projection
+        const cx0 = (sc(fp[0]) + sc(fp[6])) / 2;
+        const cz0 = (sc(fp[1]) + sc(fp[7])) / 2;
+        const cx1 = (sc(fp[2]) + sc(fp[4])) / 2;
+        const cz1 = (sc(fp[3]) + sc(fp[5])) / 2;
+        const cdx = cx1 - cx0, cdz = cz1 - cz0;
+        const cLen = Math.sqrt(cdx * cdx + cdz * cdz);
+        const c_ux = cLen > 1e-6 ? cdx / cLen : 0;
+        const c_uz = cLen > 1e-6 ? cdz / cLen : 0;
 
         const meshes: THREE.Mesh[] = [];
 
@@ -411,23 +430,31 @@ export class WallManager {
             }
 
             // ── Build hole contours in UV-space ──────────────────────────────
-            // Hole offset is measured along wall center-line in mm from the start.
-            // Both outer and inner UV x increase from start→end, so no mirroring.
-            // Inner UV uses p3→p2 which is also start→end, so offset maps directly.
             const holeContours: THREE.Vector2[][] = [];
             for (const hole of (data.holes ?? [])) {
-                const hCenter = hole.offset; // mm along wall center-line
+                // Hole center in 3D world (center line)
+                const hxWorld = cx0 + c_ux * (hole.offset / 1000);
+                const hzWorld = cz0 + c_uz * (hole.offset / 1000);
+
+                // Project onto the ax->bx face vector to find distance from ax
+                // This accounts for any miter offsets at the corners!
+                const distFromAxMm = ((hxWorld - ax) * ux + (hzWorld - az) * uz) * 1000;
+
+                let hCenter = distFromAxMm; 
+                if (side === 'inner') {
+                    // Inner canvas x=0 is bx (left), x=wallLenMm is ax (right)
+                    // So distance from canvas x=0 is wallLenMm - distFromAxMm
+                    hCenter = wallLenMm - distFromAxMm; 
+                }
+
                 const hHalfW = hole.width / 2;
-                // Convert hole altitude (from floor) → canvas-space y (canvas top = wall top)
-                // hAltCanvas = wallHeightMm - (altitude + height)  [canvas y=0 at top]
-                const hAltCanvasB = wallHeightMm - (hole.altitude + hole.height); // canvas-y of visual top
-                const hAltCanvasT = wallHeightMm - hole.altitude;                 // canvas-y of visual bottom
+                const hAltCanvasB = wallHeightMm - (hole.altitude + hole.height); 
+                const hAltCanvasT = wallHeightMm - hole.altitude;                 
 
                 const hxL = Math.max(0, hCenter - hHalfW);
                 const hxR = Math.min(wallLenMm, hCenter + hHalfW);
                 if (hxR <= hxL || hAltCanvasT <= hAltCanvasB) continue;
 
-                // Quick overlap reject against shape bounding box (canvas-space)
                 if (hxR <= sxMin || hxL >= sxMax || hAltCanvasT <= syMin || hAltCanvasB >= syMax) continue;
 
                 const cxL = Math.max(hxL, sxMin);
@@ -448,21 +475,15 @@ export class WallManager {
             const allPoints: THREE.Vector2[] = [...contour];
             for (const h of holeContours) for (const p of h) allPoints.push(p);
 
-            const verts: number[] = [];
+            const baseVerts: number[] = [];
             for (const pt of allPoints) {
                 let u = pt.x / 1000;
-                if (side === 'inner') {
-                    // For the inner face, ax is on the viewer's right and bx is on the left.
-                    // The 2D material editor canvas has x=0 on the left.
-                    // So x=0 should map to bx (the left side of the face).
-                    u = wallLen - u;
-                }
-                // Flip Y: canvas y=0 is wall TOP; 3D y=0 is floor.
+                if (side === 'inner') u = wallLen - u;
                 const v = wallHeightM - (pt.y / 1000);
-                verts.push(ax + ux * u + normalX * OVERLAY_OFFSET, v, az + uz * u + normalZ * OVERLAY_OFFSET);
+                // base 3D coordinate on the face plane
+                baseVerts.push(ax + ux * u, v, az + uz * u);
             }
 
-            // ── Triangulate with holes ───────────────────────────────────────
             let faces: number[][];
             try {
                 faces = THREE.ShapeUtils.triangulateShape(contour, holeContours);
@@ -470,62 +491,102 @@ export class WallManager {
                 return;
             }
 
-            // ── Build GPU buffers ────────────────────────────────────────────
             const positions: number[] = [];
             const normals: number[] = [];
             const uvsFinal: number[] = [];
-            const indices: number[] = [];
+            const frontIndices: number[] = [];
 
-            for (let i = 0; i < verts.length / 3; i++) {
-                positions.push(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]);
-                normals.push(normalX, 0, normalZ);
-                // UV in world-space metres — same convention as wall/floor geometry.
-                // applyTexture scales via texture.repeat = 1000/repeatX, so a 1000mm
-                // tile covers exactly 1m, matching the wall base-material appearance.
-                // We keep uCoord = pt.x / 1000 even for inner faces, because vertex positions
-                // are already flipped. This assigns U=0 to the left side of the face in 3D,
-                // ensuring the texture is not mirrored.
-                uvsFinal.push(allPoints[i].x / 1000, allPoints[i].y / 1000);
-            }
+            const vertexCount = baseVerts.length / 3;
 
-            // Winding check (full 3D cross product — vertical plane needs Y component)
+            // Winding check for base 2D triangulation (ensure outward facing)
             for (const face of faces) {
                 let a = face[0], b = face[1], c = face[2];
-                const e1x = positions[b * 3] - positions[a * 3];
-                const e1y = positions[b * 3 + 1] - positions[a * 3 + 1];
-                const e1z = positions[b * 3 + 2] - positions[a * 3 + 2];
-                const e2x = positions[c * 3] - positions[a * 3];
-                const e2y = positions[c * 3 + 1] - positions[a * 3 + 1];
-                const e2z = positions[c * 3 + 2] - positions[a * 3 + 2];
+                const e1x = baseVerts[b * 3] - baseVerts[a * 3];
+                const e1y = baseVerts[b * 3 + 1] - baseVerts[a * 3 + 1];
+                const e1z = baseVerts[b * 3 + 2] - baseVerts[a * 3 + 2];
+                const e2x = baseVerts[c * 3] - baseVerts[a * 3];
+                const e2y = baseVerts[c * 3 + 1] - baseVerts[a * 3 + 1];
+                const e2z = baseVerts[c * 3 + 2] - baseVerts[a * 3 + 2];
                 const cnx = e1y * e2z - e1z * e2y;
                 const cnz = e1x * e2y - e1y * e2x;
                 if (cnx * normalX + cnz * normalZ < 0) { const t = b; b = c; c = t; }
-                indices.push(a, b, c);
+                frontIndices.push(a, b, c);
+            }
+
+            // 1. Build Front Vertices (pushed out by OVERLAY_OFFSET)
+            for (let i = 0; i < vertexCount; i++) {
+                positions.push(
+                    baseVerts[i * 3] + normalX * OVERLAY_OFFSET,
+                    baseVerts[i * 3 + 1],
+                    baseVerts[i * 3 + 2] + normalZ * OVERLAY_OFFSET
+                );
+                normals.push(normalX, 0, normalZ);
+                uvsFinal.push(allPoints[i].x / 1000, allPoints[i].y / 1000);
+            }
+
+            // 2. Build Back Vertices (pushed in by THICKNESS)
+            for (let i = 0; i < vertexCount; i++) {
+                positions.push(
+                    baseVerts[i * 3] + normalX * (OVERLAY_OFFSET - THICKNESS),
+                    baseVerts[i * 3 + 1],
+                    baseVerts[i * 3 + 2] + normalZ * (OVERLAY_OFFSET - THICKNESS)
+                );
+                normals.push(-normalX, 0, -normalZ); // Backface normal
+                uvsFinal.push(allPoints[i].x / 1000, allPoints[i].y / 1000);
+            }
+
+            const indices: number[] = [...frontIndices];
+
+            // 3. Add Back Face Indices (reverse winding)
+            for (let i = 0; i < frontIndices.length; i += 3) {
+                const a = frontIndices[i];
+                const b = frontIndices[i + 1];
+                const c = frontIndices[i + 2];
+                indices.push(a + vertexCount, c + vertexCount, b + vertexCount);
+            }
+
+            // 4. Stitch Boundary Edges to form sides
+            const edgeCounts = new Map<string, number>();
+            for (let i = 0; i < frontIndices.length; i += 3) {
+                const a = frontIndices[i], b = frontIndices[i + 1], c = frontIndices[i + 2];
+                const edges = [[a, b], [b, c], [c, a]];
+                for (const [v1, v2] of edges) {
+                    const key = v1 < v2 ? `${v1}_${v2}` : `${v2}_${v1}`;
+                    edgeCounts.set(key, (edgeCounts.get(key) || 0) + 1);
+                }
+            }
+
+            for (let i = 0; i < frontIndices.length; i += 3) {
+                const a = frontIndices[i], b = frontIndices[i + 1], c = frontIndices[i + 2];
+                const edges = [[a, b], [b, c], [c, a]];
+                for (const [v1, v2] of edges) {
+                    const key = v1 < v2 ? `${v1}_${v2}` : `${v2}_${v1}`;
+                    if (edgeCounts.get(key) === 1) {
+                        // Boundary edge v1 -> v2 (CCW on front face)
+                        const v1b = v1 + vertexCount, v2b = v2 + vertexCount;
+                        indices.push(v1, v2, v2b);
+                        indices.push(v1, v2b, v1b);
+                    }
+                }
             }
 
             const geo = new THREE.BufferGeometry();
             geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
-            geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normals), 3));
+            geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normals), 3)); 
             geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvsFinal), 2));
             geo.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
+            geo.computeVertexNormals(); 
             geo.computeBoundingSphere();
 
             const mat = new THREE.MeshStandardMaterial({
-                // Use white base so the texture renders at full brightness, matching
-                // how applyTexture resets color to 0xffffff when a mapUrl is present.
                 color: shape.material?.color
                     ? new THREE.Color(shape.material.color.startsWith('#') ? shape.material.color : `#${shape.material.color}`)
                     : new THREE.Color(0xffffff),
-                // Match AreaManager._colorMat roughness (0.88) used for floor/ceil
-                // custom shapes. High roughness distributes diffuse light evenly across
-                // all surface angles — prevents walls looking dark vs floors under
-                // typical overhead lighting.
                 roughness: shape.material?.roughness ?? 0.88,
                 metalness: shape.material?.metalness ?? 0.0,
                 opacity: shape.material?.opacity ?? 1,
                 transparent: (shape.material?.opacity ?? 1) < 1,
                 side: THREE.DoubleSide,
-                // Use a stronger polygonOffset to prevent Z-fighting at grazing angles
                 polygonOffset: true,
                 polygonOffsetFactor: -4 - idx,
                 polygonOffsetUnits: -4 - idx,
