@@ -43,7 +43,18 @@ export const RenderActions: React.FC = () => {
         type: null
     });
 
-  
+     // Resolve current feature key and check enablement
+    const resMap: Record<string, string> = {
+        'Draft': FEATURE.IMAGE_RENDERING_DRAFT,
+        'HD': FEATURE.IMAGE_RENDERING_HD,
+        'FullHD': FEATURE.IMAGE_RENDERING_FULLHD,
+        'QuadHD': FEATURE.IMAGE_RENDERING_QUADHD,
+        '2K': FEATURE.IMAGE_RENDERING_2K,
+        '4K': FEATURE.IMAGE_RENDERING_4K,
+        '6K': FEATURE.IMAGE_RENDERING_6K,
+        '8K': FEATURE.IMAGE_RENDERING_8K,
+        '12K': FEATURE.IMAGE_RENDERING_12K,
+    };
 
     const commonBtnStyle = {
         display: 'flex',
@@ -211,22 +222,9 @@ export const RenderActions: React.FC = () => {
                     const renderData = await RenderWorkerManager.requestRenderData();
                     const richPayload = constructBlenderPayload(project, renderData, renderResolution);
 
-                    // Map resolution to feature constant
-                    const resMap: Record<string, string> = {
-                        'Draft': FEATURE.IMAGE_RENDERING_DRAFT,
-                        'HD': FEATURE.IMAGE_RENDERING_HD,
-                        '720p': FEATURE.IMAGE_RENDERING_HD,
-                        'Full HD': FEATURE.IMAGE_RENDERING_FULLHD,
-                        '1080p': FEATURE.IMAGE_RENDERING_FULLHD,
-                        '2K': FEATURE.IMAGE_RENDERING_QUADHD,
-                        'QHD': FEATURE.IMAGE_RENDERING_QUADHD,
-                        '4K': FEATURE.IMAGE_RENDERING_4K,
-                        '6K': FEATURE.IMAGE_RENDERING_6K,
-                        '8K': FEATURE.IMAGE_RENDERING_8K,
-                        '12K': FEATURE.IMAGE_RENDERING_12K,
-                    };
+                   
 
-                    const featureKey = resMap[renderResolution] || FEATURE.IMAGE_RENDERING_HD;
+                    const featureKey = resMap[renderResolution] || "";
                     const featureCode = featureStatusMap[featureKey]?.featureCode;
 
                     response = await RenderService.startRealisticRender(projectIdStr, user.userId, richPayload, {
@@ -276,22 +274,9 @@ export const RenderActions: React.FC = () => {
 
     const isDraftCooldown = renderResolution === 'Draft' && useUIStore.getState().cooldowns.draft > 0;
 
-    // Resolve current feature key and check enablement
-    const resMap: Record<string, string> = {
-        'Draft': FEATURE.IMAGE_RENDERING_DRAFT,
-        'HD': FEATURE.IMAGE_RENDERING_HD,
-        '720p': FEATURE.IMAGE_RENDERING_HD,
-        'Full HD': FEATURE.IMAGE_RENDERING_FULLHD,
-        '1080p': FEATURE.IMAGE_RENDERING_FULLHD,
-        '2K': FEATURE.IMAGE_RENDERING_QUADHD,
-        'QHD': FEATURE.IMAGE_RENDERING_QUADHD,
-        '4K': FEATURE.IMAGE_RENDERING_4K,
-        '6K': FEATURE.IMAGE_RENDERING_6K,
-        '8K': FEATURE.IMAGE_RENDERING_8K,
-        '12K': FEATURE.IMAGE_RENDERING_12K,
-    };
+    
 
-    const currentFeatureKey = resMap[renderResolution] || FEATURE.IMAGE_RENDERING_HD;
+    const currentFeatureKey = resMap[renderResolution] || "";
     const isCurrentResEnabled = featureStatusMap[currentFeatureKey]?.isEnabled ?? false;
 
     const showUpgrade = confirmState.type === 'AI' ? !isAIEnabled : !isCurrentResEnabled;

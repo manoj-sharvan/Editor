@@ -44,6 +44,8 @@ export const OffscreenScene3D: React.FC = () => {
 
     const viewMode = useUIStore(s => s.viewMode);
     const interactionMode = useUIStore(s => s.interactionMode3D);
+    const tool = useUIStore(s => s.tool);
+    const [isShiftPressed, setIsShiftPressed] = React.useState(false);
     const selectedType = useUIStore(s => s.selectedType);
     const selectedId = useUIStore(s => s.selectedId);
     const is3DSyncing = useUIStore(s => s.is3DSyncing);
@@ -459,6 +461,22 @@ export const OffscreenScene3D: React.FC = () => {
                 dragging: payload.isDragging,
             });
         });
+        const unsubGroup = RenderWorkerManager.onMessage('GROUP_TRANSFORM', (payload) => {
+            setGizmoHUDState({
+                visible: true,
+                dragInfo: {
+                    delta: { x: 0, y: 0, z: 0 },
+                    position: { x: payload.x / 1000, y: payload.altitude / 1000, z: payload.y / 1000 },
+                    rotationDeg: (-payload.rotation * 180) / Math.PI,
+                    snapped: false,
+                    floorSnap: false,
+                    mode: gizmoModeRef.current,
+                    moveAxis: gizmoMoveAxisRef.current,
+                    rotAxis: gizmoRotAxisRef.current,
+                },
+                dragging: payload.isDragging,
+            });
+        });
         // Expose mode-change callback for GizmoHUD mode toggle buttons
         (window as any).__gizmoModeCallback = (m: 'translate' | 'rotate') => {
             gizmoModeRef.current = m;
@@ -475,7 +493,7 @@ export const OffscreenScene3D: React.FC = () => {
                 setGizmoHUDState({ rotAxis: rotAxis as any });
             }
         };
-        return () => { unsub(); unsubStructure(); };
+        return () => { unsub(); unsubStructure(); unsubGroup(); };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -483,10 +501,11 @@ export const OffscreenScene3D: React.FC = () => {
     const isEntityLocked = useSceneStore(s => {
         if (selectedType === 'item' && selectedId) return s.activeLayer.items[selectedId]?.isLock;
         if (selectedType === 'structure' && selectedId) return s.activeLayer.structures?.[selectedId]?.isLock;
+        if (selectedType === 'group' && selectedId) return s.activeLayer.groups?.[selectedId]?.isLock;
         return false;
     });
     useEffect(() => {
-        if ((selectedType === 'item' || selectedType === 'structure') && selectedId && !isEntityLocked) {
+        if ((selectedType === 'item' || selectedType === 'structure' || selectedType === 'group') && selectedId && !isEntityLocked) {
             setGizmoHUDState({ visible: true, mode: gizmoModeRef.current });
         } else {
             setGizmoHUDState({ visible: false, dragInfo: null });
@@ -506,6 +525,8 @@ export const OffscreenScene3D: React.FC = () => {
     // ────────────────────────────────────────────────────────────────────────────
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Shift') setIsShiftPressed(true);
+
             // Don't steal events from inputs / overlays
             const t = e.target as HTMLElement;
             const walkKeys = ['w', 'a', 's', 'd', 'W', 'A', 'S', 'D', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
@@ -540,13 +561,19 @@ export const OffscreenScene3D: React.FC = () => {
             RenderWorkerManager.send('INPUT_EVENT', { eventType: 'KEY_DOWN', key: e.key } as any);
         };
         const handleKeyUp = (e: KeyboardEvent) => {
+            if (e.key === 'Shift') setIsShiftPressed(false);
             RenderWorkerManager.send('INPUT_EVENT', { eventType: 'KEY_UP', key: e.key } as any);
+        };
+        const handleBlur = () => {
+            setIsShiftPressed(false);
         };
         window.addEventListener('keydown', handleKeyDown);
         window.addEventListener('keyup', handleKeyUp);
+        window.addEventListener('blur', handleBlur);
         return () => {
             window.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('keyup', handleKeyUp);
+            window.removeEventListener('blur', handleBlur);
         };
     }, []);
 
@@ -638,7 +665,11 @@ export const OffscreenScene3D: React.FC = () => {
                     outline: 'none',
                     touchAction: 'none',
                     userSelect: 'none',
-                    cursor: placementActive ? 'crosshair' : 'default',
+                    cursor: placementActive
+                        ? 'crosshair'
+                        : (tool === 'select' && isShiftPressed && interactionMode === 'EDIT')
+                            ? `url("data:image/svg+xml,%3Csvg width='32' height='32' viewBox='0 0 32 32' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M5 2v17.5l4-4 3.5 7 2-1-3.5-7 5.5.01L5 2z' fill='black' stroke='white' stroke-width='1.5' stroke-linejoin='round'/%3E%3Crect x='17' y='9' width='8' height='2' fill='black'/%3E%3Crect x='20' y='6' width='2' height='8' fill='black'/%3E%3Crect x='18' y='9.6' width='6' height='0.8' fill='white'/%3E%3Crect x='20.6' y='7' width='0.8' height='6' fill='white'/%3E%3Crect x='17' y='16' width='8' height='2' fill='black'/%3E%3Crect x='18' y='16.6' width='6' height='0.8' fill='white'/%3E%3C/svg%3E") 5 2, default`
+                            : 'default',
                 }}
                 tabIndex={0}
             />

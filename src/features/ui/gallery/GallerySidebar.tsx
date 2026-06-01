@@ -30,7 +30,8 @@ export const GallerySidebar: React.FC = () => {
         selectedCategory,
         setSelectedCategory,
         fetchAndMapAllItems,
-        isLoading
+        isLoading,
+        hideVideo
     } = useGalleryStore();
     const projectId = useAuthStore(s => s.projectBasicDetails?.projectId);
     const appTheme = useUIStore(s => s.theme);
@@ -48,7 +49,7 @@ export const GallerySidebar: React.FC = () => {
         { id: 'ai_render', label: 'AI Renders', icon: <Zap size={18} /> },
         { id: 'video_render', label: 'Video Renders', icon: <Video size={18} /> },
         { id: 'floor_plan', label: 'Floor Plans', icon: <Map size={18} /> },
-    ];
+    ].filter(cat => !hideVideo || cat.id !== 'video_render');
 
     return (
         <Box sx={{

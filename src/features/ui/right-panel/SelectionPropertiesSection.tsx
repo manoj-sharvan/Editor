@@ -12,6 +12,7 @@ import { HolePropertiesSection } from './components/HolePropertiesSection';
 import { ExternalAreaPropertiesSection } from './components/ExternalAreaPropertiesSection';
 import { StructurePropertiesSection } from './components/StructurePropertiesSection';
 import { CustomLightPropertiesSection } from './components/CustomLightPropertiesSection';
+import { GroupPropertiesSection } from './components/GroupPropertiesSection';
 
 interface SelectionPropertiesSectionProps {
     t: ThemeTokens;
@@ -33,6 +34,9 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
     const selectedType = useUIStore(s => s.selectedType);
     const selectedFace = useUIStore(s => s.selectedFace);
     const unit = useUIStore(s => s.unit);
+    const multiSelection = useUIStore(s => s.multiSelection);
+
+    const createGroup = useSceneStore(s => s.createGroup);
 
     const deleteWall = useSceneStore(s => s.deleteWall);
     const deleteArea = useSceneStore(s => s.deleteArea);
@@ -41,6 +45,7 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
     const deleteHole = useSceneStore(s => s.deleteHole);
     const deleteStructure = useSceneStore(s => s.deleteStructure);
     const deleteCustomLight = useSceneStore(s => s.deleteCustomLight);
+    const deleteGroup = useSceneStore(s => s.deleteGroup);
 
     const handleDelete = () => {
         if (!selectedId || !selectedType) return;
@@ -54,12 +59,15 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
         }
         if (selectedType === 'structure') deleteStructure(selectedId);
         if (selectedType === 'customLight') deleteCustomLight(selectedId);
+        if (selectedType === 'group') deleteGroup(selectedId);
         useUIStore.getState().clearSelection();
     };
 
+    const isMultiSelect = multiSelection && multiSelection.length > 1;
     const hasSelection = selectedId !== null && selectedType !== null;
 
     const getTitle = () => {
+        if (isMultiSelect) return 'MULTI-SELECTION PROPERTIES';
         if (!hasSelection) return 'SELECT PROPERTIES';
         if (selectedType === 'face') return `FACE: ${selectedFace?.toUpperCase()}`;
         if (selectedType === 'external_area') return 'SITE AREA PROPERTIES';
@@ -74,7 +82,78 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
             defaultOpen={true}
             t={t}
         >
-            {hasSelection ? (
+            {isMultiSelect ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <div style={{ fontSize: '12px', color: t.textMuted, marginBottom: '8px' }}>
+                        Selected: <strong>{multiSelection.length}</strong> items
+                    </div>
+                    {(() => {
+                        const filtered = multiSelection.filter(e => e.type === 'item' || e.type === 'structure' || e.type === 'group') as Array<{ id: string; type: 'item' | 'structure' | 'group' }>;
+                        const canGroup = filtered.length >= 2;
+                        return (
+                            <button
+                                disabled={!canGroup}
+                                onClick={() => {
+                                    const newId = createGroup(filtered);
+                                    useUIStore.getState().clearSelection();
+                                    if (newId) {
+                                        setTimeout(() => {
+                                            useUIStore.getState().select('group', newId);
+                                        }, 0);
+                                    }
+                                }}
+                                style={{
+                                    width: '100%',
+                                    marginTop: '12px',
+                                    background: canGroup ? '#3B82F6' : t.inputBg,
+                                    color: canGroup ? '#FFFFFF' : t.textMuted,
+                                    border: `1px solid ${canGroup ? '#3B82F6' : t.inputBorder}`,
+                                    padding: '8px 12px',
+                                    borderRadius: '6px',
+                                    fontSize: '12px',
+                                    fontWeight: 600,
+                                    cursor: canGroup ? 'pointer' : 'not-allowed',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: '6px'
+                                }}
+                            >
+                                Group Selection
+                            </button>
+                        );
+                    })()}
+                    <button
+                        onClick={() => {
+                            useSceneStore.getState().mutate(state => {
+                                for (const ent of multiSelection) {
+                                    if (ent.type === 'item') delete state.items[ent.id];
+                                    else if (ent.type === 'structure') delete state.structures[ent.id];
+                                }
+                            }, true);
+                            useUIStore.getState().clearSelection();
+                        }}
+                        style={{
+                            width: '100%',
+                            marginTop: '8px',
+                            background: '#FEF2F2',
+                            color: '#EF4444',
+                            border: '1px solid #FECACA',
+                            padding: '8px 12px',
+                            borderRadius: '6px',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px'
+                        }}
+                    >
+                        <Trash2 size={12} /> Delete Selection
+                    </button>
+                </div>
+            ) : hasSelection ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                         <span style={{
@@ -193,6 +272,20 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
                             unit={unit}
                         />
                     )}
+
+                    {selectedType === 'group' && (
+                        <GroupPropertiesSection
+                            selectedId={selectedId!}
+                            t={t}
+                            rowStyle={rowStyle}
+                            labelStyle={labelStyle}
+                            inputWrapperStyle={inputWrapperStyle}
+                            rangeInputStyle={rangeInputStyle}
+                            valInputStyle={valInputStyle}
+                            unitLabelStyle={unitLabelStyle}
+                            unit={unit}
+                        />
+                    )}
                 </div>
             ) : (
                 /* ── Default: no selection ── */
@@ -215,3 +308,4 @@ export const SelectionPropertiesSection: React.FC<SelectionPropertiesSectionProp
         </CollapsibleSection>
     );
 });
+

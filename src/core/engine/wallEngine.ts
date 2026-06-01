@@ -48,7 +48,8 @@ export const wallEngine = {
                 height: { length: height },
                 bearingType,
                 color,
-                alignment
+                alignment,
+                materialType: 'brick'
             },
             outer_properties: opts.outer_properties ?? { material: { ...defaultMat } },
             inner_properties: opts.inner_properties ?? { material: { ...defaultMat } }

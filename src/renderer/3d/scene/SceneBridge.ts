@@ -20,7 +20,7 @@
 
 import type { Line, Vertex, Hole, Item, Area, Layer } from '../../../core/models/Scene';
 import { useSceneStore } from '../../../store/sceneStore';
-import { useUIStore } from '../../../store/uiStore';
+import { useUIStore, type SelectionType } from '../../../store/uiStore';
 import { useCameraStore } from '../../../store/cameraStore';
 import { RenderWorkerManager } from '../core/RenderWorkerManager';
 import { computeJoins, lOff, rOff } from '../../../core/geometry/wallGeometry';
@@ -469,6 +469,66 @@ export class SceneBridge {
 
         // UI store — lighting, interactionMode, wallTransparency, performanceMode, camera props
         const uiSub = useUIStore.subscribe((state, prev) => {
+            if (
+                state.selectedId !== prev.selectedId ||
+                state.selectedType !== prev.selectedType ||
+                state.multiSelection !== prev.multiSelection
+            ) {
+                const activeLayer = useSceneStore.getState().activeLayer;
+                const highlightEntities: Array<{ id: string; type: string }> = [];
+
+                let groupX: number | undefined;
+                let groupY: number | undefined;
+                let groupAltitude: number | undefined;
+                let groupRotation: number | undefined;
+                let groupChildren: any[] | undefined;
+
+                if (state.selectedId && state.selectedType) {
+                    if (state.selectedType === 'group') {
+                        const group = activeLayer?.groups?.[state.selectedId];
+                        if (group) {
+                            groupX = group.x;
+                            groupY = group.y;
+                            groupAltitude = (group.altitude ?? 0) + (activeLayer?.altitude ?? 0);
+                            groupRotation = group.rotation;
+                            groupChildren = group.children;
+                            if (group.children) {
+                                for (const child of group.children) {
+                                    highlightEntities.push({ id: child.id, type: child.type });
+                                }
+                            }
+                        }
+                    } else {
+                        highlightEntities.push({ id: state.selectedId, type: state.selectedType });
+                    }
+                } else if (state.multiSelection && state.multiSelection.length > 0) {
+                    for (const item of state.multiSelection) {
+                        if (item.type === 'group') {
+                            const group = activeLayer?.groups?.[item.id];
+                            if (group?.children) {
+                                for (const child of group.children) {
+                                    highlightEntities.push({ id: child.id, type: child.type });
+                                }
+                            }
+                        } else if (item.type) {
+                            highlightEntities.push({ id: item.id, type: item.type });
+                        }
+                    }
+                }
+
+                RenderWorkerManager.send('SELECTION_UPDATE', {
+                    selectedId: state.selectedId,
+                    selectedType: state.selectedType,
+                    multiSelection: state.multiSelection.map(item => ({ id: item.id, type: item.type })),
+                    highlightEntities,
+                    groupX,
+                    groupY,
+                    groupAltitude,
+                    groupRotation,
+                    groupChildren,
+                });
+            }
+
             if (state.wallTransparency !== this.prevWallTransparency) {
                 this.prevWallTransparency = state.wallTransparency;
                 RenderWorkerManager.send('SCENE_UPDATE', { wallTransparency: state.wallTransparency });
@@ -1064,6 +1124,7 @@ export class SceneBridge {
             this._fullSceneSync();
             this._fullLightingSync();
             this._fullCameraSync();
+            this._fullSelectionSync();
             // Auto-fit camera to scene on first load — zero GPU cost
             this._autoFitCameraOnce();
         });
@@ -1078,6 +1139,7 @@ export class SceneBridge {
             this._fullSceneSync();
             this._fullLightingSync();
             this._fullCameraSync();
+            this._fullSelectionSync();
             // Auto-fit camera to scene on first load — zero GPU cost
             this._autoFitCameraOnce();
         }, 1000);
@@ -1224,6 +1286,63 @@ export class SceneBridge {
         });
     }
 
+    private _fullSelectionSync(): void {
+        const ui = useUIStore.getState();
+        const activeLayer = useSceneStore.getState().activeLayer;
+        const highlightEntities: Array<{ id: string; type: string }> = [];
+
+        let groupX: number | undefined;
+        let groupY: number | undefined;
+        let groupAltitude: number | undefined;
+        let groupRotation: number | undefined;
+        let groupChildren: any[] | undefined;
+
+        if (ui.selectedId && ui.selectedType) {
+            if (ui.selectedType === 'group') {
+                const group = activeLayer?.groups?.[ui.selectedId];
+                if (group) {
+                    groupX = group.x;
+                    groupY = group.y;
+                    groupAltitude = (group.altitude ?? 0) + (activeLayer?.altitude ?? 0);
+                    groupRotation = group.rotation;
+                    groupChildren = group.children;
+                    if (group.children) {
+                        for (const child of group.children) {
+                            highlightEntities.push({ id: child.id, type: child.type });
+                        }
+                    }
+                }
+            } else {
+                highlightEntities.push({ id: ui.selectedId, type: ui.selectedType });
+            }
+        } else if (ui.multiSelection && ui.multiSelection.length > 0) {
+            for (const item of ui.multiSelection) {
+                if (item.type === 'group') {
+                    const group = activeLayer?.groups?.[item.id];
+                    if (group?.children) {
+                        for (const child of group.children) {
+                            highlightEntities.push({ id: child.id, type: child.type });
+                        }
+                    }
+                } else if (item.type) {
+                    highlightEntities.push({ id: item.id, type: item.type });
+                }
+            }
+        }
+
+        RenderWorkerManager.send('SELECTION_UPDATE', {
+            selectedId: ui.selectedId,
+            selectedType: ui.selectedType,
+            multiSelection: ui.multiSelection.map(item => ({ id: item.id, type: item.type })),
+            highlightEntities,
+            groupX,
+            groupY,
+            groupAltitude,
+            groupRotation,
+            groupChildren,
+        });
+    }
+
     // ── Worker message subscription ───────────────────────────────────────────
 
     private _subscribeToWorkerMessages(): void {
@@ -1242,7 +1361,43 @@ export class SceneBridge {
                 if (areaId && !activeLayer?.areas?.[areaId] && !activeLayer?.externalAreas?.[areaId]) areaId = undefined;
             }
 
-            if (wallId) {
+            // Resolve parent group if applicable and not in group edit mode
+            let resolvedId: string | null = null;
+            let resolvedType: SelectionType = null;
+
+            if (!ui.groupEditMode.active && activeLayer?.groups) {
+                const hitId = itemId || structureId;
+                if (hitId) {
+                    for (const [groupId, group] of Object.entries(activeLayer.groups)) {
+                        const hasChild = group.children?.some(c => c.id === hitId);
+                        if (hasChild) {
+                            resolvedId = groupId;
+                            resolvedType = 'group';
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (resolvedType === 'group' && resolvedId) {
+                if (payload.shiftKey) {
+                    ui.addToSelection('group', resolvedId);
+                } else {
+                    ui.select('group', resolvedId);
+                }
+            } else if (itemId) {
+                if (payload.shiftKey) {
+                    ui.addToSelection('item', itemId);
+                } else {
+                    ui.select('item', itemId);
+                }
+            } else if (structureId) {
+                if (payload.shiftKey) {
+                    ui.addToSelection('structure', structureId);
+                } else {
+                    ui.select('structure', structureId);
+                }
+            } else if (wallId) {
                 const face = payload.faceGroup === 0 ? 'right' : payload.faceGroup === 1 ? 'left' : null;
                 if (face && !payload.ctrlKey) {
                     // Single click on a wall face → face-level selection
@@ -1253,10 +1408,6 @@ export class SceneBridge {
                 }
             } else if (holeId) {
                 ui.select('hole', holeId);
-            } else if (itemId) {
-                ui.select('item', itemId);
-            } else if (structureId) {
-                ui.select('structure', structureId);
             } else if (customLightId) {
                 ui.select('customLight', customLightId);
             } else if (areaId) {
@@ -1364,6 +1515,77 @@ export class SceneBridge {
             });
         });
 
+        const unsubGroupTransform = RenderWorkerManager.onMessage('GROUP_TRANSFORM', (payload) => {
+            if (payload.isDragging) return;
+            const { groupId, x, y, altitude, rotation } = payload;
+
+            const sceneState = useSceneStore.getState();
+            const showAll = sceneState.project.showAllFloors;
+            const layerAltitude = showAll ? (sceneState.activeLayer?.altitude ?? 0) : 0;
+            const localAlt = altitude - layerAltitude;
+
+            useSceneStore.getState().mutate((f) => {
+                if (!f.groups) return;
+                const group = f.groups[groupId];
+                if (!group) return;
+
+                // 1. Calculate and apply Altitude delta to children
+                const currentAlt = group.altitude ?? 0;
+                const dAlt = localAlt - currentAlt;
+
+                // 2. Calculate and apply Rotation delta to child offsets, original rotations, and positions
+                const deltaRot = rotation - group.rotation;
+                const cos = Math.cos(deltaRot);
+                const sin = Math.sin(deltaRot);
+
+                const newChildren = group.children.map(child => {
+                    const newOx = child.offsetX * cos - child.offsetY * sin;
+                    const newOy = child.offsetX * sin + child.offsetY * cos;
+                    const newX = x + newOx;
+                    const newY = y + newOy;
+                    const newRot = child.originalRotation + rotation;
+
+                    if (child.type === 'item' && f.items[child.id]) {
+                        const item = f.items[child.id];
+                        const childCurrentAlt = item.properties?.altitude?.length ?? 0;
+                        f.items[child.id] = {
+                            ...item,
+                            x: newX,
+                            y: newY,
+                            rotation: newRot,
+                            properties: {
+                                ...item.properties,
+                                altitude: { ...item.properties?.altitude, length: childCurrentAlt + dAlt }
+                            }
+                        };
+                    } else if (child.type === 'structure' && f.structures[child.id]) {
+                        const s = f.structures[child.id];
+                        const childCurrentAlt = s.properties?.altitude?.length ?? 0;
+                        f.structures[child.id] = {
+                            ...s,
+                            x: newX,
+                            y: newY,
+                            rotation: newRot,
+                            properties: {
+                                ...s.properties,
+                                altitude: { ...s.properties?.altitude, length: childCurrentAlt + dAlt }
+                            }
+                        };
+                    }
+                    return { ...child, offsetX: newOx, offsetY: newOy };
+                });
+
+                f.groups[groupId] = {
+                    ...group,
+                    x,
+                    y,
+                    altitude: localAlt,
+                    rotation,
+                    children: newChildren
+                };
+            }, true);
+        });
+
         // ── Placement commit: worker → sceneStore ──────────────────────────────────────────────────
         // PLACEMENT_RESULT fires each time the user left-clicks in placement mode.
         // We call the same sceneStore actions as the 2D editor.
@@ -1371,7 +1593,7 @@ export class SceneBridge {
             this._commitPlacement(payload);
         });
 
-        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubStructureTransform, unsubCustomLightTransform, unsubCompilingStart, unsubCompilingEnd, unsubPlacement);
+        this.unsubscribers.push(unsubHit, unsubCam, unsubTransform, unsubStructureTransform, unsubCustomLightTransform, unsubGroupTransform, unsubCompilingStart, unsubCompilingEnd, unsubPlacement);
 
         // ── Material editor close → dismiss the editor dialog ──
         const unsubMatClose = RenderWorkerManager.onMessage('MATERIAL_EDITOR_CLOSED', () => {

@@ -279,6 +279,7 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
     const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
     const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
     const latestCategoryIdRef = useRef<number>(0);
+    const categoriesScrollRef = useRef<HTMLDivElement>(null);
 
     // Texture store
     const fetchCategories = useTextureStore((s) => s.fetchCategories);
@@ -508,6 +509,10 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
         if (catId !== 'all') {
             latestCategoryIdRef.current = catId;
         }
+    }, []);
+
+    const handleCategoriesScroll = useCallback((dir: 'left' | 'right') => {
+        categoriesScrollRef.current?.scrollBy({ left: dir === 'left' ? -160 : 160, behavior: 'smooth' });
     }, []);
 
     // ── Texture selection ──
@@ -996,56 +1001,115 @@ export const ItemMaterialEditorOverlay: React.FC<ItemMaterialEditorOverlayProps>
 
                                 {/* Custom Category Tabs */}
                                 {textureTabValue === 0 && (
-                                    <Box sx={{ display: 'flex', gap: 1.5, overflowX: 'auto', scrollbarWidth: 'none', pb: 1.5, '&::-webkit-scrollbar': { display: 'none' } }}>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1.5 }}>
+                                        <button
+                                            onClick={() => handleCategoriesScroll('left')}
+                                            style={{
+                                                background: 'none',
+                                                border: 'none',
+                                                cursor: 'pointer',
+                                                fontSize: 20,
+                                                color: isDark ? '#8da0b2' : '#9ca3af',
+                                                padding: '0 2px',
+                                                lineHeight: 1,
+                                                flexShrink: 0,
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                transition: 'color 0.2s',
+                                            }}
+                                            onMouseEnter={(e) => { e.currentTarget.style.color = ACCENT_TEAL; }}
+                                            onMouseLeave={(e) => { e.currentTarget.style.color = isDark ? '#8da0b2' : '#9ca3af'; }}
+                                            aria-label="Scroll left"
+                                        >
+                                            ‹
+                                        </button>
+
                                         <Box
-                                            id="category-chip-all"
-                                            onClick={() => handleCategorySelect('all')}
+                                            ref={categoriesScrollRef}
                                             sx={{
-                                                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, cursor: 'pointer',
-                                                minWidth: 52, opacity: localCategoryId === 'all' ? 1 : 0.7, transition: 'opacity 0.2s', '&:hover': { opacity: 1 }
+                                                display: 'flex',
+                                                gap: 1.5,
+                                                overflowX: 'auto',
+                                                scrollbarWidth: 'none',
+                                                flex: 1,
+                                                pb: 0.5,
+                                                '&::-webkit-scrollbar': { display: 'none' }
                                             }}
                                         >
-                                            <Box sx={{
-                                                width: 48, height: 48, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                border: localCategoryId === 'all' ? `2px solid ${ACCENT_TEAL}` : '2px solid transparent',
-                                                bgcolor: isDark ? '#1e293b' : '#f8fafc', overflow: 'hidden', transition: 'border-color 0.2s',
-                                                boxShadow: isDark ? 'none' : 'inset 0 0 0 1px rgba(0,0,0,0.05)'
-                                            }}>
-                                                <GridViewIcon sx={{ fontSize: 24, color: localCategoryId === 'all' ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b') }} />
-                                            </Box>
-                                            <Typography sx={{ fontSize: '0.65rem', fontWeight: localCategoryId === 'all' ? 800 : 600, color: localCategoryId === 'all' ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b'), maxWidth: 64, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                All
-                                            </Typography>
-                                        </Box>
-                                        {categories.map(cat => (
                                             <Box
-                                                key={cat.textureCategory_Id}
-                                                id={`category-chip-${cat.textureCategory_Id}`}
-                                                onClick={() => handleCategorySelect(cat.textureCategory_Id)}
+                                                id="category-chip-all"
+                                                onClick={() => handleCategorySelect('all')}
                                                 sx={{
                                                     display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, cursor: 'pointer',
-                                                    minWidth: 52, opacity: localCategoryId === cat.textureCategory_Id ? 1 : 0.7, transition: 'opacity 0.2s', '&:hover': { opacity: 1 }
+                                                    minWidth: 52, opacity: localCategoryId === 'all' ? 1 : 0.7, transition: 'opacity 0.2s', '&:hover': { opacity: 1 }
                                                 }}
                                             >
                                                 <Box sx={{
                                                     width: 48, height: 48, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                    border: localCategoryId === cat.textureCategory_Id ? `2px solid ${ACCENT_TEAL}` : '2px solid transparent',
+                                                    border: localCategoryId === 'all' ? `2px solid ${ACCENT_TEAL}` : '2px solid transparent',
                                                     bgcolor: isDark ? '#1e293b' : '#f8fafc', overflow: 'hidden', transition: 'border-color 0.2s',
                                                     boxShadow: isDark ? 'none' : 'inset 0 0 0 1px rgba(0,0,0,0.05)'
                                                 }}>
-                                                    {cat.thumbnailIcon ? (
-                                                        <img src={getFullImageUrl(cat.thumbnailIcon)} alt={cat.textureCategoryName} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                                    ) : (
-                                                        <Typography sx={{ fontSize: 16, fontWeight: 700, color: localCategoryId === cat.textureCategory_Id ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b') }}>
-                                                            {cat.textureCategoryName.charAt(0)}
-                                                        </Typography>
-                                                    )}
+                                                    <GridViewIcon sx={{ fontSize: 24, color: localCategoryId === 'all' ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b') }} />
                                                 </Box>
-                                                <Typography sx={{ fontSize: '0.65rem', fontWeight: localCategoryId === cat.textureCategory_Id ? 800 : 600, color: localCategoryId === cat.textureCategory_Id ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b'), maxWidth: 64, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                    {cat.textureCategoryName}
+                                                <Typography sx={{ fontSize: '0.65rem', fontWeight: localCategoryId === 'all' ? 800 : 600, color: localCategoryId === 'all' ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b'), maxWidth: 64, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                    All
                                                 </Typography>
                                             </Box>
-                                        ))}
+                                            {categories.map(cat => (
+                                                <Box
+                                                    key={cat.textureCategory_Id}
+                                                    id={`category-chip-${cat.textureCategory_Id}`}
+                                                    onClick={() => handleCategorySelect(cat.textureCategory_Id)}
+                                                    sx={{
+                                                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, cursor: 'pointer',
+                                                        minWidth: 52, opacity: localCategoryId === cat.textureCategory_Id ? 1 : 0.7, transition: 'opacity 0.2s', '&:hover': { opacity: 1 }
+                                                    }}
+                                                >
+                                                    <Box sx={{
+                                                        width: 48, height: 48, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                        border: localCategoryId === cat.textureCategory_Id ? `2px solid ${ACCENT_TEAL}` : '2px solid transparent',
+                                                        bgcolor: isDark ? '#1e293b' : '#f8fafc', overflow: 'hidden', transition: 'border-color 0.2s',
+                                                        boxShadow: isDark ? 'none' : 'inset 0 0 0 1px rgba(0,0,0,0.05)'
+                                                    }}>
+                                                        {cat.thumbnailIcon ? (
+                                                            <img src={getFullImageUrl(cat.thumbnailIcon)} alt={cat.textureCategoryName} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                                        ) : (
+                                                            <Typography sx={{ fontSize: 16, fontWeight: 700, color: localCategoryId === cat.textureCategory_Id ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b') }}>
+                                                                {cat.textureCategoryName.charAt(0)}
+                                                            </Typography>
+                                                        )}
+                                                    </Box>
+                                                    <Typography sx={{ fontSize: '0.65rem', fontWeight: localCategoryId === cat.textureCategory_Id ? 800 : 600, color: localCategoryId === cat.textureCategory_Id ? ACCENT_TEAL : (isDark ? '#94a3b8' : '#64748b'), maxWidth: 64, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                        {cat.textureCategoryName}
+                                                    </Typography>
+                                                </Box>
+                                            ))}
+                                        </Box>
+
+                                        <button
+                                            onClick={() => handleCategoriesScroll('right')}
+                                            style={{
+                                                background: 'none',
+                                                border: 'none',
+                                                cursor: 'pointer',
+                                                fontSize: 20,
+                                                color: isDark ? '#8da0b2' : '#9ca3af',
+                                                padding: '0 2px',
+                                                lineHeight: 1,
+                                                flexShrink: 0,
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                transition: 'color 0.2s',
+                                            }}
+                                            onMouseEnter={(e) => { e.currentTarget.style.color = ACCENT_TEAL; }}
+                                            onMouseLeave={(e) => { e.currentTarget.style.color = isDark ? '#8da0b2' : '#9ca3af'; }}
+                                            aria-label="Scroll right"
+                                        >
+                                            ›
+                                        </button>
                                     </Box>
                                 )}
                             </Box>

@@ -8,6 +8,7 @@ export interface GalleryImage {
     id: number;
     projectId: number;
     imageUrl: string;
+    thumbnailUrl?: string | null;
     renderType: string;
     status: string;
     statusMessage: string;

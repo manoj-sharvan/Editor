@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { useBlueprintStore } from './savefloorplan';
 import { useRenderStore } from './renderStore';
+import { RenderService } from '../services/renderService';
+import { useAuthStore } from './authStore';
 
 export type GalleryCategory = 'screenshot' | 'image_render' | 'ai_render' | 'video_render' | 'walkthrough' | 'floor_plan' | 'all';
 
@@ -24,8 +26,9 @@ interface GalleryStore {
     selectedItemId: string | null;
     items: GalleryItem[];
     isLoading: boolean;
+    hideVideo: boolean;
     
-    openGallery: (category?: GalleryCategory) => void;
+    openGallery: (category?: GalleryCategory, hideVideo?: boolean) => void;
     closeGallery: () => void;
     setSelectedCategory: (category: GalleryCategory) => void;
     setSelectedItemId: (id: string | null) => void;
@@ -40,8 +43,9 @@ export const useGalleryStore = create<GalleryStore>((set) => ({
     selectedItemId: null,
     items: [],
     isLoading: false,
+    hideVideo: false,
 
-    openGallery: (category = 'all') => set({ isOpen: true, selectedCategory: category, selectedItemId: null }),
+    openGallery: (category = 'all', hideVideo = false) => set({ isOpen: true, selectedCategory: category, selectedItemId: null, hideVideo }),
     closeGallery: () => set({ isOpen: false }),
     setSelectedCategory: (category) => set({ selectedCategory: category, selectedItemId: null }),
     setSelectedItemId: (id) => set({ selectedItemId: id }),
@@ -51,14 +55,22 @@ export const useGalleryStore = create<GalleryStore>((set) => ({
     fetchAndMapAllItems: async (projectId) => {
         set({ isLoading: true });
         try {
-            // Fetch from both stores in parallel
+            const userId = useAuthStore.getState().user?.userId;
+
+            // Fetch from stores + video API in parallel
+            const videoPromise = userId
+                ? RenderService.getProjectVideoUrlsByUser(userId).catch(() => null)
+                : Promise.resolve(null);
+
             await Promise.all([
                 useBlueprintStore.getState().fetchProjectBlueprints(projectId),
-                useRenderStore.getState().fetchProjectGallery(projectId)
+                useRenderStore.getState().fetchProjectGallery(projectId),
+                videoPromise
             ]);
 
             const blueprints = useBlueprintStore.getState().projectBlueprints;
             const galleryImages = useRenderStore.getState().galleryImages;
+            const videoResponse = await videoPromise;
 
             // Map Blueprints to GalleryItems
             const floorPlans: GalleryItem[] = blueprints.map(bp => ({
@@ -86,7 +98,7 @@ export const useGalleryStore = create<GalleryStore>((set) => ({
                 return {
                     id: `render-${img.id}`,
                     url: img.imageUrl,
-                    thumbnailUrl: img.imageUrl,
+                    thumbnailUrl: img.thumbnailUrl || img.imageUrl,
                     category: category,
                     name: img.renderType || 'Render',
                     timestamp: img.createdOn,
@@ -96,7 +108,23 @@ export const useGalleryStore = create<GalleryStore>((set) => ({
                 };
             });
 
-            const combined = [...renders, ...floorPlans].sort((a, b) => 
+            // Map Video Renders to GalleryItems (filter by current project)
+            const videoList = videoResponse?.videoUrls || [];
+            const videos: GalleryItem[] = videoList
+                .filter((vid: any) => Number(vid.projectId) === Number(projectId))
+                .map((vid: any) => ({
+                    id: `video-${vid.id}`,
+                    url: vid.videoUrl || '',
+                    thumbnailUrl: vid.thumbnailUrl || vid.videoUrl || '',
+                    category: 'video_render' as GalleryCategory,
+                    name: vid.projectName || 'Video Render',
+                    timestamp: vid.createdOn || vid.updatedOn || '',
+                    type: 'video' as const,
+                    status: vid.status,
+                    progress: vid.progress ?? undefined
+                }));
+
+            const combined = [...renders, ...videos, ...floorPlans].sort((a, b) => 
                 new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
             );
 

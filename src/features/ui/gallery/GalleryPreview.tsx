@@ -28,7 +28,8 @@ export const GalleryPreview: React.FC = () => {
     const isBusiness = user?.accountType === ACCOUNT_TYPES.BUSINESS;
     const userDisplayOrder = activePlan?.displayOrder == DISPLAY_ORDER.FREE || false;
     const isAllowWaterMark = !isBusiness && userDisplayOrder;
-    const selectedItem = items.find(i => i.id === selectedItemId) || (items.length > 0 ? items[0] : null);
+    
+    const selectedItem = items.find(i => i.id === selectedItemId) || null;
     
     const handleDownload = async () => {
         if (!selectedItem) return;
@@ -109,20 +110,39 @@ export const GalleryPreview: React.FC = () => {
                 }}
             >
                 <Fade key={selectedItem.id} in timeout={400}>
-                    <Box sx={{ position: 'relative', display: 'inline-flex', justifyContent: 'center', alignItems: 'center' }}>
-                        <Box
-                            component="img"
-                            src={getFullImageUrl(selectedItem.url)}
-                            alt={selectedItem.name}
-                            sx={{
-                                maxWidth: '100%',
-                                maxHeight: '100%',
-                                objectFit: 'contain',
-                                boxShadow: '0 12px 48px rgba(0,0,0,0.3)',
-                                borderRadius: 1,
-                                pointerEvents: 'none' // Prevent dragging image
-                            }}
-                        />
+                    <Box sx={{ position: 'relative', display: 'inline-flex', justifyContent: 'center', alignItems: 'center', maxWidth: '100%', maxHeight: '100%' }}>
+                        {selectedItem.type === 'video' ? (
+                            <Box
+                                component="video"
+                                src={getFullImageUrl(selectedItem.url)}
+                                controls
+                                controlsList={isAllowWaterMark ? "nodownload" : undefined}
+                                autoPlay
+                                playsInline
+                                sx={{
+                                    maxWidth: '100%',
+                                    maxHeight: '70vh',
+                                    objectFit: 'contain',
+                                    boxShadow: '0 12px 48px rgba(0,0,0,0.3)',
+                                    borderRadius: 1,
+                                    backgroundColor: '#000',
+                                }}
+                            />
+                        ) : (
+                            <Box
+                                component="img"
+                                src={getFullImageUrl(selectedItem.url)}
+                                alt={selectedItem.name}
+                                sx={{
+                                    maxWidth: '100%',
+                                    maxHeight: '100%',
+                                    objectFit: 'contain',
+                                    boxShadow: '0 12px 48px rgba(0,0,0,0.3)',
+                                    borderRadius: 1,
+                                    pointerEvents: 'none' // Prevent dragging image
+                                }}
+                            />
+                        )}
 
                         {/* Watermark Overlay (Conditional) */}
                         {isAllowWaterMark && (

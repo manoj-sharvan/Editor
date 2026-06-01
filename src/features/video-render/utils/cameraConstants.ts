@@ -3,7 +3,7 @@
 // ============================================================================
 
 // Field of View
-export const DEFAULT_FOV = 50; // degrees
+export const DEFAULT_FOV = 60; // degrees
 export const MIN_FOV = 15;
 export const MAX_FOV = 120;
 
@@ -27,7 +27,7 @@ export const FOV_VISUALIZATION_DISTANCE = 80; // pixels on canvas
 export const CANVAS_TO_WORLD_SCALE = 0.001; // 1000 mm = 1 meter
 export const PIXELS_TO_CM = 1;
 export const CAMERA_CM_TO_M = 0.01;
-export const EYE_HEIGHT = 0.8; // meters (default camera height)
+export const EYE_HEIGHT = 1.8; // meters (default camera height)
 export const EXPORT_SCALE = 100; // meters to centimeters for backend
 export const EXPORT_FPS = 30;
 
