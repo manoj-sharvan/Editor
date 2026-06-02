@@ -1466,11 +1466,13 @@ export class SceneBridge {
                 rotation: storeRotY,
                 rotationX: storeRotX !== 0 ? storeRotX : undefined,
                 rotationZ: storeRotZ !== 0 ? storeRotZ : undefined,
+                parent_wall_id: (payload as any).parentWallId ?? undefined,
+                parent_wall_side: (payload as any).parentWallSide ?? undefined,
                 properties: {
                     ...(sceneState.activeLayer?.items?.[itemId]?.properties ?? {}),
                     altitude: { length: localAlt },
                 },
-            });
+            } as any);
         });
 
         const unsubStructureTransform = RenderWorkerManager.onMessage('STRUCTURE_TRANSFORM', (payload) => {

@@ -811,11 +811,46 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                     ctx.setLineDash([]);
                     const label = r.name || 'Opening';
                     ctx.fillStyle = DARK_SLATE;
-                    ctx.font = '600 11px "Nunito", sans-serif';
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'middle';
-                    if (rw > 30 && rh > 16) {
-                        ctx.fillText(label, rx + rw / 2, ry + rh / 2);
+                    if (rw > 20 && rh > 14) {
+                        const padding = 4;
+                        const maxW = Math.max(0, rw - padding * 2);
+                        const maxH = Math.max(0, rh - padding * 2);
+                        // Word-wrap, shrinking font until lines fit inside the rect.
+                        let fontSize = 11;
+                        let lines: string[] = [];
+                        while (fontSize >= 7) {
+                            ctx.font = `600 ${fontSize}px "Nunito", sans-serif`;
+                            const words = label.split(/\s+/);
+                            lines = [];
+                            let line = '';
+                            for (const w of words) {
+                                const test = line ? line + ' ' + w : w;
+                                if (ctx.measureText(test).width <= maxW || !line) {
+                                    line = test;
+                                } else {
+                                    lines.push(line);
+                                    line = w;
+                                }
+                            }
+                            if (line) lines.push(line);
+                            const lineH = fontSize * 1.15;
+                            const overflowsW = lines.some(l => ctx.measureText(l).width > maxW);
+                            if (!overflowsW && lines.length * lineH <= maxH) break;
+                            fontSize -= 1;
+                        }
+                        const lineH = fontSize * 1.15;
+                        const totalH = lines.length * lineH;
+                        const startY = ry + rh / 2 - totalH / 2 + lineH / 2;
+                        ctx.save();
+                        ctx.beginPath();
+                        ctx.rect(rx + padding, ry + padding, maxW, maxH);
+                        ctx.clip();
+                        for (let i = 0; i < lines.length; i++) {
+                            ctx.fillText(lines[i], rx + rw / 2, startY + i * lineH);
+                        }
+                        ctx.restore();
                     }
                     ctx.restore();
                 }

@@ -14,13 +14,13 @@ export const WallEditorLeftRail: React.FC<WallEditorLeftRailProps> = React.memo(
             <RailButton
                 active={active === 'textures'}
                 label="Textures"
-                icon={<TextureOutlined style={{ fontSize: 22 }} />}
+                icon={<TextureOutlined style={{ fontSize: 18 }} />}
                 onClick={() => onChange('textures')}
             />
             <RailButton
                 active={active === 'wall_decor'}
                 label="Wall Decor"
-                icon={<ImageOutlined style={{ fontSize: 22 }} />}
+                icon={<ImageOutlined style={{ fontSize: 18 }} />}
                 onClick={() => onChange('wall_decor')}
             />
         </div>
@@ -38,16 +38,16 @@ const RailButton: React.FC<{ active: boolean; label: string; icon: React.ReactNo
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 4,
-            padding: '12px 4px',
+            gap: 3,
+            padding: '8px 2px',
             width: '100%',
             background: active ? '#E6F7F4' : 'transparent',
             border: 'none',
-            borderLeft: active ? '3px solid #29B0A1' : '3px solid transparent',
+            borderLeft: active ? '2px solid #29B0A1' : '2px solid transparent',
             color: active ? '#29B0A1' : '#64748B',
             cursor: 'pointer',
             fontFamily: "'Nunito', sans-serif",
-            fontSize: 10,
+            fontSize: 8,
             fontWeight: 700,
             transition: 'all 0.15s',
         }}
@@ -58,13 +58,13 @@ const RailButton: React.FC<{ active: boolean; label: string; icon: React.ReactNo
 );
 
 const railStyle: React.CSSProperties = {
-    width: 64,
+    width: 44,
     height: '100%',
     background: '#FFFFFF',
     display: 'flex',
     flexDirection: 'column',
     flexShrink: 0,
-    paddingTop: 8,
+    paddingTop: 6,
     borderRight: '1px solid #E5E7EB',
     boxShadow: '4px 0 16px -12px rgba(0,0,0,0.08)',
 };

@@ -463,18 +463,21 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         const wallLen = Math.sqrt(wdx * wdx + wdy * wdy);
         if (wallLen <= 0) return;
         const ux = wdx / wallLen, uy = wdy / wallLen;
+        const faceH = wallSurfaceMetrics?.h ?? wallElement.properties.height.length;
+        const innerLen = wallSurfaceMetrics?.innerW ?? wallLen;
 
         if (sel.kind === 'item') {
             const it = allItems[sel.id];
             if (!it || start.worldX === undefined || start.worldY === undefined || start.altitude === undefined) return;
             const hw = it.properties?.width?.length ?? 0;
-            // Clamp tAlong so the item stays on the wall.
+            const hh = it.properties?.height?.length ?? 0;
             const startT = (start.worldX - va.x) * ux + (start.worldY - va.y) * uy;
             const nextT = Math.max(hw / 2, Math.min(wallLen - hw / 2, startT + deltaWallMm.x));
             const dT = nextT - startT;
             const nextX = start.worldX + ux * dT;
             const nextY = start.worldY + uy * dT;
-            const nextAlt = Math.max(0, start.altitude - deltaWallMm.y);
+            const maxAlt = Math.max(0, faceH - hh);
+            const nextAlt = Math.max(0, Math.min(maxAlt, start.altitude - deltaWallMm.y));
             updateItem(sel.id, {
                 x: nextX,
                 y: nextY,
@@ -487,8 +490,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             const h = allHoles[sel.id];
             if (!h || start.offset === undefined || start.altitude === undefined) return;
             const hw = h.properties?.width?.length ?? 0;
-            const nextOffset = Math.max(hw / 2, Math.min(wallLen - hw / 2, start.offset + deltaWallMm.x));
-            const nextAlt = Math.max(0, start.altitude - deltaWallMm.y);
+            const hh = h.properties?.height?.length ?? 0;
+            // Holes always use inner-side length (corner joins narrow the wall) regardless of activeSide.
+            const nextOffset = Math.max(hw / 2, Math.min(innerLen - hw / 2, start.offset + deltaWallMm.x));
+            const maxAlt = Math.max(0, faceH - hh);
+            const nextAlt = Math.max(0, Math.min(maxAlt, start.altitude - deltaWallMm.y));
             updateHole(sel.id, {
                 offset: nextOffset,
                 properties: {
@@ -497,7 +503,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 },
             });
         }
-    }, [wallElement, vertices, allItems, allHoles, updateItem, updateHole]);
+    }, [wallElement, vertices, allItems, allHoles, updateItem, updateHole, wallSurfaceMetrics]);
 
     const handleWallObjectDragEnd = useCallback(() => {
         // Refresh snapshot so a subsequent drag (without re-click) starts from the new position.
@@ -766,7 +772,8 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                             : nameLabel.includes('sliding') ? 'sliding'
                                 : nameLabel.includes('window') ? 'window'
                                     : 'door';
-                    const offsetMm = Math.max(widthMm / 2, Math.min(wallLen - widthMm / 2, worldPt.x));
+                    const innerLen = wallSurfaceMetrics?.innerW ?? wallLen;
+                    const offsetMm = Math.max(widthMm / 2, Math.min(innerLen - widthMm / 2, worldPt.x));
                     const holeAltitudeMm = holeType === 'window' ? Math.max(0, altitudeMm) : 0;
                     addHole(wallElement.id, {
                         type: holeType,
@@ -928,7 +935,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         } catch (err) {
             console.error('Error parsing dropped texture', err);
         }
-    }, [isSurface, activeSide, currentMaterial, floorDrawing, recordHistory, wallElement, vertices, addItem, addHole]);
+    }, [isSurface, activeSide, currentMaterial, floorDrawing, recordHistory, wallElement, vertices, addItem, addHole, wallSurfaceMetrics]);
 
     const handleColorChange = useCallback((color: string) => {
         const hexColor = color.startsWith('#') ? color : `#${color}`;
