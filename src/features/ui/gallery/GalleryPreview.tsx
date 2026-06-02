@@ -131,7 +131,7 @@ export const GalleryPreview: React.FC = () => {
                         ) : (
                             <Box
                                 component="img"
-                                src={getFullImageUrl(selectedItem.url)}
+                                src={getFullImageUrl(selectedItem.thumbnailUrl || selectedItem.url)}
                                 alt={selectedItem.name}
                                 sx={{
                                     maxWidth: '100%',
