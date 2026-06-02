@@ -745,10 +745,12 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 const worldY = va.y + wdy * tAlong;
                 const wallAngle = Math.atan2(wdy, wdx);
 
-                // Asset dimensions stored in cm → convert to mm.
-                const widthMm = (Number(asset.width) || 100) * 10;
-                const depthMm = (Number(asset.thickness) || 100) * 10;
-                const heightMm = (Number(asset.height) || 100) * 10;
+                // Asset3D dimensions are stored in cm by the backend — multiply by 10 to convert
+                // to mm. This matches the standard 2D placement path in ModelCard.tsx so items
+                // appear at the same physical size in both the wall editor and the 2D plan.
+                const widthMm = (asset?.width || 100) * 10;
+                const depthMm = (asset?.thickness || 100) * 10;
+                const heightMm = (asset?.height || 100) * 10;
                 // worldPt.y is wall-surface Y where 0 = wall top and faceHeightMm = floor.
                 // Altitude is measured from the FLOOR going up, so convert:
                 //   altitude = faceHeightMm - worldPt.y - heightMm/2  (centers item on drop point)
