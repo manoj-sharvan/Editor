@@ -4,7 +4,8 @@ import {
     Typography,
     Button,
     useTheme,
-    Fade
+    Fade,
+    CircularProgress
 } from '@mui/material';
 import {
     Download,
@@ -17,6 +18,7 @@ import { getFullImageUrl } from '../../../core/utils/imageUtils';
 import { useAuthStore } from '../../../store/authStore';
 import { ACCOUNT_TYPES, DISPLAY_ORDER } from '../../../core/constants/accountConstants';
 import { formatGalleryDate } from '../../../core/utils/dateUtils';
+import { InnerSectionLoader } from '../../../ui/components/InnerSectionLoader';
 
 export const GalleryPreview: React.FC = () => {
     const theme = useTheme();
@@ -30,9 +32,11 @@ export const GalleryPreview: React.FC = () => {
     const isAllowWaterMark = !isBusiness && userDisplayOrder;
     
     const selectedItem = items.find(i => i.id === selectedItemId) || null;
+    const [downloading, setDownloading] = React.useState(false);
     
     const handleDownload = async () => {
         if (!selectedItem) return;
+        setDownloading(true);
         try {
             const response = await fetch(getFullImageUrl(selectedItem.url));
             const blob = await response.blob();
@@ -50,6 +54,8 @@ export const GalleryPreview: React.FC = () => {
             window.URL.revokeObjectURL(url);
         } catch (error) {
             console.error('[GalleryPreview] Download failed:', error);
+        } finally {
+            setDownloading(false);
         }
     };
 
@@ -75,9 +81,9 @@ export const GalleryPreview: React.FC = () => {
                 <Button
                     variant="contained"
                     size="small"
-                    disabled={isAllowWaterMark}
+                    disabled={isAllowWaterMark || downloading}
                     onClick={handleDownload}
-                    startIcon={<Download size={16} />}
+                    startIcon={downloading ? <CircularProgress size={16} color="inherit" /> : <Download size={16} />}
                     sx={{ 
                         fontSize: '0.75rem', 
                         borderRadius: 2, 
@@ -90,7 +96,7 @@ export const GalleryPreview: React.FC = () => {
                         }
                     }}
                 >
-                    Download
+                    {downloading ? 'Downloading...' : 'Download'}
                 </Button>
             </Box>
 
@@ -116,7 +122,7 @@ export const GalleryPreview: React.FC = () => {
                                 component="video"
                                 src={getFullImageUrl(selectedItem.url)}
                                 controls
-                                controlsList={isAllowWaterMark ? "nodownload" : undefined}
+                                controlsList="nodownload"
                                 autoPlay
                                 playsInline
                                 sx={{
@@ -159,6 +165,27 @@ export const GalleryPreview: React.FC = () => {
                                 backgroundSize: '400px 400px',
                                 zIndex: 2,
                             }} />
+                        )}
+
+                        {/* Downloading Overlay */}
+                        {downloading && (
+                            <Box sx={{
+                                position: 'absolute',
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backgroundColor: isDark ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.6)',
+                                backdropFilter: 'blur(8px)',
+                                zIndex: 10,
+                                borderRadius: 1
+                            }}>
+                                <InnerSectionLoader />
+                            </Box>
                         )}
                     </Box>
                 </Fade>
