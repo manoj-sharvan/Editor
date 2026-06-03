@@ -122,7 +122,7 @@ export function computeWallSnap(
         dM = config.structureType === 'circlecolumn' ? wM : config.depth / 1000;
     }
 
-    const isBackPivot = (isStaircase && !isMultiFlight) || config.structureType === 'step';
+    const isBackPivot = (isStaircase && !isMultiFlight);
     const overlap = 0.020; // 20mm overlap to ensure zero-gap snapping at corners
 
     // ── Find potential wall-side snaps ──────────────────────────────────────
@@ -152,6 +152,7 @@ export function computeWallSnap(
         const dot = (x - snap.snapX) * snap.normalX + (z - snap.snapZ) * snap.normalZ;
 
         const isColOrBeam = ['column', 'squarecolumn', 'circlecolumn', 'beam'].includes(config.structureType ?? '');
+        const isRamp = config.structureType === 'ramp';
         const options: { extent: number, rotOffset: number, dynamicExtent?: boolean }[] = [];
         if (isStaircase) {
             const corners = getStaircaseLocalCorners(config);
@@ -166,6 +167,9 @@ export function computeWallSnap(
                 }
                 options.push({ extent: -minProj, rotOffset });
             }
+        } else if (isRamp) {
+            // Ramp only snaps on its back face (z = -d/2)
+            options.push({ extent: dM / 2, rotOffset: 0 });
         } else if (config.isStructure) {
             options.push(
                 { extent: isBackPivot ? 0 : dM / 2, rotOffset: 0 },
