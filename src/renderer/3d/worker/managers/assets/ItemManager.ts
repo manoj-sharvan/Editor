@@ -94,6 +94,26 @@ export class ItemManager {
      */
     private _assetComplexCache = new Map<string, boolean>();
 
+    private _tempProxyGeometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    private _tempProxyMesh = new THREE.Mesh(this._tempProxyGeometry);
+
+    private _updateProxyMesh(lod: THREE.LOD, data: WireItem): void {
+        const sc_ = (mm: number) => mm / 1000;
+        const w = Math.max(sc_(data.itemWidth), 0.001);
+        const h = Math.max(sc_(data.itemHeight), 0.001);
+        const d = Math.max(sc_(data.itemDepth), 0.001);
+
+        this._tempProxyMesh.position.copy(lod.position);
+        this._tempProxyMesh.rotation.copy(lod.rotation);
+        this._tempProxyMesh.scale.set(w * lod.scale.x, h * lod.scale.y, d * lod.scale.z);
+        this._tempProxyMesh.updateMatrixWorld(true);
+    }
+
+    private _updateHelper(bh: THREE.BoxHelper, lod: THREE.LOD, data: WireItem): void {
+        this._updateProxyMesh(lod, data);
+        bh.setFromObject(this._tempProxyMesh);
+    }
+
     constructor(scene: THREE.Scene) {
         this.scene = scene;
         this._igm = new InstanceGroupManager(scene);
@@ -181,10 +201,11 @@ export class ItemManager {
     setItemHover(itemId: string | null): void {
         this._hoverItemId = itemId;
         if (itemId && itemId !== this._selectItemId) {
-            const lod = this._records.get(itemId)?.lodObject;
-            if (lod) {
+            const rec = this._records.get(itemId);
+            const lod = rec?.lodObject;
+            if (lod && rec) {
                 lod.updateMatrixWorld(true);
-                this._hoverBoxHelper.setFromObject(lod);
+                this._updateHelper(this._hoverBoxHelper, lod, rec.wireData);
                 this._hoverBoxHelper.visible = true;
                 return;
             }
@@ -231,10 +252,12 @@ export class ItemManager {
         // Promote all itemIds and create box helpers
         itemIds.forEach(id => {
             this._promoteToUnique(id);
-            const lod = this._records.get(id)?.lodObject;
-            if (lod) {
+            const rec = this._records.get(id);
+            const lod = rec?.lodObject;
+            if (lod && rec) {
                 lod.updateMatrixWorld(true);
-                const bh = new THREE.BoxHelper(lod, 0x00cc44);
+                this._updateProxyMesh(lod, rec.wireData);
+                const bh = new THREE.BoxHelper(this._tempProxyMesh, 0x00cc44);
                 const mat = bh.material as THREE.LineBasicMaterial;
                 mat.depthTest = false;
                 mat.transparent = true;
@@ -273,10 +296,10 @@ export class ItemManager {
 
         if (rec.lodObject) {
             rec.lodObject.position.set(x, y, z);
-            if (this._selectItemId === itemId) this._selectBoxHelper.update();
-            if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
+            if (this._selectItemId === itemId) this._updateHelper(this._selectBoxHelper, rec.lodObject, rec.wireData);
+            if (this._hoverItemId === itemId) this._updateHelper(this._hoverBoxHelper, rec.lodObject, rec.wireData);
             const bh = this._selectBoxHelpers.get(itemId);
-            if (bh) bh.update();
+            if (bh) this._updateHelper(bh, rec.lodObject, rec.wireData);
         } else if (rec.groupKey && rec.slotIndex >= 0) {
             const mat = this._buildMatrix(rec.wireData);
             this._igm.getGroup(rec.groupKey)?.updateMatrix(rec.slotIndex, mat);
@@ -290,10 +313,10 @@ export class ItemManager {
 
         if (rec.lodObject) {
             rec.lodObject.rotation.y = radY;
-            if (this._selectItemId === itemId) this._selectBoxHelper.update();
-            if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
+            if (this._selectItemId === itemId) this._updateHelper(this._selectBoxHelper, rec.lodObject, rec.wireData);
+            if (this._hoverItemId === itemId) this._updateHelper(this._hoverBoxHelper, rec.lodObject, rec.wireData);
             const bh = this._selectBoxHelpers.get(itemId);
-            if (bh) bh.update();
+            if (bh) this._updateHelper(bh, rec.lodObject, rec.wireData);
         } else if (rec.groupKey && rec.slotIndex >= 0) {
             const mat = this._buildMatrix(rec.wireData);
             this._igm.getGroup(rec.groupKey)?.updateMatrix(rec.slotIndex, mat);
@@ -307,10 +330,10 @@ export class ItemManager {
 
         if (rec.lodObject) {
             rec.lodObject.rotation.set(rx, ry, rz);
-            if (this._selectItemId === itemId) this._selectBoxHelper.update();
-            if (this._hoverItemId === itemId) this._hoverBoxHelper.update();
+            if (this._selectItemId === itemId) this._updateHelper(this._selectBoxHelper, rec.lodObject, rec.wireData);
+            if (this._hoverItemId === itemId) this._updateHelper(this._hoverBoxHelper, rec.lodObject, rec.wireData);
             const bh = this._selectBoxHelpers.get(itemId);
-            if (bh) bh.update();
+            if (bh) this._updateHelper(bh, rec.lodObject, rec.wireData);
         } else if (rec.groupKey && rec.slotIndex >= 0) {
             const mat = this._buildMatrix(rec.wireData);
             this._igm.getGroup(rec.groupKey)?.updateMatrix(rec.slotIndex, mat);
@@ -427,10 +450,10 @@ export class ItemManager {
                 lod.userData.materials = d.materials;
             }
 
-            if (this._selectItemId === update.id) this._selectBoxHelper.update();
-            if (this._hoverItemId === update.id) this._hoverBoxHelper.update();
+            if (this._selectItemId === update.id) this._updateHelper(this._selectBoxHelper, lod, d);
+            if (this._hoverItemId === update.id) this._updateHelper(this._hoverBoxHelper, lod, d);
             const bh = this._selectBoxHelpers.get(update.id);
-            if (bh) bh.update();
+            if (bh) this._updateHelper(bh, lod, d);
             return;
         }
 
@@ -626,15 +649,13 @@ export class ItemManager {
         // Sync highlight helpers if already selected/hovered
         if (this._selectItemId === data.id) {
             lod.updateMatrixWorld(true);
-            this._selectBoxHelper.setFromObject(lod);
+            this._updateHelper(this._selectBoxHelper, lod, data);
             this._selectBoxHelper.visible = true;
-            this._selectBoxHelper.update();
         }
         if (this._hoverItemId === data.id) {
             lod.updateMatrixWorld(true);
-            this._hoverBoxHelper.setFromObject(lod);
+            this._updateHelper(this._hoverBoxHelper, lod, data);
             this._hoverBoxHelper.visible = true;
-            this._hoverBoxHelper.update();
         }
 
         // Async GLB load
@@ -660,7 +681,7 @@ export class ItemManager {
             const bh = this._selectBoxHelpers.get(data.id);
             if (bh) {
                 lod.updateMatrixWorld(true);
-                bh.update();
+                this._updateHelper(bh, lod, data);
             }
 
             if (lod.levels.length > 0) addGlobalEdges(lod.levels[0].object, false);

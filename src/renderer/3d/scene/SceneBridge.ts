@@ -458,6 +458,18 @@ export class SceneBridge {
                 this._fullSceneSync();
                 return;
             }
+            const uiState = useUIStore.getState();
+            if (uiState.selectedType === 'group' && uiState.selectedId) {
+                const groupExists = state.activeLayer.groups && state.activeLayer.groups[uiState.selectedId];
+                if (!groupExists) {
+                    RenderWorkerManager.send('SELECTION_UPDATE', {
+                        selectedId: null,
+                        selectedType: null,
+                        multiSelection: [],
+                        highlightEntities: [],
+                    });
+                }
+            }
 
             this._diffAndSend(state.project);
         });
