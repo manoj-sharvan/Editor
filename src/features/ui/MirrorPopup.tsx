@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSceneStore } from '../../store/sceneStore';
+import { useUIStore } from '../../store/uiStore';
+import { toDisplay, toInternal } from '../../core/utils/units';
 import { getFullImageUrl } from '../../core/utils/imageUtils';
 
 export type MirrorDirection = 'Right' | 'Left' | 'Top' | 'Bottom';
@@ -10,8 +12,9 @@ interface MirrorPopupProps {
 }
 
 export const MirrorPopup: React.FC<MirrorPopupProps> = ({ entityId, onClose }) => {
+    const unit = useUIStore(s => s.unit);
     const [direction, setDirection] = useState<MirrorDirection>('Right');
-    const [distanceCm, setDistanceCm] = useState<string | number>(1);
+    const [distance, setDistance] = useState<string | number>(() => parseFloat(toDisplay(10, useUIStore.getState().unit).toFixed(2)));
     const [count, setCount] = useState<string | number>(1);
 
     const advancedMirrorEntity = useSceneStore(s => s.advancedMirrorEntity);
@@ -58,9 +61,9 @@ export const MirrorPopup: React.FC<MirrorPopupProps> = ({ entityId, onClose }) =
             return;
         }
 
-        const parsedDistance = Number(distanceCm) || 0;
+        const parsedDistance = Number(distance) || 0;
         const parsedCount = Number(count) || 1;
-        const distanceMm = parsedDistance * 10;
+        const distanceMm = toInternal(parsedDistance, unit);
 
         advancedMirrorEntity(entityId, entityType, direction, distanceMm, parsedCount);
         onClose();
@@ -68,7 +71,7 @@ export const MirrorPopup: React.FC<MirrorPopupProps> = ({ entityId, onClose }) =
 
     const handleDistanceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const val = e.target.value;
-        setDistanceCm(val === '' ? '' : Number(val));
+        setDistance(val === '' ? '' : Number(val));
     };
 
     const handleCountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -159,10 +162,10 @@ export const MirrorPopup: React.FC<MirrorPopupProps> = ({ entityId, onClose }) =
                     {/* Inputs */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '75px' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                            <label style={{ fontSize: '9px', color: '#aaa', fontWeight: 500 }}>Distance(cm)</label>
+                            <label style={{ fontSize: '9px', color: '#aaa', fontWeight: 500 }}>Distance({unit === 'inch' ? 'in' : unit})</label>
                             <input 
                                 type="number" 
-                                value={distanceCm}
+                                value={distance}
                                 onChange={handleDistanceChange}
                                 style={{
                                     width: '100%',

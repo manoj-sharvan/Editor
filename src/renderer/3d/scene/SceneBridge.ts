@@ -367,6 +367,8 @@ function structureToWire(id: string, s: any, layerAltitude: number): WireStructu
         rotation: s.rotation ?? 0,
         rotationX: s.rotationX ?? 0,
         rotationZ: s.rotationZ ?? 0,
+        flipX: s.flipX,
+        flipZ: s.flipZ,
         width: p.width?.length ?? 1000,
         depth: p.depth?.length ?? 1000,
         height: p.height?.length ?? 1000,

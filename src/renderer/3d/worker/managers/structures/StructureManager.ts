@@ -589,7 +589,7 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
             const geo = new THREE.ExtrudeGeometry(shape, { steps: 1, depth: w, bevelEnabled: false });
             geo.translate(0, 0, -w / 2);
             geo.rotateY(-Math.PI / 2);
-            geo.translate(0, 0, 0);
+            geo.translate(0, 0, -d / 2);
 
             const mesh = new THREE.Mesh(geo, mat);
             mesh.name = 'Step';
@@ -616,7 +616,7 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
             shape.lineTo(-runLen / 2, 0);
             const geo = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
             geo.translate(0, 0, -w / 2);
-            geo.rotateY(-Math.PI / 2);
+            geo.rotateY(Math.PI / 2);
 
             const mesh = new THREE.Mesh(geo, mat);
             mesh.name = 'Ramp';
@@ -968,6 +968,10 @@ export class StructureManager {
         const radX = (data.rotationX ?? 0);
         const radZ = (data.rotationZ ?? 0);
         group.rotation.set(radX, radY, radZ);
+        
+        const scaleX = (data.structure_type === 'ramp' && data.flipX) ? -1 : 1;
+        const scaleZ = (data.structure_type === 'ramp' && data.flipZ) ? -1 : 1;
+        group.scale.set(scaleX, 1, scaleZ);
     }
 
     dispose(): void {

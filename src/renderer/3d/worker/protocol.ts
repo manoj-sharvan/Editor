@@ -213,6 +213,8 @@ export interface WireStructure {
     rotationX?: number;
     /** Z-axis rotation (roll) in radians — optional, from gizmo ROT_Z */
     rotationZ?: number;
+    flipX?: boolean;
+    flipZ?: boolean;
     // Dimensions mm
     width: number;
     depth: number;
