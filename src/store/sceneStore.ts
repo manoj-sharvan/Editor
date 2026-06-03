@@ -487,8 +487,9 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             reordered.splice(newOrder, 0, moved);
 
             const nextLayers: Record<string, Layer> = {};
+            const defaultWallHeight = useUIStore.getState().defaultWallHeight;
             reordered.forEach((l, i) => {
-                nextLayers[l.id] = { ...l, order: i, altitude: i * 300 };
+                nextLayers[l.id] = { ...l, order: i, altitude: i * defaultWallHeight };
             });
 
             const nextProject = { ...state.project, layers: nextLayers };

@@ -9,6 +9,9 @@ import { useNotificationStore } from '../../../store/notificationStore';
 import { FloorPlanPreview } from './FloorPlanPreview';
 import type { Layer } from '../../../core/models/Scene';
 import { toDisplay, toInternal } from '../../../core/utils/units';
+import { DndContext, closestCenter, useSensor, useSensors, PointerSensor, KeyboardSensor, type DragEndEvent } from '@dnd-kit/core';
+import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -348,6 +351,7 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
     // onCopyRoom, 
     onAltitudeChange, canDelete,
 }) => {
+    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: floor.id });
     const unit = useUIStore(s => s.unit);
     const getFormattedDraft = useCallback((val: number) => {
         return String(parseFloat(toDisplay(val, unit).toFixed(2)));
@@ -362,13 +366,18 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
     }, [floor.altitude, altFocused, getFormattedDraft]);
     const areas = useMemo(() => Object.values(floor.areas || {}), [floor.areas]);
 
+    const style = {
+        transform: CSS.Transform.toString(transform),
+        transition: transition || 'all 0.2s',
+        zIndex: isDragging ? 20 : 1,
+        position: 'relative' as const,
+        border: isSelected ? '1.5px solid rgba(41,176,161,0.35)' : '1px solid #e5e7eb',
+        borderRadius: 10, overflow: 'hidden',
+        background: isSelected ? 'rgba(41,176,161,0.03)' : '#fff',
+    };
+
     return (
-        <div style={{
-            border: isSelected ? '1.5px solid rgba(41,176,161,0.35)' : '1px solid #e5e7eb',
-            borderRadius: 10, overflow: 'hidden',
-            background: isSelected ? 'rgba(41,176,161,0.03)' : '#fff',
-            transition: 'all 0.2s',
-        }}>
+        <div ref={setNodeRef} style={style}>
             {/* Header */}
             <div
                 onClick={() => { onSelect(); onToggle(); }}
@@ -379,7 +388,14 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                 }}
             >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                    <GripVertical size={14} color="#bbb" style={{ cursor: 'grab', flexShrink: 0 }} />
+                    <div
+                        {...attributes}
+                        {...listeners}
+                        onClick={(e) => e.stopPropagation()}
+                        style={{ cursor: 'grab', display: 'flex', alignItems: 'center', flexShrink: 0, touchAction: 'none' }}
+                    >
+                        <GripVertical size={14} color="#bbb" />
+                    </div>
                     <div style={{
                         width: 10, height: 10, borderRadius: '50%', flexShrink: 0,
                         background: isSelected ? ACCENT : (floor.color || '#ffd93d'),
@@ -548,6 +564,27 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
 
     const deleteArea = useSceneStore(s => s.deleteArea);
     const copyArea = useSceneStore(s => s.copyArea);
+    const updateLayerOrder = useSceneStore(s => s.updateLayerOrder);
+
+    const sensors = useSensors(
+        useSensor(PointerSensor, {
+            activationConstraint: {
+                distance: 8,
+            },
+        }),
+        useSensor(KeyboardSensor)
+    );
+
+    const handleDragEnd = useCallback((event: DragEndEvent) => {
+        const { active, over } = event;
+        if (over && active.id !== over.id) {
+            const oldIndex = sortedLayers.findIndex(l => l.id === active.id);
+            const newIndex = sortedLayers.findIndex(l => l.id === over.id);
+            if (oldIndex !== -1 && newIndex !== -1) {
+                updateLayerOrder(active.id as string, newIndex);
+            }
+        }
+    }, [sortedLayers, updateLayerOrder]);
 
     const [expandedId, setExpandedId] = useState<string | null>(selectedLayer);
 
@@ -622,29 +659,33 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
 
             {/* Floor List */}
             <div style={{ flex: 1, overflow: 'auto', padding: '12px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {sortedLayers.map(floor => (
-                    <FloorAccordion
-                        key={floor.id}
-                        floor={floor}
-                        isSelected={floor.id === selectedLayer}
-                        isExpanded={expandedId === floor.id}
-                        onToggle={() => setExpandedId(expandedId === floor.id ? null : floor.id)}
-                        onSelect={() => setActiveLayer(floor.id)}
-                        onRename={(name) => updateLayer(floor.id, { name })}
-                        onDuplicate={() => {
-                            if (Object.keys(layers).length >= maxFloors) {
-                                useNotificationStore.getState().showNotification(`Maximum of ${maxFloors} floors allowed.`, 'error');
-                                return;
-                            }
-                            duplicateLayer(floor.id);
-                        }}
-                        onDelete={() => deleteLayer(floor.id)}
-                        onDeleteRoom={handleDeleteRoom}
-                        onCopyRoom={handleCopyRoom}
-                        onAltitudeChange={(altitude) => updateLayer(floor.id, { altitude })}
-                        canDelete={canDelete}
-                    />
-                ))}
+                <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                    <SortableContext items={sortedLayers.map(floor => floor.id)} strategy={verticalListSortingStrategy}>
+                        {sortedLayers.map(floor => (
+                            <FloorAccordion
+                                key={floor.id}
+                                floor={floor}
+                                isSelected={floor.id === selectedLayer}
+                                isExpanded={expandedId === floor.id}
+                                onToggle={() => setExpandedId(expandedId === floor.id ? null : floor.id)}
+                                onSelect={() => setActiveLayer(floor.id)}
+                                onRename={(name) => updateLayer(floor.id, { name })}
+                                onDuplicate={() => {
+                                    if (Object.keys(layers).length >= maxFloors) {
+                                        useNotificationStore.getState().showNotification(`Maximum of ${maxFloors} floors allowed.`, 'error');
+                                        return;
+                                    }
+                                    duplicateLayer(floor.id);
+                                }}
+                                onDelete={() => deleteLayer(floor.id)}
+                                onDeleteRoom={handleDeleteRoom}
+                                onCopyRoom={handleCopyRoom}
+                                onAltitudeChange={(altitude) => updateLayer(floor.id, { altitude })}
+                                canDelete={canDelete}
+                            />
+                        ))}
+                    </SortableContext>
+                </DndContext>
             </div>
         </div>
     );
