@@ -1,5 +1,5 @@
+import type { MaterialType } from '../constants/areaConstants';
 import type { BaseElement } from './BaseElement';
-import type { MaterialType } from './Line';
 
 export interface AreaMaterialConfig {
     code: string;

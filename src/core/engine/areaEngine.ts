@@ -57,7 +57,7 @@ export const areaEngine = {
                     repeatX: 304.8,
                     repeatY: 304.8,
                 },
-                materialType: 'concrete'
+                materialType: 'pcc'
             },
             floor_properties: {
                 isvisible: true,

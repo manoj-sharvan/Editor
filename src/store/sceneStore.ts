@@ -933,7 +933,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             for (const wall of Object.values(layer.lines)) {
                 if (!wall.properties) wall.properties = {} as any;
                 if (!wall.properties.materialType) {
-                    wall.properties.materialType = 'brick';
+                    wall.properties.materialType = 'brickwork';
                 }
             }
 
@@ -941,7 +941,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             for (const area of Object.values(layer.areas)) {
                 if (!area.ceiling_properties) area.ceiling_properties = {} as any;
                 if (!area.ceiling_properties.materialType) {
-                    area.ceiling_properties.materialType = 'concrete';
+                    area.ceiling_properties.materialType = 'pcc';
                 }
                 if (!area.floor_properties) area.floor_properties = {} as any;
                 if (!area.floor_properties.materialType) {

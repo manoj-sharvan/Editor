@@ -148,7 +148,7 @@ export const AreaPropertiesSection: React.FC<AreaPropertiesSectionProps> = ({
                 <label style={labelStyle}>Material</label>
                 <select
                     className="zlendo-select"
-                    value={selection.ceiling_properties?.materialType || 'concrete'}
+                    value={selection.ceiling_properties?.materialType || 'pcc'}
                     onChange={(e) => updateArea(selectedId, { ceiling_properties: { materialType: e.target.value as any } } as any)}
                 >
                     {MATERIAL_OPTIONS.map((opt) => (

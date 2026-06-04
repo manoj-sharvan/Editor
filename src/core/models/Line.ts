@@ -1,5 +1,6 @@
 import type { BaseElement } from './BaseElement';
 import type { CustomShape } from './Area';
+import type { MaterialType } from '../constants/areaConstants';
 
 export interface LineMaterial {
     code: string;
@@ -20,7 +21,6 @@ export interface LineMaterial {
     flipY?: boolean;
 }
 
-export type MaterialType = 'concrete' | 'brick' | 'stone' | 'wood' | 'glass' | 'metal' | 'tile' | 'other' | 'none';
 
 export interface LineProperties extends Record<string, any> {
     height: { length: number };

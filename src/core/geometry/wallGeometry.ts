@@ -385,7 +385,7 @@ export function runCollinearMerge(layer: Layer, targetVertIds?: string[]): void 
                         bearingType: w1.properties.bearingType,
                         color: w1.properties.color,
                         alignment: w1.properties.alignment,
-                        materialType: w1.properties.materialType ?? 'brick'
+                        materialType: w1.properties.materialType ?? 'brickwork'
                     },
                     outer_properties: w1.outer_properties ?? { material: { ...defaultMat } },
                     inner_properties: w1.inner_properties ?? { material: { ...defaultMat } }
@@ -574,7 +574,7 @@ export function addWallWithIntersections(
                     bearingType: false,
                     color: opts.color,
                     alignment: opts.alignment ?? 'center',
-                    materialType: 'brick'
+                    materialType: 'brickwork'
                 },
                 outer_properties: { material: { ...defaultMat } },
                 inner_properties: { material: { ...defaultMat } },
