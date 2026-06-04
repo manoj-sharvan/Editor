@@ -252,6 +252,80 @@ export const Editor2D: React.FC = () => {
             const data = e.data;
             switch (data.type) {
 
+                case 'COMMIT_CUSTOM_STAIR': {
+                    const st = useUIStore.getState();
+                    const points: Array<{ x: number, y: number }> = data.payload.points;
+                    
+                    const nodes = points.map((p, i) => ({
+                        id: i === 0 ? 'start' : (i === points.length - 1 ? 'end' : `turn-${i}`),
+                        x: p.x,
+                        y: p.y,
+                        nodeType: i === 0 ? 'start' : (i === points.length - 1 ? 'end' : 'turn')
+                    }));
+
+                    // Find bounds
+                    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+                    for (const p of points) {
+                        if (p.x < minX) minX = p.x;
+                        if (p.x > maxX) maxX = p.x;
+                        if (p.y < minY) minY = p.y;
+                        if (p.y > maxY) maxY = p.y;
+                    }
+                    const cx = (minX + maxX) / 2;
+                    const cy = (minY + maxY) / 2;
+                    const w = maxX - minX || 1000;
+                    const d = maxY - minY || 2000;
+
+                    const defaultMat = { color: '#999999', repeat: [1, 1] as [number, number] };
+                    
+                    // Shift nodes so they are relative to the center
+                    const relativeNodes = nodes.map(n => ({
+                        ...n,
+                        x: n.x - cx,
+                        y: n.y - cy
+                    }));
+
+                    addStructure({
+                        type: 'structure',
+                        structure_type: 'staircase',
+                        x: cx,
+                        y: cy,
+                        rotation: 0,
+                        properties: {
+                            width: { length: w },
+                            depth: { length: d },
+                            height: { length: 3048 },
+                            altitude: { length: 0 },
+                            stair: {
+                                stair_type: 'custom',
+                                bottom_type: 'stepped',
+                                total_height: 3048,
+                                width: 1000,
+                                flights: [],
+                                custom_stair: {
+                                    version: 1,
+                                    nodes: relativeNodes as any,
+                                    stairWidth: 1000,
+                                    floorHeight: 3048,
+                                    riserHeight: 152.4,
+                                    treadDepth: 254,
+                                    bottomType: 'stepped',
+                                    defaultTurnMode: 'landing'
+                                }
+                            }
+                        },
+                        materials: {
+                            StaircaseTop: defaultMat, StaircaseBottom: defaultMat, StaircaseSides: defaultMat,
+                            LandingTop: defaultMat, LandingBottom: defaultMat, LandingSides: defaultMat,
+                        }
+                    } as any);
+
+                    
+                    st.clearSelection();
+                    st.setTool('select');
+                    break;
+                }
+
                 case 'COMMIT_WALL': {
                     // Worker signals: a wall point was clicked. Create vertex + wall on main.
                     const st = useUIStore.getState();

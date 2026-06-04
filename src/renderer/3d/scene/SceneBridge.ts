@@ -381,6 +381,7 @@ function structureToWire(id: string, s: any, layerAltitude: number): WireStructu
         })),
         stairTurnDir: p.stair?.turn_direction,
         stairBottomType: p.stair?.bottom_type,
+        customStairDef: p.stair?.custom_stair,
         // Ramp
         slope: p.slope,
         runLength: p.run_length?.length,

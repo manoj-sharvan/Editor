@@ -36,6 +36,7 @@ const FIELD_LABELS: Record<string, string> = {
     slope: 'Slope', DropHeight: 'Drop Height',
     LandingWidth: 'Landing Width', SpiralRadius: 'Spiral Radius',
     RunLength: 'Run Length',
+    FloorHeight: 'Floor Height',
 };
 
 const getFieldUnit = (key: string, unit: Unit): string => {
@@ -51,7 +52,9 @@ function readFieldMM(s: any, key: string): number {
     const f0 = stair?.flights?.[0];
     const f1 = stair?.flights?.[1];
     switch (key) {
-        case 'Width': return props?.width?.length ?? 0;
+        case 'Width': 
+            if (stair?.stair_type === 'custom') return stair.custom_stair?.stairWidth ?? 0;
+            return props?.width?.length ?? 0;
         case 'Depth': return props?.depth?.length ?? 0;
         case 'Height': return props?.height?.length ?? 0;
         case 'Angle': {
@@ -62,13 +65,18 @@ function readFieldMM(s: any, key: string): number {
         case 'StepCount': return f0?.step_count ?? 0;
         case 'Flight1Steps': return f0?.step_count ?? 0;
         case 'Flight2Steps': return f1?.step_count ?? 0;
-        case 'RiserHeight': return f0?.riser_height ?? 0;
-        case 'TreadDepth': return f0?.tread_depth ?? 0;
+        case 'RiserHeight': 
+            if (stair?.stair_type === 'custom') return stair.custom_stair?.riserHeight ?? 0;
+            return f0?.riser_height ?? 0;
+        case 'TreadDepth': 
+            if (stair?.stair_type === 'custom') return stair.custom_stair?.treadDepth ?? 0;
+            return f0?.tread_depth ?? 0;
         case 'LandingWidth': return f0?.landing_length ?? 0;
         case 'SpiralRadius': return stair?.spiral_radius ?? 0;
         case 'slope': return props?.slope ?? 0;
         case 'RunLength': return props?.run_length?.length ?? 0;
         case 'DropHeight': return props?.drop_height?.length ?? 0;
+        case 'FloorHeight': return stair?.custom_stair?.floorHeight ?? 0;
         default: return 0;
     }
 }
@@ -113,7 +121,14 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
         const stair = props.stair ? { ...props.stair } : undefined;
 
         switch (key) {
-            case 'Width': props.width = { length: valueCm }; break;
+            case 'Width': 
+                if (stair && stair.stair_type === 'custom' && stair.custom_stair) {
+                    stair.custom_stair.stairWidth = valueCm;
+                    stair.custom_stair.version = (stair.custom_stair.version || 0) + 1;
+                    props.stair = stair;
+                    break;
+                }
+                props.width = { length: valueCm }; break;
             case 'Depth': props.depth = { length: valueCm }; break;
             case 'Height': props.height = { length: valueCm }; break;
             case 'Angle':
@@ -129,8 +144,17 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
             case 'RiserHeight':
             case 'TreadDepth':
             case 'LandingWidth':
-            case 'SpiralRadius': {
+            case 'SpiralRadius':
+            case 'FloorHeight': {
                 if (!stair) break;
+                if (stair.stair_type === 'custom' && stair.custom_stair) {
+                    if (key === 'RiserHeight') stair.custom_stair.riserHeight = valueCm;
+                    if (key === 'TreadDepth') stair.custom_stair.treadDepth = valueCm;
+                    if (key === 'FloorHeight') stair.custom_stair.floorHeight = valueCm;
+                    stair.custom_stair.version = (stair.custom_stair.version || 0) + 1;
+                    props.stair = stair;
+                    break;
+                }
                 const flights = stair.flights?.map((f: any) => ({ ...f })) || [];
                 if (key === 'StepCount' && flights[0]) flights[0].step_count = Math.round(valueCm);
                 if (key === 'Flight1Steps' && flights[0]) flights[0].step_count = Math.round(valueCm);
@@ -159,11 +183,16 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
     const sType = selection.structure_type || 'squarecolumn';
     const stairType = selection.properties?.stair?.stair_type || 'straight';
     const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(stairType);
+    const isCustomStair = stairType === 'custom';
 
     // Filter fields for this structure type
-    const allowedFields = STRUCTURE_TYPE_FIELDS[sType] || ['Width', 'Depth', 'Height', 'Angle', 'Levitation'];
+    let allowedFields = STRUCTURE_TYPE_FIELDS[sType] || ['Width', 'Depth', 'Height', 'Angle', 'Levitation'];
+    if (sType === 'staircase' && isCustomStair) {
+        allowedFields = ['Width', 'FloorHeight', 'RiserHeight', 'TreadDepth', 'Levitation'];
+    }
+    
     const visibleFields = allowedFields.filter(key => {
-        if (sType === 'staircase') {
+        if (sType === 'staircase' && !isCustomStair) {
             if (isMultiFlight && key === 'StepCount') return false;
             if (!isMultiFlight && (key === 'Flight1Steps' || key === 'Flight2Steps')) return false;
         }
@@ -199,7 +228,13 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
     // ─── Toggle handlers ─────────────────────────────────────────────────
     const handleBottomTypeChange = (val: 'flat' | 'stepped') => {
         if (!selection.properties?.stair) return;
-        const stair = { ...selection.properties.stair, bottom_type: val };
+        const stair = { ...selection.properties.stair };
+        if (stair.stair_type === 'custom' && stair.custom_stair) {
+            stair.custom_stair.bottomType = val;
+            stair.custom_stair.version = (stair.custom_stair.version || 0) + 1;
+        } else {
+            stair.bottom_type = val;
+        }
         updateStructure(selectedId, { properties: { ...selection.properties, stair } });
     };
 
@@ -208,9 +243,113 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
         const stair = { ...selection.properties.stair, turn_direction: val };
         updateStructure(selectedId, { properties: { ...selection.properties, stair } });
     };
+    
+    const handleDefaultTurnModeChange = (val: 'landing' | 'winder') => {
+        if (!selection.properties?.stair) return;
+        const stair = { ...selection.properties.stair };
+        if (stair.stair_type === 'custom' && stair.custom_stair) {
+            stair.custom_stair.defaultTurnMode = val;
+            stair.custom_stair.version = (stair.custom_stair.version || 0) + 1;
+        }
+        updateStructure(selectedId, { properties: { ...selection.properties, stair } });
+    };
 
-    const bottomType = selection.properties?.stair?.bottom_type || 'stepped';
+    const convertToCustom = () => {
+        if (!selection.properties?.stair) return;
+        const stair = { ...selection.properties.stair };
+        if (stair.stair_type === 'custom') return;
+        
+        const w = (selection.properties?.width?.length || 1000);
+        const l = (selection.properties?.depth?.length || 2000);
+        const fh = (selection.properties?.height?.length || 3000);
+        
+        stair.stair_type = 'custom';
+        stair.custom_stair = {
+            version: 1,
+            nodes: [
+                { id: 'start', x: 0, y: 0, nodeType: 'start' },
+                { id: 'end', x: 0, y: l, nodeType: 'end' }
+            ],
+            stairWidth: w,
+            floorHeight: fh,
+            riserHeight: stair.flights?.[0]?.riser_height || 152.4,
+            treadDepth: stair.flights?.[0]?.tread_depth || 254,
+            bottomType: stair.bottom_type || 'stepped',
+            defaultTurnMode: 'landing'
+        };
+        updateStructure(selectedId, { properties: { ...selection.properties, stair } });
+    };
+
+    const handleCustomNodeChange = (idx: number, field: 'landingWidth' | 'landingDepth', rawVal: string) => {
+        if (!selection.properties?.stair) return;
+        const stair = { ...selection.properties.stair };
+        if (stair.stair_type === 'custom' && stair.custom_stair) {
+            const parsed = parseFloat(rawVal);
+            if (isNaN(parsed)) return;
+            const mm = toInternal(parsed, unit);
+            if (!stair.custom_stair.nodes[idx]) return;
+            stair.custom_stair.nodes[idx] = { ...stair.custom_stair.nodes[idx], [field]: mm };
+            stair.custom_stair.version = (stair.custom_stair.version || 0) + 1;
+            updateStructure(selectedId, { properties: { ...selection.properties, stair } });
+        }
+    };
+
+    const handleDeleteCustomNode = (idx: number) => {
+        if (!selection.properties?.stair) return;
+        const stair = { ...selection.properties.stair };
+        if (stair.stair_type === 'custom' && stair.custom_stair) {
+            if (stair.custom_stair.nodes.length <= 2) return; // Cannot delete start or end node if they are the only ones
+            stair.custom_stair.nodes.splice(idx, 1);
+            // Ensure last node is 'end' and first is 'start'
+            if (stair.custom_stair.nodes.length > 0) {
+                stair.custom_stair.nodes[0].nodeType = 'start';
+                stair.custom_stair.nodes[stair.custom_stair.nodes.length - 1].nodeType = 'end';
+            }
+            stair.custom_stair.version = (stair.custom_stair.version || 0) + 1;
+            updateStructure(selectedId, { properties: { ...selection.properties, stair } });
+        }
+    };
+
+    const handleAddCustomFlight = () => {
+        if (!selection.properties?.stair) return;
+        const stair = { ...selection.properties.stair };
+        if (stair.stair_type === 'custom' && stair.custom_stair) {
+            const nodes = stair.custom_stair.nodes;
+            if (nodes.length >= 2) {
+                const prev = nodes[nodes.length - 2];
+                const last = nodes[nodes.length - 1];
+                const angle = Math.atan2(last.y - prev.y, last.x - prev.x);
+                const w = stair.custom_stair.stairWidth;
+                const dist = w + (6 * (stair.custom_stair.treadDepth || 250));
+                
+                last.nodeType = 'turn';
+                const newNode = {
+                    id: `node_${Date.now()}`,
+                    x: last.x + Math.cos(angle) * dist,
+                    y: last.y + Math.sin(angle) * dist,
+                    nodeType: 'end' as const
+                };
+                nodes.push(newNode);
+                stair.custom_stair.version = (stair.custom_stair.version || 0) + 1;
+                updateStructure(selectedId, { properties: { ...selection.properties, stair } });
+            }
+        }
+    };
+
+    const handleHasTopLandingChange = (val: boolean) => {
+        if (!selection.properties?.stair) return;
+        const stair = { ...selection.properties.stair };
+        if (stair.stair_type === 'custom' && stair.custom_stair) {
+            stair.custom_stair.hasTopLanding = val;
+            stair.custom_stair.version = (stair.custom_stair.version || 0) + 1;
+        }
+        updateStructure(selectedId, { properties: { ...selection.properties, stair } });
+    };
+
+    let bottomType = selection.properties?.stair?.bottom_type || 'stepped';
+    if (isCustomStair) bottomType = selection.properties?.stair?.custom_stair?.bottomType || 'stepped';
     const turnDirection = selection.properties?.stair?.turn_direction || 'left';
+    const defaultTurnMode = selection.properties?.stair?.custom_stair?.defaultTurnMode || 'landing';
 
     // ─── Shared styles ───────────────────────────────────────────────────
     const fieldLabelSx: React.CSSProperties = {
@@ -258,6 +397,55 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
                     </div>
                 </div>
             ))}
+
+            {/* ── Staircase: Convert to Custom ── */}
+            {sType === 'staircase' && !isCustomStair && (
+                <div style={{ marginTop: '6px' }}>
+                    <button
+                        onClick={convertToCustom}
+                        style={{
+                            width: '100%', border: `1px solid ${t.inputBorder}`, borderRadius: '4px',
+                            padding: '6px 0', fontSize: '11px', fontWeight: 600, cursor: 'pointer',
+                            textAlign: 'center', background: '#fff', color: '#474646'
+                        }}
+                    >
+                        Convert To Custom
+                    </button>
+                </div>
+            )}
+
+            {/* ── Staircase: Default Turn Mode ── */}
+            {sType === 'staircase' && isCustomStair && (
+                <div style={{ marginTop: '6px' }}>
+                    <label style={fieldLabelSx}>Default Turn Mode</label>
+                    <div style={{ display: 'flex', gap: '0' }}>
+                        <button
+                            onClick={() => handleDefaultTurnModeChange('landing')}
+                            style={{
+                                ...toggleBtnBase,
+                                borderTopRightRadius: 0, borderBottomRightRadius: 0,
+                                background: defaultTurnMode === 'landing' ? ACCENT : '#fff',
+                                color: defaultTurnMode === 'landing' ? '#fff' : '#474646',
+                                borderColor: defaultTurnMode === 'landing' ? ACCENT : t.inputBorder,
+                            }}
+                        >
+                            Landing
+                        </button>
+                        <button
+                            onClick={() => handleDefaultTurnModeChange('winder')}
+                            style={{
+                                ...toggleBtnBase,
+                                borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: 'none',
+                                background: defaultTurnMode === 'winder' ? ACCENT : '#fff',
+                                color: defaultTurnMode === 'winder' ? '#fff' : '#474646',
+                                borderColor: defaultTurnMode === 'winder' ? ACCENT : t.inputBorder,
+                            }}
+                        >
+                            Winder
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {/* ── Staircase: Bottom Type toggle ── */}
             {sType === 'staircase' && (
@@ -323,6 +511,115 @@ export const StructurePropertiesSection: React.FC<StructurePropertiesSectionProp
                         </button>
                     </div>
                 </div>
+            )}
+
+            {/* ── Staircase: Custom Landing Dimensions ── */}
+            {sType === 'staircase' && isCustomStair && selection.properties.stair?.custom_stair?.nodes && (
+                <div style={{ marginTop: '6px' }}>
+                    {selection.properties.stair.custom_stair.nodes.map((node, i) => {
+                        const nodes = selection.properties.stair!.custom_stair!.nodes;
+                        // Only show for turn nodes (skip first)
+                        if (i === 0) return null;
+                        
+                        // Skip last node UNLESS hasTopLanding is true
+                        if (i === nodes.length - 1 && !selection.properties.stair!.custom_stair!.hasTopLanding) return null;
+                        
+                        // We also skip winders if we only want this for landings
+                        if (node.turnMode === 'winder' || (!node.turnMode && defaultTurnMode === 'winder')) return null;
+
+                        // Display name: 'Top Landing' for the last node, 'Landing {i}' otherwise
+                        const landingName = i === nodes.length - 1 ? 'Top Landing' : `Landing ${i}`;
+
+                        const w = node.landingWidth ?? selection.properties.stair!.custom_stair!.stairWidth;
+                        const d = node.landingDepth ?? selection.properties.stair!.custom_stair!.stairWidth;
+
+                        return (
+                            <div key={node.id} style={{ marginTop: '8px', borderTop: `1px solid ${t.inputBorder}`, paddingTop: '8px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                                    <div style={{ fontSize: '11px', fontWeight: 600, color: '#474646' }}>{landingName}</div>
+                                    <button 
+                                        onClick={() => handleDeleteCustomNode(i)}
+                                        style={{ background: 'none', border: 'none', color: '#ff4d4f', cursor: 'pointer', fontSize: '10px', padding: 0 }}
+                                    >
+                                        Delete
+                                    </button>
+                                </div>
+                                <div style={{ display: 'flex', gap: '6px' }}>
+                                    <div style={{ flex: 1 }}>
+                                        <label style={fieldLabelSx}>Width</label>
+                                        <div style={{ position: 'relative' }}>
+                                            <input
+                                                type="number"
+                                                value={Math.round(toDisplay(w, unit) * 100) / 100}
+                                                onChange={e => handleCustomNodeChange(i, 'landingWidth', e.target.value)}
+                                                step="0.01" min="0" style={inputSx}
+                                            />
+                                        </div>
+                                    </div>
+                                    <div style={{ flex: 1 }}>
+                                        <label style={fieldLabelSx}>Length</label>
+                                        <div style={{ position: 'relative' }}>
+                                            <input
+                                                type="number"
+                                                value={Math.round(toDisplay(d, unit) * 100) / 100}
+                                                onChange={e => handleCustomNodeChange(i, 'landingDepth', e.target.value)}
+                                                step="0.01" min="0" style={inputSx}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+
+            {/* ── Staircase: End with Landing & Add Flight ── */}
+            {sType === 'staircase' && isCustomStair && (
+                <>
+                    <div style={{ marginTop: '6px' }}>
+                        <label style={fieldLabelSx}>End with Landing</label>
+                        <div style={{ display: 'flex', gap: '0' }}>
+                            <button
+                                onClick={() => handleHasTopLandingChange(true)}
+                                style={{
+                                    ...toggleBtnBase,
+                                    borderTopRightRadius: 0, borderBottomRightRadius: 0,
+                                    background: selection.properties.stair?.custom_stair?.hasTopLanding ? ACCENT : '#fff',
+                                    color: selection.properties.stair?.custom_stair?.hasTopLanding ? '#fff' : '#474646',
+                                    borderColor: selection.properties.stair?.custom_stair?.hasTopLanding ? ACCENT : t.inputBorder,
+                                }}
+                            >
+                                Yes
+                            </button>
+                            <button
+                                onClick={() => handleHasTopLandingChange(false)}
+                                style={{
+                                    ...toggleBtnBase,
+                                    borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: 'none',
+                                    background: !selection.properties.stair?.custom_stair?.hasTopLanding ? ACCENT : '#fff',
+                                    color: !selection.properties.stair?.custom_stair?.hasTopLanding ? '#fff' : '#474646',
+                                    borderColor: !selection.properties.stair?.custom_stair?.hasTopLanding ? ACCENT : t.inputBorder,
+                                }}
+                            >
+                                No
+                            </button>
+                        </div>
+                    </div>
+
+                    <div style={{ marginTop: '12px' }}>
+                        <button
+                            onClick={handleAddCustomFlight}
+                            style={{
+                                width: '100%', border: `1px solid ${t.inputBorder}`, borderRadius: '4px',
+                                padding: '8px 0', fontSize: '11px', fontWeight: 600, cursor: 'pointer',
+                                textAlign: 'center', background: '#f5f5f5', color: '#474646'
+                            }}
+                        >
+                            + Add Flight (6 steps)
+                        </button>
+                    </div>
+                </>
             )}
         </div>
     );
