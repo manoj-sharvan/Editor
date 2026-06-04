@@ -7306,6 +7306,7 @@ class EditorWorker {
             isSelected: this.ui.selectedId === id, zoom: this.ui.zoom,
             editor2DMode: this.ui.editor2DMode,
             textureApplied: !!entry.texContainer,
+            placementMode: this.ui.placementMode,
         });
 
         // ── Presentation mode: load floor material texture ──────────────
@@ -7403,6 +7404,7 @@ class EditorWorker {
                         zoom: this.ui.zoom,
                         editor2DMode: this.ui.editor2DMode,
                         textureApplied: true,
+                        placementMode: this.ui.placementMode,
                     });
 
                     // Refresh paving now that the texture is cached as a Texture

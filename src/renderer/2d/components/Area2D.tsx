@@ -1,5 +1,6 @@
 import { Graphics, Text, TextStyle, Container } from 'pixi.js';
 import type { Area, Vertex, Line } from '../../../core/models/Scene';
+import { getHatchTexture, getHatchMatrix } from './HatchPatterns';
 import { findPolygonVisualCenter } from '../../../utils/geometry';
 import { formatArea, formatDimension, type Unit } from '../../../core/utils/units';
 import { calculateInnerPolygon, polygonArea, type Point2D } from '../../../core/geometry/polygonUtils';
@@ -13,6 +14,7 @@ interface Area2DParams {
     zoom: number;
     editor2DMode?: 'draw' | 'presentation';
     textureApplied?: boolean;
+    placementMode?: string;
 }
 
 /**
@@ -25,7 +27,7 @@ interface Area2DParams {
  * and acute angles.
  */
 export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
-    const { area, vertices, isSelected, zoom, editor2DMode, textureApplied } = params;
+    const { area, vertices, isSelected, zoom, editor2DMode, textureApplied, placementMode } = params;
 
     const pts = area.vertices
         .map((vid) => vertices[vid])
@@ -46,14 +48,32 @@ export function drawArea2D(gfx: Graphics, params: Area2DParams): boolean {
     const sw = (isSelected ? 3 : 1) / zoom;
     const isVisible = area.floor_properties?.isvisible ?? true;
 
-    gfx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) gfx.lineTo(pts[i].x, pts[i].y);
-    gfx.closePath();
+    const isCeiling = placementMode === 'CEILING';
+    const materialType = isCeiling
+        ? area.ceiling_properties?.materialType
+        : area.floor_properties?.materialType;
+
+    console.log(
+        'Area Material:',
+        area.id,
+        area.floor_properties?.materialType
+    );
 
     if (isVisible) {
-        gfx.fill({ color: fillColor, alpha: textureApplied ? 0 : 0.53 });
+        gfx.fill({ color: fillColor, alpha: textureApplied ? 0 : 0.15 });
         if (isSelected) {
             gfx.fill({ color: 0x00d4ff, alpha: 0.2 });
+        }
+
+        if (materialType && materialType !== 'solid_hatch' && !textureApplied && editor2DMode !== 'presentation') {
+            const hatchTex = getHatchTexture(materialType, 'plan');
+            if (hatchTex) {
+                const hatchMatrix = getHatchMatrix(materialType, 'plan');
+                gfx.moveTo(pts[0].x, pts[0].y);
+                for (let i = 1; i < pts.length; i++) gfx.lineTo(pts[i].x, pts[i].y);
+                gfx.closePath();
+                gfx.fill({ texture: hatchTex, matrix: hatchMatrix, alpha: 0.55 });
+            }
         }
     } else {
         if (isSelected) {

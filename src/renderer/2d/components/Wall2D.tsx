@@ -1,5 +1,6 @@
 import { Graphics, Text, TextStyle, Container } from 'pixi.js';
 import type { Line, Vertex, Area } from '../../../core/models/Scene';
+import { getHatchTexture, getHatchMatrix } from './HatchPatterns';
 import { computeWallRender, lOff, rOff } from '../../../core/geometry/wallGeometry';
 import type { HoleRender } from '../../../core/geometry/wallGeometry';
 import { drawHole2D } from './Hole2D';
@@ -63,6 +64,11 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
     const startFree = (vertexWallCount.get(wall.vertices[0]) ?? 0) <= 1;
     const endFree = (vertexWallCount.get(wall.vertices[1]) ?? 0) <= 1;
 
+    const materialType = wall.properties?.materialType || 'brickwork';
+    const hatchTex = getHatchTexture(materialType, 'section');
+    const hatchMatrix = hatchTex ? getHatchMatrix(materialType, 'section') : null;
+    const hatchAlpha = shouldHighlight ? 0.35 : 1.0;
+
 
     for (let ci = 0; ci < rd.chunks.length; ci++) {
         const p = rd.chunks[ci].pts;
@@ -85,6 +91,14 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
         gfx.lineTo(p[2], p[3]);   // endLeft
         gfx.closePath().fill({ color: fillColor });
 
+        if (wall.visible !== false && hatchTex && hatchMatrix) {
+            gfx.moveTo(p[0], p[1]);
+            gfx.lineTo(p[6], p[7]);
+            gfx.lineTo(p[4], p[5]);
+            gfx.lineTo(p[2], p[3]);
+            gfx.closePath().fill({ texture: hatchTex, matrix: hatchMatrix, alpha: hatchAlpha });
+        }
+
         // ── 1b. Junction fill triangles ──────────────────────────────────
         // At junction vertices (2+ walls), draw a triangle from the wall's
         // mitered edge through the vertex center.  This covers the geometric
@@ -94,12 +108,26 @@ export function drawWall2D(gfx: Graphics, params: Wall2DParams): void {
             gfx.lineTo(v0.x, v0.y);    // vertex center
             gfx.lineTo(p[6], p[7]);    // startRight
             gfx.closePath().fill({ color: fillColor });
+
+            if (wall.visible !== false && hatchTex && hatchMatrix) {
+                gfx.moveTo(p[0], p[1]);
+                gfx.lineTo(v0.x, v0.y);
+                gfx.lineTo(p[6], p[7]);
+                gfx.closePath().fill({ texture: hatchTex, matrix: hatchMatrix, alpha: hatchAlpha });
+            }
         }
         if (ci === rd.chunks.length - 1 && endWallCount >= 2 && v1) {
             gfx.moveTo(p[2], p[3]);    // endLeft
             gfx.lineTo(v1.x, v1.y);    // vertex center
             gfx.lineTo(p[4], p[5]);    // endRight
             gfx.closePath().fill({ color: fillColor });
+
+            if (wall.visible !== false && hatchTex && hatchMatrix) {
+                gfx.moveTo(p[2], p[3]);
+                gfx.lineTo(v1.x, v1.y);
+                gfx.lineTo(p[4], p[5]);
+                gfx.closePath().fill({ texture: hatchTex, matrix: hatchMatrix, alpha: hatchAlpha });
+            }
         }
 
         // ── 2. Left edge line  startLeft → endLeft ───────────────────────
