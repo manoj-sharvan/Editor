@@ -116,7 +116,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     // 2D mode: user picks side in left panel (internal state)
     // 3D mode: side is fixed from prop
     // Floor mode: no sides
-    const [localSide, setLocalSide] = useState<WallSide>(sideProp ?? 'outer');
+    const [localSide, setLocalSide] = useState<WallSide>(sideProp ?? 'inner');
     const activeSide: WallSide = localSide;
 
     useEffect(() => {
@@ -400,17 +400,31 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         return resolved;
     }, [isSurface, wallElement, allHoles]);
 
-    // Items mounted on this wall (wall-decor) — rendered on the wall surface.
+    // Items mounted on this wall (wall-decor) — rendered only on the face they
+    // physically sit on. We derive the side from the item's world position
+    // (perpendicular offset from the wall centerline) rather than the stored
+    // parent_wall_side tag, so legacy items written with an inverted tag still
+    // appear on the correct face. Convention (verified against 3D rendering):
+    //   dot(itemRel, +CCW_normal) > 0  →  inner face
+    //   dot(itemRel, +CCW_normal) < 0  →  outer face
     const wallItems = useMemo(() => {
         if (isSurface || !wallElement) return undefined;
         const wallId = wallElement.id;
+        const va = vertices[wallElement.vertices[0]];
+        const vb = vertices[wallElement.vertices[1]];
+        if (!va || !vb) return [];
+        const wdx = vb.x - va.x, wdy = vb.y - va.y;
+        const wallLen = Math.hypot(wdx, wdy);
+        if (wallLen <= 0) return [];
+        const perpDx = -wdy / wallLen;
+        const perpDy = wdx / wallLen;
         return Object.values(allItems).filter(it => {
             if (!it || it.parent_wall_id !== wallId) return false;
-            // Untagged items default to 'inner' so existing data keeps showing on the inner face.
-            const side = it.parent_wall_side ?? 'inner';
-            return side === activeSide;
+            const dot = (it.x - va.x) * perpDx + (it.y - va.y) * perpDy;
+            const physicalSide: WallSide = dot >= 0 ? 'inner' : 'outer';
+            return physicalSide === activeSide;
         }) as import('../../../core/models/Item').Item[];
-    }, [isSurface, wallElement, allItems, activeSide]);
+    }, [isSurface, wallElement, allItems, activeSide, vertices]);
 
     // Selection state for wall objects (items or holes) clicked in the wall editor.
     const [selectedWallObject, setSelectedWallObject] = useState<{ kind: 'item' | 'hole'; id: string } | null>(null);
@@ -813,14 +827,15 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                     return;
                 }
 
-                // Offset the item perpendicular to the wall on the active side, so it sits just
-                // off the wall surface in the 2D plan instead of being hidden under the wall fill.
+                // Offset the item perpendicular to the wall on the active side.
+                // Convention (verified against 3D + legacy data): inner face is on
+                // the +CCW-normal side of va→vb, outer is the opposite. The wallItems
+                // filter derives side from this same projection, so drops here must
+                // use a sideSign consistent with that rule.
                 const wallThickness = (wallElement as any).properties?.thickness?.length ?? 100;
-                // CCW normal (perpDx, perpDy) points to the LEFT of va→vb, which is the OUTER side
-                // (outer_properties = left side per Line.ts). Inner side is the opposite.
                 const perpDx = -wdy / wallLen;
                 const perpDy = wdx / wallLen;
-                const sideSign = activeSide === 'outer' ? 1 : -1;
+                const sideSign = activeSide === 'inner' ? 1 : -1;
                 const offsetMag = wallThickness / 2 + depthMm / 2;
                 const itemX = worldX + perpDx * offsetMag * sideSign;
                 const itemY = worldY + perpDy * offsetMag * sideSign;
