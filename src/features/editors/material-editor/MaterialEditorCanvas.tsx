@@ -1642,7 +1642,9 @@ function getDisplayWallTopOffsets(
     // Stored values represent height at that point; convert to visual offset from top
     // Negative offset means the point is above the wall top (height > wall height)
     const toOffset = (v: number) => faceHeightMm - v;
-    if (side === 'inner') {
+    // Outer view is the mirrored perspective of the wall (va appears on canvas-right
+    // instead of canvas-left), so left/right wall-top points swap on outer side.
+    if (side === 'outer') {
         return {
             left: toOffset(offsets.right),
             center: toOffset(offsets.center),
@@ -1662,7 +1664,7 @@ function getStoreWallTopOffsetsFromDisplay(
     // Convert visual offset from top back to height at that point
     // Negative offset (above wall top) → height > wall height
     const toHeight = (v: number) => Math.max(0, faceHeightMm - v);
-    if (side === 'inner') {
+    if (side === 'outer') {
         return {
             left: toHeight(displayOffsets.right),
             center: toHeight(displayOffsets.center),

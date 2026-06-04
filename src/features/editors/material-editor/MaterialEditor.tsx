@@ -119,6 +119,13 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
     const [localSide, setLocalSide] = useState<WallSide>(sideProp ?? 'inner');
     const activeSide: WallSide = localSide;
 
+    // The 3D engine and underlying store use the opposite inner/outer convention
+    // from what the editor displays (after the face-mapping fix in useEntityActions).
+    // All reads/writes against the store (wallShapes, wallMaterials, wallTopOffsets, ...)
+    // must go through storeSide so what the user sees on the active tab is what 3D
+    // renders on that physical face.
+    const storeSide: WallSide = activeSide === 'inner' ? 'outer' : 'inner';
+
     useEffect(() => {
         if (sideProp) {
             setLocalSide(sideProp);
@@ -384,7 +391,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         if (storeWallTopOffsets) setDraftWallTopOffsets(storeWallTopOffsets);
     }, [storeWallTopOffsets]);
 
-    const activeWallShapes = useMemo(() => draftWallShapes[activeSide] ?? [], [draftWallShapes, activeSide]);
+    const activeWallShapes = useMemo(() => draftWallShapes[storeSide] ?? [], [draftWallShapes, storeSide]);
 
     // Holes on the current wall — rendered as cut-outs in the wall editor canvas.
     // Defensive: try both wall.holes ids AND filtering activeLayer.holes by hole.line.
@@ -552,9 +559,9 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         if (isSurface) {
             setDraftSurfaceShapes(shapes);
         } else {
-            setDraftWallShapes(prev => ({ ...prev, [activeSide]: shapes }));
+            setDraftWallShapes(prev => ({ ...prev, [storeSide]: shapes }));
         }
-    }, [isSurface, activeSide, recordHistory]);
+    }, [isSurface, storeSide, recordHistory]);
 
     const drawingPolygon = isSurface ? innerFloorPolygon : wallSurfacePolygon;
     const drawingShapes = isSurface ? draftSurfaceShapes : activeWallShapes;
@@ -684,10 +691,10 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             };
         }
         if (!isSurface && draftWallMaterials) {
-            return activeSide === 'inner' ? draftWallMaterials.inner : draftWallMaterials.outer;
+            return storeSide === 'inner' ? draftWallMaterials.inner : draftWallMaterials.outer;
         }
         return { code: MATERIAL_CODE_DEFAULT, color: DEFAULT_WALL_COLOR_HASH };
-    }, [activeSide, isSurface, draftSurfaceMaterial, draftWallMaterials]);
+    }, [storeSide, isSurface, draftSurfaceMaterial, draftWallMaterials]);
 
     const handleTextureSelect = useCallback((tex: TextureLibraryItem) => {
         const lowRes = tex.low_Resolution_Url || '';
@@ -730,11 +737,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 if (!prev) return prev;
                 return {
                     ...prev,
-                    [activeSide]: materialUpdate,
+                    [storeSide]: materialUpdate,
                 };
             });
         }
-    }, [activeSide, currentMaterial, isSurface, floorDrawing, recordHistory]);
+    }, [activeSide, storeSide, currentMaterial, isSurface, floorDrawing, recordHistory]);
 
     // Texture / wall-decor drag-and-drop handler — works for floor, wall, and wall-decor.
     const handleCanvasDrop = useCallback((worldPt: { x: number; y: number }, e: React.DragEvent) => {
@@ -957,7 +964,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                         if (!prev) return prev;
                         return {
                             ...prev,
-                            [activeSide]: materialUpdate,
+                            [storeSide]: materialUpdate,
                         };
                     });
                 }
@@ -993,11 +1000,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 if (!prev) return prev;
                 return {
                     ...prev,
-                    [activeSide]: materialUpdate,
+                    [storeSide]: materialUpdate,
                 };
             });
         }
-    }, [activeTab, activeSide, currentMaterial, isSurface, floorDrawing, recordHistory]);
+    }, [activeTab, activeSide, storeSide, currentMaterial, isSurface, floorDrawing, recordHistory]);
 
     const handleColorClear = useCallback(() => {
         const materialUpdate = {
@@ -1023,11 +1030,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 if (!prev) return prev;
                 return {
                     ...prev,
-                    [activeSide]: materialUpdate,
+                    [storeSide]: materialUpdate,
                 };
             });
         }
-    }, [activeSide, currentMaterial, isSurface, floorDrawing, recordHistory]);
+    }, [activeSide, storeSide, currentMaterial, isSurface, floorDrawing, recordHistory]);
 
     // Width/Depth inputs: value arrives already in mm from the right panel
     const handleRepeatXChange = useCallback((mmVal: number) => {
@@ -1040,11 +1047,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 if (!prev) return prev;
                 return {
                     ...prev,
-                    [activeSide]: { ...prev[activeSide], repeatX: mmVal },
+                    [storeSide]: { ...prev[storeSide], repeatX: mmVal },
                 };
             });
         }
-    }, [activeSide, isSurface, recordHistory]);
+    }, [activeSide, storeSide, isSurface, recordHistory]);
 
     const handleRepeatYChange = useCallback((mmVal: number) => {
         if (!Number.isFinite(mmVal) || mmVal <= 0) return;
@@ -1056,11 +1063,11 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 if (!prev) return prev;
                 return {
                     ...prev,
-                    [activeSide]: { ...prev[activeSide], repeatY: mmVal },
+                    [storeSide]: { ...prev[storeSide], repeatY: mmVal },
                 };
             });
         }
-    }, [activeSide, isSurface, recordHistory]);
+    }, [activeSide, storeSide, isSurface, recordHistory]);
 
     const handleReset = useCallback(() => {
         recordHistory();
@@ -1080,10 +1087,10 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             }
             if (storeWallShapes) {
                 setDraftWallShapes(storeWallShapes);
-                floorDrawing.replaceShapes(storeWallShapes[activeSide] ?? []);
+                floorDrawing.replaceShapes(storeWallShapes[storeSide] ?? []);
             }
         }
-    }, [isSurface, storeSurfaceMaterial, storeSurfacePaving, storeSurfaceShapes, storeWallMaterials, storeWallTopOffsets, storeWallShapes, activeSide, floorDrawing, recordHistory]);
+    }, [isSurface, storeSurfaceMaterial, storeSurfacePaving, storeSurfaceShapes, storeWallMaterials, storeWallTopOffsets, storeWallShapes, activeSide, storeSide, floorDrawing, recordHistory]);
 
     const handlePavingChange = useCallback((config: PavingConfig) => {
         recordHistory('paving');
