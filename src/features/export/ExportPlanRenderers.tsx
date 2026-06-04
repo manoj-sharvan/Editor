@@ -268,7 +268,11 @@ export function renderGeneratorToolbar({ onSettingsOpen, isExporting, downloadAn
 
 export function renderGeneratorCanvas({ onWheel, onMouseDown, onMouseMove, onMouseUp, isDragging, background, selectedStyle, pan, zoom, previewSvg, isLoadingSvg, handleZoomOut, handleZoomIn, handleReset, activeLayer, projectLayers, selectedLayerId, setSelectedLayerId, layerAnchorEl, setLayerAnchorEl, showDoors, setShowDoors, showFurniture, setShowFurniture, showDimensions, setShowDimensions, visibilityAnchorEl, setVisibilityAnchorEl, totalArea, isSidebarOpen, theme }: any) {
     const TEAL = theme.palette.primary.main;
-    const layersList = Object.values(projectLayers || {}).sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0));
+    const layersList = Object.values(projectLayers || {}).sort((a: any, b: any) => {
+        if (a.isBasement) return -1;
+        if (b.isBasement) return 1;
+        return (a.order ?? 0) - (b.order ?? 0);
+    });
     const floorShortName = activeLayer?.name ? activeLayer.name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() : 'GF';
     return (
         <Box onWheel={onWheel} onMouseDown={onMouseDown} onMouseMove={onMouseMove} onMouseUp={onMouseUp} onMouseLeave={onMouseUp} sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background, p: 4, overflow: 'hidden', cursor: isDragging ? 'grabbing' : 'grab', backgroundImage: `linear-gradient(to right, ${selectedStyle === 'blueprint' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)'} 1px, transparent 1px), linear-gradient(to bottom, ${selectedStyle === 'blueprint' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)'} 1px, transparent 1px)`, backgroundSize: '40px 40px', position: 'relative' }}>

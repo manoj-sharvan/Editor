@@ -12,6 +12,7 @@ import { toDisplay, toInternal } from '../../../core/utils/units';
 import { DndContext, closestCenter, useSensor, useSensors, PointerSensor, KeyboardSensor, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import CommonDialog from '../../../components/CommonDialog';
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -38,6 +39,7 @@ const MAX_FLOORS_DEFAULT = 5;
 
 const getFloorDisplayName = (name: string): string => {
     const lower = name.toLowerCase();
+    if (lower.includes('basement')) return 'B';
     if (lower.includes('ground')) return 'GF';
     if (lower.includes('first')) return '1F';
     if (lower.includes('second')) return '2F';
@@ -74,11 +76,17 @@ function useFloorPlanData() {
     const deleteLayer = useSceneStore(s => s.deleteLayer);
     const duplicateLayer = useSceneStore(s => s.duplicateLayer);
     const updateLayer = useSceneStore(s => s.updateLayer);
+    const addBasement = useSceneStore(s => s.addBasement);
+    const updateBasement = useSceneStore(s => s.updateBasement);
     const toggleShowAllFloors = useSceneStore(s => s.toggleShowAllFloors);
     const unit = useUIStore(s => s.unit);
     const viewMode = useUIStore(s => s.viewMode);
     const sortedLayers = useMemo(() =>
-        Object.values(layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+        Object.values(layers).sort((a, b) => {
+            if (a.isBasement) return -1;
+            if (b.isBasement) return 1;
+            return (a.order ?? 0) - (b.order ?? 0);
+        }),
         [layers]
     );
 
@@ -92,9 +100,11 @@ function useFloorPlanData() {
         deleteLayer,
         duplicateLayer,
         updateLayer,
+        addBasement,
+        updateBasement,
         toggleShowAllFloors,
         unit,
-           viewMode,
+        viewMode,
     };
 }
 
@@ -103,9 +113,29 @@ function useFloorPlanData() {
 const BottomVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
-    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer, showAllFloors, toggleShowAllFloors, viewMode } = useFloorPlanData();
+    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer, addBasement, updateBasement, showAllFloors, toggleShowAllFloors, viewMode } = useFloorPlanData();
 
     const activeLayer = layers[selectedLayer];
+    const basementLayer = Object.values(layers).find(l => l.isBasement);
+    const basementExists = !!basementLayer;
+    const selectedIsBasement = selectedLayer ? layers[selectedLayer]?.isBasement : false;
+    const candidateLayers = useMemo(() => {
+        return Object.values(layers).filter(l => {
+            if (l.isBasement) return false;
+            return Object.keys(l.lines || {}).length > 0 || Object.keys(l.areas || {}).length > 0;
+        });
+    }, [layers]);
+    const canAddOrUpdateBasement = !selectedIsBasement && candidateLayers.length > 0;
+
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const handleAddOrUpdateBasement = useCallback((sourceId: string, height: number) => {
+        if (basementExists) {
+            updateBasement(sourceId, height);
+        } else {
+            addBasement(sourceId, height);
+        }
+        setOpen(false);
+    }, [basementExists, addBasement, updateBasement]);
     const floorLabel = activeLayer ? getFloorDisplayName(activeLayer.name) : 'GF';
 
     useEffect(() => {
@@ -153,7 +183,7 @@ const BottomVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
                     zIndex: 2000, padding: '12px',
                 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px'}}>
                             Floors
                         </div>
 <label 
@@ -192,23 +222,47 @@ const BottomVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
                             {getFloorDisplayName(layer.name)} — {layer.name}
                         </div>
                     ))}
-                    <div style={{ borderTop: '1px solid #f3f4f6', marginTop: '8px', paddingTop: '8px' }}>
+                    <div style={{ borderTop: '1px solid #f3f4f6', marginTop: '8px', paddingTop: '8px', display: 'flex', gap: '6px' }}>
+                        <button
+                            onClick={() => setIsModalOpen(true)}
+                            disabled={!canAddOrUpdateBasement}
+                            style={{
+                                flex: 1, padding: '8px 6px', borderRadius: '8px',
+                                border: '1px solid #e5e7eb', background: canAddOrUpdateBasement ? '#f3f4f6' : '#fafafa',
+                                color: canAddOrUpdateBasement ? '#374151' : '#b9b9b9',
+                                fontSize: '11px', fontWeight: 600,
+                                cursor: canAddOrUpdateBasement ? 'pointer' : 'not-allowed',
+                                opacity: canAddOrUpdateBasement ? 1 : 0.6,
+                                whiteSpace: 'nowrap',
+                            }}
+                        >
+                            {basementExists ? 'Update Basement' : '+ Basement'}
+                        </button>
                         <button
                             onClick={handleAdd}
                             disabled={layerCount >= maxFloors}
                             style={{
-                                width: '100%', padding: '8px 12px', borderRadius: '8px',
+                                flex: 1, padding: '8px 6px', borderRadius: '8px',
                                 border: 'none', background: ACCENT_BG, color: ACCENT,
-                                fontSize: '12px', fontWeight: 600,
+                                fontSize: '11px', fontWeight: 600,
                                 cursor: layerCount >= maxFloors ? 'not-allowed' : 'pointer',
                                 opacity: layerCount >= maxFloors ? 0.5 : 1,
+                                whiteSpace: 'nowrap',
                             }}
                         >
-                            + Add Floor
+                            + Floor
                         </button>
                     </div>
                 </div>
             )}
+            <BasementSettingsModal
+                isOpen={isModalOpen}
+                onClose={() => setIsModalOpen(false)}
+                onConfirm={handleAddOrUpdateBasement}
+                layers={layers}
+                initialSourceLayerId={selectedLayer}
+                initialHeight={basementLayer?.basementHeight}
+            />
         </div>
     );
 });
@@ -217,29 +271,70 @@ BottomVariant.displayName = 'BottomVariant';
 // ─── Compact Variant (Right Panel) ──────────────────────────────────────────────
 
 const CompactVariant: React.FC<{ theme: any; maxFloors: number }> = memo(({ theme: t, maxFloors }) => {
-    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer, unit } = useFloorPlanData();
+    const { layers, selectedLayer, sortedLayers, setActiveLayer, addLayer, addBasement, updateBasement, unit } = useFloorPlanData();
 
+    const basementLayer = Object.values(layers).find(l => l.isBasement);
+    const basementExists = !!basementLayer;
+    const selectedIsBasement = selectedLayer ? layers[selectedLayer]?.isBasement : false;
+    const candidateLayers = useMemo(() => {
+        return Object.values(layers).filter(l => {
+            if (l.isBasement) return false;
+            return Object.keys(l.lines || {}).length > 0 || Object.keys(l.areas || {}).length > 0;
+        });
+    }, [layers]);
+    const canAddOrUpdateBasement = !selectedIsBasement && candidateLayers.length > 0;
+
+    const [isModalOpen, setIsModalOpen] = useState(false);
     const handleAdd = useCallback(() => {
         if (Object.keys(layers).length >= maxFloors) return;
         addLayer(getNextFloorName(layers));
     }, [layers, maxFloors, addLayer]);
 
+    const handleAddOrUpdateBasement = useCallback((sourceId: string, height: number) => {
+        if (basementExists) {
+            updateBasement(sourceId, height);
+        } else {
+            addBasement(sourceId, height);
+        }
+    }, [basementExists, addBasement, updateBasement]);
+
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <button
-                onClick={handleAdd}
-                style={{
-                    width: '100%', padding: '8px',
-                    background: `rgba(${t.accentRgb}, 0.08)`,
-                    color: t.accent,
-                    border: `1.5px solid rgba(${t.accentRgb}, 0.2)`,
-                    borderRadius: '8px', fontSize: '12px', fontWeight: 600,
-                    display: 'flex', justifyContent: 'center', alignItems: 'center',
-                    gap: '6px', cursor: 'pointer', transition: 'all 0.2s',
-                }}
-            >
-                <Plus size={14} /> Add Floor
-            </button>
+            <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                    onClick={() => setIsModalOpen(true)}
+                    disabled={!canAddOrUpdateBasement}
+                    style={{
+                        flex: 1, padding: '8px',
+                        background: canAddOrUpdateBasement ? '#f3f4f6' : '#fafafa',
+                        color: canAddOrUpdateBasement ? '#374151' : '#b9b9b9',
+                        border: '1.5px solid #e5e7eb',
+                        borderRadius: '8px', fontSize: '12px', fontWeight: 600,
+                        display: 'flex', justifyContent: 'center', alignItems: 'center',
+                        gap: '6px', cursor: canAddOrUpdateBasement ? 'pointer' : 'not-allowed',
+                        opacity: canAddOrUpdateBasement ? 1 : 0.6,
+                        transition: 'all 0.2s',
+                        whiteSpace: 'nowrap',
+                    }}
+                >
+                    {basementExists ? <Edit3 size={14} /> : <Plus size={14} />} {basementExists ? 'Update Basement' : 'Add Basement'}
+                </button>
+                <button
+                    onClick={handleAdd}
+                    style={{
+                        flex: 1, padding: '8px',
+                        background: `rgba(${t.accentRgb}, 0.08)`,
+                        color: t.accent,
+                        border: `1.5px solid rgba(${t.accentRgb}, 0.2)`,
+                        borderRadius: '8px', fontSize: '12px', fontWeight: 600,
+                        display: 'flex', justifyContent: 'center', alignItems: 'center',
+                        gap: '6px', cursor: 'pointer', transition: 'all 0.2s',
+                        whiteSpace: 'nowrap',
+                    }}
+                >
+                    <Plus size={14} /> Add Floor
+                </button>
+            </div>
             {sortedLayers.map(f => (
                 <div
                     key={f.id}
@@ -263,6 +358,14 @@ const CompactVariant: React.FC<{ theme: any; maxFloors: number }> = memo(({ them
                     <span style={{ fontSize: '11px', color: t.floorItemSub }}>Elev {parseFloat(toDisplay(f.altitude ?? 0, unit).toFixed(2))} {unit === 'inch' ? 'in' : unit}</span>
                 </div>
             ))}
+            <BasementSettingsModal
+                isOpen={isModalOpen}
+                onClose={() => setIsModalOpen(false)}
+                onConfirm={handleAddOrUpdateBasement}
+                layers={layers}
+                initialSourceLayerId={selectedLayer}
+                initialHeight={basementLayer?.basementHeight}
+            />
         </div>
     );
 });
@@ -273,20 +376,22 @@ CompactVariant.displayName = 'CompactVariant';
 const InlineEditName: React.FC<{
     value: string;
     onSave: (val: string) => void;
-}> = memo(({ value, onSave }) => {
+    onEditingChange?: (editing: boolean) => void;
+}> = memo(({ value, onSave, onEditingChange }) => {
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(value);
     const inputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         if (editing) inputRef.current?.focus();
-    }, [editing]);
+        onEditingChange?.(editing);
+    }, [editing, onEditingChange]);
 
     useEffect(() => { setDraft(value); }, [value]);
 
     if (!editing) {
         return (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: '#374151', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {value}
                 </span>
@@ -299,7 +404,7 @@ const InlineEditName: React.FC<{
     }
 
     return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }} onClick={e => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }} onClick={e => e.stopPropagation()}>
             <input
                 ref={inputRef}
                 value={draft}
@@ -311,7 +416,7 @@ const InlineEditName: React.FC<{
                 style={{
                     fontSize: 13, fontWeight: 600, color: '#374151',
                     border: '1px solid rgba(41,176,161,0.3)', borderRadius: 4,
-                    padding: '2px 6px', width: '120px', outline: 'none',
+                    padding: '2px 6px', flex: 1, minWidth: 40, width: 0, outline: 'none',
                     background: '#fff',
                 }}
             />
@@ -327,6 +432,152 @@ const InlineEditName: React.FC<{
     );
 });
 InlineEditName.displayName = 'InlineEditName';
+
+// ─── Basement Settings Modal ───────────────────────────────────────────────────
+
+interface BasementSettingsModalProps {
+    isOpen: boolean;
+    onClose: () => void;
+    onConfirm: (sourceLayerId: string, height: number) => void;
+    layers: Record<string, Layer>;
+    initialSourceLayerId?: string;
+    initialHeight?: number;
+}
+
+const BasementSettingsModal: React.FC<BasementSettingsModalProps> = memo(({
+    isOpen,
+    onClose,
+    onConfirm,
+    layers,
+    initialSourceLayerId,
+    initialHeight,
+}) => {
+    const unit = useUIStore(s => s.unit);
+    const defaultWallHeight = useUIStore.getState().defaultWallHeight;
+
+    const candidateLayers = useMemo(() => {
+        return Object.values(layers).filter(l => {
+            if (l.isBasement) return false;
+            return Object.keys(l.lines || {}).length > 0 || Object.keys(l.areas || {}).length > 0;
+        });
+    }, [layers]);
+
+    const [selectedLayerId, setSelectedLayerId] = useState('');
+    const [heightStr, setHeightStr] = useState('');
+
+    useEffect(() => {
+        if (isOpen) {
+            let initId = initialSourceLayerId || '';
+            const isValid = candidateLayers.some(l => l.id === initId);
+            if (!isValid && candidateLayers.length > 0) {
+                initId = candidateLayers[0].id;
+            }
+            setSelectedLayerId(initId);
+
+            const displayVal = parseFloat(toDisplay(initialHeight ?? defaultWallHeight, unit).toFixed(2));
+            setHeightStr(String(displayVal));
+        }
+    }, [isOpen, initialSourceLayerId, initialHeight, candidateLayers, unit, defaultWallHeight]);
+
+    const handleConfirm = () => {
+        if (!selectedLayerId) return;
+        const parsedHeight = parseFloat(heightStr);
+        if (isNaN(parsedHeight) || parsedHeight <= 0) {
+            useNotificationStore.getState().showNotification('Please enter a valid positive height.', 'error');
+            return;
+        }
+        const heightMm = toInternal(parsedHeight, unit);
+        onConfirm(selectedLayerId, heightMm);
+        onClose();
+    };
+
+    return (
+        <CommonDialog
+            show={isOpen}
+            onHide={onClose}
+            header="Basement Options"
+            maxWidth="xs"
+            hideDivider
+            contentNode={
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <label style={{ fontSize: '12px', fontWeight: 600, color: '#4B5563' }}>Source Floor</label>
+                        {candidateLayers.length > 0 ? (
+                            <select
+                                value={selectedLayerId}
+                                onChange={e => setSelectedLayerId(e.target.value)}
+                                style={{
+                                    padding: '8px 12px', fontSize: '13px', borderRadius: '8px',
+                                    border: '1px solid #D1D5DB', outline: 'none', background: '#fff',
+                                    color: '#1F2937', cursor: 'pointer',
+                                }}
+                            >
+                                {candidateLayers.map(l => (
+                                    <option key={l.id} value={l.id}>{l.name}</option>
+                                ))}
+                            </select>
+                        ) : (
+                            <div style={{ fontSize: '12px', color: '#EF4444', fontStyle: 'italic' }}>
+                                No valid floors with walls or rooms found.
+                            </div>
+                        )}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <label style={{ fontSize: '12px', fontWeight: 600, color: '#4B5563' }}>
+                            Basement Height ({unit === 'inch' ? 'in' : unit})
+                        </label>
+                        <input
+                            type="text"
+                            value={heightStr}
+                            minLength={1}
+                            maxLength={6}
+                            onChange={e => {
+                                const val = e.target.value;
+                                if (val.length > 6) return;
+                                if (val === '' || val === '-' || /^-?\d*\.?\d*$/.test(val)) {
+                                    setHeightStr(val);
+                                }
+                            }}
+                            style={{
+                                padding: '8px 12px', fontSize: '13px', borderRadius: '8px',
+                                border: '1px solid #D1D5DB', outline: 'none',
+                            }}
+                        />
+                    </div>
+                </div>
+            }
+            actionNode={
+                <>
+                    <button
+                        onClick={onClose}
+                        style={{
+                            flex: 1, padding: '10px', fontSize: '13px', fontWeight: 600,
+                            borderRadius: '8px', border: '1px solid #D1D5DB',
+                            background: '#fff', color: '#374151', cursor: 'pointer',
+                        }}
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        onClick={handleConfirm}
+                        disabled={!selectedLayerId}
+                        style={{
+                            flex: 1, padding: '10px', fontSize: '13px', fontWeight: 600,
+                            borderRadius: '8px', border: 'none',
+                            background: selectedLayerId ? '#29B0A1' : '#E5E7EB',
+                            color: selectedLayerId ? '#fff' : '#9CA3AF',
+                            cursor: selectedLayerId ? 'pointer' : 'not-allowed',
+                        }}
+                    >
+                        OK
+                    </button>
+                </>
+            }
+        />
+    );
+});
+BasementSettingsModal.displayName = 'BasementSettingsModal';
 
 // ─── Full Variant Floor Accordion ───────────────────────────────────────────────
 
@@ -357,6 +608,7 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
         return String(parseFloat(toDisplay(val, unit).toFixed(2)));
     }, [unit]);
 
+    const [isEditingName, setIsEditingName] = useState(false);
     const [altDraft, setAltDraft] = useState(getFormattedDraft(floor.altitude ?? 0));
     const [altFocused, setAltFocused] = useState(false);
 
@@ -367,8 +619,8 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
     const areas = useMemo(() => Object.values(floor.areas || {}), [floor.areas]);
 
     const style = {
-        transform: CSS.Transform.toString(transform),
-        transition: transition || 'all 0.2s',
+        transform: floor.isBasement ? undefined : CSS.Transform.toString(transform),
+        transition: floor.isBasement ? undefined : (transition || 'all 0.2s'),
         zIndex: isDragging ? 20 : 1,
         position: 'relative' as const,
         border: isSelected ? '1.5px solid rgba(41,176,161,0.35)' : '1px solid #e5e7eb',
@@ -387,30 +639,49 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                     background: isSelected ? 'rgba(41,176,161,0.06)' : '#fafafa',
                 }}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                    <div
-                        {...attributes}
-                        {...listeners}
-                        onClick={(e) => e.stopPropagation()}
-                        style={{ cursor: 'grab', display: 'flex', alignItems: 'center', flexShrink: 0, touchAction: 'none' }}
-                    >
-                        <GripVertical size={14} color="#bbb" />
-                    </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+                    {!floor.isBasement && (
+                        <div
+                            {...attributes}
+                            {...listeners}
+                            onClick={(e) => e.stopPropagation()}
+                            style={{ cursor: 'grab', display: 'flex', alignItems: 'center', flexShrink: 0, touchAction: 'none' }}
+                        >
+                            <GripVertical size={14} color="#bbb" />
+                        </div>
+                    )}
                     <div style={{
                         width: 10, height: 10, borderRadius: '50%', flexShrink: 0,
                         background: isSelected ? ACCENT : (floor.color || '#ffd93d'),
                     }} />
-                    <InlineEditName value={floor.name} onSave={onRename} />
+                    {floor.isBasement && (
+                        <span style={{
+                            fontSize: '9px',
+                            fontWeight: 700,
+                            background: '#e5e7eb',
+                            color: '#374151',
+                            padding: '1px 5px',
+                            borderRadius: '4px',
+                            marginRight: '2px',
+                            border: '1px solid #d1d5db',
+                            textTransform: 'uppercase',
+                        }}>
+                            Basement
+                        </span>
+                    )}
+                    <InlineEditName value={floor.name} onSave={onRename} onEditingChange={setIsEditingName} />
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <span style={{ fontSize: 10, color: '#9CA3AF', marginRight: 4 }}>
-                        {getFloorDisplayName(floor.name)}
-                    </span>
-                    <ChevronDown
-                        size={14} color="#9CA3AF"
-                        style={{ transform: isExpanded ? 'rotate(0deg)' : 'rotate(-90deg)', transition: 'transform 0.2s' }}
-                    />
-                </div>
+                {!isEditingName && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                        <span style={{ fontSize: 10, color: '#9CA3AF', marginRight: 4 }}>
+                            {getFloorDisplayName(floor.name)}
+                        </span>
+                        <ChevronDown
+                            size={14} color="#9CA3AF"
+                            style={{ transform: isExpanded ? 'rotate(0deg)' : 'rotate(-90deg)', transition: 'transform 0.2s' }}
+                        />
+                    </div>
+                )}
             </div>
 
             {/* Expanded Content */}
@@ -428,7 +699,7 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                     {/* Room List */}
                     <div style={{ marginBottom: 8 }}>
                         <div style={{ fontSize: 11, fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 6 }}>
-                            Total Rooms ({areas.length})
+                            {floor.isBasement ? `Total Spaces (${areas.length})` : `Total Rooms (${areas.length})`}
                         </div>
                         {areas.length > 0 ? (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -440,7 +711,7 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                                     }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                             <div style={{ width: 6, height: 6, borderRadius: '50%', background: ACCENT }} />
-                                            <span>{area.properties?.label || area.name || 'Unnamed Room'}</span>
+                                            <span>{area.properties?.label || area.name || (floor.isBasement ? 'Unnamed Space' : 'Unnamed Room')}</span>
                                         </div>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                             {/* <Copy
@@ -459,7 +730,7 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(({
                             </div>
                         ) : (
                             <div style={{ fontSize: 11, color: '#9CA3AF', fontStyle: 'italic', padding: '4px 0' }}>
-                                No rooms on this floor
+                                {floor.isBasement ? 'No spaces on this floor' : 'No rooms on this floor'}
                             </div>
                         )}
                     </div>
@@ -559,7 +830,7 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
     const {
         layers, selectedLayer, showAllFloors, sortedLayers,
         setActiveLayer, addLayer, deleteLayer, duplicateLayer,
-        updateLayer, toggleShowAllFloors,viewMode
+        updateLayer, addBasement, updateBasement, toggleShowAllFloors,viewMode
     } = useFloorPlanData();
 
     const deleteArea = useSceneStore(s => s.deleteArea);
@@ -588,6 +859,18 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
 
     const [expandedId, setExpandedId] = useState<string | null>(selectedLayer);
 
+    const basementLayer = Object.values(layers).find(l => l.isBasement);
+    const basementExists = !!basementLayer;
+    const selectedIsBasement = selectedLayer ? layers[selectedLayer]?.isBasement : false;
+    const candidateLayers = useMemo(() => {
+        return Object.values(layers).filter(l => {
+            if (l.isBasement) return false;
+            return Object.keys(l.lines || {}).length > 0 || Object.keys(l.areas || {}).length > 0;
+        });
+    }, [layers]);
+    const canAddOrUpdateBasement = !selectedIsBasement && candidateLayers.length > 0;
+
+    const [isModalOpen, setIsModalOpen] = useState(false);
     const handleAdd = useCallback(() => {
         const count = Object.keys(layers).length;
         if (count >= maxFloors) {
@@ -596,6 +879,14 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
         }
         addLayer(getNextFloorName(layers));
     }, [layers, maxFloors, addLayer]);
+
+    const handleAddOrUpdateBasement = useCallback((sourceId: string, height: number) => {
+        if (basementExists) {
+            updateBasement(sourceId, height);
+        } else {
+            addBasement(sourceId, height);
+        }
+    }, [basementExists, addBasement, updateBasement]);
 
     const handleDeleteRoom = useCallback((areaId: string) => {
         deleteArea(areaId);
@@ -621,46 +912,67 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
             {/* Header Controls */}
-            <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #f3f4f6' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
- <label 
+            <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10, borderBottom: '1px solid #f3f4f6' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <label 
                         title={viewMode === '2d' ? 'Show All is only available in 3D mode' : ''}
                         style={{ 
                             display: 'flex', alignItems: 'center', gap: 6, 
                             fontSize: 12, fontWeight: 500, color: '#6B7280', 
                             cursor: viewMode === '2d' ? 'not-allowed' : 'pointer',
-                            opacity: viewMode === '2d' ? 0.5 : 1
+                            opacity: viewMode === '2d' ? 0.5 : 1,
+                            whiteSpace: 'nowrap'
                         }}
                     >
-                                                <input
+                        <input
                             type="checkbox"
-                                    disabled={viewMode === '2d'}
+                            disabled={viewMode === '2d'}
                             checked={showAllFloors}
                             onChange={toggleShowAllFloors}
-                            style={{ accentColor: ACCENT }}
+                            style={{ accentColor: ACCENT, margin: 0 }}
                         />
                         Show All
                     </label>
                 </div>
-                <button
-                    onClick={handleAdd}
-                    disabled={Object.keys(layers).length >= maxFloors}
-                    style={{
-                        padding: '5px 12px', fontSize: 11, fontWeight: 600,
-                        background: ACCENT_BG, color: ACCENT, border: 'none',
-                        borderRadius: 6, cursor: Object.keys(layers).length >= maxFloors ? 'not-allowed' : 'pointer',
-                        display: 'flex', alignItems: 'center', gap: 4,
-                        opacity: Object.keys(layers).length >= maxFloors ? 0.5 : 1,
-                    }}
-                >
-                    <Plus size={12} /> Add Floor
-                </button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                        onClick={() => setIsModalOpen(true)}
+                        disabled={!canAddOrUpdateBasement}
+                        style={{
+                            flex: 1, padding: '6px 12px', fontSize: 11, fontWeight: 600,
+                            background: canAddOrUpdateBasement ? '#f3f4f6' : '#fafafa',
+                            color: canAddOrUpdateBasement ? '#374151' : '#b9b9b9',
+                            border: '1px solid #e5e7eb',
+                            borderRadius: 6,
+                            cursor: canAddOrUpdateBasement ? 'pointer' : 'not-allowed',
+                            display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 4,
+                            opacity: canAddOrUpdateBasement ? 1 : 0.5,
+                            whiteSpace: 'nowrap',
+                        }}
+                    >
+                        {basementExists ? <Edit3 size={12} /> : <Plus size={12} />} {basementExists ? 'Update Basement' : 'Add Basement'}
+                    </button>
+                    <button
+                        onClick={handleAdd}
+                        disabled={Object.keys(layers).length >= maxFloors}
+                        style={{
+                            flex: 1, padding: '6px 12px', fontSize: 11, fontWeight: 600,
+                            background: ACCENT_BG, color: ACCENT, border: 'none',
+                            borderRadius: 6, cursor: Object.keys(layers).length >= maxFloors ? 'not-allowed' : 'pointer',
+                            display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 4,
+                            opacity: Object.keys(layers).length >= maxFloors ? 0.5 : 1,
+                            whiteSpace: 'nowrap',
+                        }}
+                    >
+                        <Plus size={12} /> Add Floor
+                    </button>
+                </div>
             </div>
 
             {/* Floor List */}
             <div style={{ flex: 1, overflow: 'auto', padding: '12px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                    <SortableContext items={sortedLayers.map(floor => floor.id)} strategy={verticalListSortingStrategy}>
+                    <SortableContext items={sortedLayers.filter(l => !l.isBasement).map(floor => floor.id)} strategy={verticalListSortingStrategy}>
                         {sortedLayers.map(floor => (
                             <FloorAccordion
                                 key={floor.id}
@@ -687,6 +999,14 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
                     </SortableContext>
                 </DndContext>
             </div>
+            <BasementSettingsModal
+                isOpen={isModalOpen}
+                onClose={() => setIsModalOpen(false)}
+                onConfirm={handleAddOrUpdateBasement}
+                layers={layers}
+                initialSourceLayerId={selectedLayer}
+                initialHeight={basementLayer?.basementHeight}
+            />
         </div>
     );
 });
