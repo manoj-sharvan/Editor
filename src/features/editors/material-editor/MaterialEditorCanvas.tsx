@@ -241,15 +241,14 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             return { innerWidthMm: centerWidth, outerWidthMm: centerWidth, heightMm };
         }
 
-        // In 2D geometry, .left is the outer face and .right is the inner face
-        // (matches WallManager.ts: fp[0]/fp[2] = left = outer, fp[6]/fp[4] = right = inner)
+        // Empirically (matches main 2D editor labels): .left = inner face, .right = outer face.
         const ldx = elementJoin.end.left.x - elementJoin.start.left.x;
         const ldy = elementJoin.end.left.y - elementJoin.start.left.y;
-        const outerWidthMm = Math.sqrt(ldx * ldx + ldy * ldy);
+        const innerWidthMm = Math.sqrt(ldx * ldx + ldy * ldy);
 
         const rdx = elementJoin.end.right.x - elementJoin.start.right.x;
         const rdy = elementJoin.end.right.y - elementJoin.start.right.y;
-        const innerWidthMm = Math.sqrt(rdx * rdx + rdy * rdy);
+        const outerWidthMm = Math.sqrt(rdx * rdx + rdy * rdy);
 
         return { innerWidthMm, outerWidthMm, heightMm };
     }, [isFloor, element, vertices, allLines]);
@@ -297,40 +296,57 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     const wallItemRects = useMemo(() => {
         if (!wallBasis || !wallItems || wallItems.length === 0) return [];
         const { va, ux, uy } = wallBasis;
+        const innerW = surfaceMetrics.innerWidthMm;
+        // Center the inner-axis range [0, innerW] within the active face canvas (innerW on
+        // inner view, outerW on outer view). Symmetric inset on both sides => the hole is
+        // restricted equally near each edge of the visible wall.
+        const inset = Math.max(0, (faceWidthMm - innerW) / 2);
         return wallItems.map(it => {
-            const tAlong = (it.x - va.x) * ux + (it.y - va.y) * uy;
+            const tAlongRaw = (it.x - va.x) * ux + (it.y - va.y) * uy;
             const w = it.properties?.width?.length ?? 0;
             const h = it.properties?.height?.length ?? 0;
             const a = it.properties?.altitude?.length ?? 0;
+            const halfW = w / 2;
+            const tAlong = Math.max(halfW, Math.min(Math.max(halfW, innerW - halfW), tAlongRaw));
+            const cxMm = side === 'outer'
+                ? (faceWidthMm - inset - tAlong)
+                : (inset + tAlong);
             return {
                 id: it.id,
-                x0: tAlong - w / 2,
-                x1: tAlong + w / 2,
+                x0: cxMm - halfW,
+                x1: cxMm + halfW,
                 y0: faceHeightMm - (a + h),
                 y1: faceHeightMm - a,
             };
         });
-    }, [wallBasis, wallItems, faceHeightMm]);
+    }, [wallBasis, wallItems, faceHeightMm, side, faceWidthMm, surfaceMetrics.innerWidthMm]);
 
     // Rectangle bounds (in wall-surface mm) for each hole on this wall.
     const wallHoleRects = useMemo(() => {
         if (!wallHoles || wallHoles.length === 0) return [];
+        const innerW = surfaceMetrics.innerWidthMm;
+        const inset = Math.max(0, (faceWidthMm - innerW) / 2);
         return wallHoles.map(h => {
             const hw = h.properties?.width?.length ?? 0;
             const hh = h.properties?.height?.length ?? 0;
             const ha = h.properties?.altitude?.length ?? 0;
-            const cxMm = h.offset ?? 0;
+            const rawOffset = h.offset ?? 0;
+            const halfW = hw / 2;
+            const clampedOffset = Math.max(halfW, Math.min(Math.max(halfW, innerW - halfW), rawOffset));
+            const cxMm = side === 'outer'
+                ? (faceWidthMm - inset - clampedOffset)
+                : (inset + clampedOffset);
             return {
                 id: h.id,
                 name: h.name,
-                x0: cxMm - hw / 2,
-                x1: cxMm + hw / 2,
+                x0: cxMm - halfW,
+                x1: cxMm + halfW,
                 y0: faceHeightMm - (ha + hh),
                 y1: faceHeightMm - ha,
                 valid: hw > 0 && hh > 0,
             };
         });
-    }, [wallHoles, faceHeightMm]);
+    }, [wallHoles, faceHeightMm, side, faceWidthMm, surfaceMetrics.innerWidthMm]);
 
     const handleTextureImgLoad = useCallback(() => {
         setTextureLoaded(v => v + 1);

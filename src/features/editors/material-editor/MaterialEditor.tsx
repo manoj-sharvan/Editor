@@ -465,6 +465,9 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
         const ux = wdx / wallLen, uy = wdy / wallLen;
         const faceH = wallSurfaceMetrics?.h ?? wallElement.properties.height.length;
         const innerLen = wallSurfaceMetrics?.innerW ?? wallLen;
+        // When viewing from outer side, drag-x is mirrored relative to the data axis (va→vb).
+        const dragSign = activeSide === 'outer' ? -1 : 1;
+        const dxMm = deltaWallMm.x * dragSign;
 
         if (sel.kind === 'item') {
             const it = allItems[sel.id];
@@ -472,7 +475,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             const hw = it.properties?.width?.length ?? 0;
             const hh = it.properties?.height?.length ?? 0;
             const startT = (start.worldX - va.x) * ux + (start.worldY - va.y) * uy;
-            const nextT = Math.max(hw / 2, Math.min(wallLen - hw / 2, startT + deltaWallMm.x));
+            const nextT = Math.max(hw / 2, Math.min(wallLen - hw / 2, startT + dxMm));
             const dT = nextT - startT;
             const nextX = start.worldX + ux * dT;
             const nextY = start.worldY + uy * dT;
@@ -492,7 +495,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
             const hw = h.properties?.width?.length ?? 0;
             const hh = h.properties?.height?.length ?? 0;
             // Holes always use inner-side length (corner joins narrow the wall) regardless of activeSide.
-            const nextOffset = Math.max(hw / 2, Math.min(innerLen - hw / 2, start.offset + deltaWallMm.x));
+            const nextOffset = Math.max(hw / 2, Math.min(innerLen - hw / 2, start.offset + dxMm));
             const maxAlt = Math.max(0, faceH - hh);
             const nextAlt = Math.max(0, Math.min(maxAlt, start.altitude - deltaWallMm.y));
             updateHole(sel.id, {
@@ -503,7 +506,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 },
             });
         }
-    }, [wallElement, vertices, allItems, allHoles, updateItem, updateHole, wallSurfaceMetrics]);
+    }, [wallElement, vertices, allItems, allHoles, updateItem, updateHole, wallSurfaceMetrics, activeSide]);
 
     const handleWallObjectDragEnd = useCallback(() => {
         // Refresh snapshot so a subsequent drag (without re-click) starts from the new position.
@@ -739,8 +742,19 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                 const wdy = vb.y - va.y;
                 const wallLen = Math.sqrt(wdx * wdx + wdy * wdy);
                 if (wallLen <= 0) return;
-                // Map wall-surface x (0..wallLen) to world (x,y) along the wall centerline.
-                const tAlong = Math.max(0, Math.min(1, worldPt.x / wallLen));
+                // Holes/items live on the inner-face axis [0, innerLen]. The canvas spans the
+                // active face width (innerLen on inner view, outerLen on outer view), with the
+                // inner-range centered inside via a symmetric inset = (activeFaceW - innerLen)/2.
+                // Convert drop display-x → inner-axis offset using that inset (and mirror on outer).
+                const innerLen = wallSurfaceMetrics?.innerW ?? wallLen;
+                const outerLen = wallSurfaceMetrics?.outerW ?? wallLen;
+                const activeFaceW = activeSide === 'outer' ? outerLen : innerLen;
+                const inset = Math.max(0, (activeFaceW - innerLen) / 2);
+                const rawAlong = activeSide === 'outer'
+                    ? (activeFaceW - inset - worldPt.x)
+                    : (worldPt.x - inset);
+                const dropAlongMm = Math.max(0, Math.min(innerLen, rawAlong));
+                const tAlong = wallLen > 0 ? Math.max(0, Math.min(1, dropAlongMm / wallLen)) : 0;
                 const worldX = va.x + wdx * tAlong;
                 const worldY = va.y + wdy * tAlong;
                 const wallAngle = Math.atan2(wdy, wdx);
@@ -774,8 +788,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = React.memo(({ eleme
                             : nameLabel.includes('sliding') ? 'sliding'
                                 : nameLabel.includes('window') ? 'window'
                                     : 'door';
-                    const innerLen = wallSurfaceMetrics?.innerW ?? wallLen;
-                    const offsetMm = Math.max(widthMm / 2, Math.min(innerLen - widthMm / 2, worldPt.x));
+                    const offsetMm = Math.max(widthMm / 2, Math.min(innerLen - widthMm / 2, dropAlongMm));
                     const holeAltitudeMm = holeType === 'window' ? Math.max(0, altitudeMm) : 0;
                     addHole(wallElement.id, {
                         type: holeType,
