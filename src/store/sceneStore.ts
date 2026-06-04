@@ -193,6 +193,31 @@ const cloneWallStructureOnly = (source: Layer): Pick<Layer, 'vertices' | 'lines'
     };
 };
 
+const isWallStructureEqual = (layerA: Layer, layerB: Layer): boolean => {
+    const getWallKey = (line: Line, layer: Layer) => {
+        const v1 = layer.vertices[line.vertices[0]];
+        const v2 = layer.vertices[line.vertices[1]];
+        if (!v1 || !v2) return '';
+        const p1 = (v1.x < v2.x || (v1.x === v2.x && v1.y < v2.y)) ? v1 : v2;
+        const p2 = p1 === v1 ? v2 : v1;
+        const thickness = line.properties?.thickness?.length ?? 0;
+        const alignment = line.properties?.alignment ?? 'center';
+        return `${p1.x.toFixed(2)},${p1.y.toFixed(2)}->${p2.x.toFixed(2)},${p2.y.toFixed(2)}|${thickness}|${alignment}`;
+    };
+
+    const linesA = Object.values(layerA.lines || {});
+    const linesB = Object.values(layerB.lines || {});
+
+    const wallsA = new Set(linesA.map(l => getWallKey(l, layerA)).filter(Boolean));
+    const wallsB = new Set(linesB.map(l => getWallKey(l, layerB)).filter(Boolean));
+
+    if (wallsA.size !== wallsB.size) return false;
+    for (const wall of wallsA) {
+        if (!wallsB.has(wall)) return false;
+    }
+    return true;
+};
+
 export const useSceneStore = create<SceneStore>((set, get) => ({
     project: initialProject,
     past: [],
@@ -349,7 +374,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         useUIStore.getState().clearSelection();
         set((state) => {
             const source = state.project.layers[id];
-            if (!source) return state;
+            if (!source || source.isBasement) return state;
 
             const newId = uuid();
             // Deep clone and remap all IDs
@@ -363,7 +388,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             cloned.altitude = cloned.order * defaultWallHeight;
 
             // Regenerate ids on per-surface customShapes so the clone never
-            // shares shape ids with the source floor.
+            // shares shape ids with the Selected Floor.
             const remapShapes = <T extends { id: string } | undefined>(arr?: T[]): T[] | undefined =>
                 arr ? arr.map(s => (s ? { ...(s as object), id: uuid() } as T : s)) : arr;
 
@@ -618,6 +643,8 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 nextLayers[l.id] = { ...l, order: i + 1, altitude: basementHeight + i * defaultWallHeight };
             });
 
+            areaEngine.recomputeAreas(newBasement, nextLayers);
+
             const nextProject = {
                 ...state.project,
                 layers: nextLayers,
@@ -646,15 +673,83 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             const basementLayer = Object.values(state.project.layers).find(l => l.isBasement);
             if (!basementLayer) return state;
 
-            // Prevent updating if the selected floor is already the source of this basement AND height is the same
-            if (basementLayer.basementSourceLayerId === sourceLayerId && basementLayer.basementHeight === basementHeight) return state;
+            // Prevent updating if the selected floor is already the source of this basement AND height is the same AND there are no wall changes
+            if (basementLayer.basementSourceLayerId === sourceLayerId && basementLayer.basementHeight === basementHeight && isWallStructureEqual(sourceLayer, basementLayer)) return state;
 
-            const clonedWallOnly = cloneWallStructureOnly(sourceLayer);
-            
-            // Update the basement layer with the new cloned wall structure
+            const sourceVertices = Object.values(sourceLayer.vertices);
+            const existingVertices = Object.values(basementLayer.vertices);
+
+            const vertexIdMap: Record<string, string> = {};
+            const newVertices: Record<string, Vertex> = {};
+
+            for (const sv of sourceVertices) {
+                const match = existingVertices.find(ev => Math.hypot(ev.x - sv.x, ev.y - sv.y) < 5.0);
+                if (match) {
+                    vertexIdMap[sv.id] = match.id;
+                    newVertices[match.id] = { ...match, x: sv.x, y: sv.y };
+                } else {
+                    const nid = uuid();
+                    vertexIdMap[sv.id] = nid;
+                    newVertices[nid] = { ...sv, id: nid };
+                }
+            }
+
+            const sourceLines = Object.values(sourceLayer.lines);
+            const existingLines = Object.values(basementLayer.lines);
+
+            const newLines: Record<string, Line> = {};
+            const preservedHoleIds = new Set<string>();
+
+            for (const sl of sourceLines) {
+                const sv0 = sl.vertices[0];
+                const sv1 = sl.vertices[1];
+                const bv0 = vertexIdMap[sv0];
+                const bv1 = vertexIdMap[sv1];
+
+                if (!bv0 || !bv1) continue;
+
+                const match = existingLines.find(el =>
+                    (el.vertices[0] === bv0 && el.vertices[1] === bv1) ||
+                    (el.vertices[0] === bv1 && el.vertices[1] === bv0)
+                );
+
+                if (match) {
+                    const sameOrder = (match.vertices[0] === bv0 && match.vertices[1] === bv1);
+                    newLines[match.id] = {
+                        ...JSON.parse(JSON.stringify(sl)),
+                        id: match.id,
+                        vertices: sameOrder ? [bv0, bv1] : [bv1, bv0],
+                        holes: match.holes || [],
+                    };
+                    if (match.holes) {
+                        for (const hid of match.holes) {
+                            preservedHoleIds.add(hid);
+                        }
+                    }
+                } else {
+                    const nid = uuid();
+                    newLines[nid] = {
+                        ...JSON.parse(JSON.stringify(sl)),
+                        id: nid,
+                        vertices: [bv0, bv1],
+                        holes: [],
+                    };
+                }
+            }
+
+            const newHoles: Record<string, Hole> = {};
+            for (const hid of preservedHoleIds) {
+                const hole = basementLayer.holes[hid];
+                if (hole) {
+                    newHoles[hid] = hole;
+                }
+            }
+
             const updatedBasement: Layer = {
                 ...basementLayer,
-                ...clonedWallOnly,
+                vertices: newVertices,
+                lines: newLines,
+                holes: newHoles,
                 basementSourceLayerId: sourceLayerId,
                 basementHeight: basementHeight,
             };
@@ -664,18 +759,22 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 [basementLayer.id]: updatedBasement,
             };
 
-            // Recalculate other layers' altitudes based on the new basementHeight
-            const sorted = Object.values(state.project.layers)
-                .filter(l => !l.isBasement)
-                .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+            // Adjust other layers' altitudes based on the delta basement height
+            const oldBasementHeight = basementLayer.basementHeight ?? 0;
+            const deltaHeight = basementHeight - oldBasementHeight;
 
-            const defaultWallHeight = useUIStore.getState().defaultWallHeight;
-            sorted.forEach((l, i) => {
-                nextLayers[l.id] = {
-                    ...l,
-                    altitude: basementHeight + i * defaultWallHeight
-                };
-            });
+            if (deltaHeight !== 0) {
+                for (const [key, l] of Object.entries(nextLayers)) {
+                    if (key !== basementLayer.id) {
+                        nextLayers[key] = {
+                            ...l,
+                            altitude: (l.altitude ?? 0) + deltaHeight,
+                        };
+                    }
+                }
+            }
+
+            areaEngine.recomputeAreas(updatedBasement, nextLayers);
 
             const nextProject = {
                 ...state.project,
