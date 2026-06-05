@@ -30,6 +30,34 @@ function getStructureLocalBounds(struct: any): { minX: number; minY: number; max
     }
 
     const stairType = struct.properties?.stair?.stair_type || 'straight';
+    
+    if (stairType === 'custom') {
+        const customStair = struct.properties?.stair?.custom_stair;
+        if (!customStair || !customStair.nodes || customStair.nodes.length === 0) {
+            return { minX: -w / 2, minY: -d / 2, maxX: w / 2, maxY: d / 2 };
+        }
+        
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        
+        for (const node of customStair.nodes) {
+            minX = Math.min(minX, node.x);
+            minY = Math.min(minY, node.y);
+            maxX = Math.max(maxX, node.x);
+            maxY = Math.max(maxY, node.y);
+        }
+        
+        const padding = (customStair.stairWidth || w) / 2;
+        return { 
+            minX: minX - padding, 
+            minY: minY - padding, 
+            maxX: maxX + padding, 
+            maxY: maxY + padding 
+        };
+    }
+
     const flight1 = struct.properties?.stair?.flights?.[0];
     const flight2 = struct.properties?.stair?.flights?.[1];
     const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(stairType);

@@ -17,6 +17,8 @@ import { drawItemPreview2D } from '../components/ItemPreview2D';
 import { snapPoint, snapToWallLine } from '../../../core/geometry/snapping';
 import { computeJoins, getFaceAnchors, sanitizeHoles } from '../../../core/geometry/wallGeometry';
 import { formatDimension, formatArea, parseDimension } from '../../../core/utils/units';
+import { customStairEngine } from '../../../core/engine/customStairEngine';
+import type { ComputedFlight, ComputedLanding, ComputedWinder } from '../../../core/engine/customStairEngine';
 import type { Unit } from '../../../core/utils/units';
 import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../../../core/utils/zoomScale';
 import {
@@ -832,6 +834,7 @@ class EditorWorker {
 
     // External Area draw state
     private externalAreaPoints: Array<{ x: number; y: number; id?: string }> = [];
+    private customStairPoints: Array<{ x: number; y: number; id?: string }> = [];
 
     // Sticky ortho-mode lock. Toggled on each Shift keydown while a drawing
     // tool (wall / external_area / measure / dimension) is active. Cleared on
@@ -1580,6 +1583,9 @@ class EditorWorker {
                 this.externalAreaPoints = [];
                 self.postMessage({ type: 'DRAWING_DIMENSION_CLEAR' });
             }
+            if (prevTool === 'custom_stair') {
+                this.customStairPoints = [];
+            }
             // Clear grid line drawing state when switching away
             if (prevTool === 'gridLine') {
                 this.gridLineDrawOrigin = null;
@@ -1876,6 +1882,15 @@ class EditorWorker {
         if (!this.pixiReady) return;
 
         if (e.type === 'dblclick') {
+            if (this.ui.tool === 'custom_stair' && this.customStairPoints.length > 1) {
+                self.postMessage({
+                    type: 'COMMIT_CUSTOM_STAIR',
+                    payload: { points: this.customStairPoints }
+                });
+                this.customStairPoints = [];
+                this.renderOverlay();
+                return;
+            }
             const sceneX = (e.clientX - this.ui.panX) / this.ui.zoom;
             const sceneY = (e.clientY - this.ui.panY) / this.ui.zoom;
             if (this.activeLayer.groups) {
@@ -1898,10 +1913,11 @@ class EditorWorker {
             if (shiftRisingEdge) {
                 const isWallTool = this.ui.tool === 'wall';
                 const isEATool = this.ui.tool === 'external_area';
+                const isCustomStairTool = this.ui.tool === 'custom_stair';
                 const isMeasure = this.ui.tool === 'measure';
                 const isDim = this.ui.tool === 'dimension';
                 // Toggle sticky ortho lock on each fresh Shift press for drawing tools.
-                if (isWallTool || isEATool || isMeasure || isDim) {
+                if (isWallTool || isEATool || isCustomStairTool || isMeasure || isDim) {
                     this._orthoLocked = !this._orthoLocked;
                 }
             }
@@ -1981,6 +1997,10 @@ class EditorWorker {
             const lastPt = this.externalAreaPoints[this.externalAreaPoints.length - 1];
             orthoStartX = lastPt.x;
             orthoStartY = lastPt.y;
+        } else if (this.ui.tool === 'custom_stair' && this.customStairPoints.length > 0) {
+            const lastPt = this.customStairPoints[this.customStairPoints.length - 1];
+            orthoStartX = lastPt.x;
+            orthoStartY = lastPt.y;
         } else if (this.ui.tool === 'measure' && this.measureStart && !this.measureFinalized) {
             orthoStartX = this.measureStart.x;
             orthoStartY = this.measureStart.y;
@@ -2050,7 +2070,8 @@ class EditorWorker {
 
         // Always update snapped mouse before any handler runs
         const isDrawingExternalArea = this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0;
-        const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex' || isDrawingExternalArea;
+        const isDrawingCustomStair = this.ui.tool === 'custom_stair' && this.customStairPoints.length > 0;
+        const snapMagnetic = this.ui.tool === 'wall' || this.dragState?.type === 'vertex' || isDrawingExternalArea || isDrawingCustomStair;
         // Always pass pre-filtered vertices (including cross-floor) when available
         const snapped = snapPoint(raw, this.activeLayer, 100,
             this.ui.snapToGrid!, this.ui.snapToVertex!, this.ui.zoom, undefined, nearWalls, snapMagnetic, nearVerts.length > 0 ? nearVerts : undefined);
@@ -2127,6 +2148,8 @@ class EditorWorker {
         if (this.ui.tool === 'wall' && this.drawStartId !== undefined) return true;
         // External-area polygon drawing
         if (this.ui.tool === 'external_area' && this.externalAreaPoints.length > 0) return true;
+        // Custom stair drawing
+        if (this.ui.tool === 'custom_stair' && this.customStairPoints.length > 0) return true;
         // Door / window preview placement
         if ((this.ui.tool === 'door' || this.ui.tool === 'window') && this.previewHole?.valid) return true;
         // Item preview placement
@@ -2233,6 +2256,40 @@ class EditorWorker {
             this.redrawAreasForVertices([this.dragState.id]);
             this.renderOverlay();
             this.app.render();
+            return;
+        }
+
+        // Custom Stair Node drag
+        if (this.dragState?.type === 'custom_stair_node') {
+            const dx = (e.clientX - this.dragState.startX) / this.ui.zoom;
+            const dy = (e.clientY - this.dragState.startY) / this.ui.zoom;
+            
+            const struct = this.activeLayer.structures[this.dragState.structureId];
+            if (struct && struct.properties?.stair?.custom_stair) {
+                const rot = struct.rotation || 0;
+                let ldx = dx * Math.cos(-rot) - dy * Math.sin(-rot);
+                let ldy = dx * Math.sin(-rot) + dy * Math.cos(-rot);
+                if (struct.flipX) ldx = -ldx;
+                if (struct.flipZ) ldy = -ldy;
+                
+                let newX = this.dragState.origPos.x + ldx;
+                let newY = this.dragState.origPos.y + ldy;
+
+                // Snap to 10mm grid for precision
+                if (this.ui.snapToGrid) {
+                    newX = Math.round(newX / 10) * 10;
+                    newY = Math.round(newY / 10) * 10;
+                }
+
+                struct.properties.stair.custom_stair.nodes[this.dragState.nodeIndex].x = newX;
+                struct.properties.stair.custom_stair.nodes[this.dragState.nodeIndex].y = newY;
+                struct.properties.stair.custom_stair.version = (struct.properties.stair.custom_stair.version || 0) + 1;
+                
+                // Redraw structure locally
+                this.redrawStructure(this.dragState.structureId);
+                this.renderOverlay();
+                this.app.render();
+            }
             return;
         }
 
@@ -2773,7 +2830,7 @@ class EditorWorker {
                             this.redrawItem(ent.id);
                         }
                     } else if (ent.type === 'structure') {
-                        const struct = this.activeLayer.structures?.[ent.id];
+                        const struct = this.activeLayer.structures[ent.id];
                         if (struct) {
                             this.activeLayer.structures[ent.id] = { ...struct, x: newX, y: newY };
                             this.redrawStructure(ent.id);
@@ -3971,6 +4028,14 @@ class EditorWorker {
             return;
         }
 
+        // ── Custom Stair: cancel drawing ──
+        if (this.ui.tool === 'custom_stair' && this.customStairPoints.length > 0) {
+            this.customStairPoints = [];
+            this.renderOverlay();
+            self.postMessage({ type: 'CANCEL_DRAW' });
+            return;
+        }
+
         // ── Grid Line tool: cancel drawing or deselect ──
         if (this.ui.tool === 'gridLine') {
             if (this.gridLineOffsetState) {
@@ -4070,6 +4135,13 @@ class EditorWorker {
     }
 
     public handleDelete() {
+        // ── Custom Stair: delete last point ──
+        if (this.ui.tool === 'custom_stair' && this.customStairPoints.length > 0) {
+            this.customStairPoints.pop();
+            this.renderOverlay();
+            return;
+        }
+        
         // ── Grid Line: delete selected line ──
         if (this.gridLineSelectedId) {
             this.pushOverlayUndo();
@@ -4327,6 +4399,15 @@ class EditorWorker {
 
             // Add point
             this.externalAreaPoints.push({ x: mx, y: my });
+            this.renderOverlay();
+            return;
+        }
+
+        // ── Custom Stair tool ────────────────────────────
+        if (this.ui.tool === 'custom_stair') {
+            const mx = this.mouse.x;
+            const my = this.mouse.y;
+            this.customStairPoints.push({ x: mx, y: my });
             this.renderOverlay();
             return;
         }
@@ -4806,6 +4887,16 @@ class EditorWorker {
                         startX: e.clientX, startY: e.clientY,
                         origPos: { x: v.x, y: v.y }
                     };
+                } else if (hit.type === 'custom_stair_node') {
+                    const struct = this.activeLayer.structures[hit.structureId];
+                    const node = struct.properties.stair.custom_stair.nodes[hit.nodeIndex];
+                    this.dragState = {
+                        type: 'custom_stair_node', 
+                        structureId: hit.structureId,
+                        nodeIndex: hit.nodeIndex,
+                        startX: e.clientX, startY: e.clientY,
+                        origPos: { x: node.x, y: node.y }
+                    };
                 } else if (hit.type === 'item') {
                     const item = this.activeLayer.items[hit.id];
                     if (item && !item.isLock) {
@@ -5114,6 +5205,25 @@ class EditorWorker {
                         }
                     });
                 }
+            }
+        } else if (this.dragState?.type === 'custom_stair_node') {
+            const struct = this.activeLayer.structures[this.dragState.structureId];
+            if (struct && struct.properties?.stair?.custom_stair) {
+                // Keep the nodes in the new positions.
+                // We'll let the user decide if they want to re-center them or not.
+                // Re-centering nodes changes structure x,y and can be complex,
+                // but for now, just saving the updated properties is enough.
+                self.postMessage({
+                    type: 'COMMIT_STRUCTURE_MOVE',
+                    payload: {
+                        id: struct.id,
+                        x: struct.x,
+                        y: struct.y,
+                        rotation: struct.rotation || 0,
+                        properties: struct.properties,
+                        done: true
+                    }
+                });
             }
         } else if (this.dragState?.type === 'item_rotate') {
             const item = this.activeLayer.items[this.dragState.id];
@@ -5479,7 +5589,7 @@ class EditorWorker {
     // ─────────────────────────────────────────────────────────────────────
     // Hit testing — O(log n) via spatial index
     // ─────────────────────────────────────────────────────────────────────
-    private hitTest(x: number, y: number, isShift?: boolean): { type: string; id: string } | null {
+    private hitTest(x: number, y: number, isShift?: boolean): { type: string; id: string; [key: string]: any } | null {
         const vRadius = 15 / this.ui.zoom;
         // Vertex check: query a small box, then exact distance
         for (const vid of this.spatialIdx.vertsNear(x, y, vRadius)) {
@@ -5556,6 +5666,21 @@ class EditorWorker {
             // bounds check matches the visually-flipped geometry.
             if (struct.flipX) lx = -lx;
             if (struct.flipZ) ly = -ly;
+            
+            // Custom stair node check (they render as circles on top of the structure)
+            if (struct.properties?.stair?.stair_type === 'custom') {
+                const nodes = struct.properties.stair.custom_stair?.nodes || [];
+                // Only allow node dragging if we are NOT in presentation mode and structure is selected?
+                // Wait, typically we allow hitting the structure to select it, then hit the nodes.
+                // But it's fine to hit nodes anytime. Let's make the hit radius slightly larger since they are handles.
+                for (let i = 0; i < nodes.length; i++) {
+                    const node = nodes[i];
+                    if (Math.hypot(lx - node.x, ly - node.y) < vRadius + (2 / this.ui.zoom)) {
+                        return { type: 'custom_stair_node', id: structId, structureId: structId, nodeIndex: i };
+                    }
+                }
+            }
+
             const bounds = this.getStructureLocalBounds(struct);
             if (lx >= bounds.minX && lx <= bounds.maxX && ly >= bounds.minY && ly <= bounds.maxY) {
                 return { type: 'structure', id: structId };
@@ -8005,9 +8130,124 @@ class EditorWorker {
         container.addChild(gfxFill);
         container.addChild(gfxLines);
 
+        // Add step count labels directly to structure container for staircases
+        if (sType === 'staircase') {
+            this.addStaircaseStepLabels(container, struct, w, d, z);
+        }
+
         container.position.set(struct.x ?? 0, struct.y ?? 0);
         container.rotation = struct.rotation ?? 0;
         container.scale.set(struct.flipX ? -1 : 1, struct.flipZ ? -1 : 1);
+    }
+
+    /**
+     * Add step count Text objects to the staircase container in local space.
+     * Text inherits container transform (position, rotation, flip) automatically.
+     * Counter-rotation keeps text readable regardless of staircase rotation.
+     */
+    private addStaircaseStepLabels(container: Container, struct: any, w: number, d: number, z: number) {
+        const stairType = struct?.properties?.stair?.stair_type || 'straight';
+        const flight1 = struct?.properties?.stair?.flights?.[0];
+        const flight2 = struct?.properties?.stair?.flights?.[1];
+        const isMultiFlight = ['l_shaped', 'u_shaped', 'winder'].includes(stairType);
+
+        const f1Count = flight1?.step_count || 10;
+        const f2Count = flight2?.step_count || 10;
+        const stepCount = isMultiFlight ? (f1Count + f2Count) : f1Count;
+
+        const treadDepth = (flight1?.tread_depth && flight1.tread_depth > 0) ? flight1.tread_depth : null;
+        const effectiveD = treadDepth !== null ? stepCount * treadDepth : d;
+        const stepDepth = effectiveD / stepCount;
+
+        const turnDir = struct?.properties?.stair?.turn_direction || 'left';
+        const turnSign = turnDir === 'left' ? 1 : -1;
+
+        const f1Steps = isMultiFlight ? f1Count : stepCount;
+        const f2Steps = isMultiFlight ? f2Count : 0;
+        const f1D = f1Steps * stepDepth;
+        const f2D = f2Steps * stepDepth;
+
+        const structRot = struct.rotation ?? 0;
+        const flipX = struct.flipX ? -1 : 1;
+        const flipZ = struct.flipZ ? -1 : 1;
+
+        const transformPt = (ox: number, oy: number, angle: number, px: number, py: number): [number, number] => {
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            return [ox + cos * px - sin * py, oy + sin * px + cos * py];
+        };
+
+        // Create a text label at a local-space position inside the container
+        const addLabel = (lx: number, ly: number, localAngle: number, count: number) => {
+            if (count <= 0) return;
+            const fontSize = 14 / z;  // zoom-compensated size (in world units)
+            const style = new TextStyle({
+                fontSize: 64,
+                fill: 0x555555,
+                fontFamily: 'Nunito, sans-serif',
+                fontWeight: 'bold',
+            });
+            const txt = new Text({ text: `${count}`, style });
+            txt.anchor.set(0.5);
+            txt.position.set(lx, ly);
+
+            // Scale: base text is 64px, we want fontSize world-units
+            const baseScale = fontSize / 64;
+            // Counter-flip so text isn't mirrored
+            txt.scale.set(baseScale * flipX, baseScale * flipZ);
+
+            // Counter-rotate: undo container rotation + local flight angle, keep text readable
+            let counterRot = -structRot - localAngle;
+            while (counterRot > Math.PI / 2) counterRot -= Math.PI;
+            while (counterRot < -Math.PI / 2) counterRot += Math.PI;
+            txt.rotation = counterRot;
+
+            container.addChild(txt);
+        };
+
+        if (stairType === 'straight') {
+            addLabel(0, -effectiveD / 2 + f1D / 2, 0, f1Steps);
+        } else if (stairType === 'l_shaped') {
+            const customLanding = (flight1?.landing_length || 0);
+            const landingLen = w + customLanding;
+            addLabel(0, -effectiveD / 2 + f1D / 2, 0, f1Steps);
+            const f2X = turnSign * w / 2;
+            const f2Y = -effectiveD / 2 + f1D + landingLen - w / 2;
+            const angle = turnSign * -Math.PI / 2;
+            const [cx, cy] = transformPt(f2X, f2Y, angle, 0, f2D / 2);
+            addLabel(cx, cy, angle, f2Steps);
+        } else if (stairType === 'u_shaped') {
+            const customLanding = (flight1?.landing_length || 0);
+            const landingGap = customLanding;
+            addLabel(0, -effectiveD / 2 + f1D / 2, 0, f1Steps);
+            const f2X = turnSign * (w + landingGap);
+            const f2Y = -effectiveD / 2 + f1D;
+            const angle = Math.PI;
+            const [cx, cy] = transformPt(f2X, f2Y, angle, 0, f2D / 2);
+            addLabel(cx, cy, angle, f2Steps);
+        } else if (stairType === 'winder') {
+            addLabel(0, -effectiveD / 2 + f1D / 2, 0, f1Steps);
+            const f2X = turnSign * w / 2;
+            const f2Y = -effectiveD / 2 + f1D + w / 2;
+            const angle = turnSign * -Math.PI / 2;
+            const [cx, cy] = transformPt(f2X, f2Y, angle, 0, f2D / 2);
+            addLabel(cx, cy, angle, f2Steps);
+        } else if (stairType === 'custom') {
+            const customDef = struct?.properties?.stair?.custom_stair;
+            if (customDef && customDef.nodes && customDef.nodes.length > 0) {
+                const result = customStairEngine.computeCustomStair(customDef);
+                if (result && result.segments && result.segments.length > 0) {
+                    for (const seg of result.segments) {
+                        if (seg.type === 'flight') {
+                            const flight = seg as ComputedFlight;
+                            const renderAngle = flight.angle - Math.PI / 2;
+                            const [cx, cy] = transformPt(flight.startX, flight.startY, renderAngle, 0, flight.run / 2);
+                            addLabel(cx, cy, renderAngle, flight.stepCount);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -8116,6 +8356,24 @@ class EditorWorker {
             for (const c of f2corners) {
                 minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x);
                 minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
+            }
+        } else if (stairType === 'custom') {
+            const customDef = struct.properties?.stair?.custom_stair;
+            if (customDef && customDef.nodes && customDef.nodes.length > 0) {
+                let pMinX = Infinity, pMaxX = -Infinity, pMinY = Infinity, pMaxY = -Infinity;
+                for (const n of customDef.nodes) {
+                    pMinX = Math.min(pMinX, n.x);
+                    pMaxX = Math.max(pMaxX, n.x);
+                    pMinY = Math.min(pMinY, n.y);
+                    pMaxY = Math.max(pMaxY, n.y);
+                }
+                const halfW = (customDef.stairWidth || w) / 2;
+                minX = pMinX - halfW;
+                maxX = pMaxX + halfW;
+                minY = pMinY - halfW;
+                maxY = pMaxY + halfW;
+            } else {
+                maxY = effectiveD / 2;
             }
         } else {
             maxY = effectiveD / 2;
@@ -8320,6 +8578,65 @@ class EditorWorker {
                     const f2Y = -effectiveD / 2 + f1D + w / 2;
                     const angle = turnSign * -Math.PI / 2;
                     drawRotatedFlight(f2X, f2Y, angle, w, f2D, f2Steps);
+                } else if (stairType === 'custom') {
+                    const customDef = struct?.properties?.stair?.custom_stair;
+                    if (customDef && customDef.nodes && customDef.nodes.length > 0) {
+                        const result = customStairEngine.computeCustomStair(customDef);
+                        if (result && result.segments && result.segments.length > 0) {
+                            for (const seg of result.segments) {
+                                if (seg.type === 'flight') {
+                                    const flight = seg as ComputedFlight;
+                                    const renderAngle = flight.angle - Math.PI / 2;
+                                    drawRotatedFlight(flight.startX, flight.startY, renderAngle, flight.width, flight.run, flight.stepCount);
+                                } else if (seg.type === 'landing') {
+                                    const landing = seg as ComputedLanding;
+                                    const renderAngle = landing.angle - Math.PI / 2;
+                                    const hw = landing.width / 2;
+                                    const hd = landing.depth / 2;
+                                    const [x0, y0] = transformPt(landing.x, landing.y, renderAngle, -hw, -hd);
+                                    const [x1, y1] = transformPt(landing.x, landing.y, renderAngle, hw, -hd);
+                                    const [x2, y2] = transformPt(landing.x, landing.y, renderAngle, hw, hd);
+                                    const [x3, y3] = transformPt(landing.x, landing.y, renderAngle, -hw, hd);
+                                    gfx.moveTo(x0, y0).lineTo(x1, y1).lineTo(x2, y2).lineTo(x3, y3).closePath()
+                                        .fill({ color: fillLanding, alpha: fillLandingAlpha })
+                                        .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+                                } else if (seg.type === 'winder') {
+                                    const winder = seg as ComputedWinder;
+                                    const renderAngle = winder.angle - Math.PI / 2;
+                                    const hw = winder.width / 2;
+                                    const hd = winder.depth / 2;
+                                    const [x0, y0] = transformPt(winder.x, winder.y, renderAngle, -hw, -hd);
+                                    const [x1, y1] = transformPt(winder.x, winder.y, renderAngle, hw, -hd);
+                                    const [x2, y2] = transformPt(winder.x, winder.y, renderAngle, hw, hd);
+                                    const [x3, y3] = transformPt(winder.x, winder.y, renderAngle, -hw, hd);
+                                    gfx.moveTo(x0, y0).lineTo(x1, y1).lineTo(x2, y2).lineTo(x3, y3).closePath()
+                                        .fill({ color: fillLanding, alpha: fillLandingAlpha })
+                                        .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+                                    lineGfx.moveTo(x0, y0).lineTo(x2, y2).stroke({ color: 0x888888, width: 0.5 / z });
+                                    lineGfx.moveTo(x1, y1).lineTo(x3, y3).stroke({ color: 0x888888, width: 0.5 / z });
+                                }
+                            }
+                        } else {
+                            gfx.rect(-w / 2, -d / 2, w, d)
+                                .fill({ color: 0xc8c8c8, alpha: 0.3 })
+                                .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+                        }
+
+                        // Draw draggable nodes if selected
+                        if (selected) {
+                            for (let i = 0; i < customDef.nodes.length; i++) {
+                                const node = customDef.nodes[i];
+                                const r = 10 / z;
+                                gfx.circle(node.x, node.y, r + 2/z).fill({ color: 0xffffff, alpha: 0.8 });
+                                gfx.circle(node.x, node.y, r).fill({ color: 0x00a1ff, alpha: 1 })
+                                    .stroke({ color: 0x000000, width: 1/z, alignment: 0 });
+                            }
+                        }
+                    } else {
+                        gfx.rect(-w / 2, -d / 2, w, d)
+                            .fill({ color: 0xc8c8c8, alpha: 0.3 })
+                            .stroke({ color: strkColor, width: strokeWidth, alignment: 0 });
+                    }
                 } else {
                     gfx.rect(-w / 2, -d / 2, w, d)
                         .fill({ color: 0xc8c8c8, alpha: 0.3 })
@@ -9912,6 +10229,35 @@ class EditorWorker {
                 this.overlayGfx.roundRect(tx - tw / 2, ty - th / 2, tw, th, 4 / this.ui.zoom)
                     .fill({ color: 0x334155, alpha: 0.95 });
             }
+        }
+
+        // ── Pre-draw tooltip: custom_stair tool active, no points placed yet ──
+        if (this.ui.tool === 'custom_stair' && this.customStairPoints.length === 0) {
+            this.drawTooltipPill({
+                text: 'Click left to Add Node (Double Click to Finish)',
+                cx: cursorWorld.x, cy: cursorWorld.y, z: this.ui.zoom,
+                bgColor: 0x1a1a2e, bgAlpha: 0.92,
+                borderColor: 0x4A90E2, borderAlpha: 0.8,
+            });
+        }
+        
+        // Custom Stair drawing preview (in-progress polyline)
+        if (this.ui.tool === 'custom_stair' && this.customStairPoints.length > 0) {
+            const pts = this.customStairPoints;
+            const g = this.overlayGfx;
+            const z = this.ui.zoom;
+
+            g.moveTo(pts[0].x, pts[0].y);
+            for (let i = 1; i < pts.length; i++) {
+                g.lineTo(pts[i].x, pts[i].y);
+            }
+            g.lineTo(this.mouse.x, this.mouse.y);
+            g.stroke({ color: 0x29B0A1, width: 3 / z, alpha: 0.8 });
+
+            for (const p of pts) {
+                g.circle(p.x, p.y, 6 / z).fill({ color: 0x29B0A1 });
+            }
+            g.circle(this.mouse.x, this.mouse.y, 6 / z).fill({ color: 0x29B0A1, alpha: 0.5 });
         }
 
         // ── Pre-draw tooltip: external_area tool active, no points placed yet ──

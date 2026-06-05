@@ -21,7 +21,33 @@ export type StairType =
     | "l_shaped"
     | "u_shaped"
     | "spiral"
-    | "winder";
+    | "winder"
+    | "custom";
+
+export type StairNodeType = "start" | "turn" | "end";
+
+export interface StairNode {
+    id: string;
+    x: number;
+    y: number;
+    nodeType: StairNodeType;
+    turnMode?: "landing" | "winder";
+    landingWidth?: number;
+    landingDepth?: number;
+    label?: string;
+}
+
+export interface CustomStairDefinition {
+    version: number;
+    nodes: StairNode[];
+    stairWidth: number;
+    floorHeight: number;
+    riserHeight: number;
+    treadDepth: number;
+    bottomType: "flat" | "stepped";
+    defaultTurnMode: "landing" | "winder";
+    hasTopLanding?: boolean;
+}
 
 export interface StairFlight {
     id: string;
@@ -66,6 +92,9 @@ export interface StairProperties {
 
     // Bottom soffit style: "flat" = single sloped plane, "stepped" = stacked boxes (default)
     bottom_type?: "flat" | "stepped";
+
+    // Custom path-based stair definition
+    custom_stair?: CustomStairDefinition;
 }
 
 
