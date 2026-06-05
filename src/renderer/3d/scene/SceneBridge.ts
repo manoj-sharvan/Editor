@@ -367,6 +367,8 @@ function structureToWire(id: string, s: any, layerAltitude: number): WireStructu
         rotation: s.rotation ?? 0,
         rotationX: s.rotationX ?? 0,
         rotationZ: s.rotationZ ?? 0,
+        flipX: s.flipX,
+        flipZ: s.flipZ,
         width: p.width?.length ?? 1000,
         depth: p.depth?.length ?? 1000,
         height: p.height?.length ?? 1000,
@@ -458,6 +460,18 @@ export class SceneBridge {
                 console.log('[SceneBridge] Active layer or showAll changed - triggering full sync');
                 this._fullSceneSync();
                 return;
+            }
+            const uiState = useUIStore.getState();
+            if (uiState.selectedType === 'group' && uiState.selectedId) {
+                const groupExists = state.activeLayer.groups && state.activeLayer.groups[uiState.selectedId];
+                if (!groupExists) {
+                    RenderWorkerManager.send('SELECTION_UPDATE', {
+                        selectedId: null,
+                        selectedType: null,
+                        multiSelection: [],
+                        highlightEntities: [],
+                    });
+                }
             }
 
             this._diffAndSend(state.project);

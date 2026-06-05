@@ -198,6 +198,7 @@ export const ReplaceModelPanel: React.FC = React.memo(() => {
 
         updateHole(holeId, {
             type: newType,
+            assetId: asset.asset3D_Id.toString(),
             asset_urls: {
                 assetId_3D: asset.asset3D_Id,
                 GLB_File_URL: asset.lowPoly_Glb || asset.glb_Url || null,

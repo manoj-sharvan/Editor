@@ -743,7 +743,7 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
             const geo = new THREE.ExtrudeGeometry(shape, { steps: 1, depth: w, bevelEnabled: false });
             geo.translate(0, 0, -w / 2);
             geo.rotateY(-Math.PI / 2);
-            geo.translate(0, 0, 0);
+            geo.translate(0, 0, -d / 2);
 
             const mesh = new THREE.Mesh(geo, mat);
             mesh.name = 'Step';
@@ -770,7 +770,7 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
             shape.lineTo(-runLen / 2, 0);
             const geo = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
             geo.translate(0, 0, -w / 2);
-            geo.rotateY(-Math.PI / 2);
+            geo.rotateY(Math.PI / 2);
 
             const mesh = new THREE.Mesh(geo, mat);
             mesh.name = 'Ramp';
@@ -857,6 +857,25 @@ export class StructureManager {
     private _hoverStructureId: string | null = null;
     private _selectStructureId: string | null = null;
 
+    private _tempProxyGeometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    private _tempProxyMesh = new THREE.Mesh(this._tempProxyGeometry);
+
+    private _updateProxyMesh(group: THREE.Group, data: WireStructure): void {
+        const w = Math.max(sc(data.width), 0.001);
+        const h = Math.max(sc(data.height), 0.001);
+        const d = Math.max(sc(data.depth), 0.001);
+
+        this._tempProxyMesh.position.copy(group.position);
+        this._tempProxyMesh.rotation.copy(group.rotation);
+        this._tempProxyMesh.scale.set(w * group.scale.x, h * group.scale.y, d * group.scale.z);
+        this._tempProxyMesh.updateMatrixWorld(true);
+    }
+
+    private _updateHelper(bh: THREE.BoxHelper, group: THREE.Group, data: WireStructure): void {
+        this._updateProxyMesh(group, data);
+        bh.setFromObject(this._tempProxyMesh);
+    }
+
     constructor(scene: THREE.Scene) {
         this.scene = scene;
 
@@ -876,9 +895,10 @@ export class StructureManager {
         this._hoverStructureId = structureId;
         if (structureId && structureId !== this._selectStructureId) {
             const group = this.groups.get(structureId);
-            if (group) {
+            const data = group?.userData as WireStructure;
+            if (group && data) {
                 group.updateMatrixWorld(true);
-                this._hoverBoxHelper.setFromObject(group);
+                this._updateHelper(this._hoverBoxHelper, group, data);
                 this._hoverBoxHelper.visible = true;
                 return;
             }
@@ -903,9 +923,11 @@ export class StructureManager {
 
         structureIds.forEach(id => {
             const group = this.groups.get(id);
-            if (group) {
+            const data = group?.userData as WireStructure;
+            if (group && data) {
                 group.updateMatrixWorld(true);
-                const bh = new THREE.BoxHelper(group, 0x00cc44);
+                this._updateProxyMesh(group, data);
+                const bh = new THREE.BoxHelper(this._tempProxyMesh, 0x00cc44);
                 const mat = bh.material as THREE.LineBasicMaterial;
                 mat.depthTest = false;
                 mat.transparent = true;
@@ -928,35 +950,38 @@ export class StructureManager {
 
     setStructurePosition(structureId: string, x: number, y: number, z: number): void {
         const group = this.groups.get(structureId);
-        if (!group) return;
+        const data = group?.userData as WireStructure;
+        if (!group || !data) return;
         group.position.set(x, y, z);
-        if (this._selectStructureId === structureId) this._selectBoxHelper.update();
-        if (this._hoverStructureId === structureId) this._hoverBoxHelper.update();
+        if (this._selectStructureId === structureId) this._updateHelper(this._selectBoxHelper, group, data);
+        if (this._hoverStructureId === structureId) this._updateHelper(this._hoverBoxHelper, group, data);
         const bh = this._selectBoxHelpers.get(structureId);
-        if (bh) bh.update();
+        if (bh) this._updateHelper(bh, group, data);
     }
 
     setStructureRotationY(structureId: string, radY: number): void {
         const group = this.groups.get(structureId);
-        if (!group) return;
+        const data = group?.userData as WireStructure;
+        if (!group || !data) return;
         // Preserve existing X and Z so a Y-only drag doesn't reset the other axes
         group.rotation.set(group.rotation.x, radY, group.rotation.z);
-        if (this._selectStructureId === structureId) this._selectBoxHelper.update();
-        if (this._hoverStructureId === structureId) this._hoverBoxHelper.update();
+        if (this._selectStructureId === structureId) this._updateHelper(this._selectBoxHelper, group, data);
+        if (this._hoverStructureId === structureId) this._updateHelper(this._hoverBoxHelper, group, data);
         const bh = this._selectBoxHelpers.get(structureId);
-        if (bh) bh.update();
+        if (bh) this._updateHelper(bh, group, data);
     }
 
     /** Set full 3-axis rotation (rx=pitch, ry=yaw, rz=roll) in radians.
      *  Used by gizmo X and Z axis rotation handles on structures. */
     setStructureRotation(structureId: string, rx: number, ry: number, rz: number): void {
         const group = this.groups.get(structureId);
-        if (!group) return;
+        const data = group?.userData as WireStructure;
+        if (!group || !data) return;
         group.rotation.set(rx, ry, rz);
-        if (this._selectStructureId === structureId) this._selectBoxHelper.update();
-        if (this._hoverStructureId === structureId) this._hoverBoxHelper.update();
+        if (this._selectStructureId === structureId) this._updateHelper(this._selectBoxHelper, group, data);
+        if (this._hoverStructureId === structureId) this._updateHelper(this._hoverBoxHelper, group, data);
         const bh = this._selectBoxHelpers.get(structureId);
-        if (bh) bh.update();
+        if (bh) this._updateHelper(bh, group, data);
     }
 
     addStructure(data: WireStructure): void {
@@ -975,14 +1000,12 @@ export class StructureManager {
         addGlobalEdges(group, true);
 
         if (this._selectStructureId === data.id) {
-            this._selectBoxHelper.setFromObject(group);
+            this._updateHelper(this._selectBoxHelper, group, data);
             this._selectBoxHelper.visible = true;
-            this._selectBoxHelper.update();
         }
         if (this._hoverStructureId === data.id) {
-            this._hoverBoxHelper.setFromObject(group);
+            this._updateHelper(this._hoverBoxHelper, group, data);
             this._hoverBoxHelper.visible = true;
-            this._hoverBoxHelper.update();
         }
 
         // Async textures
@@ -1035,7 +1058,8 @@ export class StructureManager {
                 const group = this.groups.get(update.id);
                 if (group) {
                     group.updateMatrixWorld(true);
-                    const bh = new THREE.BoxHelper(group, 0x00cc44);
+                    this._updateProxyMesh(group, merged);
+                    const bh = new THREE.BoxHelper(this._tempProxyMesh, 0x00cc44);
                     const mat = bh.material as THREE.LineBasicMaterial;
                     mat.depthTest = false;
                     mat.transparent = true;
@@ -1054,9 +1078,9 @@ export class StructureManager {
 
             // Update box helpers if selected/hovered
             const bh = this._selectBoxHelpers.get(update.id);
-            if (bh) bh.update();
-            if (this._selectStructureId === update.id) this._selectBoxHelper.update();
-            if (this._hoverStructureId === update.id) this._hoverBoxHelper.update();
+            if (bh) this._updateHelper(bh, existing, merged);
+            if (this._selectStructureId === update.id) this._updateHelper(this._selectBoxHelper, existing, merged);
+            if (this._hoverStructureId === update.id) this._updateHelper(this._hoverBoxHelper, existing, merged);
         }
     }
 
@@ -1099,6 +1123,10 @@ export class StructureManager {
         const radX = (data.rotationX ?? 0);
         const radZ = (data.rotationZ ?? 0);
         group.rotation.set(radX, radY, radZ);
+        
+        const scaleX = (data.structure_type === 'ramp' && data.flipX) ? -1 : 1;
+        const scaleZ = (data.structure_type === 'ramp' && data.flipZ) ? -1 : 1;
+        group.scale.set(scaleX, 1, scaleZ);
     }
 
     dispose(): void {
