@@ -6,7 +6,7 @@ import { BASE_ZOOM, MIN_INTERNAL_ZOOM, MAX_INTERNAL_ZOOM } from '../core/utils/z
 import type { CameraStudioState, AuthoringMode, CameraState, Lens, Point2D } from '../features/video-render/types/cameraTypes';
 import { INITIAL_CAMERA_STUDIO_STATE } from '../features/video-render/types/cameraTypes';
 
-export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'customLight' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
+export type Tool2D = 'select' | 'wall' | 'area' | 'external_area' | 'door' | 'window' | 'item' | 'structure' | 'custom_stair' | 'customLight' | 'measure' | 'gridLine' | 'dimension' | 'pan' | 'erase';
 export type SelectionType = 'vertex' | 'wall' | 'area' | 'external_area' | 'item' | 'structure' | 'customLight' | 'face' | 'hole' | 'group' | null;
 export type ThemeMode = 'dark' | 'light';
 export type InteractionMode3D = 'EDIT' | 'WALK' | 'PANORAMA' | 'RENDER';
@@ -586,20 +586,34 @@ export const useUIStore = create<UIStore>((set) => ({
 
         if (structureType === 'staircase') {
             const isMultiFlight = stairSubtype && ['l_shaped', 'u_shaped', 'winder'].includes(stairSubtype);
-            properties.stair = {
-                total_height: 3048,
-                stair_type: stairSubtype || 'straight',
-                width: defaults.width,
-                flights: isMultiFlight ? [
-                    { id: 'flight-1', step_count: 6, riser_height: 152.4, tread_depth: 254, width: defaults.width, direction: 'forward' },
-                    { id: 'flight-2', step_count: 6, riser_height: 152.4, tread_depth: 254, width: defaults.width, direction: 'left' },
-                ] : [
-                    { id: 'flight-1', step_count: 12, riser_height: 152.4, tread_depth: 254, width: defaults.width, direction: 'forward' },
-                ],
-                auto_calculate_steps: true,
-                bottom_type: 'stepped',
-                turn_direction: 'left',
-            };
+            
+            if (stairSubtype === 'custom') {
+                set({
+                    tool: 'custom_stair' as Tool2D,
+                    previewStructure: null,
+                    previewItem: null,
+                    previewHole: null,
+                    selectedId: null,
+                    selectedType: null,
+                    activePopoverId: null
+                });
+                return;
+            } else {
+                properties.stair = {
+                    total_height: 3048,
+                    stair_type: stairSubtype || 'straight',
+                    width: defaults.width,
+                    flights: isMultiFlight ? [
+                        { id: 'flight-1', step_count: 6, riser_height: 152.4, tread_depth: 254, width: defaults.width, direction: 'forward' },
+                        { id: 'flight-2', step_count: 6, riser_height: 152.4, tread_depth: 254, width: defaults.width, direction: 'left' },
+                    ] : [
+                        { id: 'flight-1', step_count: 12, riser_height: 152.4, tread_depth: 254, width: defaults.width, direction: 'forward' },
+                    ],
+                    auto_calculate_steps: true,
+                    bottom_type: 'stepped',
+                    turn_direction: 'left',
+                };
+            }
         }
 
         if (structureType === 'step') {

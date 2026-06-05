@@ -6,7 +6,8 @@ import { PopoverItem } from '../components/PopoverItem';
 import {
     StructureColumnIcon, CircleColumnIcon, StructureBeamIcon, SunShadeIcon,
     StraightStaircaseIcon, LStaircaseIcon, UStaircaseIcon, WinderStaircaseIcon,
-    StepsIcon, FlueIcon, RampIcon, FalseCeilingIcon, FloorOpeningIcon
+    StepsIcon, FlueIcon, RampIcon, FalseCeilingIcon, FloorOpeningIcon,
+    StairsIcon
 } from '../../../../../assets/icons/ZlendoIcons';
 
 interface StructuresSectionProps {
@@ -37,6 +38,7 @@ export const StructuresSection: React.FC<StructuresSectionProps> = ({ onClose })
                 <PopoverItem icon={<LStaircaseIcon />} label="L Staircase" onClick={() => handleStructureClick('staircase', 'l_shaped')} />
                 <PopoverItem icon={<UStaircaseIcon />} label="U Staircase" onClick={() => handleStructureClick('staircase', 'u_shaped')} />
                 <PopoverItem icon={<WinderStaircaseIcon />} label="Winder Staircase" onClick={() => handleStructureClick('staircase', 'winder')} />
+                <PopoverItem icon={<StairsIcon />} label="Custom Stair" onClick={() => handleStructureClick('staircase', 'custom')} />
                 <PopoverItem icon={<StepsIcon />} label="Steps" onClick={() => handleStructureClick('step')} />
                 <PopoverItem icon={<FlueIcon />} label="Flue" onClick={() => handleStructureClick('flue')} />
                 <PopoverItem icon={<RampIcon />} label="Ramp" onClick={() => handleStructureClick('ramp')} />
