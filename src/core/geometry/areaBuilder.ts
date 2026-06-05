@@ -93,7 +93,7 @@ function hslToHex(h: number, s: number, l: number): string {
     return `#${f(0)}${f(8)}${f(4)}`;
 }
 
-export function detectRooms(lines: Record<string, Line>, vertices: Record<string, Vertex>, existingAreas: Record<string, Area> = {}, allLayers?: Record<string, Layer>, isBasement?: boolean): Record<string, Area> {
+export function detectRooms(lines: Record<string, Line>, vertices: Record<string, Vertex>, existingAreas: Record<string, Area> = {}, allLayers?: Record<string, Layer>, isBasement?: boolean, basementHeight?: number): Record<string, Area> {
     const validWalls = Object.values(lines).filter(w => vertices[w.vertices[0]] && vertices[w.vertices[1]]);
     if (validWalls.length < 2) return {};
     const adj = buildAdjacency(Object.fromEntries(validWalls.map(w => [w.id, w])));
@@ -248,7 +248,7 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
                     holes: [],
                     misc: {},
                     properties: {
-                        height: { length: 3048 },
+                        height: { length: isBasement && basementHeight !== undefined ? basementHeight : 3048 },
                         type: 'room',
                         label: isBasement 
                             ? (detected.length > 1 ? `Basement ${index + 1}` : 'Basement') 
@@ -256,7 +256,7 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
                          areaColor: generateRoomColor(nextColorIdx),
                     },
                     ceiling_properties: {
-                        height :3048,
+                        height : isBasement && basementHeight !== undefined ? basementHeight : 3048,
                         isvisible: true,
                         thickness: 152.4, // 6 inch
                         material: { code: 'DEFAULT', color: '#ffffff', roughness: 0.8, metalness: 0, repeatX: 304.8, repeatY: 304.8 }

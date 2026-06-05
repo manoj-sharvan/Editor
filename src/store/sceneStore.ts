@@ -352,8 +352,19 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 if (b.isBasement) return 1;
                 return (a.order ?? 0) - (b.order ?? 0);
             });
+            const basement = sorted.find(l => l.isBasement);
+            const basementHeight = basement?.basementHeight ?? 0;
+            let normalFloorCount = 0;
             sorted.forEach((l, i) => {
-                nextLayers[l.id] = { ...l, order: i, altitude: i * defaultWallHeight };
+                if (l.isBasement) {
+                    nextLayers[l.id] = { ...l, order: i, altitude: 0 };
+                } else {
+                    const altitude = basement
+                        ? basementHeight + normalFloorCount * defaultWallHeight
+                        : normalFloorCount * defaultWallHeight;
+                    nextLayers[l.id] = { ...l, order: i, altitude };
+                    normalFloorCount++;
+                }
             });
 
             const nextSelected = id === state.project.selectedLayer
@@ -592,8 +603,19 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
 
             const nextLayers: Record<string, Layer> = {};
             const defaultWallHeight = useUIStore.getState().defaultWallHeight;
+            const basement = reordered.find(l => l.isBasement);
+            const basementHeight = basement?.basementHeight ?? 0;
+            let normalFloorCount = 0;
             reordered.forEach((l, i) => {
-                nextLayers[l.id] = { ...l, order: i, altitude: i * defaultWallHeight };
+                if (l.isBasement) {
+                    nextLayers[l.id] = { ...l, order: i, altitude: 0 };
+                } else {
+                    const altitude = basement
+                        ? basementHeight + normalFloorCount * defaultWallHeight
+                        : normalFloorCount * defaultWallHeight;
+                    nextLayers[l.id] = { ...l, order: i, altitude };
+                    normalFloorCount++;
+                }
             });
 
             const nextProject = { ...state.project, layers: nextLayers };
@@ -621,6 +643,15 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
 
             const newId = uuid();
             const clonedWallOnly = cloneWallStructureOnly(sourceLayer);
+            for (const lineId in clonedWallOnly.lines) {
+                const line = clonedWallOnly.lines[lineId];
+                if (line.properties) {
+                    line.properties.height = { length: basementHeight };
+                    if ('customHeight' in line.properties) {
+                        delete line.properties.customHeight;
+                    }
+                }
+            }
             const newBasement: Layer = {
                 ...clonedWallOnly,
                 id: newId,
@@ -745,11 +776,37 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
                 }
             }
 
+            for (const lineId in newLines) {
+                const line = newLines[lineId];
+                if (line.properties) {
+                    line.properties.height = { length: basementHeight };
+                    if ('customHeight' in line.properties) {
+                        delete line.properties.customHeight;
+                    }
+                }
+            }
+
+            const updatedAreas: Record<string, Area> = {};
+            for (const [areaId, area] of Object.entries(basementLayer.areas || {})) {
+                updatedAreas[areaId] = {
+                    ...area,
+                    properties: {
+                        ...area.properties,
+                        height: { length: basementHeight }
+                    },
+                    ceiling_properties: {
+                        ...area.ceiling_properties,
+                        height: basementHeight
+                    }
+                };
+            }
+
             const updatedBasement: Layer = {
                 ...basementLayer,
                 vertices: newVertices,
                 lines: newLines,
                 holes: newHoles,
+                areas: updatedAreas,
                 basementSourceLayerId: sourceLayerId,
                 basementHeight: basementHeight,
             };

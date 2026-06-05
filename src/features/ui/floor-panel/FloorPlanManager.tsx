@@ -21,8 +21,9 @@ import { useSceneStore } from "../../../store/sceneStore";
 import { useUIStore } from "../../../store/uiStore";
 import { useNotificationStore } from "../../../store/notificationStore";
 import { FloorPlanPreview } from "./FloorPlanPreview";
-import type { Layer, Line } from "../../../core/models/Scene";
+import type { Layer } from "../../../core/models/Scene";
 import { toDisplay, toInternal } from "../../../core/utils/units";
+import { DEFAULT_BASEMENT_HEIGHT_MM } from "../../../core/constants/basementConstants";
 import {
   DndContext,
   closestCenter,
@@ -39,7 +40,11 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import CommonDialog from "../../../components/CommonDialog";
+import CommonSelect from "../../../components/CommonSelect";
+import CommonTextField from "../../../components/CommonTextField";
 import Tooltip from "@mui/material/Tooltip";
+import CommonButton from "../../../components/CommonButton";
+import Description from "../../../components/CommonDescription";
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -97,34 +102,6 @@ const getNextFloorName = (layers: Record<string, Layer>): string => {
   return `Floor ${Object.keys(layers).length + 1}`;
 };
 
-const isWallStructureEqual = (layerA: Layer, layerB: Layer): boolean => {
-  const getWallKey = (line: Line, layer: Layer) => {
-    const v1 = layer.vertices[line.vertices[0]];
-    const v2 = layer.vertices[line.vertices[1]];
-    if (!v1 || !v2) return "";
-    const p1 = v1.x < v2.x || (v1.x === v2.x && v1.y < v2.y) ? v1 : v2;
-    const p2 = p1 === v1 ? v2 : v1;
-    const thickness = line.properties?.thickness?.length ?? 0;
-    const alignment = line.properties?.alignment ?? "center";
-    return `${p1.x.toFixed(2)},${p1.y.toFixed(2)}->${p2.x.toFixed(2)},${p2.y.toFixed(2)}|${thickness}|${alignment}`;
-  };
-
-  const linesA = Object.values(layerA.lines || {});
-  const linesB = Object.values(layerB.lines || {});
-
-  const wallsA = new Set(
-    linesA.map((l) => getWallKey(l, layerA)).filter(Boolean),
-  );
-  const wallsB = new Set(
-    linesB.map((l) => getWallKey(l, layerB)).filter(Boolean),
-  );
-
-  if (wallsA.size !== wallsB.size) return false;
-  for (const wall of wallsA) {
-    if (!wallsB.has(wall)) return false;
-  }
-  return true;
-};
 
 // ─── useFloorPlanData hook (shared across variants) ─────────────────────────────
 
@@ -205,23 +182,8 @@ const BottomVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
   }, [layers]);
   const canAddOrUpdateBasement = useMemo(() => {
     if (selectedIsBasement || candidateLayers.length === 0) return false;
-    if (!basementExists) return true;
-    if (
-      basementLayer &&
-      activeLayer &&
-      basementLayer.basementSourceLayerId === selectedLayer
-    ) {
-      return !isWallStructureEqual(activeLayer, basementLayer);
-    }
     return true;
-  }, [
-    selectedIsBasement,
-    candidateLayers,
-    basementExists,
-    basementLayer,
-    activeLayer,
-    selectedLayer,
-  ]);
+  }, [selectedIsBasement, candidateLayers]);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const handleAddOrUpdateBasement = useCallback(
@@ -485,24 +447,8 @@ const CompactVariant: React.FC<{ theme: any; maxFloors: number }> = memo(
     }, [layers]);
     const canAddOrUpdateBasement = useMemo(() => {
       if (selectedIsBasement || candidateLayers.length === 0) return false;
-      if (!basementExists) return true;
-      const activeLayer = layers[selectedLayer];
-      if (
-        basementLayer &&
-        activeLayer &&
-        basementLayer.basementSourceLayerId === selectedLayer
-      ) {
-        return !isWallStructureEqual(activeLayer, basementLayer);
-      }
       return true;
-    }, [
-      selectedIsBasement,
-      candidateLayers,
-      basementExists,
-      basementLayer,
-      layers,
-      selectedLayer,
-    ]);
+    }, [selectedIsBasement, candidateLayers]);
 
     const [isModalOpen, setIsModalOpen] = useState(false);
     const handleAdd = useCallback(() => {
@@ -715,11 +661,11 @@ const InlineEditName: React.FC<{
       }}
       onClick={(e) => e.stopPropagation()}
     >
-      <input
-        ref={inputRef}
+      <CommonTextField
+        inputRef={inputRef}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
+        onKeyDown={(e: any) => {
           if (e.key === "Enter") {
             onSave(draft);
             setEditing(false);
@@ -729,18 +675,32 @@ const InlineEditName: React.FC<{
             setEditing(false);
           }
         }}
-        style={{
-          fontSize: 13,
-          fontWeight: 600,
-          color: "#374151",
-          border: "1px solid rgba(41,176,161,0.3)",
-          borderRadius: 4,
-          padding: "2px 6px",
+        margin="none"
+        sx={{
           flex: 1,
           minWidth: 40,
           width: 0,
-          outline: "none",
-          background: "#fff",
+          "& .MuiOutlinedInput-root": {
+            borderRadius: 4,
+            padding: 0,
+            background: "#fff",
+            height: "24px",
+          },
+          "& .MuiOutlinedInput-input": {
+            padding: "2px 6px",
+            fontSize: 13,
+            fontWeight: 600,
+            color: "#374151",
+          },
+          "& .MuiOutlinedInput-notchedOutline": {
+            borderColor: "rgba(41,176,161,0.3)",
+          },
+          "&:hover .MuiOutlinedInput-notchedOutline": {
+            borderColor: "rgba(41,176,161,0.3)",
+          },
+          "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+            borderColor: "rgba(41,176,161,0.6)",
+          },
         }}
       />
       <Check
@@ -787,7 +747,6 @@ const BasementSettingsModal: React.FC<BasementSettingsModalProps> = memo(
     initialHeight,
   }) => {
     const unit = useUIStore((s) => s.unit);
-    const defaultWallHeight = useUIStore.getState().defaultWallHeight;
 
     const candidateLayers = useMemo(() => {
       return Object.values(layers).filter((l) => !l.isBasement);
@@ -812,7 +771,7 @@ const BasementSettingsModal: React.FC<BasementSettingsModalProps> = memo(
         setSelectedLayerId(initId);
 
         const displayVal = parseFloat(
-          toDisplay(initialHeight ?? defaultWallHeight, unit).toFixed(2),
+          toDisplay(initialHeight ?? DEFAULT_BASEMENT_HEIGHT_MM, unit).toFixed(2),
         );
         setHeightStr(String(displayVal));
       }
@@ -822,7 +781,6 @@ const BasementSettingsModal: React.FC<BasementSettingsModalProps> = memo(
       initialHeight,
       candidateLayers,
       unit,
-      defaultWallHeight,
     ]);
 
     const handleConfirm = () => {
@@ -850,43 +808,43 @@ const BasementSettingsModal: React.FC<BasementSettingsModalProps> = memo(
           <div
             style={{ display: "flex", flexDirection: "column", gap: "16px" }}
           >
-            <div
-              style={{ display: "flex", flexDirection: "column", gap: "6px" }}
-            >
-              <label
-                style={{ fontSize: "12px", fontWeight: 600, color: "#4B5563" }}
+            {candidateLayers.length > 0 ? (
+              <div
+                style={{ display: "flex", flexDirection: "column", gap: "6px" }}
               >
-                Selected Floor
-              </label>
-              {candidateLayers.length > 0 ? (
-                <>
-                  <select
-                    value={selectedLayerId}
-                    onChange={(e) => setSelectedLayerId(e.target.value)}
-                    style={{
-                      padding: "8px 12px",
-                      fontSize: "13px",
-                      borderRadius: "8px",
-                      border: "1px solid #D1D5DB",
-                      outline: "none",
-                      background: "#fff",
-                      color: "#1F2937",
-                      cursor: "pointer",
-                    }}
-                  >
-                    {candidateLayers.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}
-                      </option>
-                    ))}
-                  </select>
-                  {selectedHasNoWalls && (
-                    <div style={{ fontSize: "12px", color: "#EF4444", marginTop: "4px" }}>
-                      The selected floor does not have any walls.
-                    </div>
-                  )}
-                </>
-              ) : (
+                <CommonSelect
+                  label="Selected Floor"
+                  value={selectedLayerId}
+                  onChange={(e: any) => setSelectedLayerId(e.target.value)}
+                  options={candidateLayers.map((l) => ({
+                    value: l.id,
+                    label: l.name,
+                    key: l.id,
+                  }))}
+                  formControlProps={{
+                    sx: {
+                      "& .MuiOutlinedInput-root": {
+                        borderRadius: "8px",
+                        fontSize: "13px",
+                      },
+                    },
+                  }}
+                />
+                {selectedHasNoWalls && (
+                  <div style={{ fontSize: "12px", color: "#EF4444", marginTop: "4px" }}>
+                    The selected floor does not have any walls.
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div
+                style={{ display: "flex", flexDirection: "column", gap: "6px" }}
+              >
+                <label
+                  style={{ fontSize: "12px", fontWeight: 600, color: "#4B5563" }}
+                >
+                  Selected Floor
+                </label>
                 <div
                   style={{
                     fontSize: "12px",
@@ -896,45 +854,44 @@ const BasementSettingsModal: React.FC<BasementSettingsModalProps> = memo(
                 >
                   No valid floors with walls or rooms found.
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
-            <div
-              style={{ display: "flex", flexDirection: "column", gap: "6px" }}
-            >
-              <label
-                style={{ fontSize: "12px", fontWeight: 600, color: "#4B5563" }}
-              >
-                Basement Height ({unit === "inch" ? "in" : unit})
-              </label>
-              <input
-                type="text"
-                value={heightStr}
-                minLength={1}
-                maxLength={6}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val.length > 6) return;
-                  if (val === "" || val === "-" || /^-?\d*\.?\d*$/.test(val)) {
-                    setHeightStr(val);
-                  }
-                }}
-                style={{
-                  padding: "8px 12px",
-                  fontSize: "13px",
+            <CommonTextField
+              label={`Basement Height (${unit === "inch" ? "in" : unit})`}
+              value={heightStr}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val.length > 6) return;
+                if (val === "" || val === "-" || /^-?\d*\.?\d*$/.test(val)) {
+                  setHeightStr(val);
+                }
+              }}
+              margin="none"
+              sx={{
+                "& .MuiOutlinedInput-root": {
                   borderRadius: "8px",
-                  border: "1px solid #D1D5DB",
-                  outline: "none",
-                }}
-              />
-            </div>
+                  fontSize: "13px",
+                },
+              }}
+            />
+             <Description
+              description="Note: Creating or updating a basement will only generate the walls and areas from the selected floor."
+              sx={{
+                fontSize: "12px",
+                color: "#6B7280",
+                lineHeight: "1.5",
+              }}
+            />
           </div>
         }
-        actionNode={
+           actionNode={
           <>
-            <button
+            <CommonButton
+              name="Cancel"
               onClick={onClose}
-              style={{
+              variant="outlined"
+              sx={{
                 flex: 1,
                 padding: "10px",
                 fontSize: "13px",
@@ -943,28 +900,30 @@ const BasementSettingsModal: React.FC<BasementSettingsModalProps> = memo(
                 border: "1px solid #D1D5DB",
                 background: "#fff",
                 color: "#374151",
-                cursor: "pointer",
+                textTransform: "none",
+                "&:hover": {
+                  background: "#f9fafb",
+                  borderColor: "#D1D5DB",
+                },
               }}
-            >
-              Cancel
-            </button>
-            <button
+            />
+            <CommonButton
+              name="OK"
               onClick={handleConfirm}
               disabled={!selectedLayerId || selectedHasNoWalls}
-              style={{
+              sx={{
                 flex: 1,
                 padding: "10px",
                 fontSize: "13px",
                 fontWeight: 600,
                 borderRadius: "8px",
-                border: "none",
                 background: (selectedLayerId && !selectedHasNoWalls) ? "#29B0A1" : "#E5E7EB",
                 color: (selectedLayerId && !selectedHasNoWalls) ? "#fff" : "#9CA3AF",
-                cursor: (selectedLayerId && !selectedHasNoWalls) ? "pointer" : "not-allowed",
+                "&:hover": {
+                  background: (selectedLayerId && !selectedHasNoWalls) ? "#239a8c" : "#E5E7EB",
+                },
               }}
-            >
-              OK
-            </button>
+            />
           </>
         }
       />
@@ -1285,8 +1244,7 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(
                 Layer Altitude
               </span>
               <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <input
-                  type="text"
+                <CommonTextField
                   value={altDraft}
                   onFocus={() => setAltFocused(true)}
                   onBlur={() => {
@@ -1311,7 +1269,7 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(
                       setAltDraft(val);
                     }
                   }}
-                  onKeyDown={(e) => {
+                  onKeyDown={(e: any) => {
                     if (e.key === "Enter") {
                       (e.target as HTMLInputElement).blur();
                     }
@@ -1321,20 +1279,32 @@ const FloorAccordion: React.FC<FloorAccordionProps> = memo(
                     }
                   }}
                   onClick={(e) => e.stopPropagation()}
-                  style={{
+                  margin="none"
+                  sx={{
                     width: 70,
-                    textAlign: "right",
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: ACCENT,
-                    border: altFocused
-                      ? `1px solid ${ACCENT}`
-                      : "1px solid transparent",
-                    borderRadius: 4,
-                    padding: "2px 6px",
-                    outline: "none",
-                    background: altFocused ? "#fff" : "transparent",
-                    transition: "all 0.15s",
+                    "& .MuiOutlinedInput-root": {
+                      borderRadius: 4,
+                      padding: 0,
+                      background: altFocused ? "#fff" : "transparent",
+                      transition: "all 0.15s",
+                      height: "24px",
+                    },
+                    "& .MuiOutlinedInput-input": {
+                      padding: "2px 6px",
+                      textAlign: "right",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: ACCENT,
+                    },
+                    "& .MuiOutlinedInput-notchedOutline": {
+                      borderColor: altFocused ? ACCENT : "transparent",
+                    },
+                    "&:hover .MuiOutlinedInput-notchedOutline": {
+                      borderColor: altFocused ? ACCENT : "transparent",
+                    },
+                    "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                      borderColor: ACCENT,
+                    },
                   }}
                 />
                 <span
@@ -1467,24 +1437,8 @@ const FullVariant: React.FC<{ maxFloors: number }> = memo(({ maxFloors }) => {
   }, [layers]);
   const canAddOrUpdateBasement = useMemo(() => {
     if (selectedIsBasement || candidateLayers.length === 0) return false;
-    if (!basementExists) return true;
-    const activeLayer = layers[selectedLayer];
-    if (
-      basementLayer &&
-      activeLayer &&
-      basementLayer.basementSourceLayerId === selectedLayer
-    ) {
-      return !isWallStructureEqual(activeLayer, basementLayer);
-    }
     return true;
-  }, [
-    selectedIsBasement,
-    candidateLayers,
-    basementExists,
-    basementLayer,
-    layers,
-    selectedLayer,
-  ]);
+  }, [selectedIsBasement, candidateLayers]);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const handleAdd = useCallback(() => {

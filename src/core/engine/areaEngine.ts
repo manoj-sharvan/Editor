@@ -5,7 +5,7 @@ import { wallEngine } from './wallEngine';
 
 export const areaEngine = {
     recomputeAreas: (layer: Layer, allLayers?: Record<string, Layer>) => {
-        const detected = detectRooms(layer.lines, layer.vertices, layer.areas, allLayers, layer.isBasement);
+        const detected = detectRooms(layer.lines, layer.vertices, layer.areas, allLayers, layer.isBasement, layer.basementHeight);
 
         // Build a set of vertex-set signatures for all detected rooms so we can
         // identify legacy (non-auto_) areas that represent the same polygon.
