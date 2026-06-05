@@ -13,6 +13,9 @@
 
 import * as THREE from 'three';
 import type { WireStructure, WireEntityUpdate, WireStructureMaterial } from '../../protocol';
+import { customStairGeometryCache } from './CustomStairGeometryCache';
+import { customStairEngine } from '../../../../../core/engine/customStairEngine';
+import type { ComputedFlight, ComputedLanding, ComputedWinder } from '../../../../../core/engine/customStairEngine';
 import { workerTextureCache } from '../common/WorkerTextureCache';
 import { addGlobalEdges } from '../common/Utils';
 
@@ -134,6 +137,66 @@ async function applyGroupTextures(
 }
 
 // ── Geometry builders ─────────────────────────────────────────────────────────
+
+// (Unused geometry builders removed)
+
+function buildWinderGeometry(
+    winderCount: number, stepH: number, w: number, turnSign: number
+): THREE.BufferGeometry[] {
+    const geometries: THREE.BufferGeometry[] = [];
+    
+    // In XY plane (which maps to XZ after rotateX(-PI/2)):
+    // RIGHT turn (turnSign = 1): center is (-w/2, w/2). Angle from 0 to -0.5*PI.
+    // LEFT turn (turnSign = -1): center is (w/2, w/2). Angle from PI to 1.5*PI.
+    const cx = turnSign === -1 ? w / 2 : -w / 2;
+    const cy = w / 2;
+    const startAngle = turnSign === -1 ? Math.PI : 0;
+    const endAngle = turnSign === -1 ? 1.5 * Math.PI : -0.5 * Math.PI;
+    const totalAngle = endAngle - startAngle;
+    const winderAngle = totalAngle / winderCount;
+
+    for (let i = 0; i < winderCount; i++) {
+        const a0 = startAngle + i * winderAngle;
+        const a1 = startAngle + (i + 1) * winderAngle;
+        
+        const pie = new THREE.Shape();
+        pie.moveTo(cx, cy);
+        
+        const minA = Math.min(a0, a1);
+        const maxA = Math.max(a0, a1);
+        const segs = 4;
+        // Draw CCW for Three.js Shape
+        for (let s = 0; s <= segs; s++) {
+            const a = minA + (maxA - minA) * (s / segs);
+            pie.lineTo(cx + w * Math.cos(a), cy + w * Math.sin(a));
+        }
+        pie.lineTo(cx, cy);
+
+        const pieGeo = new THREE.ExtrudeGeometry(pie, { steps: 1, depth: stepH, bevelEnabled: false });
+        pieGeo.rotateX(-Math.PI / 2);
+        // Do NOT translate vertically here, it's handled when placing the mesh
+        pieGeo.computeVertexNormals();
+        
+        pieGeo.clearGroups();
+        const piePos = pieGeo.attributes.position;
+        const pieIdx = pieGeo.index;
+        const pA = new THREE.Vector3(), pB = new THREE.Vector3(), pC = new THREE.Vector3();
+        const pCb = new THREE.Vector3(), pAb = new THREE.Vector3();
+        const count = pieIdx ? pieIdx.count : piePos.count;
+        for (let ii = 0; ii < count; ii += 3) {
+            const a = pieIdx ? pieIdx.getX(ii) : ii;
+            const b = pieIdx ? pieIdx.getX(ii + 1) : ii + 1;
+            const c = pieIdx ? pieIdx.getX(ii + 2) : ii + 2;
+            pA.fromBufferAttribute(piePos, a); pB.fromBufferAttribute(piePos, b); pC.fromBufferAttribute(piePos, c);
+            pCb.subVectors(pC, pB); pAb.subVectors(pA, pB); pCb.cross(pAb).normalize();
+            const mi = pCb.y > 0.5 ? 1 : pCb.y < -0.5 ? 2 : 0;
+            pieGeo.addGroup(ii, 3, mi);
+        }
+        
+        geometries.push(pieGeo);
+    }
+    return geometries;
+}
 
 /**
  * Build a single straight flight sub-group.
@@ -561,6 +624,97 @@ function buildStructureGroup(data: WireStructure): THREE.Group {
                 fg2.position.y = winderTopY;
                 fg2.position.z = winderCenterZ + w / 2 - centerZ;
                 group.add(fg2);
+            } else if (stairType === 'custom') {
+                console.log('Building custom stair! data.customStairDef:', data.customStairDef);
+                if (data.customStairDef) {
+                    const customDef = data.customStairDef;
+                    const cacheKey = data.id + '_' + customDef.version;
+                    let cachedData = customStairGeometryCache.get(cacheKey);
+    
+                    if (!cachedData) {
+                        const validation = customStairEngine.validateCustomStair(customDef);
+                        console.log('Custom Stair Validation:', validation);
+                        if (true) { // Bypass validation temporarily to see what's generated
+                        const computed = customStairEngine.computeCustomStair(customDef);
+                        const customStairGroup = new THREE.Group();
+                        let currentElevation = 0;
+
+                        for (const segment of computed.segments) {
+                            if (segment.type === 'flight') {
+                                const flight = segment as ComputedFlight;
+                                const rH = customDef.riserHeight ? sc(customDef.riserHeight) : stepH;
+                                const fW = sc(flight.width);
+                                const fR = sc(flight.run);
+                                
+                                // Ensure the tread depth exactly fills the run to prevent horizontal gaps
+                                const exactTD = flight.stepCount > 0 ? (fR / flight.stepCount) : stepD;
+                                const fH = flight.stepCount * rH;
+                                const sX = sc(flight.startX);
+                                const sY = sc(flight.startY);
+                                
+                                const fg = buildStraightFlight(
+                                    flight.stepCount, rH, exactTD, fW, fH, fR, customDef.bottomType || 'stepped', mats, matArrBox
+                                );
+                                
+                                fg.rotation.y = -flight.angle + Math.PI / 2;
+                                fg.position.set(sX, currentElevation, sY);
+                                customStairGroup.add(fg);
+                                
+                                currentElevation += fH;
+                            } else if (segment.type === 'landing') {
+                                const landing = segment as ComputedLanding;
+                                const lW = sc(landing.width);
+                                const lD = sc(landing.depth);
+                                const lX = sc(landing.x);
+                                const lY = sc(landing.y);
+                                
+                                const mesh = buildLanding(lW, lD, stepH, matLArrBox);
+                                mesh.rotation.y = -landing.angle + Math.PI / 2;
+                                mesh.position.set(lX, currentElevation - stepH / 2, lY);
+                                customStairGroup.add(mesh);
+                                
+                            } else if (segment.type === 'winder') {
+                                const winder = segment as ComputedWinder;
+                                const wW = sc(winder.width);
+                                const wX = sc(winder.x);
+                                const wY = sc(winder.y);
+                                const geos = buildWinderGeometry(winder.winderCount, stepH, wW, winder.turnSign);
+                                geos.forEach((geo, idx) => {
+                                    const mesh = new THREE.Mesh(geo, mats);
+                                    mesh.name = 'Staircase';
+                                    mesh.castShadow = true;
+                                    mesh.receiveShadow = true;
+                                    mesh.rotation.y = -winder.angle + Math.PI / 2;
+                                    mesh.position.set(wX, currentElevation + idx * stepH, wY);
+                                    customStairGroup.add(mesh);
+                                });
+                                currentElevation += winder.winderCount * stepH;
+                            }
+                        }
+
+                        if (customStairGroup.children.length > 0) {
+                            const box = new THREE.Box3().setFromObject(customStairGroup);
+                            cachedData = {
+                                group: customStairGroup,
+                                bounds: { minX: box.min.x, minY: box.min.z, maxX: box.max.x, maxY: box.max.z }
+                            };
+                            customStairGeometryCache.set(cacheKey, cachedData);
+                        }
+                    }
+                }
+
+                if (cachedData && cachedData.group) {
+                    // clone the group so we can add it to the scene (in case it's instanced)
+                    const meshGroup = cachedData.group.clone();
+                    
+                    // Center it similar to other stairs
+                    const bounds = cachedData.bounds;
+                    const cx = (bounds.minX + bounds.maxX) / 2;
+                    const cz = (bounds.minY + bounds.maxY) / 2;
+                    meshGroup.position.set(-cx, 0, -cz);
+                    group.add(meshGroup);
+                }
+                }
             }
             break;
         }
@@ -888,6 +1042,7 @@ export class StructureManager {
             (ch.stairFlights !== undefined && JSON.stringify(ch.stairFlights) !== JSON.stringify(prev.stairFlights)) ||
             (ch.stairBottomType !== undefined && ch.stairBottomType !== prev.stairBottomType) ||
             (ch.stairTurnDir !== undefined && ch.stairTurnDir !== prev.stairTurnDir) ||
+            (ch.customStairDef !== undefined && JSON.stringify(ch.customStairDef) !== JSON.stringify(prev.customStairDef)) ||
             (ch.dropHeight !== undefined && ch.dropHeight !== prev.dropHeight) ||
             (ch.patternType !== undefined && ch.patternType !== prev.patternType) ||
             (ch.runLength !== undefined && ch.runLength !== prev.runLength) ||

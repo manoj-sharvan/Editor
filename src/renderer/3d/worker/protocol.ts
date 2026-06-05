@@ -224,6 +224,7 @@ export interface WireStructure {
     stairFlights?: WireStairFlight[];
     stairTurnDir?: string;
     stairBottomType?: string;
+    customStairDef?: any;
     // Ramp
     slope?: number;
     runLength?: number; // mm
