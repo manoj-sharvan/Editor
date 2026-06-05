@@ -6,6 +6,12 @@ import { formatDimension, parseDimension } from '../../../core/utils/units';
 import type { Unit } from '../../../core/utils/units';
 import type { Vertex } from '../../../core/models/Vertex';
 import { computeJoins } from '../../../core/geometry/wallGeometry';
+import { ItemPropertiesSection } from '../../ui/right-panel/components/ItemPropertiesSection';
+import { HolePropertiesSection } from '../../ui/right-panel/components/HolePropertiesSection';
+import { lt as ltTheme } from '../../ui/right-panel/theme';
+import { getSharedStyles } from '../../ui/right-panel/SharedStyles';
+import { useSceneStore } from '../../../store/sceneStore';
+import { Trash2 } from 'lucide-react';
 
 interface MaterialEditorRightPanelProps {
     element?: Line;
@@ -28,6 +34,14 @@ interface MaterialEditorRightPanelProps {
     wallTopOffsets?: { left: number; center: number; right: number };
     wallHeight?: number;
     onWallTopOffsetChange?: (key: 'left' | 'center' | 'right', value: number) => void;
+    /** When set, render the item properties section for this item (wall-decor item selected on canvas). */
+    selectedItemId?: string;
+    /** When set, render the hole properties section for this hole (door/window/opening selected on canvas). */
+    selectedHoleId?: string;
+    /** Called after the user deletes the selected wall-decor item. */
+    onItemDeleted?: () => void;
+    /** Called after the user deletes the selected hole. */
+    onHoleDeleted?: () => void;
 }
 
 export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> = React.memo(({
@@ -49,6 +63,10 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
     wallTopOffsets,
     wallHeight,
     onWallTopOffsetChange,
+    selectedItemId,
+    selectedHoleId,
+    onItemDeleted,
+    onHoleDeleted,
 }) => {
     const isFloor = editorMode === 'floor' || editorMode === 'ceiling' || editorMode === 'external_area';
     // When a custom shape is selected (any kind), show its per-shape texture repeat.
@@ -248,81 +266,92 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
         <div style={panelStyle}>
             {/* Header */}
             <div style={headerStyle}>
-                <div style={{ fontSize: 16, fontWeight: 700, color: '#1f2937' }}>Properties</div>
+                <div style={{ fontSize: 16, fontWeight: 700, color: '#1f2937' }}>
+                    {selectedHoleId ? 'Hole Properties' : selectedItemId ? 'Item Properties' : 'Properties'}
+                </div>
                 <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>
-                    {isFloor ? 'Adjust floor properties' : 'Adjust surface properties'}
+                    {selectedHoleId
+                        ? 'Adjust door / window properties'
+                        : selectedItemId
+                            ? 'Adjust wall-decor properties'
+                            : isFloor ? 'Adjust floor properties' : 'Adjust surface properties'}
                 </div>
             </div>
 
             {/* Scrollable content */}
             <div style={scrollAreaStyle}>
-            {/* Element info */}
-            <div style={sectionStyle}>
-                {isFloor ? (
-                    <>
-                        <InfoRow label="Area" value={floorAreaLabel} />
-                        <InfoRow label="Perimeter" value={floorPerimeterLabel} />
-                        <InfoRow label="Room" value={area?.properties.label || '—'} />
-                    </>
-                ) : (
-                    <>
-                        <InfoRow label="Width" value={widthLabel} />
-                        <InfoRow label="Height" value={heightLabel} />
-                        <InfoRow label="Thickness" value={thicknessLabel} />
-                        <InfoRow label="Surface" value={side === 'inner' ? 'Inner' : 'Outer'} />
-                    </>
-                )}
-            </div>
+            {selectedHoleId ? (
+                <HolePropsBlock selectedId={selectedHoleId} unit={unit} onHoleDeleted={onHoleDeleted} />
+            ) : selectedItemId ? (
+                <ItemPropsBlock selectedId={selectedItemId} unit={unit} onItemDeleted={onItemDeleted} />
+            ) : (
+                <>
+                {/* Element info */}
+                <div style={sectionStyle}>
+                    {isFloor ? (
+                        <>
+                            <InfoRow label="Area" value={floorAreaLabel} />
+                            <InfoRow label="Perimeter" value={floorPerimeterLabel} />
+                            <InfoRow label="Room" value={area?.properties.label || '—'} />
+                        </>
+                    ) : (
+                        <>
+                            <InfoRow label="Width" value={widthLabel} />
+                            <InfoRow label="Height" value={heightLabel} />
+                            <InfoRow label="Thickness" value={thicknessLabel} />
+                            <InfoRow label="Surface" value={side === 'inner' ? 'Inner' : 'Outer'} />
+                        </>
+                    )}
+                </div>
 
-            {/* Texture Repeat — Width & Depth (per-shape when a custom shape is selected) */}
-            <div style={sectionStyle}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#1f2937', marginBottom: 12 }}>
-                    {hasShapeSelected ? 'Texture Repeat (Shape)' : 'Texture Repeat'}
-                </div>
-                <div style={{ marginBottom: 12 }}>
-                    <span style={{ ...labelStyle, display: 'block', marginBottom: 4 }}>Width</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <input
-                            type="text"
-                            value={editingWidth ? widthDraft : activeRepeatXLabel}
-                            onChange={e => setWidthDraft(e.target.value)}
-                            onFocus={handleWidthFocus}
-                            onBlur={commitWidth}
-                            onKeyDown={handleWidthKeyDown}
-                            style={inputStyle}
-                        />
-                        <span style={unitLabelStyle}>{unit}</span>
-                    </div>
-                </div>
-                <div>
-                    <span style={{ ...labelStyle, display: 'block', marginBottom: 4 }}>Depth</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <input
-                            type="text"
-                            value={editingDepth ? depthDraft : activeRepeatYLabel}
-                            onChange={e => setDepthDraft(e.target.value)}
-                            onFocus={handleDepthFocus}
-                            onBlur={commitDepth}
-                            onKeyDown={handleDepthKeyDown}
-                            style={inputStyle}
-                        />
-                        <span style={unitLabelStyle}>{unit}</span>
-                    </div>
-                </div>
-            </div>
-
-            {!isFloor && wallTopOffsets && onWallTopOffsetChange && (
+                {/* Texture Repeat — Width & Depth (per-shape when a custom shape is selected) */}
                 <div style={sectionStyle}>
                     <div style={{ fontSize: 13, fontWeight: 600, color: '#1f2937', marginBottom: 12 }}>
-                        Wall Top Custom Height
+                        {hasShapeSelected ? 'Texture Repeat (Shape)' : 'Texture Repeat'}
                     </div>
-                    {/* <InfoRow label="Center (mm)" value={`${wallTopOffsets.center.toFixed(1)} mm`} /> */}
-                    {(['left', 'center', 'right'] as const).map((key) => (
-                        <div key={key} style={{ marginBottom: key === 'right' ? 0 : 10 }}>
-                            <span style={{ ...labelStyle, display: 'block', marginBottom: 4, textTransform: 'capitalize' }}>
-                                {key}
-                            </span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ marginBottom: 12 }}>
+                        <span style={{ ...labelStyle, display: 'block', marginBottom: 4 }}>Width</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <input
+                                type="text"
+                                value={editingWidth ? widthDraft : activeRepeatXLabel}
+                                onChange={e => setWidthDraft(e.target.value)}
+                                onFocus={handleWidthFocus}
+                                onBlur={commitWidth}
+                                onKeyDown={handleWidthKeyDown}
+                                style={inputStyle}
+                            />
+                            <span style={unitLabelStyle}>{unit}</span>
+                        </div>
+                    </div>
+                    <div>
+                        <span style={{ ...labelStyle, display: 'block', marginBottom: 4 }}>Depth</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <input
+                                type="text"
+                                value={editingDepth ? depthDraft : activeRepeatYLabel}
+                                onChange={e => setDepthDraft(e.target.value)}
+                                onFocus={handleDepthFocus}
+                                onBlur={commitDepth}
+                                onKeyDown={handleDepthKeyDown}
+                                style={inputStyle}
+                            />
+                            <span style={unitLabelStyle}>{unit}</span>
+                        </div>
+                    </div>
+                </div>
+
+                {!isFloor && wallTopOffsets && onWallTopOffsetChange && (
+                    <div style={sectionStyle}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#1f2937', marginBottom: 12 }}>
+                            Wall Top Custom Height
+                        </div>
+                        {(['left', 'center', 'right'] as const).map((key) => (
+                            <div key={key} style={{ marginBottom: key === 'right' ? 0 : 10 }}>
+                                <span style={{ ...labelStyle, display: 'block', marginBottom: 4, textTransform: 'capitalize' }}>
+                                    {key}
+                                </span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 <input
                                     type="text"
                                     value={wallTopDraft[key]}
@@ -340,6 +369,8 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
                     ))}
                 </div>
             )}
+                </>
+            )}
 
             </div>
 
@@ -353,6 +384,97 @@ export const MaterialEditorRightPanel: React.FC<MaterialEditorRightPanelProps> =
 });
 
 MaterialEditorRightPanel.displayName = 'MaterialEditorRightPanel';
+
+const ItemPropsBlock: React.FC<{ selectedId: string; unit: Unit; onItemDeleted?: () => void }> = React.memo(({ selectedId, unit, onItemDeleted }) => {
+    const styles = useMemo(() => getSharedStyles(ltTheme), []);
+    const deleteItem = useSceneStore(s => s.deleteItem);
+    const handleDelete = useCallback(() => {
+        deleteItem(selectedId);
+        onItemDeleted?.();
+    }, [deleteItem, selectedId, onItemDeleted]);
+    return (
+        <div style={sectionStyle}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <span style={{
+                    fontSize: 10, color: '#6b7280', fontFamily: 'monospace',
+                    background: '#f3f4f6', padding: '2px 6px', borderRadius: 4,
+                    border: '1px solid #e5e7eb',
+                }}>
+                    ID: {selectedId.slice(0, 8)}
+                </span>
+                <button
+                    onClick={handleDelete}
+                    style={{
+                        background: '#FEF2F2', color: '#EF4444', border: '1px solid #FECACA',
+                        padding: '4px 8px', borderRadius: 6, fontSize: 10, cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600,
+                    }}
+                >
+                    <Trash2 size={10} /> Delete
+                </button>
+            </div>
+            <ItemPropertiesSection
+                selectedId={selectedId}
+                t={ltTheme}
+                rowStyle={styles.rowStyle}
+                labelStyle={styles.labelStyle}
+                inputWrapperStyle={styles.inputWrapperStyle}
+                rangeInputStyle={styles.rangeInputStyle}
+                valInputStyle={styles.valInputStyle}
+                unitLabelStyle={styles.unitLabelStyle}
+                unit={unit}
+            />
+        </div>
+    );
+});
+ItemPropsBlock.displayName = 'ItemPropsBlock';
+
+const HolePropsBlock: React.FC<{ selectedId: string; unit: Unit; onHoleDeleted?: () => void }> = React.memo(({ selectedId, unit, onHoleDeleted }) => {
+    const styles = useMemo(() => getSharedStyles(ltTheme), []);
+    const hole = useSceneStore(s => s.activeLayer.holes[selectedId]);
+    const deleteHole = useSceneStore(s => s.deleteHole);
+    const handleDelete = useCallback(() => {
+        if (!hole) return;
+        deleteHole(hole.line, selectedId);
+        onHoleDeleted?.();
+    }, [deleteHole, selectedId, hole, onHoleDeleted]);
+    if (!hole) return null;
+    return (
+        <div style={sectionStyle}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <span style={{
+                    fontSize: 10, color: '#6b7280', fontFamily: 'monospace',
+                    background: '#f3f4f6', padding: '2px 6px', borderRadius: 4,
+                    border: '1px solid #e5e7eb',
+                }}>
+                    ID: {selectedId.slice(0, 8)}
+                </span>
+                <button
+                    onClick={handleDelete}
+                    style={{
+                        background: '#FEF2F2', color: '#EF4444', border: '1px solid #FECACA',
+                        padding: '4px 8px', borderRadius: 6, fontSize: 10, cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600,
+                    }}
+                >
+                    <Trash2 size={10} /> Delete
+                </button>
+            </div>
+            <HolePropertiesSection
+                selectedId={selectedId}
+                t={ltTheme}
+                rowStyle={styles.rowStyle}
+                labelStyle={styles.labelStyle}
+                inputWrapperStyle={styles.inputWrapperStyle}
+                rangeInputStyle={styles.rangeInputStyle}
+                valInputStyle={styles.valInputStyle}
+                unitLabelStyle={styles.unitLabelStyle}
+                unit={unit}
+            />
+        </div>
+    );
+});
+HolePropsBlock.displayName = 'HolePropsBlock';
 
 const InfoRow: React.FC<{ label: string; value: string }> = React.memo(({ label, value }) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>

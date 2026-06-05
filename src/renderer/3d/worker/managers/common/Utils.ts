@@ -343,7 +343,8 @@ export function computeWallSnap(
                 x: bestCorner.x,
                 z: bestCorner.z,
                 rotation,
-                wallId: rotBasis.snap.wallId
+                wallId: rotBasis.snap.wallId,
+                side: rotBasis.side > 0 ? ('outer' as const) : ('inner' as const)
             };
         }
     }
@@ -365,7 +366,8 @@ export function computeWallSnap(
         x: best.snap.snapX + pushX * best.totalOffset,
         z: best.snap.snapZ + pushZ * best.totalOffset,
         rotation,
-        wallId: best.snap.wallId
+        wallId: best.snap.wallId,
+        side: best.side > 0 ? ('outer' as const) : ('inner' as const)
     };
 }
 

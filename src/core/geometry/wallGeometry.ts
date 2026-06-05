@@ -1370,7 +1370,7 @@ export function computeItemSnapping(
     wallMounted: boolean = false,
     candidateWalls?: Line[]
 ) {
-    let bestSnap = { x: rawX, y: rawY, rotation, wallId: null as string | null };
+    let bestSnap = { x: rawX, y: rawY, rotation, wallId: null as string | null, side: null as 'inner' | 'outer' | null };
     let minD = wallMounted ? 500 : 200; // Snap range
 
     // Use pre-filtered candidate lines from a spatial index query when available.
@@ -1400,6 +1400,9 @@ export function computeItemSnapping(
 
                 bestSnap.rotation = wallAngle + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
                 bestSnap.wallId = wall.id;
+                // CCW normal (nx, ny) points to the LEFT of va→vb, which is the OUTER side
+                // per Line.ts (outer_properties = left side, inner_properties = right side).
+                bestSnap.side = side > 0 ? 'outer' : 'inner';
             }
         }
     }

@@ -424,23 +424,21 @@ export const Editor2D: React.FC = () => {
                 }
 
                 case 'COMMIT_ITEM_MOVE': {
-                    const { id, x, y, rotation, done } = data.payload;
-                    // Skip store mutation during drag (done=false) — the 2D worker
-                    // renders locally at full framerate so the canvas stays responsive.
-                    // Only commit to store on drop to avoid expensive 3D re-renders.
+                    const { id, x, y, rotation, done, parent_wall_id, parent_wall_side } = data.payload;
                     if (!done) break;
                     useSceneStore.getState().mutate(state => {
                         const item = state.items[id];
                         if (item && !item.isLock) {
-                            // Replace the moved entity immutably so only this item changes.
-                            state.items[id] = {
-                                ...item,
-                                x,
-                                y,
-                                rotation,
-                            };
+                            const next: any = { ...item, x, y, rotation };
+                            if (parent_wall_id !== undefined) {
+                                next.parent_wall_id = parent_wall_id ?? undefined;
+                            }
+                            if (parent_wall_side !== undefined) {
+                                next.parent_wall_side = parent_wall_side ?? undefined;
+                            }
+                            state.items[id] = next;
                         }
-                    }, done); // saveHistory = done
+                    }, done);
                     break;
                 }
 
@@ -1036,6 +1034,13 @@ export const Editor2D: React.FC = () => {
                 }
             }
 
+            if (patch.items || (patch.removed && patch.removed.items)) {
+                console.log('[Editor2D] PATCH_FLOOR items', {
+                    added: patch.items ? Object.keys(patch.items) : [],
+                    removed: patch.removed?.items ?? [],
+                    sample: patch.items ? Object.values(patch.items)[0] : null,
+                });
+            }
             worker.postMessage({ type: 'PATCH_FLOOR', payload: patch });
         });
         // On initial mount, if the project was already loaded (e.g. from API)
