@@ -441,56 +441,45 @@ export function getHatchTexture(materialType: string, hatchMode: 'plan' | 'secti
     return texture;
 }
 
-// Resolve repeating hatch matrix for PixiJS fill (zoom-aware)
-export function getHatchMatrix(materialType: string, hatchMode: 'plan' | 'section', zoom?: number): Matrix {
+// Resolve repeating hatch matrix for PixiJS fill
+export function getHatchMatrix(materialType: string, hatchMode: 'plan' | 'section'): Matrix {
     const matrix = new Matrix();
     if (hatchMode) {
         // intentionally empty to satisfy compiler unused parameter check
     }
 
-    let baseScale: number;
     switch (materialType) {
         case 'brickwork':
-            baseScale = 0.15;
+            matrix.scale(0.15, 0.15);
             break;
         case 'glass':
-            baseScale = 0.12;
+            matrix.scale(0.12, 0.12);
             break;
         case 'stone':
-            baseScale = 0.15;
+            matrix.scale(0.15, 0.15);
             break;
         case 'insulation':
-            baseScale = 0.06;
+            matrix.scale(0.06, 0.06);
             break;
         case 'rigid_insulation':
-            baseScale = 0.12;
+            matrix.scale(0.12, 0.12);
             break;
         case 'wood':
-            baseScale = 0.08;
+            matrix.scale(0.08, 0.08);
             break;
         case 'ply_engineered_wood':
-            baseScale = 0.10;
+            matrix.scale(0.10, 0.10);
             break;
         case 'sand':
-            baseScale = 0.08;
+            matrix.scale(0.08, 0.08);
             break;
         case 'earth':
-            baseScale = 0.12;
+            matrix.scale(0.12, 0.12);
             break;
         default:
-            baseScale = 0.15;
+            matrix.scale(0.15, 0.15);
     }
 
-    // Zoom compensation: scale pattern inversely with zoom so it keeps
-    // a consistent screen-space density.  Clamp to avoid extreme blow-up
-    // (zoomed way out) or microscopic tiling (zoomed way in).
-    const MIN_ZOOM = 0.01;
-    const MAX_ZOOM = 2.0;
-    const REF_ZOOM = 0.08;  // reference zoom where baseScale looks ideal
-    const effectiveZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom ?? REF_ZOOM));
-    const zoomScale = REF_ZOOM / effectiveZoom;
-
-    matrix.scale(baseScale * zoomScale, baseScale * zoomScale);
     matrix.scale(1 / RESOLUTION_FACTOR, 1 / RESOLUTION_FACTOR);
     return matrix;
 }
