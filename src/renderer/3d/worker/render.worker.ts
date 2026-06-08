@@ -900,6 +900,9 @@ function handleInput(payload: InputEventPayload): void {
                     const rotY = iLOD?.rotation.y ?? 0;
                     const rotX = iLOD?.rotation.x ?? 0;
                     const rotZ = iLOD?.rotation.z ?? 0;
+                    const lastWallSnapped = (gizmoDrag as any).lastWallSnapped ?? false;
+                    const lastWallId = (gizmoDrag as any).lastWallId ?? null;
+                    const lastWallSide = (gizmoDrag as any).lastWallSide ?? null;
                     send({
                         type: 'ITEM_TRANSFORM',
                         payload: {
@@ -909,8 +912,10 @@ function handleInput(payload: InputEventPayload): void {
                             rotation: [rotX, rotY, rotZ],
                             delta: [0, 0, 0],
                             isDragging: false,
-                            wallSnapped: false,
+                            wallSnapped: lastWallSnapped,
                             walls: [],
+                            parentWallId: lastWallId,
+                            parentWallSide: lastWallSide,
                         },
                     });
                 } else if (gizmoDrag.structureId) {
@@ -1099,6 +1104,8 @@ function handleInput(payload: InputEventPayload): void {
                         let snappedRotY = gizmoDrag.startRotY;
                         let wallsPayload: Array<{ wallId: string; dist: number }> = [];
                         let deltaPayload: [number, number, number] = [0, 0, 0];
+                        let snappedWallId: string | null = null;
+                        let snappedSide: 'inner' | 'outer' | null = null;
 
                         if (axisM === 'Y') {
                             // Altitude: screen Y ↑ → world Y ↑
@@ -1139,9 +1146,15 @@ function handleInput(payload: InputEventPayload): void {
                                         nz = snapResult.z;
                                         snappedRotY = snapResult.rotation;
                                         wallSnapped = true;
+                                        snappedWallId = snapResult.wallId ?? null;
+                                        snappedSide = snapResult.side ?? null;
                                     }
                                 }
                             }
+                            // Cache snap state for POINTER_UP (resets each drag tick — null when off-wall).
+                            (gizmoDrag as any).lastWallSnapped = wallSnapped;
+                            (gizmoDrag as any).lastWallId = snappedWallId;
+                            (gizmoDrag as any).lastWallSide = snappedSide;
                             deltaPayload = [nx - gizmoDrag.startPosX, 0, nz - gizmoDrag.startPosZ];
                             sceneManager!.setItemPosition(itemId, nx, ny, nz);
                             if (wallSnapped) sceneManager!.setItemRotationY(itemId, snappedRotY);
@@ -1158,6 +1171,8 @@ function handleInput(payload: InputEventPayload): void {
                                 isDragging: true,
                                 wallSnapped,
                                 walls: wallsPayload,
+                                parentWallId: snappedWallId,
+                                parentWallSide: snappedSide,
                             },
                         });
 

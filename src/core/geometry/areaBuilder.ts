@@ -1,4 +1,4 @@
-import type { Line, Vertex, Area } from '../models/Scene';
+import type { Line, Vertex, Area, Layer } from '../models/Scene';
 
 function buildAdjacency(lines: Record<string, Line>): Map<string, string[]> {
     const adj = new Map<string, string[]>();
@@ -93,7 +93,7 @@ function hslToHex(h: number, s: number, l: number): string {
     return `#${f(0)}${f(8)}${f(4)}`;
 }
 
-export function detectRooms(lines: Record<string, Line>, vertices: Record<string, Vertex>, existingAreas: Record<string, Area> = {}): Record<string, Area> {
+export function detectRooms(lines: Record<string, Line>, vertices: Record<string, Vertex>, existingAreas: Record<string, Area> = {}, allLayers?: Record<string, Layer>, isBasement?: boolean, basementHeight?: number): Record<string, Area> {
     const validWalls = Object.values(lines).filter(w => vertices[w.vertices[0]] && vertices[w.vertices[1]]);
     if (validWalls.length < 2) return {};
     const adj = buildAdjacency(Object.fromEntries(validWalls.map(w => [w.id, w])));
@@ -115,7 +115,11 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
     let maxRoomNum = 0;
     // Collect color indices already used by existing areas to avoid duplicates
     const usedColorIndices = new Set<number>();
-    for (const area of Object.values(existingAreas)) {
+    const areasToScan: Area[] = allLayers 
+        ? Object.values(allLayers).flatMap(l => Object.values(l.areas || {}) as Area[])
+        : Object.values(existingAreas);
+
+    for (const area of areasToScan) {
         if (area.properties?.label?.startsWith('Room ')) {
             const num = parseInt(area.properties.label.replace('Room ', ''), 10);
             if (!isNaN(num) && num > maxRoomNum) {
@@ -187,7 +191,7 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
     // so two faces never end up sharing the same identity.
     const claimedExistingIds = new Set<string>();
 
-    detected.forEach(({ vertexIds }) => {
+    detected.forEach(({ vertexIds }, index) => {
         const id = stableId(vertexIds);
         // Direct match by auto_ ID
         if (existingAreas[id] && !claimedExistingIds.has(id)) {
@@ -244,13 +248,15 @@ export function detectRooms(lines: Record<string, Line>, vertices: Record<string
                     holes: [],
                     misc: {},
                     properties: {
-                        height: { length: 3048 },
+                        height: { length: isBasement && basementHeight !== undefined ? basementHeight : 3048 },
                         type: 'room',
-                        label: `Room ${nextRoomNum++}`,
+                        label: isBasement 
+                            ? (detected.length > 1 ? `Basement ${index + 1}` : 'Basement') 
+                            : `Room ${nextRoomNum++}`,
                          areaColor: generateRoomColor(nextColorIdx),
                     },
                     ceiling_properties: {
-                        height :3048,
+                        height : isBasement && basementHeight !== undefined ? basementHeight : 3048,
                         isvisible: true,
                         thickness: 152.4, // 6 inch
                         material: { code: 'DEFAULT', color: '#ffffff', roughness: 0.8, metalness: 0, repeatX: 304.8, repeatY: 304.8 }

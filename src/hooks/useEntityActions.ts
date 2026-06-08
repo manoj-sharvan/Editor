@@ -131,10 +131,12 @@ export function useEntityActions(entityType: EntityType | null, entityId: string
             };
             actions.wallEditor = {
                 handler: () => {
-                    // 3D: map face selection (left → inner, right → outer)
-                    // 2D: no face selected → pass undefined so editor shows side toggle
+                    // 3D face selection mapping. The wall mesh face groups are emitted
+                    // as 'left'/'right' in SceneBridge, but empirically face === 'right'
+                    // corresponds to the room-facing (inner) plane and 'left' to the outer.
+                    // 2D: no face selected → pass undefined so editor shows side toggle.
                     const side = selectedFace
-                        ? (selectedFace === 'left' ? 'inner' as const : 'outer' as const)
+                        ? (selectedFace === 'right' ? 'inner' as const : 'outer' as const)
                         : undefined;
                     openEditorDialog('wall_editor', entityId, side);
                 },

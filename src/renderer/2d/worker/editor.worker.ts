@@ -2793,16 +2793,23 @@ class EditorWorker {
             // wall-perpendicular angle on every drag would override the user's
             // explicit orientation (e.g. a curtain the user flipped horizontal
             // would jump back to vertical the moment it neared a wall).
+            const isWallMounted = item.mounting_type === 'wall_mount' || item.mounting_type === 'wall_mounted';
             const snap = computeItemSnapping(
-                pos.x, pos.y, item.rotation || 0, d, this.activeLayer as any, false, nearWalls);
+                pos.x, pos.y, item.rotation || 0, d, this.activeLayer as any, isWallMounted, nearWalls);
 
             const preservedRotation = item.rotation ?? 0;
             this.activeLayer.items[this.dragState.id] = {
-                ...item, x: snap.x, y: snap.y, rotation: preservedRotation
-            };
+                ...item, x: snap.x, y: snap.y, rotation: preservedRotation,
+                parent_wall_id: snap.wallId ?? undefined,
+                parent_wall_side: snap.side ?? undefined,
+            } as any;
             self.postMessage({
                 type: 'COMMIT_ITEM_MOVE',
-                payload: { id: this.dragState.id, x: snap.x, y: snap.y, rotation: preservedRotation, done: false }
+                payload: {
+                    id: this.dragState.id, x: snap.x, y: snap.y, rotation: preservedRotation, done: false,
+                    parent_wall_id: snap.wallId ?? null,
+                    parent_wall_side: snap.side ?? null,
+                }
             });
             this.redrawItem(this.dragState.id);
             this.renderOverlay();
@@ -5183,7 +5190,11 @@ class EditorWorker {
                 if (!noChange) {
                     self.postMessage({
                         type: 'COMMIT_ITEM_MOVE',
-                        payload: { id: this.dragState.id, x: item.x, y: item.y, rotation: item.rotation, done: true }
+                        payload: {
+                            id: this.dragState.id, x: item.x, y: item.y, rotation: item.rotation, done: true,
+                            parent_wall_id: (item as any).parent_wall_id ?? null,
+                            parent_wall_side: (item as any).parent_wall_side ?? null,
+                        }
                     });
                 }
             }

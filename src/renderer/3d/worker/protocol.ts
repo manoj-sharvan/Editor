@@ -586,6 +586,10 @@ export interface ItemTransformPayload {
     /** Wall-snap info */
     wallSnapped: boolean;
     walls: Array<{ wallId: string; dist: number }>; // nearby walls for snap indicator
+    /** Wall the item is mounted to after snap (null when off-wall). */
+    parentWallId?: string | null;
+    /** Side of the wall the item is mounted on (null when off-wall). */
+    parentWallSide?: 'inner' | 'outer' | null;
 }
 
 export interface StructureTransformPayload {

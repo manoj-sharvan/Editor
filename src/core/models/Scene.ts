@@ -35,7 +35,9 @@ export interface Layer {
     customLights?: Record<string, CustomLight>;
     groups?: Record<string, Group>;
     tool?: ProjectTool;
-
+    isBasement?: boolean;
+    basementSourceLayerId?: string;
+    basementHeight?: number;
 }
 
 export interface Project {

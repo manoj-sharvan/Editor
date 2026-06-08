@@ -1,6 +1,8 @@
 import React, { useRef, useCallback, useEffect, useLayoutEffect, useState, useMemo } from 'react';
 import type { Line, LineMaterial } from '../../../core/models/Line';
 import type { Area, CustomShape, PavingPattern } from '../../../core/models/Area';
+import type { Hole } from '../../../core/models/Hole';
+import type { Item } from '../../../core/models/Item';
 import { getPavingTiles } from '../../../core/paving/pavingPatterns';
 import type { Vertex } from '../../../core/models/Vertex';
 import type { EditorMode } from '../shared/editorTypes';
@@ -80,6 +82,18 @@ interface MaterialEditorCanvasProps {
     pavingGapColor?: string;
     /** Fires when the user clicks inside the floor polygon (but not on a shape) — used to open the paving panel. */
     onAreaClick?: () => void;
+    /** Holes (doors/windows/containers) belonging to the current wall — rendered as cut-outs on the surface. */
+    wallHoles?: Hole[];
+    /** Items mounted on the current wall (parent_wall_id === wall.id) — rendered as movable rectangles. */
+    wallItems?: Item[];
+    /** Currently selected wall object (item or hole). */
+    selectedWallObject?: { kind: 'item' | 'hole'; id: string } | null;
+    /** Fires when a wall object (item or hole) is clicked. Pass null to deselect. */
+    onWallObjectSelect?: (sel: { kind: 'item' | 'hole'; id: string } | null) => void;
+    /** Drag delta callback for wall items / holes; delta is in wall-surface mm (dx along wall, dy = altitude). */
+    onWallObjectDrag?: (sel: { kind: 'item' | 'hole'; id: string }, deltaWallMm: { x: number; y: number }) => void;
+    /** End of wall-object drag session. */
+    onWallObjectDragEnd?: () => void;
 }
 
 /**
@@ -132,6 +146,12 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     pavingGapMm = 0,
     pavingGapColor = '#000000',
     onAreaClick,
+    wallHoles,
+    wallItems,
+    selectedWallObject,
+    onWallObjectSelect,
+    onWallObjectDrag,
+    onWallObjectDragEnd,
 }) => {
     const isFloor = editorMode === 'floor' || editorMode === 'ceiling' || editorMode === 'external_area';
     const hasShapeSupport = isFloor || editorMode === 'wall';
@@ -151,6 +171,8 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     const splitLineDragRef = useRef<{ lineId: string; startClientX: number; startClientY: number } | null>(null);
     // Shape drag: tracks shapeId + client-space drag origin
     const shapeDragRef = useRef<{ shapeId: string; startClientX: number; startClientY: number } | null>(null);
+    // Wall-object drag (item / hole): tracks selection + client-space drag origin
+    const wallObjectDragRef = useRef<{ sel: { kind: 'item' | 'hole'; id: string }; startClientX: number; startClientY: number } | null>(null);
     // Edge drag ref (set to non-null during an active edge resize)
     const edgeDragActiveRef = useRef(false);
     /** True while a primitive (rect/circle/hex) drag is in progress. */
@@ -183,6 +205,23 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         }
     }, [customShapes]);
 
+    // Wall-item thumbnail / SVG image cache (so we render the asset image instead of a plain rect).
+    const itemImgCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+    useEffect(() => {
+        for (const it of (wallItems ?? [])) {
+            const raw = it.asset_urls?.thumbnail_url || it.asset_urls?.SVG_URL;
+            if (!raw) continue;
+            const resolved = getFullImageUrl(raw);
+            if (!resolved || itemImgCacheRef.current.has(resolved)) continue;
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => { setTextureLoaded(v => v + 1); };
+            img.onerror = () => { /* swallow — fallback to rectangle render */ };
+            img.src = resolved;
+            itemImgCacheRef.current.set(resolved, img);
+        }
+    }, [wallItems]);
+
     // ── Wall metrics ──
     const surfaceMetrics = useMemo(() => {
         if (isFloor || !element) return { innerWidthMm: FALLBACK_WALL_WIDTH, outerWidthMm: FALLBACK_WALL_WIDTH, heightMm: DEFAULT_WALL_HEIGHT };
@@ -202,15 +241,14 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             return { innerWidthMm: centerWidth, outerWidthMm: centerWidth, heightMm };
         }
 
-        // In 2D geometry, .left is the outer face and .right is the inner face
-        // (matches WallManager.ts: fp[0]/fp[2] = left = outer, fp[6]/fp[4] = right = inner)
+        // Empirically (matches main 2D editor labels): .left = inner face, .right = outer face.
         const ldx = elementJoin.end.left.x - elementJoin.start.left.x;
         const ldy = elementJoin.end.left.y - elementJoin.start.left.y;
-        const outerWidthMm = Math.sqrt(ldx * ldx + ldy * ldy);
+        const innerWidthMm = Math.sqrt(ldx * ldx + ldy * ldy);
 
         const rdx = elementJoin.end.right.x - elementJoin.start.right.x;
         const rdy = elementJoin.end.right.y - elementJoin.start.right.y;
-        const innerWidthMm = Math.sqrt(rdx * rdx + rdy * rdy);
+        const outerWidthMm = Math.sqrt(rdx * rdx + rdy * rdy);
 
         return { innerWidthMm, outerWidthMm, heightMm };
     }, [isFloor, element, vertices, allLines]);
@@ -239,6 +277,76 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
     const faceWidthMm = side === 'inner' ? surfaceMetrics.innerWidthMm : surfaceMetrics.outerWidthMm;
     const faceHeightMm = surfaceMetrics.heightMm;
     const maxFaceWidthMm = Math.max(surfaceMetrics.innerWidthMm, surfaceMetrics.outerWidthMm);
+
+    // Wall basis (unit vector along the centerline) — used to project world (x,y) onto wall-x.
+    const wallBasis = useMemo(() => {
+        if (isFloor || !element) return null;
+        const va = vertices[element.vertices[0]];
+        const vb = vertices[element.vertices[1]];
+        if (!va || !vb) return null;
+        const wdx = vb.x - va.x, wdy = vb.y - va.y;
+        const wallLen = Math.sqrt(wdx * wdx + wdy * wdy);
+        if (wallLen <= 0) return null;
+        return { va, ux: wdx / wallLen, uy: wdy / wallLen, wallLen };
+    }, [isFloor, element, vertices]);
+
+    // Rectangle bounds (in wall-surface mm) for each wall-mounted item.
+    // NOTE: wall-Y in this canvas is "distance from wall top" (y=0 top, y=faceHeightMm = floor),
+    // but item.properties.altitude is measured FROM THE FLOOR going up. Convert here.
+    const wallItemRects = useMemo(() => {
+        if (!wallBasis || !wallItems || wallItems.length === 0) return [];
+        const { va, ux, uy } = wallBasis;
+        const innerW = surfaceMetrics.innerWidthMm;
+        // Center the inner-axis range [0, innerW] within the active face canvas (innerW on
+        // inner view, outerW on outer view). Symmetric inset on both sides => the hole is
+        // restricted equally near each edge of the visible wall.
+        const inset = Math.max(0, (faceWidthMm - innerW) / 2);
+        return wallItems.map(it => {
+            const tAlongRaw = (it.x - va.x) * ux + (it.y - va.y) * uy;
+            const w = it.properties?.width?.length ?? 0;
+            const h = it.properties?.height?.length ?? 0;
+            const a = it.properties?.altitude?.length ?? 0;
+            const halfW = w / 2;
+            const tAlong = Math.max(halfW, Math.min(Math.max(halfW, innerW - halfW), tAlongRaw));
+            const cxMm = side === 'outer'
+                ? (faceWidthMm - inset - tAlong)
+                : (inset + tAlong);
+            return {
+                id: it.id,
+                x0: cxMm - halfW,
+                x1: cxMm + halfW,
+                y0: faceHeightMm - (a + h),
+                y1: faceHeightMm - a,
+            };
+        });
+    }, [wallBasis, wallItems, faceHeightMm, side, faceWidthMm, surfaceMetrics.innerWidthMm]);
+
+    // Rectangle bounds (in wall-surface mm) for each hole on this wall.
+    const wallHoleRects = useMemo(() => {
+        if (!wallHoles || wallHoles.length === 0) return [];
+        const innerW = surfaceMetrics.innerWidthMm;
+        const inset = Math.max(0, (faceWidthMm - innerW) / 2);
+        return wallHoles.map(h => {
+            const hw = h.properties?.width?.length ?? 0;
+            const hh = h.properties?.height?.length ?? 0;
+            const ha = h.properties?.altitude?.length ?? 0;
+            const rawOffset = h.offset ?? 0;
+            const halfW = hw / 2;
+            const clampedOffset = Math.max(halfW, Math.min(Math.max(halfW, innerW - halfW), rawOffset));
+            const cxMm = side === 'outer'
+                ? (faceWidthMm - inset - clampedOffset)
+                : (inset + clampedOffset);
+            return {
+                id: h.id,
+                name: h.name,
+                x0: cxMm - halfW,
+                x1: cxMm + halfW,
+                y0: faceHeightMm - (ha + hh),
+                y1: faceHeightMm - ha,
+                valid: hw > 0 && hh > 0,
+            };
+        });
+    }, [wallHoles, faceHeightMm, side, faceWidthMm, surfaceMetrics.innerWidthMm]);
 
     const handleTextureImgLoad = useCallback(() => {
         setTextureLoaded(v => v + 1);
@@ -697,6 +805,126 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 }
             }
 
+            // Draw holes (doors / windows / containers) on the wall surface.
+            // hole.offset is in mm along the wall centerline (NOT a 0..1 fraction).
+            if (wallHoleRects.length > 0) {
+                for (const r of wallHoleRects) {
+                    if (!r.valid) continue;
+                    const tl = toWallCanvas({ x: r.x0, y: r.y1 });
+                    const br = toWallCanvas({ x: r.x1, y: r.y0 });
+                    const rx = Math.min(tl.x, br.x);
+                    const ry = Math.min(tl.y, br.y);
+                    const rw = Math.abs(br.x - tl.x);
+                    const rh = Math.abs(br.y - tl.y);
+                    const isSelected = selectedWallObject?.kind === 'hole' && selectedWallObject.id === r.id;
+                    ctx.save();
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+                    ctx.fillRect(rx, ry, rw, rh);
+                    ctx.strokeStyle = isSelected ? ACCENT_TEAL : DARK_SLATE;
+                    ctx.lineWidth = isSelected ? 3 : 1.5;
+                    if (isSelected) ctx.setLineDash([6, 3]);
+                    ctx.strokeRect(rx, ry, rw, rh);
+                    ctx.setLineDash([]);
+                    const label = r.name || 'Opening';
+                    ctx.fillStyle = DARK_SLATE;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    if (rw > 20 && rh > 14) {
+                        const padding = 4;
+                        const maxW = Math.max(0, rw - padding * 2);
+                        const maxH = Math.max(0, rh - padding * 2);
+                        // Word-wrap, shrinking font until lines fit inside the rect.
+                        let fontSize = 11;
+                        let lines: string[] = [];
+                        while (fontSize >= 7) {
+                            ctx.font = `600 ${fontSize}px "Nunito", sans-serif`;
+                            const words = label.split(/\s+/);
+                            lines = [];
+                            let line = '';
+                            for (const w of words) {
+                                const test = line ? line + ' ' + w : w;
+                                if (ctx.measureText(test).width <= maxW || !line) {
+                                    line = test;
+                                } else {
+                                    lines.push(line);
+                                    line = w;
+                                }
+                            }
+                            if (line) lines.push(line);
+                            const lineH = fontSize * 1.15;
+                            const overflowsW = lines.some(l => ctx.measureText(l).width > maxW);
+                            if (!overflowsW && lines.length * lineH <= maxH) break;
+                            fontSize -= 1;
+                        }
+                        const lineH = fontSize * 1.15;
+                        const totalH = lines.length * lineH;
+                        const startY = ry + rh / 2 - totalH / 2 + lineH / 2;
+                        ctx.save();
+                        ctx.beginPath();
+                        ctx.rect(rx + padding, ry + padding, maxW, maxH);
+                        ctx.clip();
+                        for (let i = 0; i < lines.length; i++) {
+                            ctx.fillText(lines[i], rx + rw / 2, startY + i * lineH);
+                        }
+                        ctx.restore();
+                    }
+                    ctx.restore();
+                }
+            }
+
+            // Draw wall-mounted items as image (or rect fallback) on the wall surface.
+            if (wallItemRects.length > 0) {
+                for (const r of wallItemRects) {
+                    const tl = toWallCanvas({ x: r.x0, y: r.y1 });
+                    const br = toWallCanvas({ x: r.x1, y: r.y0 });
+                    const rx = Math.min(tl.x, br.x);
+                    const ry = Math.min(tl.y, br.y);
+                    const rw = Math.abs(br.x - tl.x);
+                    const rh = Math.abs(br.y - tl.y);
+                    if (rw <= 0 || rh <= 0) continue;
+                    const item = wallItems?.find(it => it.id === r.id);
+                    const isSelected = selectedWallObject?.kind === 'item' && selectedWallObject.id === r.id;
+                    const rawUrl = item?.asset_urls?.thumbnail_url || item?.asset_urls?.SVG_URL;
+                    const resolved = rawUrl ? getFullImageUrl(rawUrl) : '';
+                    const img = resolved ? itemImgCacheRef.current.get(resolved) : null;
+                    const hasImage = !!(img && img.complete && img.naturalWidth > 0);
+
+                    if (hasImage) {
+                        // Use nested save/restore so the DPR transform set at the top of draw() is preserved.
+                        ctx.save();
+                        const cx = rx + rw / 2;
+                        const cy = ry + rh / 2;
+                        ctx.translate(cx, cy);
+                        ctx.scale(item?.flipX ? -1 : 1, item?.flipZ ? -1 : 1);
+                        ctx.drawImage(img!, -rw / 2, -rh / 2, rw, rh);
+                        ctx.restore();
+                    } else {
+                        // Loading fallback: faint placeholder only (no full rectangle).
+                        ctx.save();
+                        ctx.fillStyle = 'rgba(41, 176, 161, 0.18)';
+                        ctx.fillRect(rx, ry, rw, rh);
+                        const label = item?.name || 'Item';
+                        ctx.fillStyle = DARK_SLATE;
+                        ctx.font = '600 11px "Nunito", sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        if (rw > 30 && rh > 16) ctx.fillText(label, rx + rw / 2, ry + rh / 2);
+                        ctx.restore();
+                    }
+
+                    // Selection highlight only — no border for unselected items.
+                    if (isSelected) {
+                        ctx.save();
+                        ctx.strokeStyle = ACCENT_TEAL;
+                        ctx.lineWidth = 2;
+                        ctx.setLineDash([6, 3]);
+                        ctx.strokeRect(rx, ry, rw, rh);
+                        ctx.setLineDash([]);
+                        ctx.restore();
+                    }
+                }
+            }
+
             // Drawing preview on wall
             if (isDrawingMode && drawMode !== 'polyline' && dragStart && dragCurrent) {
                 const previewPts = buildShapeFromDrag(drawMode, dragStart, dragCurrent);
@@ -778,7 +1006,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
                 ctx.restore();
             }
         }
-    }, [isFloor, floorPolygon, element, faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, unit, currentMaterial, side, resolvedTextureUrl, textureLoaded, isDrawingMode, drawMode, drawPoints, currentMousePos, dragStart, dragCurrent, customShapes, selectedShapeId, innerFloorPolygon, splitLines, selectedSplitLineId, hoveredEdge, wallTopOffsets, paving, pavingGapMm, pavingGapColor]);
+    }, [isFloor, floorPolygon, element, faceWidthMm, faceHeightMm, maxFaceWidthMm, fillColor, unit, currentMaterial, side, resolvedTextureUrl, textureLoaded, isDrawingMode, drawMode, drawPoints, currentMousePos, dragStart, dragCurrent, customShapes, selectedShapeId, innerFloorPolygon, splitLines, selectedSplitLineId, hoveredEdge, wallTopOffsets, paving, pavingGapMm, pavingGapColor, wallHoleRects, wallItemRects, wallItems, selectedWallObject]);
 
     useLayoutEffect(() => {
         drawRef.current = draw;
@@ -855,6 +1083,42 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         }
 
         if (hasShapeSupport) {
+            // Wall-object (item / hole) hit-test — wall mode only, no drawing.
+            if (!isFloor && !isDrawingMode && canvasRef.current && (wallItemRects.length > 0 || wallHoleRects.length > 0)) {
+                const rectW = canvasRef.current.getBoundingClientRect();
+                const { polyCX: pCXw, polyCY: pCYw, scale: scW, cx: cxW, cy: cyW } = floorTransformRef.current;
+                if (scW > 0) {
+                    const wx = (e.clientX - rectW.left - cxW) / scW + pCXw;
+                    const wy = (e.clientY - rectW.top - cyW) / scW + pCYw;
+                    // Items hit-test takes priority (they sit on top of holes)
+                    let hit: { kind: 'item' | 'hole'; id: string } | null = null;
+                    for (let i = wallItemRects.length - 1; i >= 0; i--) {
+                        const r = wallItemRects[i];
+                        if (wx >= r.x0 && wx <= r.x1 && wy >= r.y0 && wy <= r.y1) {
+                            hit = { kind: 'item', id: r.id };
+                            break;
+                        }
+                    }
+                    if (!hit) {
+                        for (let i = wallHoleRects.length - 1; i >= 0; i--) {
+                            const r = wallHoleRects[i];
+                            if (!r.valid) continue;
+                            if (wx >= r.x0 && wx <= r.x1 && wy >= r.y0 && wy <= r.y1) {
+                                hit = { kind: 'hole', id: r.id };
+                                break;
+                            }
+                        }
+                    }
+                    if (hit) {
+                        onWallObjectSelect?.(hit);
+                        wallObjectDragRef.current = { sel: hit, startClientX: e.clientX, startClientY: e.clientY };
+                        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+                        return;
+                    }
+                    // Click on empty wall surface — clear selection if anything is selected.
+                    if (selectedWallObject) onWallObjectSelect?.(null);
+                }
+            }
             // Priority 0: check if the pointer lands on an edge of the *selected* shape
             if (selectedShapeId && canvasRef.current && onEdgeDragStart) {
                 const selShape = customShapes.find(s => s.id === selectedShapeId);
@@ -940,7 +1204,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         setIsPanningState(true);
         panStart.current = { x: e.clientX, y: e.clientY, px: stateRef.current.panX, py: stateRef.current.panY };
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    }, [isDrawingMode, drawMode, hasShapeSupport, splitLines, onSplitLineDragStart, customShapes, onShapeDragStart, selectedShapeId, onEdgeDragStart, onPrimitivePointerDown, isFloor, wallTopOffsets, onWallTopOffsetsChange, side, faceWidthMm]);
+    }, [isDrawingMode, drawMode, hasShapeSupport, splitLines, onSplitLineDragStart, customShapes, onShapeDragStart, selectedShapeId, onEdgeDragStart, onPrimitivePointerDown, isFloor, wallTopOffsets, onWallTopOffsetsChange, side, faceWidthMm, wallItemRects, wallHoleRects, selectedWallObject, onWallObjectSelect]);
 
     // Keep isPanningState in sync with the isPanning ref for cursor rendering
     const handlePointerMove = useCallback((e: React.PointerEvent) => {
@@ -1013,6 +1277,20 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             return;
         }
 
+        // Wall-object drag: cumulative wall-surface delta (dx along wall, dy = altitude delta).
+        // Wall-surface Y in this canvas equals canvas Y direction (altitude grows downward),
+        // so do NOT invert dy.
+        if (wallObjectDragRef.current) {
+            const { scale } = floorTransformRef.current;
+            if (scale > 0 && onWallObjectDrag) {
+                onWallObjectDrag(wallObjectDragRef.current.sel, {
+                    x: (e.clientX - wallObjectDragRef.current.startClientX) / scale,
+                    y: (e.clientY - wallObjectDragRef.current.startClientY) / scale,
+                });
+            }
+            return;
+        }
+
         // Hover cursor: edge resize > col-resize (split line) > move (shape) > default
         if (hasShapeSupport && !isDrawingMode && canvasRef.current) {
             const rect = canvasRef.current.getBoundingClientRect();
@@ -1079,7 +1357,7 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
         stateRef.current.panX = panStart.current.px + (e.clientX - panStart.current.x);
         stateRef.current.panY = panStart.current.py + (e.clientY - panStart.current.y);
         scheduleDraw();
-    }, [scheduleDraw, isDrawingMode, hasShapeSupport, onCanvasMouseMove, splitLines, onSplitLineDrag, customShapes, onShapeDrag, selectedShapeId, onEdgeHover, onEdgeDragMove, onWallTopOffsetsChange, faceHeightMm, faceWidthMm, side]);
+    }, [scheduleDraw, isDrawingMode, hasShapeSupport, onCanvasMouseMove, splitLines, onSplitLineDrag, customShapes, onShapeDrag, selectedShapeId, onEdgeHover, onEdgeDragMove, onWallObjectDrag, onWallTopOffsetsChange, faceHeightMm, faceWidthMm, side]);
 
     const handlePointerUp = useCallback((e: React.PointerEvent) => {
         if (wallTopDotDragRef.current) {
@@ -1114,9 +1392,14 @@ export const MaterialEditorCanvas: React.FC<MaterialEditorCanvasProps> = React.m
             shapeDragRef.current = null;
             return;
         }
+        if (wallObjectDragRef.current) {
+            onWallObjectDragEnd?.();
+            wallObjectDragRef.current = null;
+            return;
+        }
         isPanning.current = false;
         setIsPanningState(false);
-    }, [onSplitLineDragEnd, onShapeDragEnd, onEdgeDragEnd, onPrimitivePointerUp]);
+    }, [onSplitLineDragEnd, onShapeDragEnd, onEdgeDragEnd, onPrimitivePointerUp, onWallObjectDragEnd]);
 
     const handleContextMenu = useCallback((e: React.MouseEvent) => {
         e.preventDefault();
@@ -1359,7 +1642,9 @@ function getDisplayWallTopOffsets(
     // Stored values represent height at that point; convert to visual offset from top
     // Negative offset means the point is above the wall top (height > wall height)
     const toOffset = (v: number) => faceHeightMm - v;
-    if (side === 'inner') {
+    // Outer view is the mirrored perspective of the wall (va appears on canvas-right
+    // instead of canvas-left), so left/right wall-top points swap on outer side.
+    if (side === 'outer') {
         return {
             left: toOffset(offsets.right),
             center: toOffset(offsets.center),
@@ -1379,7 +1664,7 @@ function getStoreWallTopOffsetsFromDisplay(
     // Convert visual offset from top back to height at that point
     // Negative offset (above wall top) → height > wall height
     const toHeight = (v: number) => Math.max(0, faceHeightMm - v);
-    if (side === 'inner') {
+    if (side === 'outer') {
         return {
             left: toHeight(displayOffsets.right),
             center: toHeight(displayOffsets.center),

@@ -194,7 +194,11 @@ export const Editor2D: React.FC = () => {
         // Send initial full layer state as a "patch" (first time, everything is new)
         const initialFloor = useSceneStore.getState().activeLayer;
         const initState = useSceneStore.getState();
-        const initSorted = Object.values(initState.project.layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        const initSorted = Object.values(initState.project.layers).sort((a, b) => {
+            if (a.isBasement) return -1;
+            if (b.isBasement) return 1;
+            return (a.order ?? 0) - (b.order ?? 0);
+        });
         const initActiveIdx = initSorted.findIndex(l => l.id === initState.project.selectedLayer);
         const initPrevFloor = initActiveIdx > 0 ? initSorted[initActiveIdx - 1] : null;
         const initPatch: PatchFloorPayload = {
@@ -424,23 +428,21 @@ export const Editor2D: React.FC = () => {
                 }
 
                 case 'COMMIT_ITEM_MOVE': {
-                    const { id, x, y, rotation, done } = data.payload;
-                    // Skip store mutation during drag (done=false) — the 2D worker
-                    // renders locally at full framerate so the canvas stays responsive.
-                    // Only commit to store on drop to avoid expensive 3D re-renders.
+                    const { id, x, y, rotation, done, parent_wall_id, parent_wall_side } = data.payload;
                     if (!done) break;
                     useSceneStore.getState().mutate(state => {
                         const item = state.items[id];
                         if (item && !item.isLock) {
-                            // Replace the moved entity immutably so only this item changes.
-                            state.items[id] = {
-                                ...item,
-                                x,
-                                y,
-                                rotation,
-                            };
+                            const next: any = { ...item, x, y, rotation };
+                            if (parent_wall_id !== undefined) {
+                                next.parent_wall_id = parent_wall_id ?? undefined;
+                            }
+                            if (parent_wall_side !== undefined) {
+                                next.parent_wall_side = parent_wall_side ?? undefined;
+                            }
+                            state.items[id] = next;
                         }
-                    }, done); // saveHistory = done
+                    }, done);
                     break;
                 }
 
@@ -783,7 +785,7 @@ export const Editor2D: React.FC = () => {
                                 resolveWallIntersections(layer, [vmId], [vmId]);
                             }
                             // Recompute areas in the same mutation so detectRooms sees updated topology
-                            areaEngine.recomputeAreas(layer);
+                            areaEngine.recomputeAreas(layer, useSceneStore.getState().project.layers);
                         });
                     } else {
                         moveVertex(vmId, vmX, vmY, true);
@@ -803,7 +805,7 @@ export const Editor2D: React.FC = () => {
                             const moveIds = vertexMoves.map((m: any) => m.id);
                             resolveWallIntersections(layer, moveIds, moveIds);
                             // Recompute areas in the same mutation
-                            areaEngine.recomputeAreas(layer);
+                            areaEngine.recomputeAreas(layer, useSceneStore.getState().project.layers);
                         });
                     } else {
                         moveVertices(vertexMoves, true);
@@ -1011,7 +1013,11 @@ export const Editor2D: React.FC = () => {
             // When the selected layer changes, attach reference floor data to the patch
             if (isLayerChanged) {
                 prevSelectedRef.current = newSelected;
-                const sorted = Object.values(state.project.layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+                const sorted = Object.values(state.project.layers).sort((a, b) => {
+                    if (a.isBasement) return -1;
+                    if (b.isBasement) return 1;
+                    return (a.order ?? 0) - (b.order ?? 0);
+                });
                 const activeIdx = sorted.findIndex(l => l.id === newSelected);
                 const prevLayer = activeIdx > 0 ? sorted[activeIdx - 1] : null;
                 patch.referenceFloor = prevLayer
@@ -1036,6 +1042,13 @@ export const Editor2D: React.FC = () => {
                 }
             }
 
+            if (patch.items || (patch.removed && patch.removed.items)) {
+                console.log('[Editor2D] PATCH_FLOOR items', {
+                    added: patch.items ? Object.keys(patch.items) : [],
+                    removed: patch.removed?.items ?? [],
+                    sample: patch.items ? Object.values(patch.items)[0] : null,
+                });
+            }
             worker.postMessage({ type: 'PATCH_FLOOR', payload: patch });
         });
         // On initial mount, if the project was already loaded (e.g. from API)

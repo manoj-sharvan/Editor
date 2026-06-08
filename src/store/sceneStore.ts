@@ -41,6 +41,8 @@ interface SceneStore {
     duplicateLayer: (id: string) => void;
     updateLayer: (id: string, updates: Partial<Pick<Layer, 'name' | 'altitude' | 'visible' | 'locked' | 'color' | 'opacity'>>) => void;
     updateLayerOrder: (layerId: string, newOrder: number) => void;
+    addBasement: (sourceLayerId: string, basementHeight: number) => void;
+    updateBasement: (sourceLayerId: string, basementHeight: number) => void;
     toggleShowAllFloors: () => void;
 
     addWall: (startId: string, endId: string, opts?: Partial<Line>) => void;
@@ -151,6 +153,69 @@ const initialProject: Project = {
     layers: { [initialFloor.id]: initialFloor },
     directionangle: 0,
     version: EDITORVERSION,
+};
+
+const cloneWallStructureOnly = (source: Layer): Pick<Layer, 'vertices' | 'lines' | 'areas' | 'items' | 'holes' | 'externalAreas' | 'structures' | 'customLights' | 'groups' | 'opacity' | 'visible' | 'locked' | 'color'> => {
+    const vertexIdMap: Record<string, string> = {};
+    const vertices: Record<string, Vertex> = {};
+    for (const [oldId, vertex] of Object.entries(source.vertices)) {
+        const nid = uuid();
+        vertexIdMap[oldId] = nid;
+        vertices[nid] = JSON.parse(JSON.stringify({ ...vertex, id: nid }));
+    }
+
+    const lines: Record<string, Line> = {};
+    for (const [, line] of Object.entries(source.lines)) {
+        const nid = uuid();
+        const clonedLine = JSON.parse(JSON.stringify(line));
+        lines[nid] = {
+            ...clonedLine,
+            id: nid,
+            vertices: clonedLine.vertices.map((v: string) => vertexIdMap[v] || v),
+            holes: [],
+        };
+    }
+
+    return {
+        vertices,
+        lines,
+        areas: {},
+        items: {},
+        holes: {},
+        externalAreas: {},
+        structures: {},
+        customLights: {},
+        groups: {},
+        opacity: source.opacity ?? 1,
+        visible: true,
+        locked: source.locked ?? false,
+        color: '#6b7280',
+    };
+};
+
+const isWallStructureEqual = (layerA: Layer, layerB: Layer): boolean => {
+    const getWallKey = (line: Line, layer: Layer) => {
+        const v1 = layer.vertices[line.vertices[0]];
+        const v2 = layer.vertices[line.vertices[1]];
+        if (!v1 || !v2) return '';
+        const p1 = (v1.x < v2.x || (v1.x === v2.x && v1.y < v2.y)) ? v1 : v2;
+        const p2 = p1 === v1 ? v2 : v1;
+        const thickness = line.properties?.thickness?.length ?? 0;
+        const alignment = line.properties?.alignment ?? 'center';
+        return `${p1.x.toFixed(2)},${p1.y.toFixed(2)}->${p2.x.toFixed(2)},${p2.y.toFixed(2)}|${thickness}|${alignment}`;
+    };
+
+    const linesA = Object.values(layerA.lines || {});
+    const linesB = Object.values(layerB.lines || {});
+
+    const wallsA = new Set(linesA.map(l => getWallKey(l, layerA)).filter(Boolean));
+    const wallsB = new Set(linesB.map(l => getWallKey(l, layerB)).filter(Boolean));
+
+    if (wallsA.size !== wallsB.size) return false;
+    for (const wall of wallsA) {
+        if (!wallsB.has(wall)) return false;
+    }
+    return true;
 };
 
 export const useSceneStore = create<SceneStore>((set, get) => ({
@@ -282,9 +347,24 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
 
             // Reorder remaining layers sequentially and recalc altitudes
             const defaultWallHeight = useUIStore.getState().defaultWallHeight;
-            const sorted = Object.values(nextLayers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+            const sorted = Object.values(nextLayers).sort((a, b) => {
+                if (a.isBasement) return -1;
+                if (b.isBasement) return 1;
+                return (a.order ?? 0) - (b.order ?? 0);
+            });
+            const basement = sorted.find(l => l.isBasement);
+            const basementHeight = basement?.basementHeight ?? 0;
+            let normalFloorCount = 0;
             sorted.forEach((l, i) => {
-                nextLayers[l.id] = { ...l, order: i, altitude: i * defaultWallHeight };
+                if (l.isBasement) {
+                    nextLayers[l.id] = { ...l, order: i, altitude: 0 };
+                } else {
+                    const altitude = basement
+                        ? basementHeight + normalFloorCount * defaultWallHeight
+                        : normalFloorCount * defaultWallHeight;
+                    nextLayers[l.id] = { ...l, order: i, altitude };
+                    normalFloorCount++;
+                }
             });
 
             const nextSelected = id === state.project.selectedLayer
@@ -305,7 +385,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         useUIStore.getState().clearSelection();
         set((state) => {
             const source = state.project.layers[id];
-            if (!source) return state;
+            if (!source || source.isBasement) return state;
 
             const newId = uuid();
             // Deep clone and remap all IDs
@@ -319,7 +399,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
             cloned.altitude = cloned.order * defaultWallHeight;
 
             // Regenerate ids on per-surface customShapes so the clone never
-            // shares shape ids with the source floor.
+            // shares shape ids with the Selected Floor.
             const remapShapes = <T extends { id: string } | undefined>(arr?: T[]): T[] | undefined =>
                 arr ? arr.map(s => (s ? { ...(s as object), id: uuid() } as T : s)) : arr;
 
@@ -464,12 +544,31 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
         set((state) => {
             const layer = state.project.layers[id];
             if (!layer) return state;
+
+            const nextLayers = { ...state.project.layers };
             const updated = { ...layer, ...updates };
-            const nextLayers = { ...state.project.layers, [id]: updated };
+            nextLayers[id] = updated;
+
+            if (updates.altitude !== undefined) {
+                const oldAltitude = layer.altitude ?? 0;
+                const delta = updates.altitude - oldAltitude;
+                if (delta !== 0) {
+                    const targetOrder = layer.order ?? 0;
+                    for (const [key, l] of Object.entries(nextLayers)) {
+                        if (key !== id && (l.order ?? 0) > targetOrder) {
+                            nextLayers[key] = {
+                                ...l,
+                                altitude: (l.altitude ?? 0) + delta,
+                            };
+                        }
+                    }
+                }
+            }
+
             const nextProject = { ...state.project, layers: nextLayers };
             return {
                 project: nextProject,
-                activeLayer: id === state.project.selectedLayer ? updated : state.activeLayer,
+                activeLayer: id === state.project.selectedLayer ? nextLayers[id] : state.activeLayer,
                 past: historyStore.push(state.past, state.project),
                 future: [],
             };
@@ -478,23 +577,271 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
 
     updateLayerOrder: (layerId, newOrder) => {
         set((state) => {
-            const sorted = Object.values(state.project.layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+            const sorted = Object.values(state.project.layers).sort((a, b) => {
+                if (a.isBasement) return -1;
+                if (b.isBasement) return 1;
+                return (a.order ?? 0) - (b.order ?? 0);
+            });
             const oldIndex = sorted.findIndex(l => l.id === layerId);
-            if (oldIndex === -1 || newOrder === oldIndex) return state;
+            if (oldIndex === -1) return state;
+
+            // Prevent reordering the basement itself
+            if (sorted[oldIndex].isBasement) return state;
+
+            // Prevent placing any floor above the basement
+            const basementExists = sorted.some(l => l.isBasement);
+            let targetOrder = newOrder;
+            if (basementExists && targetOrder === 0) {
+                targetOrder = 1;
+            }
+
+            if (targetOrder === oldIndex) return state;
 
             const reordered = [...sorted];
             const [moved] = reordered.splice(oldIndex, 1);
-            reordered.splice(newOrder, 0, moved);
+            reordered.splice(targetOrder, 0, moved);
 
             const nextLayers: Record<string, Layer> = {};
+            const defaultWallHeight = useUIStore.getState().defaultWallHeight;
+            const basement = reordered.find(l => l.isBasement);
+            const basementHeight = basement?.basementHeight ?? 0;
+            let normalFloorCount = 0;
             reordered.forEach((l, i) => {
-                nextLayers[l.id] = { ...l, order: i, altitude: i * 300 };
+                if (l.isBasement) {
+                    nextLayers[l.id] = { ...l, order: i, altitude: 0 };
+                } else {
+                    const altitude = basement
+                        ? basementHeight + normalFloorCount * defaultWallHeight
+                        : normalFloorCount * defaultWallHeight;
+                    nextLayers[l.id] = { ...l, order: i, altitude };
+                    normalFloorCount++;
+                }
             });
 
             const nextProject = { ...state.project, layers: nextLayers };
             return {
                 project: nextProject,
                 activeLayer: nextProject.layers[state.project.selectedLayer],
+                past: historyStore.push(state.past, state.project),
+                future: [],
+            };
+        });
+    },
+
+    addBasement: (sourceLayerId, basementHeight) => {
+        useUIStore.getState().clearSelection();
+        set((state) => {
+            const sourceLayer = state.project.layers[sourceLayerId];
+            if (!sourceLayer || sourceLayer.isBasement) return state;
+
+            const hasLinesOrAreas = Object.keys(sourceLayer.lines || {}).length > 0 || Object.keys(sourceLayer.areas || {}).length > 0;
+            if (!hasLinesOrAreas) return state;
+
+            // Check if basement already exists
+            const basementExists = Object.values(state.project.layers).some(l => l.isBasement);
+            if (basementExists) return state;
+
+            const newId = uuid();
+            const clonedWallOnly = cloneWallStructureOnly(sourceLayer);
+            for (const lineId in clonedWallOnly.lines) {
+                const line = clonedWallOnly.lines[lineId];
+                if (line.properties) {
+                    line.properties.height = { length: basementHeight };
+                    if ('customHeight' in line.properties) {
+                        delete line.properties.customHeight;
+                    }
+                }
+            }
+            const newBasement: Layer = {
+                ...clonedWallOnly,
+                id: newId,
+                name: 'Basement',
+                isBasement: true,
+                basementSourceLayerId: sourceLayerId,
+                basementHeight: basementHeight,
+                order: 0,
+                altitude: 0,
+            };
+
+            const nextLayers: Record<string, Layer> = {};
+            const sorted = Object.values(state.project.layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+            
+            // Basement goes first at order 0
+            nextLayers[newId] = newBasement;
+            
+            const defaultWallHeight = useUIStore.getState().defaultWallHeight;
+            sorted.forEach((l, i) => {
+                nextLayers[l.id] = { ...l, order: i + 1, altitude: basementHeight + i * defaultWallHeight };
+            });
+
+            areaEngine.recomputeAreas(newBasement, nextLayers);
+
+            const nextProject = {
+                ...state.project,
+                layers: nextLayers,
+                selectedLayer: newId,
+            };
+
+            return {
+                project: nextProject,
+                activeLayer: newBasement,
+                past: historyStore.push(state.past, state.project),
+                future: [],
+            };
+        });
+    },
+
+    updateBasement: (sourceLayerId, basementHeight) => {
+        useUIStore.getState().clearSelection();
+        set((state) => {
+            const sourceLayer = state.project.layers[sourceLayerId];
+            if (!sourceLayer || sourceLayer.isBasement) return state;
+
+            const hasLinesOrAreas = Object.keys(sourceLayer.lines || {}).length > 0 || Object.keys(sourceLayer.areas || {}).length > 0;
+            if (!hasLinesOrAreas) return state;
+
+            // Find the basement layer
+            const basementLayer = Object.values(state.project.layers).find(l => l.isBasement);
+            if (!basementLayer) return state;
+
+            // Prevent updating if the selected floor is already the source of this basement AND height is the same AND there are no wall changes
+            if (basementLayer.basementSourceLayerId === sourceLayerId && basementLayer.basementHeight === basementHeight && isWallStructureEqual(sourceLayer, basementLayer)) return state;
+
+            const sourceVertices = Object.values(sourceLayer.vertices);
+            const existingVertices = Object.values(basementLayer.vertices);
+
+            const vertexIdMap: Record<string, string> = {};
+            const newVertices: Record<string, Vertex> = {};
+
+            for (const sv of sourceVertices) {
+                const match = existingVertices.find(ev => Math.hypot(ev.x - sv.x, ev.y - sv.y) < 5.0);
+                if (match) {
+                    vertexIdMap[sv.id] = match.id;
+                    newVertices[match.id] = { ...match, x: sv.x, y: sv.y };
+                } else {
+                    const nid = uuid();
+                    vertexIdMap[sv.id] = nid;
+                    newVertices[nid] = { ...sv, id: nid };
+                }
+            }
+
+            const sourceLines = Object.values(sourceLayer.lines);
+            const existingLines = Object.values(basementLayer.lines);
+
+            const newLines: Record<string, Line> = {};
+            const preservedHoleIds = new Set<string>();
+
+            for (const sl of sourceLines) {
+                const sv0 = sl.vertices[0];
+                const sv1 = sl.vertices[1];
+                const bv0 = vertexIdMap[sv0];
+                const bv1 = vertexIdMap[sv1];
+
+                if (!bv0 || !bv1) continue;
+
+                const match = existingLines.find(el =>
+                    (el.vertices[0] === bv0 && el.vertices[1] === bv1) ||
+                    (el.vertices[0] === bv1 && el.vertices[1] === bv0)
+                );
+
+                if (match) {
+                    const sameOrder = (match.vertices[0] === bv0 && match.vertices[1] === bv1);
+                    newLines[match.id] = {
+                        ...JSON.parse(JSON.stringify(sl)),
+                        id: match.id,
+                        vertices: sameOrder ? [bv0, bv1] : [bv1, bv0],
+                        holes: match.holes || [],
+                    };
+                    if (match.holes) {
+                        for (const hid of match.holes) {
+                            preservedHoleIds.add(hid);
+                        }
+                    }
+                } else {
+                    const nid = uuid();
+                    newLines[nid] = {
+                        ...JSON.parse(JSON.stringify(sl)),
+                        id: nid,
+                        vertices: [bv0, bv1],
+                        holes: [],
+                    };
+                }
+            }
+
+            const newHoles: Record<string, Hole> = {};
+            for (const hid of preservedHoleIds) {
+                const hole = basementLayer.holes[hid];
+                if (hole) {
+                    newHoles[hid] = hole;
+                }
+            }
+
+            for (const lineId in newLines) {
+                const line = newLines[lineId];
+                if (line.properties) {
+                    line.properties.height = { length: basementHeight };
+                    if ('customHeight' in line.properties) {
+                        delete line.properties.customHeight;
+                    }
+                }
+            }
+
+            const updatedAreas: Record<string, Area> = {};
+            for (const [areaId, area] of Object.entries(basementLayer.areas || {})) {
+                updatedAreas[areaId] = {
+                    ...area,
+                    properties: {
+                        ...area.properties,
+                        height: { length: basementHeight }
+                    },
+                    ceiling_properties: {
+                        ...area.ceiling_properties,
+                        height: basementHeight
+                    }
+                };
+            }
+
+            const updatedBasement: Layer = {
+                ...basementLayer,
+                vertices: newVertices,
+                lines: newLines,
+                holes: newHoles,
+                areas: updatedAreas,
+                basementSourceLayerId: sourceLayerId,
+                basementHeight: basementHeight,
+            };
+
+            const nextLayers = {
+                ...state.project.layers,
+                [basementLayer.id]: updatedBasement,
+            };
+
+            // Adjust other layers' altitudes based on the delta basement height
+            const oldBasementHeight = basementLayer.basementHeight ?? 0;
+            const deltaHeight = basementHeight - oldBasementHeight;
+
+            if (deltaHeight !== 0) {
+                for (const [key, l] of Object.entries(nextLayers)) {
+                    if (key !== basementLayer.id) {
+                        nextLayers[key] = {
+                            ...l,
+                            altitude: (l.altitude ?? 0) + deltaHeight,
+                        };
+                    }
+                }
+            }
+
+            areaEngine.recomputeAreas(updatedBasement, nextLayers);
+
+            const nextProject = {
+                ...state.project,
+                layers: nextLayers,
+                selectedLayer: basementLayer.id,
+            };
+
+            return {
+                project: nextProject,
+                activeLayer: updatedBasement,
                 past: historyStore.push(state.past, state.project),
                 future: [],
             };
@@ -522,7 +869,7 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     updateArea: (id, updates) => get().mutate((f) => areaEngine.updateArea(f, id, updates)),
     deleteArea: (id) => get().mutate((f) => areaEngine.deleteArea(f, id)),
     copyArea: (id) => get().mutate((f) => areaEngine.copyArea(f, id)),
-    recomputeAreas: () => get().mutate((f) => areaEngine.recomputeAreas(f), false),
+    recomputeAreas: () => get().mutate((f) => areaEngine.recomputeAreas(f, get().project.layers), false),
 
     addExternalArea: (vids, props) => get().mutate((f) => areaEngine.addExternalArea(f, vids, props)),
     updateExternalArea: (id, updates) => get().mutate((f) => areaEngine.updateExternalArea(f, id, updates)),
