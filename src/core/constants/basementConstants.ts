@@ -1,0 +1,1 @@
+export const DEFAULT_BASEMENT_HEIGHT_MM = 457.2;

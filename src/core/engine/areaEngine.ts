@@ -4,8 +4,8 @@ import { v4 as uuid } from 'uuid';
 import { wallEngine } from './wallEngine';
 
 export const areaEngine = {
-    recomputeAreas: (layer: Layer) => {
-        const detected = detectRooms(layer.lines, layer.vertices, layer.areas);
+    recomputeAreas: (layer: Layer, allLayers?: Record<string, Layer>) => {
+        const detected = detectRooms(layer.lines, layer.vertices, layer.areas, allLayers, layer.isBasement, layer.basementHeight);
 
         // Build a set of vertex-set signatures for all detected rooms so we can
         // identify legacy (non-auto_) areas that represent the same polygon.

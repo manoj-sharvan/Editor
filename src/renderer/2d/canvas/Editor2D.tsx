@@ -194,7 +194,11 @@ export const Editor2D: React.FC = () => {
         // Send initial full layer state as a "patch" (first time, everything is new)
         const initialFloor = useSceneStore.getState().activeLayer;
         const initState = useSceneStore.getState();
-        const initSorted = Object.values(initState.project.layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        const initSorted = Object.values(initState.project.layers).sort((a, b) => {
+            if (a.isBasement) return -1;
+            if (b.isBasement) return 1;
+            return (a.order ?? 0) - (b.order ?? 0);
+        });
         const initActiveIdx = initSorted.findIndex(l => l.id === initState.project.selectedLayer);
         const initPrevFloor = initActiveIdx > 0 ? initSorted[initActiveIdx - 1] : null;
         const initPatch: PatchFloorPayload = {
@@ -781,7 +785,7 @@ export const Editor2D: React.FC = () => {
                                 resolveWallIntersections(layer, [vmId], [vmId]);
                             }
                             // Recompute areas in the same mutation so detectRooms sees updated topology
-                            areaEngine.recomputeAreas(layer);
+                            areaEngine.recomputeAreas(layer, useSceneStore.getState().project.layers);
                         });
                     } else {
                         moveVertex(vmId, vmX, vmY, true);
@@ -801,7 +805,7 @@ export const Editor2D: React.FC = () => {
                             const moveIds = vertexMoves.map((m: any) => m.id);
                             resolveWallIntersections(layer, moveIds, moveIds);
                             // Recompute areas in the same mutation
-                            areaEngine.recomputeAreas(layer);
+                            areaEngine.recomputeAreas(layer, useSceneStore.getState().project.layers);
                         });
                     } else {
                         moveVertices(vertexMoves, true);
@@ -1009,7 +1013,11 @@ export const Editor2D: React.FC = () => {
             // When the selected layer changes, attach reference floor data to the patch
             if (isLayerChanged) {
                 prevSelectedRef.current = newSelected;
-                const sorted = Object.values(state.project.layers).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+                const sorted = Object.values(state.project.layers).sort((a, b) => {
+                    if (a.isBasement) return -1;
+                    if (b.isBasement) return 1;
+                    return (a.order ?? 0) - (b.order ?? 0);
+                });
                 const activeIdx = sorted.findIndex(l => l.id === newSelected);
                 const prevLayer = activeIdx > 0 ? sorted[activeIdx - 1] : null;
                 patch.referenceFloor = prevLayer
